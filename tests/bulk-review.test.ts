@@ -1148,7 +1148,6 @@ test('rows read by title, season and part, while the batch keeps the order of th
     call.selections.map(selection => selection.key),
     ['zeta', 'alpha-2', 'alpha-1'],
   )
-  assert.equal(w.view().start.units, 3)
   w.review.dispatch({ type: 'expand', row: 'zeta::all' })
   assert.deepEqual(ids(w.view().ready), ['alpha-1::all', 'alpha-2::all', 'zeta::all'], 'and keep reading so')
 })

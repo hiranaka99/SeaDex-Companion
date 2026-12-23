@@ -5,7 +5,7 @@ With **Unmonitor Best owned seasons and movies** on, every successful scan unmon
 ## Decision
 
 - **Nothing is remembered.** Each scan works out the seasons to unmonitor again from its own results and the library it loaded. A season or movie someone monitors again by hand is unmonitored again at the next scan while it still qualifies.
-- **Ignored is the way to opt a season out.** A person who wants a Best owned season kept monitored marks it Ignored in Companion, which already means "set aside" for bulk downloads, notifications and upgrade tags.
+- **Ignored is the way to opt a season out.** A person who wants a Best owned season kept monitored marks it Ignored in Companion, which already means "set aside" for the upgrade plan, notifications and upgrade tags.
 - **Companion never monitors anything.** Not when SeaDex lists a newer best release, not when the release preferences change, and not when the setting is turned off, which changes nothing back and has no clean-up action. Monitoring a season again could start a wave of searches the person did not ask for.
 - **The season's episodes go with it.** Sonarr decides grabs by episode monitoring, so the write is Sonarr's series update (`PUT /series/{id}`), which unmonitors the episodes of a season whose flag changes. The season-pass endpoint without monitoring options leaves them monitored, so it is not used.
 

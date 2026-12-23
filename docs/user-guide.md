@@ -106,7 +106,7 @@ If your files are changed after import, for example remuxed or stripped of track
 
 If Sonarr groups seasons differently from AniList, open the anime's details and use the match control beside the affected season. Select its AniList entry, then **Save and rescan**. For split cours, select each entry in episode order; use **Move up** to change their order.
 
-Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library, also while a bulk download runs. If a scan is already running, the new match shows after the next scan. Your matching corrections and exclusions survive clearing scanned data.
+Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library, also while downloads are being sent. If a scan is already running, the new match shows after the next scan. Your matching corrections and exclusions survive clearing scanned data.
 
 A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it the same way.
 
@@ -172,9 +172,9 @@ Preferences and library scope take effect with the next scan. Until then the lib
 
 ### Upgrading part of a season
 
-Release details show which episodes a release covers, which you own, which your preferences target and which the download will fetch. For example, if you own CloverKnights for episodes 1–40 and iAHD for 52–170 of Black Clover, the only upgrade is CloverKnights for 41–51. Bulk review gives each target its own row, so you can choose them independently.
+Release details show which episodes a release covers, which you own, which your preferences target and which the download will fetch. For example, if you own CloverKnights for episodes 1–40 and iAHD for 52–170 of Black Clover, the only upgrade is CloverKnights for 41–51. **Upgrade plan** gives each target its own row, so you can choose them independently.
 
-When you need only some episodes from a release, qBittorrent can select their files. An NZB always downloads the whole release, so **Usenet only** skips these selections in bulk review. If a single file also contains an episode outside the selection, the app leaves that download out of bulk review. You can still choose **Download whole release** in release details. This can download episodes you already own. If a release uses incompatible episode numbering for another split season, the whole download stays unavailable. When a file you would replace has no reported size, the size change is shown as unknown.
+When you need only some episodes from a release, qBittorrent can select their files. An NZB always downloads the whole release, so **Usenet only** skips these selections in **Upgrade plan**. If a single file also contains an episode outside the selection, the app leaves that download out of **Upgrade plan**. You can still choose **Download whole release** in release details. This can download episodes you already own. If a release uses incompatible episode numbering for another split season, the whole download stays unavailable. When a file you would replace has no reported size, the size change is shown as unknown.
 
 ### Download a single release
 
@@ -202,7 +202,7 @@ Choose **Continue in background** to keep using the app while a batch runs. Clos
 
 ### Disk space and size estimates
 
-Disk-space checks may be unavailable for some download paths or older client versions. Size estimates do not reserve space or include torrent overhead and library-import copies. An estimated size counts as fitting when free space is at least twice the estimate plus 5 GB; otherwise the review asks you to confirm. Bulk review checks free space again before anything is sent.
+Disk-space checks may be unavailable for some download paths or older client versions. Size estimates do not reserve space or include torrent overhead and library-import copies. An estimated size counts as fitting when free space is at least twice the estimate plus 5 GB; otherwise the review asks you to confirm. **Upgrade plan** checks free space again before anything is sent.
 
 ### Pause, resume, and cancel
 
@@ -247,7 +247,7 @@ In **Let me choose per release** mode, pick **Torrent** or **Usenet** per releas
 
 Use **Re-check** in release details or **Refresh review** in **Upgrade plan** to force a new check. A failed refresh keeps the previous result with a warning rather than clearing it. Downloads still require a valid review and a validated NZB before anything is sent to SABnzbd.
 
-Usenet sources cannot be split per episode: the whole upload is downloaded, including files beyond the selected episodes. Bulk review lists the known extra files and requires your acknowledgement before sending; **Download** in release details sends the whole source without asking.
+Usenet sources cannot be split per episode: the whole upload is downloaded, including files beyond the selected episodes. **Upgrade plan** lists the known extra files and requires your acknowledgement before sending; **Download** in release details sends the whole source without asking.
 
 ## Private-tracker releases through Prowlarr
 
@@ -402,7 +402,7 @@ The interface is password-protected and works on desktop and mobile. Integration
 
 When a new version is available, the version label at the bottom of the sidebar says so; on phones, a button with the new version number appears in the header. Select it to see how that release installs:
 
-- **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute. Settings and library data stay where they are. Wait for a running scan or bulk download to finish first.
+- **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute. Settings and library data stay where they are. Wait for a running scan to finish and for current downloads to be sent first.
 - **Needs a new Docker image**: some releases change the container itself, for example the Node.js version or server components. The label turns amber, and the details list what changed and the commands to run on the host. These releases cannot be installed from the app; update the image as described in the [README](../README.md#updating-and-backups).
 
 If an update installed from the app fails to start, SeaDex Companion returns to the version you had and explains what happened the next time you open the update details. The Server log has the details.

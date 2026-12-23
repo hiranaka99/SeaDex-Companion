@@ -22,8 +22,8 @@ Connects SeaDex release recommendations to the user's actual Sonarr/Radarr libra
 
 - Users create an administrator account, configure and test integrations, then scan their library.
 - Library groups seasons under a title. Browse opens title details from a compact card grid. Compare keeps the selected season’s release details and download controls visible alongside the title picker. Both share search, filters, sorting and pagination.
-- Users inspect matching and release details, correct AniList mappings or exclude seasons/cours when needed, then select individual or bulk downloads.
-- Downloads are monitored and controlled from library cards; bulk cancellation remains available.
+- Users inspect matching and release details, correct AniList mappings or exclude seasons/cours when needed, then download a single release or build an upgrade plan.
+- Downloads are monitored and controlled from library cards; several can be cancelled at once from the library.
 - Scan history, configuration, and server logs support ongoing operation and troubleshooting.
 - Scans can run manually, on a configured schedule, or incrementally through Sonarr/Radarr webhooks. Discord notifications are optional.
 - Users may connect several Sonarr and Radarr instances and limit each to part of its library by series type, tag, or root folder. Each instance is scanned and shown separately.
@@ -36,14 +36,14 @@ Connects SeaDex release recommendations to the user's actual Sonarr/Radarr libra
 - Preserve the distinctions between Upgradable, Best quality, Partially on SeaDex, and Not on SeaDex, together with matching-review and missing-episode information.
 - Keep split seasons, cours, multi-part releases, current-versus-target sizes, and release identities understandable.
 - Ownership of a release is confirmed by exact file sizes where both sides provide them; a matching group name with different files is not the listed release. Keep verified, mismatched, and unverified ownership distinct.
-- Preferences never hide a release. A release they exclude stays listed with its reason and remains available for an explicit single download; bulk download never offers it.
+- Preferences never hide a release. A release they exclude stays listed with its reason and remains available for an explicit single download; the upgrade plan never offers it.
 - Finished downloads are followed until Sonarr or Radarr imports them. This is read-only: the app reports the queue's own reason and never imports, retries, or removes anything there.
 - Writing to Sonarr or Radarr is limited to the optional status tags and the optional unmonitoring of Best owned seasons and movies, both off by default. Unmonitoring is re-applied after every scan, never monitors anything again, and spares Ignored seasons and movies, specials and series-level monitoring. Nothing else in those apps is changed.
 - Downloads require configured qBittorrent access and are limited to supported public releases. Preserve missing-episode file selection where possible.
-- Bulk review deduplicates shared torrents and selected files, skips existing hashes, and checks download-disk space where supported. Low-space warnings require acknowledgement.
+- The upgrade plan deduplicates shared torrents and selected files, skips existing hashes, and checks download-disk space where supported. Low-space warnings require acknowledgement.
 - Estimates do not reserve space or include torrent overhead or library-import copies. Unavailable size or disk-space information must remain explicit.
 - Preserve password protection, session handling, credential encryption, and file-preservation defaults. Retain explicit warnings and confirmation for irreversible file deletion.
-- Library pagination affects presentation; search, filtering, counts, and bulk review operate on the full collection.
+- Library pagination affects presentation; search, filtering, counts, and the upgrade plan operate on the full collection.
 - Keep the current navigation: Library, Scan history, Configuration, and Server log. Downloads are managed within the library rather than a separate page.
 
 ## Brand Commitments
