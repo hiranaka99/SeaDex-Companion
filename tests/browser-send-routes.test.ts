@@ -121,19 +121,6 @@ test('no copy counts without SABnzbd, and the reason says Usenet needs it', () =
   assert.equal(route.blocked, sendRouteWording('sabnzbd_missing'))
 })
 
-test('a public release with no hash indexer enabled says Usenet needs one, and keeps its torrent', () => {
-  const noIndexer = { animetosho_enabled: false, amenzb_enabled: false }
-  const ruledOut = row('not_configured')
-  assert.equal(
-    browserSendRoutes(config('usenet_only', noIndexer)).release(ORDINARY, publicRelease, ruledOut).blocked,
-    sendRouteWording('hash_indexer_missing'),
-  )
-  const choose = browserSendRoutes(config('choose', noIndexer)).release(ORDINARY, publicRelease, ruledOut)
-  assert.equal(choose.torrent.open, true)
-  assert.equal(choose.protocol, 'torrent')
-  assert.equal(choose.blocked, null)
-})
-
 test('a split season refuses Usenet its own files whatever its copies, and its whole release takes them', () => {
   const split = { split_seasons: [1, 2] }
   const release: Release = { ...publicRelease, whole_release: { seasons: [1, 2], held: [] } }

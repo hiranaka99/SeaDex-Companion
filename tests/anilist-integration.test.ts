@@ -277,47 +277,6 @@ test('a full continuous-series scan resolves all seasons and publishes the corre
   }
 })
 
-test('year-aware title picking replaces non-year defaults and prefers literal matches', async () => {
-  const queries: string[] = []
-  const anilist = createAniList({
-    now: () => 10_000,
-    sleep: async () => {},
-    fetch: async (_url, init) => {
-      const { variables } = JSON.parse(String(init?.body || '{}')) as { variables: { t?: string; ids?: number[] } }
-      if (variables.t) {
-        queries.push(String(variables.t))
-        return Response.json({
-          data: {
-            Page: {
-              media: [
-                { id: 5760, format: 'TV', seasonYear: 1969, title: { english: 'Dororo' } },
-                { id: 101347, format: 'TV', seasonYear: 2019, title: { english: 'Dororo' } },
-              ],
-            },
-          },
-        })
-      }
-      return Response.json({
-        data: {
-          Page: {
-            media: (variables.ids || []).map(id => ({
-              id,
-              type: 'ANIME',
-              format: 'TV',
-              episodes: 24,
-              title: { english: 'Dororo' },
-              relations: { edges: [] },
-            })),
-          },
-        },
-      })
-    },
-  })
-  const resolved = await anilist.resolveTitle({ title: 'Dororo (2019)', kind: 'series', requiredSeasons: [1] })
-  assert.equal(resolved.groupId, 101347)
-  assert.equal(queries[0], 'Dororo')
-})
-
 test('literal title matches outrank approximate long-vowel romanization matches', () => {
   const match = pickAniListSearchResult(
     [

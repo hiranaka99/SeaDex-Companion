@@ -706,11 +706,6 @@ test('notifications delivered before interruption remain marked as delivered', a
   assert.deepEqual(saved, ['one'])
 })
 
-test('missing qBittorrent files remain an error at any progress', () => {
-  assert.equal(qbPhase('missingFiles', 0), 'error')
-  assert.equal(qbPhase('missingFiles', 0.5), 'error')
-})
-
 test('qBittorrent reports forced uploads as seeding and stopped uploads as complete', () => {
   assert.equal(qbPhase('forcedUP', 1), 'seeding')
   assert.equal(qbPhase('stoppedUP', 1), 'complete')

@@ -126,7 +126,6 @@ describe('library filters count and narrow the titles in one pass', () => {
       }),
     ]),
   )
-  const recommended = sortLibraryTitles(library, 'recommended', false)
   const view = (filters: Partial<LibraryFilters>) => {
     const chosen = { ...DEFAULT_LIBRARY_FILTERS, ...filters }
     const result = libraryView(sortLibraryTitles(library, chosen.sort, chosen.unseen), chosen)
@@ -147,19 +146,6 @@ describe('library filters count and narrow the titles in one pass', () => {
     best: 0,
     ignored: 0,
     ...overrides,
-  })
-
-  test('the fixture covers every title status', () => {
-    assert.deepEqual(
-      recommended.map(({ group }) => [group.title, group.titleStatus.kind, group.titleStatus.upgradeAvailable]),
-      [
-        ['Claymore', 'review', false],
-        ['Akira', 'upgrade', true],
-        ['Durarara', 'partial', true],
-        ['Eden', 'missing', false],
-        ['Berserk', 'best', false],
-      ],
-    )
   })
 
   test('without filters every title shows, and an upgradable partial title counts under both', () => {

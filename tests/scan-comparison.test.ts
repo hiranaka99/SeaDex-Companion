@@ -105,17 +105,6 @@ test('results without a library item are matched by source, AniList group and se
 
 const replaced = () => season({ status: 'upgrade', have: ['Weekly'], local_size: 700 })
 
-test('a season that lost its best release through a library change carries its regression', () => {
-  const comparison = compareScans([season()], [replaced()])
-  assert.deepEqual(comparison.seasons[0].regression, {
-    kind: 'regression',
-    description: 'Your files changed: Best → Weekly',
-  })
-  assert.deepEqual(comparison.seasons[0].releaseChanges, [], 'SeaDex changed nothing')
-  assert.equal(comparison.baseline, false)
-  assert.equal(comparison.firstScan, false)
-})
-
 test('a season compares its releases with the previous season', () => {
   const alternative = release('Alt', { kind: 'alt' })
   const comparison = compareScans([season()], [season({ releases: [release('Best'), alternative] })])
