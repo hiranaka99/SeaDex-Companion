@@ -85,11 +85,17 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
   other_address:
     'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest.',
+  untracked_partial:
+    'This torrent is already in qBittorrent, but SeaDex Companion did not add it and not all of these files are switched on there. Switch them on in qBittorrent.',
+  untracked_unreadable:
+    'This torrent is already in qBittorrent, but SeaDex Companion did not add it and cannot read yet which of its files are switched on. Try again once qBittorrent has loaded its files.',
   split_season: sendRouteSentence('split_season'),
   episode_selection: sendRouteSentence('episode_selection'),
   category_missing:
     'SABnzbd has no category with this name, so the download would never be imported. Create the category in SABnzbd or change it under Configuration → Downloads.',
 }
+
+const USENET_INSTEAD = 'You can also download this release over Usenet.'
 
 class BlockedRows implements RowBlocks {
   readonly entries: PreflightBlocked[] = []
@@ -144,6 +150,7 @@ async function everyClient<Client, Answer>(
 interface ResolvedRow extends UnitRow {
   identity: string
   protocol: DownloadProtocol
+  usenetOpen: boolean
   cuts?: string[]
   whole_release?: true
   links?: DownloadSelectionRef[]
@@ -316,6 +323,7 @@ function resolveRows(
       release: selection.release,
       identity: releaseIdentity(release),
       protocol,
+      usenetOpen: Boolean((selection.whole_release ? sendRouteRules.sendWhole(result, release)?.usenet : usenet)?.open),
       source: selection.whole_release ? wholeRelease(release) : withCuts(release, cuts),
       ...(selection.whole_release ? { whole_release: true as const, links: siblingsOf(result, release) } : {}),
       result,
@@ -405,11 +413,12 @@ export async function planDownloads(
   const sends = rows
     .filter(row => !blocks.has(row))
     .map(row => ({ row, protocol: row.protocol, sources: plans.get(row.protocol)?.sources(row) ?? [] }))
-  const tracked = await readTrackedDownloads(clients, sends)
+  const tracked = await readTrackedDownloads(clients, sends, config.download_mode)
   for (const { row, protocol, sources } of sends)
     for (const source of sources) {
       const held = tracked.check(protocol, source)
-      if (held.kind === 'blocked') blocks.add(row, held.code)
+      if (held.kind === 'blocked')
+        blocks.add(row, held.code, held.code === 'untracked_partial' && row.usenetOpen ? USENET_INSTEAD : undefined)
     }
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
 

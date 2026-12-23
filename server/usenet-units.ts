@@ -5,11 +5,11 @@ import type { PreflightBlocked } from '../shared/download-contracts.js'
 import { sendRouteSentence } from '../shared/send-routes.js'
 import type { UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
 import type { Config, PrivateSource } from './types.js'
-import type { OwnedDownloadRecord } from './download-store.js'
 import type { SendSource } from './tracked-downloads.js'
 import { resolveUsenetCopies, usenetSourceIds, type UsenetCopies } from './usenet-copies.js'
 import {
   existingFields,
+  type CoveringDownload,
   type DownloadClientAdapter,
   type UnitPlan,
   type UnitReview,
@@ -100,7 +100,7 @@ export function planUsenetUnits(
     sources: sourcesOf,
     async units({ check }) {
       const plans = new Map<string, UsenetRowPlan>()
-      const covered = new Map<UnitRow, { id: string; download: OwnedDownloadRecord }[]>()
+      const covered = new Map<UnitRow, { id: string; download: CoveringDownload }[]>()
       const lookups: { row: UnitRow; missing: string[] }[] = []
       for (const row of rows) {
         if (blocks.has(row)) continue

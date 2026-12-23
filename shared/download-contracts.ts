@@ -106,6 +106,8 @@ export interface PreflightBlocked {
     | 'acceptance_unknown'
     | 'client_unreachable'
     | 'other_address'
+    | 'untracked_partial'
+    | 'untracked_unreadable'
     | 'category_missing'
     | 'split_season'
     | 'episode_selection'

@@ -5,6 +5,7 @@ import {
   qbControlTorrents,
   qbEnableTorrentFiles,
   qbGetDownloadStorage,
+  qbReadFileSelection,
   qbReadTorrents,
   QbittorrentAmbiguousError,
 } from './qbittorrent.js'
@@ -201,6 +202,14 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       } catch (error) {
         log('WARNING', `qBittorrent existing-torrent check failed during preflight: ${errorMessage(error)}`)
         return { ids: new Set(), complete: false }
+      }
+    },
+    async fileSelection(nativeId) {
+      try {
+        return await qbReadFileSelection(config, nativeId)
+      } catch (error) {
+        log('WARNING', `Could not read which files of a torrent are switched on in qBittorrent: ${errorMessage(error)}`)
+        return null
       }
     },
     planUnits: (rows, review) => planTorrentUnits(config, identity, rows, review.blocks),

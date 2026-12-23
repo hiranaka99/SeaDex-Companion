@@ -20,6 +20,9 @@ function trimSlashes(path: string): string {
 
 export const normalizeTorrentPath = (path: string): string =>
   trimSlashes(path.replace(/\\/g, '/').replace(/^\.\//, '')).toLowerCase()
+/** Tells whether two normalized paths differ only by leading folders, such as a torrent's root folder. */
+export const sameTrailingPath = (left: string, right: string): boolean =>
+  left.endsWith(`/${right}`) || right.endsWith(`/${left}`)
 export function torrentPathNormalizer(): (path: string) => string {
   const normalized = new Map<string, string>()
   return path => {

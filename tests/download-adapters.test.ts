@@ -66,6 +66,7 @@ test('download review plans existing units, category blocks, and space checks th
             },
           ],
         ]),
+        files: new Map([[HASH, [{ name: 'Show - 01.mkv', on: true }]]]),
       },
     })
     const existing = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {

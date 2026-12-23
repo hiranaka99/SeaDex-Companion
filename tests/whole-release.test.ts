@@ -306,7 +306,7 @@ for (const [failure, qbWritesBeforeFailing] of [
     }
   })
 
-test('a torrent the app did not add is left untouched', async () => {
+test('an untracked torrent with its files off is neither changed nor started for a whole release', async () => {
   const state: RouterState = {
     calls: [],
     qbFiles: qbFiles(),
@@ -319,8 +319,11 @@ test('a torrent the app did not add is left untouched', async () => {
     const { review } = await send(config, results, 'single', [
       { key: 'bleach-2', release: 0, protocol: 'torrent', whole_release: true },
     ])
-    assert.equal(review.units[0].status, 'existing')
-    assert.equal(review.units[0].widens, undefined)
+    assert.deepEqual(
+      review.blocked.map(row => row.code),
+      ['untracked_partial'],
+    )
+    assert.deepEqual(review.units, [])
     assert.deepEqual(torrentWrites(state.calls), [])
     assert.equal(findTorrentRecord(HASH), null)
   } finally {

@@ -9,6 +9,7 @@ import { type ResultItem } from '../server/types.js'
 import {
   HASH,
   QB,
+  animetoshoMatch,
   baseConfig,
   installRouter,
   releaseFixture,
@@ -137,6 +138,75 @@ test('presence reads the whole torrent list only for more than 100 unique hashes
     assert.deepEqual(targetedReads(state), [])
     assert.deepEqual(fullListReads(state), [FULL_LIST])
   } finally {
+    cleanup()
+  }
+})
+
+const filesReads = (state: RouterState) => state.calls.filter(call => call.includes('/torrents/files'))
+
+async function reviewOverUsenet(state: RouterState, config = baseConfig()) {
+  const cleanup = installRouter({ ...state, animetosho: () => animetoshoMatch() })
+  try {
+    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+    const { review } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
+      results,
+      clients: downloadClients(config),
+    })
+    return review.units.map(unit => unit.status)
+  } finally {
+    cleanup()
+  }
+}
+
+test('a Usenet review reads the files of an untracked torrent once, changes nothing, and looks nothing up', async () => {
+  const state: RouterState = { calls: [], qbTorrents: [{ hash: HASH, state: 'stoppedDL' }] }
+  assert.deepEqual(await reviewOverUsenet(state), ['existing'])
+  assert.deepEqual(targetedReads(state), [[HASH]])
+  assert.equal(filesReads(state).length, 1)
+  assert.ok(!state.calls.some(call => call.includes('animetosho')))
+  assert.ok(!state.calls.some(call => call.startsWith(`POST ${QB}`) && !call.includes('/auth/login')))
+})
+
+test('a Usenet review reads no files of a torrent qBittorrent does not have', async () => {
+  const state: RouterState = { calls: [], qbTorrents: [...SEEDING] }
+  assert.deepEqual(await reviewOverUsenet(state), ['new'])
+  assert.deepEqual(filesReads(state), [])
+})
+
+for (const [name, overrides] of [
+  ['in Usenet only mode', { download_mode: 'usenet_only' }],
+  ['without a qBittorrent address', { qbittorrent_url: '' }],
+] as const)
+  test(`a Usenet review asks qBittorrent nothing ${name}`, async () => {
+    const state: RouterState = { calls: [], qbTorrents: [{ hash: HASH }] }
+    assert.deepEqual(await reviewOverUsenet(state, baseConfig(overrides)), ['new'])
+    assert.ok(!state.calls.some(call => call.includes(QB)))
+  })
+
+test('qBittorrent reports which files are on, and nothing for a list it has not loaded or refuses', async () => {
+  const state: RouterState = {
+    calls: [],
+    qbFiles: [
+      { name: 'Show/01.mkv', index: 0, priority: 7 },
+      { name: 'Show/02.mkv', index: 1, priority: 0 },
+    ],
+  }
+  const cleanup = installRouter(state)
+  const routed = globalThis.fetch
+  try {
+    const adapter = qbittorrentAdapter(baseConfig())
+    assert.deepEqual(await adapter.fileSelection!(HASH), [
+      { name: 'Show/01.mkv', on: true },
+      { name: 'Show/02.mkv', on: false },
+    ])
+    state.qbFiles = []
+    assert.equal(await adapter.fileSelection!(HASH), null)
+    globalThis.fetch = async (input, init) =>
+      String(input).includes('/torrents/files') ? new Response('gone', { status: 404 }) : routed(input, init)
+    assert.equal(await adapter.fileSelection!(HASH), null)
+  } finally {
+    globalThis.fetch = routed
     cleanup()
   }
 })

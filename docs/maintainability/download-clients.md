@@ -20,6 +20,8 @@ A connection also keeps its storage readings (`qbGetDownloadStorage`), one per s
 
 Progress reads of up to 100 torrents ask qBittorrent for those hashes only.
 
+`fileSelection` reads which files of a torrent are switched on (a priority above 0) with one request. It never starts the torrent to obtain its metadata, and answers `null` when the list is empty or the request fails. Only the qBittorrent adapter has it, for [untracked torrents](downloads.md#untracked-torrents).
+
 ## SABnzbd
 
 SABnzbd does all the article fetching, repair and unpacking. The app sends it NZBs and reads their progress, and never speaks NNTP or changes SABnzbd's own settings.

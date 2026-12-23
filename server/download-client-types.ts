@@ -92,16 +92,21 @@ export interface UnitReview {
   refresh?: boolean
 }
 
+/** A download that answers a send. One the app does not track, a torrent the user added, has no record ID. */
+export type CoveringDownload = Pick<OwnedDownloadRecord, 'protocol' | 'native_id' | 'endpoint' | 'scope'> & {
+  id?: string
+}
+
 export function existingFields(
-  owned: OwnedDownloadRecord | undefined,
+  download: CoveringDownload | undefined,
   client: Pick<DownloadClientAdapter, 'protocol' | 'endpointId'>,
 ): Pick<PlannedUnit, 'existing_record_id' | 'existing_native_id' | 'existing_protocol' | 'existing_unbound'> {
-  if (!owned) return {}
+  if (!download) return {}
   return {
-    existing_record_id: owned.id,
-    existing_native_id: owned.native_id,
-    existing_protocol: owned.protocol,
-    existing_unbound: owned.protocol !== client.protocol || owned.endpoint !== client.endpointId,
+    ...(download.id ? { existing_record_id: download.id } : {}),
+    existing_native_id: download.native_id,
+    existing_protocol: download.protocol,
+    existing_unbound: download.protocol !== client.protocol || download.endpoint !== client.endpointId,
   }
 }
 
@@ -136,6 +141,11 @@ export interface ClientPresence {
   complete: boolean
 }
 
+export interface SelectableFile {
+  name: string
+  on: boolean
+}
+
 export interface SubmissionOwnership {
   accepted(nativeIds: string[]): void
   forgotten(): void
@@ -152,6 +162,8 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   read(records: OwnedDownloadRecord[]): Promise<ClientSnapshot>
   readActive?(records: OwnedDownloadRecord[]): Promise<ClientSnapshot>
   presence(records: OwnedDownloadRecord[], sources: string[]): Promise<ClientPresence>
+  /** Null when the client cannot say yet, as for a magnet still fetching its metadata. */
+  fileSelection?(nativeId: string): Promise<SelectableFile[] | null>
   planUnits(rows: UnitRow[], review: UnitReview): Promise<UnitPlan<U>>
   recordFields(unit: U): { scope?: string[]; entry_id?: string }
   submit(unit: U, ownership: SubmissionOwnership): Promise<string>
