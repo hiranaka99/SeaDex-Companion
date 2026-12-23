@@ -9,7 +9,7 @@ import { listingChanges } from '../server/seadex-listing.js'
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import type { LocalSeason, ReleaseCandidate, SonarrEpisode } from '../server/types.js'
 import { assessedSeason, assessTitle } from './support/assessment.js'
-import { seasonResult } from './support/results.js'
+import { seasonResult, withoutSeaDexListing } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 const EPISODES = Array.from({ length: 12 }, (_, index) => index + 1)
@@ -229,6 +229,10 @@ const privateCopy = (files: { name: string; length: number }[], changes: Partial
   })
 const otherFinale = [...batchFiles.slice(0, 11), { ...batchFiles[11], length: batchFiles[11].length + 5000 }]
 const batchWithSpecial = candidate('Batch', 'b', 3, EPISODES, upload('b', [...batchFiles, SPECIAL]))
+const twoSeasons = Array.from({ length: 24 }, (_, index) => ({
+  name: `Show - S01E${String(index + 1).padStart(2, '0')}.mkv`,
+  length: 3 * GB + index + 1,
+}))
 const SEVERAL_UPLOADS: Record<string, ReleaseCandidate[][]> = {
   'two uploads that differ in one episode': [[batch, candidate('Batch', 'c', 3, EPISODES, upload('c', otherFinale))]],
   'two uploads, the first without the last episode': [
@@ -322,6 +326,16 @@ const COPIES: Record<string, { files: { name: string; length: number }[]; copy: 
       copy: unnumbered.slice(0, 2),
       listed: ['Batch (Nyaa)', 'Batch (AB)'],
     },
+    'another special, neither copy with an episode': {
+      files: [SPECIAL],
+      copy: [SPECIAL, { name: 'Show - S00E02 - OVA.mkv', length: GB }],
+      listed: ['Batch (Nyaa)', 'Batch (AB)'],
+    },
+    'a creditless opening more, neither copy with an episode': {
+      files: [SPECIAL],
+      copy: [SPECIAL, CREDITLESS],
+      listed: ['Batch (Nyaa)'],
+    },
     'the same files whose episodes cannot be read': {
       files: unnumbered,
       copy: unnumbered,
@@ -372,11 +386,7 @@ test('settings change nothing between two saved listings, and SeaDex moving a ma
 })
 
 test('holding the private copy of a release excluded for its episode order removes nothing from SeaDex', () => {
-  const longer = Array.from({ length: 24 }, (_, index) => ({
-    name: `Show - S01E${String(index + 1).padStart(2, '0')}.mkv`,
-    length: 3 * GB + index + 1,
-  }))
-  const catalog = [[candidate('Batch', 'a', 3, EPISODES, upload('a', longer)), privateCopy(batchFiles), weekly]]
+  const catalog = [[candidate('Batch', 'a', 3, EPISODES, upload('a', twoSeasons)), privateCopy(batchFiles), weekly]]
   const [previous, current] = [undefined, catalog[0][1]].map(held =>
     assess(
       catalog,
@@ -397,14 +407,10 @@ test('holding the private copy of a release excluded for its episode order remov
 test('a part stays as available as SeaDex makes it when the library takes its private release', () => {
   const firstHalf = candidate('Batch', 'a', 3, EPISODES, upload('a', batchFiles.slice(0, 6)))
   const secondHalf = privateCopy(batchFiles.slice(6))
-  const longer = Array.from({ length: 24 }, (_, index) => ({
-    name: `Show - S01E${String(index + 1).padStart(2, '0')}.mkv`,
-    length: 3 * GB + index + 1,
-  }))
   const catalogs = {
     'its public release holds only another part': [[firstHalf], [firstHalf, secondHalf]],
     'its public copy does not fit the episode order': [
-      [candidate('Batch', 'a', 3, EPISODES, upload('a', longer)), privateCopy(batchFiles)],
+      [candidate('Batch', 'a', 3, EPISODES, upload('a', twoSeasons)), privateCopy(batchFiles)],
     ],
     'it has private releases only': [[privateCopy(batchFiles)]],
   }
@@ -471,11 +477,11 @@ test('a private release SeaDex edits is reported outside public-tracker mode onl
 })
 
 test('notes SeaDex edits are read from the saved listing', () => {
-  const scan = (notes: string, held: ReleaseCandidate | undefined) => {
+  const scan = (notes: string, held: ReleaseCandidate | undefined, listed = batch) => {
     const [result] = assessTitle({
       item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: holding(() => held) } },
       chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 12 }], episodeCount: 12 }],
-      catalog: new Map([[42, seadexEntry([batch], { notes })]]),
+      catalog: new Map([[42, seadexEntry([listed], { notes })]]),
       libraryKey: 'Sonarr:item1',
       arrUrl: null,
     })
@@ -487,6 +493,13 @@ test('notes SeaDex edits are read from the saved listing', () => {
     [{ previous: 'Take Batch', next: 'Take Weekly' }],
   )
   assert.deepEqual(compareScans([scan('Same', undefined)], [scan('Same', batch)]).seasons[0].releaseChanges, [])
+  const vault = privateCopy(batchFiles)
+  const added = compareScans([scan('', undefined, vault)], [scan('Take Batch', batch, vault)], { publicOnly: true })
+  assert.deepEqual(
+    added.seasons[0].releaseChanges.map(change => change.note_change),
+    [{ previous: null, next: 'Take Batch' }],
+    'public-tracker mode reports the notes of a part with private releases only',
+  )
 })
 
 test('a season saved without a listing is compared by its release rows, as is the scan after it', () => {
@@ -506,9 +519,9 @@ test('a season saved without a listing is compared by its release rows, as is th
     )
   assert.deepEqual(changes(before, after), [])
   for (const [previous, current] of [
-    [withoutListing(before), after],
-    [before, withoutListing(after)],
-    [withoutListing(before), withoutListing(after)],
+    [withoutSeaDexListing(before), after],
+    [before, withoutSeaDexListing(after)],
+    [withoutSeaDexListing(before), withoutSeaDexListing(after)],
   ])
     assert.deepEqual(changes(previous, current), ['New best release: Batch (AB) · 1080p'])
 })
@@ -652,13 +665,8 @@ test('a selection of files is compared by the size and torrents SeaDex lists', (
   ])
 })
 
-const withoutListing = (result: ResultItem): ResultItem => ({
-  ...result,
-  parts: result.parts!.map(({ seadex_listing: _listing, ...part }) => part),
-})
-
 const withoutListedSize = (result: ResultItem) => ({
-  ...withoutListing(result),
+  ...withoutSeaDexListing(result),
   releases: result.releases.map(({ listed_size: _listed, ...row }) => row),
 })
 

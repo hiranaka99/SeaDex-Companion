@@ -107,29 +107,23 @@ const legacy: Release = {
   torrent_available: true,
 }
 
-const withListing = (season: ResultItem): ResultItem => ({
-  ...season,
-  parts: season.parts!.map(part => ({ ...part, notes: 'Take Batch', seadex_listing: { releases: [] } })),
-})
-
 const seasons: ResultItem[] = [
-  withListing(
-    seasonResult({
-      key: 'Sonarr:item1:1',
-      library_key: 'Sonarr:item1',
-      group_id: 1,
-      arr: 'Sonarr',
-      title: 'Show',
-      season: 1,
-      split_seasons: [1, 2],
-      have: ['Old'],
-      local_size: 1,
-      best_group: 'Batch',
-      best_size: batch(1).size,
-      search_titles: ['Show', 'Show Alternate'],
-      releases: [batch(1), whole, multi],
-    }),
-  ),
+  seasonResult({
+    key: 'Sonarr:item1:1',
+    library_key: 'Sonarr:item1',
+    group_id: 1,
+    arr: 'Sonarr',
+    title: 'Show',
+    season: 1,
+    split_seasons: [1, 2],
+    have: ['Old'],
+    local_size: 1,
+    best_group: 'Batch',
+    best_size: batch(1).size,
+    search_titles: ['Show', 'Show Alternate'],
+    parts: [{ notes: 'Take Batch', seadexListing: { releases: [] } }],
+    releases: [batch(1), whole, multi],
+  }),
   seasonResult({
     key: 'Sonarr:item1:2',
     library_key: 'Sonarr:item1',

@@ -14,9 +14,13 @@ import { episodeKey, listedFiles, numberedEpisodes, type EpisodeFile } from './e
 import type { ReleaseCandidate, SeaDexEntry } from './types.js'
 
 /** Holds nothing the library or the release preferences decide, so neither can be reported as a SeaDex change. */
-interface SeaDexListing {
-  releases: ListedRelease[]
+interface SeaDexListing extends ListingReading {
   offers: PartOffer[]
+}
+
+interface ListingReading {
+  saved: boolean
+  releases: ListedRelease[]
   notes: Map<string, string | null>
 }
 
@@ -108,12 +112,12 @@ export function listingChanges(
   current: ResultItem,
   { publicOnly, settingsChanged }: { publicOnly: boolean; settingsChanged: boolean },
 ): ListingChanges {
-  // Public-tracker mode lists a private release only while the library holds it, so it says nothing about SeaDex.
   const leaveOutPrivate = publicOnly && !isUnmatched(previous) && !isUnmatched(current)
   // Results saved by 3.6.3 or earlier have no saved listing, and one read from release rows compares only with another.
   const saved = [previous, current].every(hasSavedListing)
-  const before = listingOf(previous, { saved, leaveOutPrivate })
-  const after = listingOf(current, { saved, leaveOutPrivate })
+  const read = saved ? savedListing : rowListing
+  const before = listingOf(previous, read(previous), leaveOutPrivate)
+  const after = listingOf(current, read(current), leaveOutPrivate)
   return compareListings(before, settingsChanged && !saved ? withEarlierMarks(before, after) : after)
 }
 
@@ -122,13 +126,11 @@ function hasSavedListing(season: ResultItem): boolean {
   return parts.length > 0 && parts.every(part => part.seadexListing)
 }
 
-function listingOf(
-  season: ResultItem,
-  { saved, leaveOutPrivate }: { saved: boolean; leaveOutPrivate: boolean },
-): SeaDexListing {
-  const releases = saved ? savedReleases(season) : season.releases.map(listedRelease)
+function listingOf(season: ResultItem, reading: ListingReading, leaveOutPrivate: boolean): SeaDexListing {
+  const { releases } = reading
   const isListed = (release: ListedRelease) => !leaveOutPrivate || release.torrents.length > 0
   return {
+    ...reading,
     releases: releases.filter(isListed),
     offers: seasonParts(season).map(({ key, name, outcome }) => {
       const ofPart = releases.filter(release => release.part === clean(key))
@@ -136,12 +138,14 @@ function listingOf(
         return { key, name, offer: ofPart.some(isListed) ? 'listed' : 'private_only' }
       return { key, name, offer: outcome === 'outside_preferences' ? 'listed' : outcome }
     }),
-    notes: saved ? savedNotes(season) : notesByPart(season),
   }
 }
 
-const savedReleases = (season: ResultItem): ListedRelease[] =>
-  seasonParts(season).flatMap(({ key, seadexListing }) =>
+const noteText = (note: string | null | undefined) => (note?.trim() ? note : null)
+
+const savedListing = (season: ResultItem): ListingReading => ({
+  saved: true,
+  releases: seasonParts(season).flatMap(({ key, seadexListing }) =>
     (seadexListing?.releases || []).map(release => ({
       ...release,
       part: clean(key),
@@ -149,12 +153,15 @@ const savedReleases = (season: ResultItem): ListedRelease[] =>
       tracker: clean(release.tracker),
       quality: clean(release.quality),
     })),
-  )
+  ),
+  notes: new Map(seasonParts(season).map(({ key, seadexListing }) => [key, noteText(seadexListing?.notes)])),
+})
 
-const noteText = (note: string | null | undefined) => (note?.trim() ? note : null)
-
-const savedNotes = (season: ResultItem) =>
-  new Map(seasonParts(season).map(({ key, seadexListing }) => [key, noteText(seadexListing?.notes)]))
+const rowListing = (season: ResultItem): ListingReading => ({
+  saved: false,
+  releases: season.releases.map(listedRelease),
+  notes: notesByPart(season),
+})
 
 function listedRelease(release: Release): ListedRelease {
   return {
@@ -330,15 +337,17 @@ function describeEdits(old: ListedRelease, release: ListedRelease): ReleaseChang
 }
 
 function noteChanges(previous: SeaDexListing, current: SeaDexListing): ReleaseChangeDetail[] {
-  // A part without a public release has notes only while the library holds its private one.
-  const privateOnly = (key: string) =>
-    [previous, current].every(({ offers }) => offers.find(part => part.key === key)?.offer === 'private_only')
+  // Rows give a part without a public release its notes only while the library holds its private one.
+  const readFromHeldRow = (key: string) =>
+    [previous, current].every(
+      ({ saved, offers }) => !saved && offers.find(part => part.key === key)?.offer === 'private_only',
+    )
   const text = (note: string | null) => note?.trim().replace(/\r\n/g, '\n')
   return [...new Set([...previous.notes.keys(), ...current.notes.keys()])].flatMap((part): ReleaseChangeDetail[] => {
     const before = previous.notes.get(part) ?? null
     const after = current.notes.get(part) ?? null
     if (text(before) === text(after)) return []
-    if ((!before || !after) && privateOnly(part)) return []
+    if ((!before || !after) && readFromHeldRow(part)) return []
     return [
       {
         kind: 'updated',
