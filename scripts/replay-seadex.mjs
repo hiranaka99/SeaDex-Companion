@@ -43,7 +43,7 @@ const usage = `Usage: npm run replay:seadex -- --series <title> [--season <n>] [
                prints every split season with its whole-release scope instead of --episodes and --season
   --order      The series' episode order as Sonarr v5 names it: official, dvd… (default: none, as with Sonarr v3)
   --own        Comma-separated groups held for the whole season. Group:1-51 holds episodes 1 through 51.
-               Repeat a group to combine ranges.
+               Repeat a group to combine ranges. With --split, a range counts the entry's episodes through its seasons.
   --own-files  Release groups whose listed files the library holds byte for byte, comma separated
   --trackers   public, private or reachable (default: the app's default)
   --files      Also print every file of each release: + picked, - left out

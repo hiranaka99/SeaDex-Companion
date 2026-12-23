@@ -9,6 +9,7 @@ import {
   wholeReleaseOf,
   wholeTransfer,
 } from '../shared/split-season.js'
+import { mapEpisodes } from '../server/episode-map.js'
 import { normalizeResults } from '../server/result-model.js'
 import { replaySplitCatalog } from './support/seadex-replay.js'
 
@@ -157,6 +158,87 @@ test('a release of one torrent per stretch of episodes is one whole release of a
     assert.equal(whole.size, 6 * 100 + 21)
     assert.equal(whole.selected_files, undefined)
   }
+})
+
+test('a split season lists no release that holds none of its episodes, or whose episodes cannot be read', async () => {
+  const release = (infoHash: string, releaseGroup: string, names: string[]) => ({
+    infoHash,
+    releaseGroup,
+    tracker: 'Nyaa',
+    isBest: true,
+    files: names.map(name => ({ name: `[${releaseGroup}] ${name}.mkv`, length: 100 })),
+  })
+  const episodes = (last: number) => Array.from({ length: last }, (_, index) => `Show - 0${index + 1}`)
+  const trs = [
+    release(HASH, 'Full', episodes(6)),
+    release('b'.repeat(40), 'Early', episodes(4)),
+    release('c'.repeat(40), 'Unread', ['Show Collection']),
+  ]
+  const { results, violations } = await replaySplitCatalog([{ alID: 500, notes: '', expand: { trs } }], {
+    alid: 500,
+    seasons: [3, 2, 1],
+  })
+  assert.deepEqual(violations, [])
+  assert.deepEqual(
+    results.map(result => result.releases.map(({ releaseGroup }) => releaseGroup).sort()),
+    [['Early', 'Full'], ['Early', 'Full'], ['Full']],
+  )
+})
+
+test('a release labelled as a later split season is listed for that season alone, however long it is', async () => {
+  const release = (infoHash: string, releaseGroup: string, isBest: boolean, names: string[]) => ({
+    infoHash,
+    releaseGroup,
+    tracker: 'Nyaa',
+    isBest,
+    files: names.map(name => ({ name: `[${releaseGroup}] ${name}.mkv`, length: 100 })),
+  })
+  const labelled = (season: number, count: number) =>
+    Array.from({ length: count }, (_, index) => `Show - S0${season}E0${index + 1}`)
+  const absolute = Array.from({ length: 9 }, (_, index) => `Show - 0${index + 1}`)
+  const trs = [
+    release(HASH, 'Whole', false, absolute),
+    release('b'.repeat(40), 'Partial', true, labelled(2, 2)),
+    release('c'.repeat(40), 'Second', true, labelled(2, 4)),
+    release('d'.repeat(40), 'Third', true, labelled(3, 2)),
+    release('e'.repeat(40), 'RunsOn', false, labelled(1, 9)),
+  ]
+  const { results, violations } = await replaySplitCatalog([{ alID: 500, notes: '', expand: { trs } }], {
+    alid: 500,
+    seasons: [3, 4, 2],
+  })
+  assert.deepEqual(violations, [])
+  assert.deepEqual(
+    results.map(result => result.releases.map(({ releaseGroup }) => releaseGroup).sort()),
+    [
+      ['RunsOn', 'Whole'],
+      ['Partial', 'RunsOn', 'Second', 'Whole'],
+      ['RunsOn', 'Third', 'Whole'],
+    ],
+  )
+})
+
+test('a split entry whose release labels its own season number is still counted from its first episode', () => {
+  const episodes = [12, 12, 12, 12].flatMap((count, season) =>
+    Array.from({ length: count }, (_, index) => ({
+      season: season + 1,
+      episode: index + 1,
+      absolute: season * 12 + index + 1,
+    })),
+  )
+  const files = Array.from({ length: 24 }, (_, index) => ({
+    name: `Show - S02E${String(index + 1).padStart(2, '0')}.mkv`,
+    length: 1,
+  }))
+  const anchored = (season: number, alsoListedFor: number) =>
+    mapEpisodes({
+      files,
+      episodes,
+      anchor: { season, episodes: Array.from({ length: 12 }, (_, index) => index + 1), entryStart: 25 },
+      alsoListedFor: [alsoListedFor],
+    }).taken
+  assert.deepEqual(anchored(3, 4), files.slice(0, 12))
+  assert.deepEqual(anchored(4, 3), files.slice(12))
 })
 
 test('a partial episode selection never reopens a whole release forbidden by another split season', () => {

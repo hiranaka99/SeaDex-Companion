@@ -11,6 +11,7 @@ import type {
   LocalItem,
   LocalSeason,
   ReleaseCandidate,
+  ReleasePreferences,
   SonarrEpisode,
 } from '../../server/types.js'
 import { VIDEO_FILE, bundledSpecialLabel, episodeRangeLabel } from '../../shared/releases.js'
@@ -96,7 +97,12 @@ function replayEpisodes(seasons: ReplaySeason[], saved?: JsonObject[]): ReplayLi
   return { episodes: seriesEpisodes(listed), assumed }
 }
 
-function heldSeason(episodes: SonarrEpisode[], season: number, own: string[], files?: LocalFile[]): LocalSeason {
+function heldSeason(
+  episodes: SonarrEpisode[],
+  season: number,
+  own: string[],
+  { files, before = 0 }: { files?: LocalFile[]; before?: number } = {},
+): LocalSeason {
   const numbers = episodes.filter(episode => episode.season === season).map(episode => episode.episode)
   const held = new Map<string, { group: string; episodes: Set<number> }>()
   let ranged = false
@@ -107,13 +113,14 @@ function heldSeason(episodes: SonarrEpisode[], season: number, own: string[], fi
     const holding = held.get(key) ?? { group, episodes: new Set<number>() }
     if (match) ranged = true
     for (const episode of numbers)
-      if (!match || (episode >= Number(match[2]) && episode <= Number(match[3]))) holding.episodes.add(episode)
+      if (!match || (before + episode >= Number(match[2]) && before + episode <= Number(match[3])))
+        holding.episodes.add(episode)
     held.set(key, holding)
   }
-  const groups = [...held.values()]
+  const groups = [...held.values()].filter(({ episodes }) => episodes.size > 0)
   return {
     groups: groups.map(({ group }) => group),
-    size: own.length ? 1 : 0,
+    size: groups.length ? 1 : 0,
     episode_count: numbers.length,
     episode_numbers: numbers,
     ...(ranged
@@ -150,7 +157,7 @@ export async function replayCatalog(
     .flatMap(season => (season.parts?.length ? [chainSeason(season.season, season.parts)] : []))
     .sort((left, right) => left.season - right.season)
   const assess = (files: LocalFile[]) => {
-    const local = heldSeason(episodes, options.season, own, files)
+    const local = heldSeason(episodes, options.season, own, { files })
     const item: LocalItem = {
       arr: 'Sonarr',
       id: 1,
@@ -253,6 +260,7 @@ export interface SplitReplayOptions {
   own?: string[]
   trackers?: TrackerMode
   title?: string
+  preferences?: Partial<ReleasePreferences>
 }
 
 export async function replaySplitCatalog(
@@ -264,7 +272,10 @@ export async function replaySplitCatalog(
   const total = options.seasons.reduce((sum, count) => sum + count, 0)
   const { episodes } = replayEpisodes(options.seasons.map((count, index) => ({ season: index + 1, episodes: count })))
   const seasons: LocalItem['seasons'] = Object.fromEntries(
-    options.seasons.map((_, index) => [index + 1, heldSeason(episodes, index + 1, own)]),
+    options.seasons.map((_, index) => {
+      const before = options.seasons.slice(0, index).reduce((sum, count) => sum + count, 0)
+      return [index + 1, heldSeason(episodes, index + 1, own, { before })]
+    }),
   )
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: options.title || 'Replay', episodes, seasons }
   const chain = [
@@ -283,7 +294,11 @@ export async function replaySplitCatalog(
       catalog: best,
       libraryKey: 'Sonarr:item1',
       arrUrl: null,
-      settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+      settings: {
+        ...DEFAULT_ASSESSMENT,
+        ...(options.trackers ? { trackers: options.trackers } : {}),
+        preferences: { ...DEFAULT_ASSESSMENT.preferences, ...options.preferences },
+      },
     }),
   )
   return {
@@ -337,7 +352,7 @@ export async function replayMovie(
 export type ReplayCase = { name: string } & (
   | (Omit<ReplayOptions, 'sonarrEpisodes'> & { sonarrEpisodes?: string })
   | MovieReplayOptions
-  | { split: Pick<SplitReplayOptions, 'alid' | 'seasons'>; own?: string[]; trackers?: TrackerMode; title?: string }
+  | ({ split: Pick<SplitReplayOptions, 'alid' | 'seasons'> } & Omit<SplitReplayOptions, 'alid' | 'seasons'>)
   | (Omit<TitleReplayOptions, 'sonarrEpisodes'> & { sonarrEpisodes: string })
 )
 
@@ -382,6 +397,7 @@ export async function replayFixtureCase(
       ...(replay.own ? { own: replay.own } : {}),
       ...(replay.trackers ? { trackers: replay.trackers } : {}),
       ...(replay.title ? { title: replay.title } : {}),
+      ...(replay.preferences ? { preferences: replay.preferences } : {}),
     })
     return { results, violations, assumed: [] }
   }

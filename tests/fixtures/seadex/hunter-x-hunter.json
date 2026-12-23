@@ -1,0 +1,1638 @@
+{
+  "items": [
+    {
+      "alID": 11061,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/cFjyFbtM,https://slow.pics/c/jcP3iNYB",
+      "created": "2024-07-11 02:14:03.069Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-11 02:14:02.494Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 305739924,
+                "name": "[sam] Hunter x Hunter (2011) - NCED 01v2 [BD 1080p FLAC] [ED142E86].mkv"
+              },
+              {
+                "length": 232176992,
+                "name": "[sam] Hunter x Hunter (2011) - NCOP 01v2 [BD 1080p FLAC] [01A23FBB].mkv"
+              },
+              {
+                "length": 2985954461,
+                "name": "[sam] Hunter x Hunter (2011) - 001v2 [BD 1080p FLAC] [5AE61C15].mkv"
+              },
+              {
+                "length": 2791593964,
+                "name": "[sam] Hunter x Hunter (2011) - 002v2 [BD 1080p FLAC] [EFECE313].mkv"
+              },
+              {
+                "length": 3003850206,
+                "name": "[sam] Hunter x Hunter (2011) - 003v2 [BD 1080p FLAC] [72F2852B].mkv"
+              },
+              {
+                "length": 3266491736,
+                "name": "[sam] Hunter x Hunter (2011) - 004v2 [BD 1080p FLAC] [E85E7193].mkv"
+              },
+              {
+                "length": 2492335084,
+                "name": "[sam] Hunter x Hunter (2011) - 005v2 [BD 1080p FLAC] [7F5A4300].mkv"
+              },
+              {
+                "length": 2768114267,
+                "name": "[sam] Hunter x Hunter (2011) - 006v2 [BD 1080p FLAC] [A49EDF88].mkv"
+              },
+              {
+                "length": 2456623831,
+                "name": "[sam] Hunter x Hunter (2011) - 007v2 [BD 1080p FLAC] [7B06440A].mkv"
+              },
+              {
+                "length": 2817295794,
+                "name": "[sam] Hunter x Hunter (2011) - 008v2 [BD 1080p FLAC] [8D9EE087].mkv"
+              },
+              {
+                "length": 2764906745,
+                "name": "[sam] Hunter x Hunter (2011) - 009v2 [BD 1080p FLAC] [FFCA4119].mkv"
+              },
+              {
+                "length": 3167404093,
+                "name": "[sam] Hunter x Hunter (2011) - 010v2 [BD 1080p FLAC] [1A6AAAF0].mkv"
+              },
+              {
+                "length": 2649330076,
+                "name": "[sam] Hunter x Hunter (2011) - 011v2 [BD 1080p FLAC] [1371C7E5].mkv"
+              },
+              {
+                "length": 2708380430,
+                "name": "[sam] Hunter x Hunter (2011) - 012v2 [BD 1080p FLAC] [0003FE8B].mkv"
+              },
+              {
+                "length": 2911474626,
+                "name": "[sam] Hunter x Hunter (2011) - 013v2 [BD 1080p FLAC] [FBE7E3B4].mkv"
+              },
+              {
+                "length": 2594540027,
+                "name": "[sam] Hunter x Hunter (2011) - 014 [BD 1080p FLAC] [4DF0D99E].mkv"
+              },
+              {
+                "length": 2943486840,
+                "name": "[sam] Hunter x Hunter (2011) - 015 [BD 1080p FLAC] [FD3339BB].mkv"
+              },
+              {
+                "length": 3059266302,
+                "name": "[sam] Hunter x Hunter (2011) - 016 [BD 1080p FLAC] [3F2A180A].mkv"
+              },
+              {
+                "length": 2766038416,
+                "name": "[sam] Hunter x Hunter (2011) - 017 [BD 1080p FLAC] [E829886C].mkv"
+              },
+              {
+                "length": 2966333928,
+                "name": "[sam] Hunter x Hunter (2011) - 018 [BD 1080p FLAC] [E6B194AF].mkv"
+              },
+              {
+                "length": 2278890295,
+                "name": "[sam] Hunter x Hunter (2011) - 019 [BD 1080p FLAC] [DC86C8F4].mkv"
+              },
+              {
+                "length": 2263495528,
+                "name": "[sam] Hunter x Hunter (2011) - 020 [BD 1080p FLAC] [38920DCA].mkv"
+              },
+              {
+                "length": 2566623465,
+                "name": "[sam] Hunter x Hunter (2011) - 021 [BD 1080p FLAC] [C539D71C].mkv"
+              },
+              {
+                "length": 2738049740,
+                "name": "[sam] Hunter x Hunter (2011) - 022 [BD 1080p FLAC] [0CEA7EFE].mkv"
+              },
+              {
+                "length": 2883373483,
+                "name": "[sam] Hunter x Hunter (2011) - 023 [BD 1080p FLAC] [DAEE9A86].mkv"
+              },
+              {
+                "length": 3003083578,
+                "name": "[sam] Hunter x Hunter (2011) - 024 [BD 1080p FLAC] [B784B2BC].mkv"
+              },
+              {
+                "length": 2597807248,
+                "name": "[sam] Hunter x Hunter (2011) - 025 [BD 1080p FLAC] [2E4D851E].mkv"
+              },
+              {
+                "length": 2709345793,
+                "name": "[sam] Hunter x Hunter (2011) - 026 [BD 1080p FLAC] [15813AB1].mkv"
+              }
+            ],
+            "groupedUrl": "https://nyaa.si/?f=0&c=0_0&q=%22%5Bsam%5D+Hunter+x+Hunter%22",
+            "id": "dororvmkecv266q",
+            "infoHash": "36bc3b0eb2af6bfa4e8b71bb3327b3e3ec66b8da",
+            "isBest": true,
+            "releaseGroup": "sam",
+            "tags": [
+              "Incomplete"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2026-08-21 22:15:58.099Z",
+            "url": "https://nyaa.si/view/1731757"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-11 02:14:02.668Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2548636914,
+                "name": "[sam] Hunter x Hunter (2011) - 027 [BD 1080p FLAC] [A5BE6A11].mkv"
+              },
+              {
+                "length": 2879331315,
+                "name": "[sam] Hunter x Hunter (2011) - 028 [BD 1080p FLAC] [4E7C6E67].mkv"
+              },
+              {
+                "length": 2874369266,
+                "name": "[sam] Hunter x Hunter (2011) - 029 [BD 1080p FLAC] [11A8CEA3].mkv"
+              },
+              {
+                "length": 3167866398,
+                "name": "[sam] Hunter x Hunter (2011) - 030 [BD 1080p FLAC] [9C766791].mkv"
+              },
+              {
+                "length": 2732074071,
+                "name": "[sam] Hunter x Hunter (2011) - 031 [BD 1080p FLAC] [8B981292].mkv"
+              },
+              {
+                "length": 3014754227,
+                "name": "[sam] Hunter x Hunter (2011) - 032 [BD 1080p FLAC] [C9F897B4].mkv"
+              },
+              {
+                "length": 2987098983,
+                "name": "[sam] Hunter x Hunter (2011) - 033 [BD 1080p FLAC] [B5A21CD9].mkv"
+              },
+              {
+                "length": 3390361428,
+                "name": "[sam] Hunter x Hunter (2011) - 034 [BD 1080p FLAC] [0A895F61].mkv"
+              },
+              {
+                "length": 2861047056,
+                "name": "[sam] Hunter x Hunter (2011) - 035 [BD 1080p FLAC] [639DD945].mkv"
+              },
+              {
+                "length": 3230452991,
+                "name": "[sam] Hunter x Hunter (2011) - 036 [BD 1080p FLAC] [327B41C1].mkv"
+              },
+              {
+                "length": 2686402253,
+                "name": "[sam] Hunter x Hunter (2011) - 037 [BD 1080p FLAC] [175F3A1A].mkv"
+              },
+              {
+                "length": 2613018149,
+                "name": "[sam] Hunter x Hunter (2011) - 038 [BD 1080p FLAC] [4A4FF327].mkv"
+              },
+              {
+                "length": 297610734,
+                "name": "[sam] Hunter x Hunter (2011) - NCED 02 [BD 1080p FLAC] [67E12FB2].mkv"
+              },
+              {
+                "length": 247928832,
+                "name": "[sam] Hunter x Hunter (2011) - NCOP 02 [BD 1080p FLAC] [EA71C37A].mkv"
+              }
+            ],
+            "groupedUrl": "https://nyaa.si/?f=0&c=0_0&q=%22%5Bsam%5D+Hunter+x+Hunter%22",
+            "id": "6aek6iehabg7a3d",
+            "infoHash": "b2dd53268870eb786fad89981d4c475f2476e5c3",
+            "isBest": true,
+            "releaseGroup": "sam",
+            "tags": [
+              "Incomplete"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2026-08-21 22:15:58.221Z",
+            "url": "https://nyaa.si/view/1829502"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2025-11-17 05:40:03.127Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 3485451692,
+                "name": "[sam] Hunter x Hunter (2011) - 039 [BD 1080p FLAC] [47357C97].mkv"
+              },
+              {
+                "length": 3625825532,
+                "name": "[sam] Hunter x Hunter (2011) - 040 [BD 1080p FLAC] [D959FA84].mkv"
+              },
+              {
+                "length": 3794478232,
+                "name": "[sam] Hunter x Hunter (2011) - 041 [BD 1080p FLAC] [666568F8].mkv"
+              },
+              {
+                "length": 3792248844,
+                "name": "[sam] Hunter x Hunter (2011) - 042 [BD 1080p FLAC] [61C99FDC].mkv"
+              },
+              {
+                "length": 3758882874,
+                "name": "[sam] Hunter x Hunter (2011) - 043 [BD 1080p FLAC] [6076C884].mkv"
+              },
+              {
+                "length": 3628068531,
+                "name": "[sam] Hunter x Hunter (2011) - 044 [BD 1080p FLAC] [91462CBC].mkv"
+              },
+              {
+                "length": 3372059594,
+                "name": "[sam] Hunter x Hunter (2011) - 045 [BD 1080p FLAC] [ADF9B17C].mkv"
+              },
+              {
+                "length": 3054778000,
+                "name": "[sam] Hunter x Hunter (2011) - 046 [BD 1080p FLAC] [19161C3E].mkv"
+              },
+              {
+                "length": 3454933922,
+                "name": "[sam] Hunter x Hunter (2011) - 047 [BD 1080p FLAC] [E66A4D16].mkv"
+              },
+              {
+                "length": 2865885808,
+                "name": "[sam] Hunter x Hunter (2011) - 048 [BD 1080p FLAC] [02CB32DD].mkv"
+              },
+              {
+                "length": 3012988508,
+                "name": "[sam] Hunter x Hunter (2011) - 049 [BD 1080p FLAC] [11564A33].mkv"
+              },
+              {
+                "length": 3648012795,
+                "name": "[sam] Hunter x Hunter (2011) - 050 [BD 1080p FLAC] [3D9F15DA].mkv"
+              },
+              {
+                "length": 3405665260,
+                "name": "[sam] Hunter x Hunter (2011) - 051 [BD 1080p FLAC] [6434E4CD].mkv"
+              },
+              {
+                "length": 3416140371,
+                "name": "[sam] Hunter x Hunter (2011) - 052 [BD 1080p FLAC] [2E2F8807].mkv"
+              },
+              {
+                "length": 3383359710,
+                "name": "[sam] Hunter x Hunter (2011) - 053 [BD 1080p FLAC] [13EB931E].mkv"
+              },
+              {
+                "length": 3278310410,
+                "name": "[sam] Hunter x Hunter (2011) - 054 [BD 1080p FLAC] [A77262D1].mkv"
+              },
+              {
+                "length": 3231564914,
+                "name": "[sam] Hunter x Hunter (2011) - 055 [BD 1080p FLAC] [B1ED3486].mkv"
+              },
+              {
+                "length": 4077618231,
+                "name": "[sam] Hunter x Hunter (2011) - 056 [BD 1080p FLAC] [25443024].mkv"
+              },
+              {
+                "length": 3830502072,
+                "name": "[sam] Hunter x Hunter (2011) - 057 [BD 1080p FLAC] [404DDF7F].mkv"
+              },
+              {
+                "length": 3531772078,
+                "name": "[sam] Hunter x Hunter (2011) - 058 [BD 1080p FLAC] [38245E2A].mkv"
+              },
+              {
+                "length": 250160319,
+                "name": "[sam] Hunter x Hunter (2011) - NCOP 03 [BD 1080p FLAC] [16D63594].mkv"
+              },
+              {
+                "length": 249908526,
+                "name": "[sam] Hunter x Hunter (2011) - NCOP 04 [BD 1080p FLAC] [007AC5C5].mkv"
+              }
+            ],
+            "groupedUrl": "https://nyaa.si/?f=0&c=0_0&q=%22%5Bsam%5D+Hunter+x+Hunter%22",
+            "id": "1t5bcfn661yjukd",
+            "infoHash": "6c9aada375f27b32bbcdc94377b91fd05fdf1f32",
+            "isBest": true,
+            "releaseGroup": "sam",
+            "tags": [
+              "Incomplete"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2026-08-21 22:15:58.334Z",
+            "url": "https://nyaa.si/view/2036157"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-11 02:14:02.825Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 1957601724,
+                "name": "[Vodes] Hunter x Hunter (2011) - 001.mkv"
+              },
+              {
+                "length": 1903548058,
+                "name": "[Vodes] Hunter x Hunter (2011) - 002.mkv"
+              },
+              {
+                "length": 2012037345,
+                "name": "[Vodes] Hunter x Hunter (2011) - 003.mkv"
+              },
+              {
+                "length": 2257969556,
+                "name": "[Vodes] Hunter x Hunter (2011) - 004.mkv"
+              },
+              {
+                "length": 1971232360,
+                "name": "[Vodes] Hunter x Hunter (2011) - 005.mkv"
+              },
+              {
+                "length": 1947983156,
+                "name": "[Vodes] Hunter x Hunter (2011) - 006.mkv"
+              },
+              {
+                "length": 1845057216,
+                "name": "[Vodes] Hunter x Hunter (2011) - 007.mkv"
+              },
+              {
+                "length": 1826284524,
+                "name": "[Vodes] Hunter x Hunter (2011) - 008.mkv"
+              },
+              {
+                "length": 1810545738,
+                "name": "[Vodes] Hunter x Hunter (2011) - 009.mkv"
+              },
+              {
+                "length": 1956949243,
+                "name": "[Vodes] Hunter x Hunter (2011) - 010.mkv"
+              },
+              {
+                "length": 1747208365,
+                "name": "[Vodes] Hunter x Hunter (2011) - 011.mkv"
+              },
+              {
+                "length": 1786962173,
+                "name": "[Vodes] Hunter x Hunter (2011) - 012.mkv"
+              },
+              {
+                "length": 1905315878,
+                "name": "[Vodes] Hunter x Hunter (2011) - 014.mkv"
+              },
+              {
+                "length": 1902941847,
+                "name": "[Vodes] Hunter x Hunter (2011) - 015.mkv"
+              },
+              {
+                "length": 2010676565,
+                "name": "[Vodes] Hunter x Hunter (2011) - 016.mkv"
+              },
+              {
+                "length": 1786074380,
+                "name": "[Vodes] Hunter x Hunter (2011) - 017.mkv"
+              },
+              {
+                "length": 1955571812,
+                "name": "[Vodes] Hunter x Hunter (2011) - 018.mkv"
+              },
+              {
+                "length": 1813743211,
+                "name": "[Vodes] Hunter x Hunter (2011) - 019.mkv"
+              },
+              {
+                "length": 1742315549,
+                "name": "[Vodes] Hunter x Hunter (2011) - 020.mkv"
+              },
+              {
+                "length": 1816648946,
+                "name": "[Vodes] Hunter x Hunter (2011) - 021.mkv"
+              },
+              {
+                "length": 1816870107,
+                "name": "[Vodes] Hunter x Hunter (2011) - 022.mkv"
+              },
+              {
+                "length": 1763394390,
+                "name": "[Vodes] Hunter x Hunter (2011) - 023.mkv"
+              },
+              {
+                "length": 1893568298,
+                "name": "[Vodes] Hunter x Hunter (2011) - 024.mkv"
+              },
+              {
+                "length": 1782664065,
+                "name": "[Vodes] Hunter x Hunter (2011) - 025.mkv"
+              },
+              {
+                "length": 1635519216,
+                "name": "[Vodes] Hunter x Hunter (2011) - 027.mkv"
+              },
+              {
+                "length": 1739865778,
+                "name": "[Vodes] Hunter x Hunter (2011) - 028.mkv"
+              },
+              {
+                "length": 1725323180,
+                "name": "[Vodes] Hunter x Hunter (2011) - 029.mkv"
+              },
+              {
+                "length": 1871485038,
+                "name": "[Vodes] Hunter x Hunter (2011) - 030.mkv"
+              },
+              {
+                "length": 1770358275,
+                "name": "[Vodes] Hunter x Hunter (2011) - 031.mkv"
+              },
+              {
+                "length": 1763204747,
+                "name": "[Vodes] Hunter x Hunter (2011) - 032.mkv"
+              },
+              {
+                "length": 1700400539,
+                "name": "[Vodes] Hunter x Hunter (2011) - 033.mkv"
+              },
+              {
+                "length": 2123715207,
+                "name": "[Vodes] Hunter x Hunter (2011) - 034.mkv"
+              },
+              {
+                "length": 1771039702,
+                "name": "[Vodes] Hunter x Hunter (2011) - 035.mkv"
+              },
+              {
+                "length": 2001976269,
+                "name": "[Vodes] Hunter x Hunter (2011) - 036.mkv"
+              },
+              {
+                "length": 1516090686,
+                "name": "[Vodes] Hunter x Hunter (2011) - 037.mkv"
+              },
+              {
+                "length": 1604333246,
+                "name": "[Vodes] Hunter x Hunter (2011) - 038.mkv"
+              },
+              {
+                "length": 1700551945,
+                "name": "[Vodes] Hunter x Hunter (2011) - 039.mkv"
+              },
+              {
+                "length": 1919413011,
+                "name": "[Vodes] Hunter x Hunter (2011) - 040.mkv"
+              },
+              {
+                "length": 1687792152,
+                "name": "[Vodes] Hunter x Hunter (2011) - 041.mkv"
+              },
+              {
+                "length": 1600595682,
+                "name": "[Vodes] Hunter x Hunter (2011) - 042.mkv"
+              },
+              {
+                "length": 1846547836,
+                "name": "[Vodes] Hunter x Hunter (2011) - 043.mkv"
+              },
+              {
+                "length": 1892262445,
+                "name": "[Vodes] Hunter x Hunter (2011) - 044.mkv"
+              },
+              {
+                "length": 1696814088,
+                "name": "[Vodes] Hunter x Hunter (2011) - 045.mkv"
+              },
+              {
+                "length": 1605922774,
+                "name": "[Vodes] Hunter x Hunter (2011) - 046.mkv"
+              },
+              {
+                "length": 1896805735,
+                "name": "[Vodes] Hunter x Hunter (2011) - 047.mkv"
+              },
+              {
+                "length": 1561611889,
+                "name": "[Vodes] Hunter x Hunter (2011) - 048.mkv"
+              },
+              {
+                "length": 1567635370,
+                "name": "[Vodes] Hunter x Hunter (2011) - 049.mkv"
+              },
+              {
+                "length": 1823702936,
+                "name": "[Vodes] Hunter x Hunter (2011) - 050.mkv"
+              },
+              {
+                "length": 1748903385,
+                "name": "[Vodes] Hunter x Hunter (2011) - 051.mkv"
+              },
+              {
+                "length": 1862701505,
+                "name": "[Vodes] Hunter x Hunter (2011) - 052.mkv"
+              },
+              {
+                "length": 1793806596,
+                "name": "[Vodes] Hunter x Hunter (2011) - 053.mkv"
+              },
+              {
+                "length": 1597993135,
+                "name": "[Vodes] Hunter x Hunter (2011) - 054.mkv"
+              },
+              {
+                "length": 1640133894,
+                "name": "[Vodes] Hunter x Hunter (2011) - 055.mkv"
+              },
+              {
+                "length": 2304412077,
+                "name": "[Vodes] Hunter x Hunter (2011) - 056.mkv"
+              },
+              {
+                "length": 1951504542,
+                "name": "[Vodes] Hunter x Hunter (2011) - 057.mkv"
+              },
+              {
+                "length": 1752267271,
+                "name": "[Vodes] Hunter x Hunter (2011) - 058.mkv"
+              },
+              {
+                "length": 1694130784,
+                "name": "[Vodes] Hunter x Hunter (2011) - 059.mkv"
+              },
+              {
+                "length": 1651738317,
+                "name": "[Vodes] Hunter x Hunter (2011) - 060.mkv"
+              },
+              {
+                "length": 1620430273,
+                "name": "[Vodes] Hunter x Hunter (2011) - 061.mkv"
+              },
+              {
+                "length": 1736565027,
+                "name": "[Vodes] Hunter x Hunter (2011) - 062.mkv"
+              },
+              {
+                "length": 1647498917,
+                "name": "[Vodes] Hunter x Hunter (2011) - 063.mkv"
+              },
+              {
+                "length": 1742684759,
+                "name": "[Vodes] Hunter x Hunter (2011) - 064.mkv"
+              },
+              {
+                "length": 1648035235,
+                "name": "[Vodes] Hunter x Hunter (2011) - 065.mkv"
+              },
+              {
+                "length": 1583098582,
+                "name": "[Vodes] Hunter x Hunter (2011) - 066.mkv"
+              },
+              {
+                "length": 1693480090,
+                "name": "[Vodes] Hunter x Hunter (2011) - 067.mkv"
+              },
+              {
+                "length": 1773527921,
+                "name": "[Vodes] Hunter x Hunter (2011) - 068.mkv"
+              },
+              {
+                "length": 1865955756,
+                "name": "[Vodes] Hunter x Hunter (2011) - 069.mkv"
+              },
+              {
+                "length": 1862926396,
+                "name": "[Vodes] Hunter x Hunter (2011) - 070.mkv"
+              },
+              {
+                "length": 1817301028,
+                "name": "[Vodes] Hunter x Hunter (2011) - 071.mkv"
+              },
+              {
+                "length": 1599427888,
+                "name": "[Vodes] Hunter x Hunter (2011) - 072.mkv"
+              },
+              {
+                "length": 1779163383,
+                "name": "[Vodes] Hunter x Hunter (2011) - 073.mkv"
+              },
+              {
+                "length": 1794835824,
+                "name": "[Vodes] Hunter x Hunter (2011) - 074.mkv"
+              },
+              {
+                "length": 1673955439,
+                "name": "[Vodes] Hunter x Hunter (2011) - 075.mkv"
+              },
+              {
+                "length": 1799214119,
+                "name": "[Vodes] Hunter x Hunter (2011) - 076.mkv"
+              },
+              {
+                "length": 1679561407,
+                "name": "[Vodes] Hunter x Hunter (2011) - 077.mkv"
+              },
+              {
+                "length": 1544890839,
+                "name": "[Vodes] Hunter x Hunter (2011) - 078.mkv"
+              },
+              {
+                "length": 1823990826,
+                "name": "[Vodes] Hunter x Hunter (2011) - 079.mkv"
+              },
+              {
+                "length": 2751691208,
+                "name": "[Vodes] Hunter x Hunter (2011) - 080.mkv"
+              },
+              {
+                "length": 1884828006,
+                "name": "[Vodes] Hunter x Hunter (2011) - 081.mkv"
+              },
+              {
+                "length": 1953666699,
+                "name": "[Vodes] Hunter x Hunter (2011) - 082.mkv"
+              },
+              {
+                "length": 2053608575,
+                "name": "[Vodes] Hunter x Hunter (2011) - 083.mkv"
+              },
+              {
+                "length": 1869314230,
+                "name": "[Vodes] Hunter x Hunter (2011) - 084.mkv"
+              },
+              {
+                "length": 1996040457,
+                "name": "[Vodes] Hunter x Hunter (2011) - 085.mkv"
+              },
+              {
+                "length": 1766862967,
+                "name": "[Vodes] Hunter x Hunter (2011) - 086.mkv"
+              },
+              {
+                "length": 1888766253,
+                "name": "[Vodes] Hunter x Hunter (2011) - 087.mkv"
+              },
+              {
+                "length": 1818822656,
+                "name": "[Vodes] Hunter x Hunter (2011) - 088.mkv"
+              },
+              {
+                "length": 1982018544,
+                "name": "[Vodes] Hunter x Hunter (2011) - 089.mkv"
+              },
+              {
+                "length": 2035517860,
+                "name": "[Vodes] Hunter x Hunter (2011) - 090.mkv"
+              },
+              {
+                "length": 1698364974,
+                "name": "[Vodes] Hunter x Hunter (2011) - 091.mkv"
+              },
+              {
+                "length": 1778870846,
+                "name": "[Vodes] Hunter x Hunter (2011) - 092.mkv"
+              },
+              {
+                "length": 1848722966,
+                "name": "[Vodes] Hunter x Hunter (2011) - 093.mkv"
+              },
+              {
+                "length": 2010536982,
+                "name": "[Vodes] Hunter x Hunter (2011) - 094.mkv"
+              },
+              {
+                "length": 1864281565,
+                "name": "[Vodes] Hunter x Hunter (2011) - 095.mkv"
+              },
+              {
+                "length": 2084088146,
+                "name": "[Vodes] Hunter x Hunter (2011) - 096.mkv"
+              },
+              {
+                "length": 1962834136,
+                "name": "[Vodes] Hunter x Hunter (2011) - 097.mkv"
+              },
+              {
+                "length": 1939789213,
+                "name": "[Vodes] Hunter x Hunter (2011) - 098.mkv"
+              },
+              {
+                "length": 2191184060,
+                "name": "[Vodes] Hunter x Hunter (2011) - 099.mkv"
+              },
+              {
+                "length": 2085129693,
+                "name": "[Vodes] Hunter x Hunter (2011) - 100.mkv"
+              },
+              {
+                "length": 1914252299,
+                "name": "[Vodes] Hunter x Hunter (2011) - 101.mkv"
+              },
+              {
+                "length": 1871460002,
+                "name": "[Vodes] Hunter x Hunter (2011) - 102.mkv"
+              },
+              {
+                "length": 1838322806,
+                "name": "[Vodes] Hunter x Hunter (2011) - 103.mkv"
+              },
+              {
+                "length": 2038444131,
+                "name": "[Vodes] Hunter x Hunter (2011) - 104.mkv"
+              },
+              {
+                "length": 2127255132,
+                "name": "[Vodes] Hunter x Hunter (2011) - 105.mkv"
+              },
+              {
+                "length": 2091789384,
+                "name": "[Vodes] Hunter x Hunter (2011) - 106.mkv"
+              },
+              {
+                "length": 2087587621,
+                "name": "[Vodes] Hunter x Hunter (2011) - 107.mkv"
+              },
+              {
+                "length": 1814464443,
+                "name": "[Vodes] Hunter x Hunter (2011) - 108.mkv"
+              },
+              {
+                "length": 1876403423,
+                "name": "[Vodes] Hunter x Hunter (2011) - 109.mkv"
+              },
+              {
+                "length": 1827484476,
+                "name": "[Vodes] Hunter x Hunter (2011) - 110.mkv"
+              },
+              {
+                "length": 2214243345,
+                "name": "[Vodes] Hunter x Hunter (2011) - 111.mkv"
+              },
+              {
+                "length": 2270577813,
+                "name": "[Vodes] Hunter x Hunter (2011) - 112.mkv"
+              },
+              {
+                "length": 2210508350,
+                "name": "[Vodes] Hunter x Hunter (2011) - 113.mkv"
+              },
+              {
+                "length": 2468836469,
+                "name": "[Vodes] Hunter x Hunter (2011) - 114.mkv"
+              },
+              {
+                "length": 2033881849,
+                "name": "[Vodes] Hunter x Hunter (2011) - 115.mkv"
+              },
+              {
+                "length": 2105396397,
+                "name": "[Vodes] Hunter x Hunter (2011) - 116.mkv"
+              },
+              {
+                "length": 2165354577,
+                "name": "[Vodes] Hunter x Hunter (2011) - 117.mkv"
+              },
+              {
+                "length": 2129125958,
+                "name": "[Vodes] Hunter x Hunter (2011) - 118.mkv"
+              },
+              {
+                "length": 2041282417,
+                "name": "[Vodes] Hunter x Hunter (2011) - 119.mkv"
+              },
+              {
+                "length": 2177243253,
+                "name": "[Vodes] Hunter x Hunter (2011) - 120.mkv"
+              },
+              {
+                "length": 2221240251,
+                "name": "[Vodes] Hunter x Hunter (2011) - 121.mkv"
+              },
+              {
+                "length": 1932751927,
+                "name": "[Vodes] Hunter x Hunter (2011) - 122.mkv"
+              },
+              {
+                "length": 2107074970,
+                "name": "[Vodes] Hunter x Hunter (2011) - 123.mkv"
+              },
+              {
+                "length": 2017480497,
+                "name": "[Vodes] Hunter x Hunter (2011) - 124.mkv"
+              },
+              {
+                "length": 2140367262,
+                "name": "[Vodes] Hunter x Hunter (2011) - 125.mkv"
+              },
+              {
+                "length": 2245389588,
+                "name": "[Vodes] Hunter x Hunter (2011) - 126.mkv"
+              },
+              {
+                "length": 2284084222,
+                "name": "[Vodes] Hunter x Hunter (2011) - 127.mkv"
+              },
+              {
+                "length": 2291669271,
+                "name": "[Vodes] Hunter x Hunter (2011) - 128.mkv"
+              },
+              {
+                "length": 2216418017,
+                "name": "[Vodes] Hunter x Hunter (2011) - 129.mkv"
+              },
+              {
+                "length": 1973645735,
+                "name": "[Vodes] Hunter x Hunter (2011) - 130.mkv"
+              },
+              {
+                "length": 2289865397,
+                "name": "[Vodes] Hunter x Hunter (2011) - 131.mkv"
+              },
+              {
+                "length": 2131373982,
+                "name": "[Vodes] Hunter x Hunter (2011) - 132.mkv"
+              },
+              {
+                "length": 1916213416,
+                "name": "[Vodes] Hunter x Hunter (2011) - 133.mkv"
+              },
+              {
+                "length": 2283689918,
+                "name": "[Vodes] Hunter x Hunter (2011) - 134.mkv"
+              },
+              {
+                "length": 1781285385,
+                "name": "[Vodes] Hunter x Hunter (2011) - 135.mkv"
+              },
+              {
+                "length": 1799246711,
+                "name": "[Vodes] Hunter x Hunter (2011) - 136.mkv"
+              },
+              {
+                "length": 1786573373,
+                "name": "[Vodes] Hunter x Hunter (2011) - 137.mkv"
+              },
+              {
+                "length": 1616186318,
+                "name": "[Vodes] Hunter x Hunter (2011) - 138.mkv"
+              },
+              {
+                "length": 1889498888,
+                "name": "[Vodes] Hunter x Hunter (2011) - 139.mkv"
+              },
+              {
+                "length": 1687766939,
+                "name": "[Vodes] Hunter x Hunter (2011) - 140.mkv"
+              },
+              {
+                "length": 1798719232,
+                "name": "[Vodes] Hunter x Hunter (2011) - 141.mkv"
+              },
+              {
+                "length": 2072096701,
+                "name": "[Vodes] Hunter x Hunter (2011) - 142.mkv"
+              },
+              {
+                "length": 1786561263,
+                "name": "[Vodes] Hunter x Hunter (2011) - 143.mkv"
+              },
+              {
+                "length": 1769128937,
+                "name": "[Vodes] Hunter x Hunter (2011) - 144.mkv"
+              },
+              {
+                "length": 1857425735,
+                "name": "[Vodes] Hunter x Hunter (2011) - 145.mkv"
+              },
+              {
+                "length": 1903717370,
+                "name": "[Vodes] Hunter x Hunter (2011) - 146.mkv"
+              },
+              {
+                "length": 1853546624,
+                "name": "[Vodes] Hunter x Hunter (2011) - 147.mkv"
+              },
+              {
+                "length": 1817896257,
+                "name": "[Vodes] Hunter x Hunter (2011) - 148.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "4xo7lq595c3itbn",
+            "infoHash": "fc1c5ef6f632e19ed2d98e92e167d96c679bb6c5",
+            "isBest": false,
+            "releaseGroup": "Vodes",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2026-08-21 22:15:58.473Z",
+            "url": "https://nyaa.si/view/1322520"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-07-11 02:14:02.982Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 1957601724,
+                "name": "[Vodes] Hunter x Hunter (2011) - 001.mkv"
+              },
+              {
+                "length": 1903548058,
+                "name": "[Vodes] Hunter x Hunter (2011) - 002.mkv"
+              },
+              {
+                "length": 2012037345,
+                "name": "[Vodes] Hunter x Hunter (2011) - 003.mkv"
+              },
+              {
+                "length": 2257969556,
+                "name": "[Vodes] Hunter x Hunter (2011) - 004.mkv"
+              },
+              {
+                "length": 1971232360,
+                "name": "[Vodes] Hunter x Hunter (2011) - 005.mkv"
+              },
+              {
+                "length": 1947983156,
+                "name": "[Vodes] Hunter x Hunter (2011) - 006.mkv"
+              },
+              {
+                "length": 1845057216,
+                "name": "[Vodes] Hunter x Hunter (2011) - 007.mkv"
+              },
+              {
+                "length": 1826284524,
+                "name": "[Vodes] Hunter x Hunter (2011) - 008.mkv"
+              },
+              {
+                "length": 1810545738,
+                "name": "[Vodes] Hunter x Hunter (2011) - 009.mkv"
+              },
+              {
+                "length": 1956949243,
+                "name": "[Vodes] Hunter x Hunter (2011) - 010.mkv"
+              },
+              {
+                "length": 1747208365,
+                "name": "[Vodes] Hunter x Hunter (2011) - 011.mkv"
+              },
+              {
+                "length": 1786962173,
+                "name": "[Vodes] Hunter x Hunter (2011) - 012.mkv"
+              },
+              {
+                "length": 1905315878,
+                "name": "[Vodes] Hunter x Hunter (2011) - 014.mkv"
+              },
+              {
+                "length": 1902941847,
+                "name": "[Vodes] Hunter x Hunter (2011) - 015.mkv"
+              },
+              {
+                "length": 2010676565,
+                "name": "[Vodes] Hunter x Hunter (2011) - 016.mkv"
+              },
+              {
+                "length": 1786074380,
+                "name": "[Vodes] Hunter x Hunter (2011) - 017.mkv"
+              },
+              {
+                "length": 1955571812,
+                "name": "[Vodes] Hunter x Hunter (2011) - 018.mkv"
+              },
+              {
+                "length": 1813743211,
+                "name": "[Vodes] Hunter x Hunter (2011) - 019.mkv"
+              },
+              {
+                "length": 1742315549,
+                "name": "[Vodes] Hunter x Hunter (2011) - 020.mkv"
+              },
+              {
+                "length": 1816648946,
+                "name": "[Vodes] Hunter x Hunter (2011) - 021.mkv"
+              },
+              {
+                "length": 1816870107,
+                "name": "[Vodes] Hunter x Hunter (2011) - 022.mkv"
+              },
+              {
+                "length": 1763394390,
+                "name": "[Vodes] Hunter x Hunter (2011) - 023.mkv"
+              },
+              {
+                "length": 1893568298,
+                "name": "[Vodes] Hunter x Hunter (2011) - 024.mkv"
+              },
+              {
+                "length": 1782664065,
+                "name": "[Vodes] Hunter x Hunter (2011) - 025.mkv"
+              },
+              {
+                "length": 1635519216,
+                "name": "[Vodes] Hunter x Hunter (2011) - 027.mkv"
+              },
+              {
+                "length": 1739865778,
+                "name": "[Vodes] Hunter x Hunter (2011) - 028.mkv"
+              },
+              {
+                "length": 1725323180,
+                "name": "[Vodes] Hunter x Hunter (2011) - 029.mkv"
+              },
+              {
+                "length": 1871485038,
+                "name": "[Vodes] Hunter x Hunter (2011) - 030.mkv"
+              },
+              {
+                "length": 1770358275,
+                "name": "[Vodes] Hunter x Hunter (2011) - 031.mkv"
+              },
+              {
+                "length": 1763204747,
+                "name": "[Vodes] Hunter x Hunter (2011) - 032.mkv"
+              },
+              {
+                "length": 1700400539,
+                "name": "[Vodes] Hunter x Hunter (2011) - 033.mkv"
+              },
+              {
+                "length": 2123715207,
+                "name": "[Vodes] Hunter x Hunter (2011) - 034.mkv"
+              },
+              {
+                "length": 1771039702,
+                "name": "[Vodes] Hunter x Hunter (2011) - 035.mkv"
+              },
+              {
+                "length": 2001976269,
+                "name": "[Vodes] Hunter x Hunter (2011) - 036.mkv"
+              },
+              {
+                "length": 1516090686,
+                "name": "[Vodes] Hunter x Hunter (2011) - 037.mkv"
+              },
+              {
+                "length": 1604333246,
+                "name": "[Vodes] Hunter x Hunter (2011) - 038.mkv"
+              },
+              {
+                "length": 1700551945,
+                "name": "[Vodes] Hunter x Hunter (2011) - 039.mkv"
+              },
+              {
+                "length": 1919413011,
+                "name": "[Vodes] Hunter x Hunter (2011) - 040.mkv"
+              },
+              {
+                "length": 1687792152,
+                "name": "[Vodes] Hunter x Hunter (2011) - 041.mkv"
+              },
+              {
+                "length": 1600595682,
+                "name": "[Vodes] Hunter x Hunter (2011) - 042.mkv"
+              },
+              {
+                "length": 1846547836,
+                "name": "[Vodes] Hunter x Hunter (2011) - 043.mkv"
+              },
+              {
+                "length": 1892262445,
+                "name": "[Vodes] Hunter x Hunter (2011) - 044.mkv"
+              },
+              {
+                "length": 1696814088,
+                "name": "[Vodes] Hunter x Hunter (2011) - 045.mkv"
+              },
+              {
+                "length": 1605922774,
+                "name": "[Vodes] Hunter x Hunter (2011) - 046.mkv"
+              },
+              {
+                "length": 1896805735,
+                "name": "[Vodes] Hunter x Hunter (2011) - 047.mkv"
+              },
+              {
+                "length": 1561611889,
+                "name": "[Vodes] Hunter x Hunter (2011) - 048.mkv"
+              },
+              {
+                "length": 1567635370,
+                "name": "[Vodes] Hunter x Hunter (2011) - 049.mkv"
+              },
+              {
+                "length": 1823702936,
+                "name": "[Vodes] Hunter x Hunter (2011) - 050.mkv"
+              },
+              {
+                "length": 1748903385,
+                "name": "[Vodes] Hunter x Hunter (2011) - 051.mkv"
+              },
+              {
+                "length": 1862701505,
+                "name": "[Vodes] Hunter x Hunter (2011) - 052.mkv"
+              },
+              {
+                "length": 1793806596,
+                "name": "[Vodes] Hunter x Hunter (2011) - 053.mkv"
+              },
+              {
+                "length": 1597993135,
+                "name": "[Vodes] Hunter x Hunter (2011) - 054.mkv"
+              },
+              {
+                "length": 1640133894,
+                "name": "[Vodes] Hunter x Hunter (2011) - 055.mkv"
+              },
+              {
+                "length": 2304412077,
+                "name": "[Vodes] Hunter x Hunter (2011) - 056.mkv"
+              },
+              {
+                "length": 1951504542,
+                "name": "[Vodes] Hunter x Hunter (2011) - 057.mkv"
+              },
+              {
+                "length": 1752267271,
+                "name": "[Vodes] Hunter x Hunter (2011) - 058.mkv"
+              },
+              {
+                "length": 1694130784,
+                "name": "[Vodes] Hunter x Hunter (2011) - 059.mkv"
+              },
+              {
+                "length": 1651738317,
+                "name": "[Vodes] Hunter x Hunter (2011) - 060.mkv"
+              },
+              {
+                "length": 1620430273,
+                "name": "[Vodes] Hunter x Hunter (2011) - 061.mkv"
+              },
+              {
+                "length": 1736565027,
+                "name": "[Vodes] Hunter x Hunter (2011) - 062.mkv"
+              },
+              {
+                "length": 1647498917,
+                "name": "[Vodes] Hunter x Hunter (2011) - 063.mkv"
+              },
+              {
+                "length": 1742684759,
+                "name": "[Vodes] Hunter x Hunter (2011) - 064.mkv"
+              },
+              {
+                "length": 1648035235,
+                "name": "[Vodes] Hunter x Hunter (2011) - 065.mkv"
+              },
+              {
+                "length": 1583098582,
+                "name": "[Vodes] Hunter x Hunter (2011) - 066.mkv"
+              },
+              {
+                "length": 1693480090,
+                "name": "[Vodes] Hunter x Hunter (2011) - 067.mkv"
+              },
+              {
+                "length": 1773527921,
+                "name": "[Vodes] Hunter x Hunter (2011) - 068.mkv"
+              },
+              {
+                "length": 1865955756,
+                "name": "[Vodes] Hunter x Hunter (2011) - 069.mkv"
+              },
+              {
+                "length": 1862926396,
+                "name": "[Vodes] Hunter x Hunter (2011) - 070.mkv"
+              },
+              {
+                "length": 1817301028,
+                "name": "[Vodes] Hunter x Hunter (2011) - 071.mkv"
+              },
+              {
+                "length": 1599427888,
+                "name": "[Vodes] Hunter x Hunter (2011) - 072.mkv"
+              },
+              {
+                "length": 1779163383,
+                "name": "[Vodes] Hunter x Hunter (2011) - 073.mkv"
+              },
+              {
+                "length": 1794835824,
+                "name": "[Vodes] Hunter x Hunter (2011) - 074.mkv"
+              },
+              {
+                "length": 1673955439,
+                "name": "[Vodes] Hunter x Hunter (2011) - 075.mkv"
+              },
+              {
+                "length": 1799214119,
+                "name": "[Vodes] Hunter x Hunter (2011) - 076.mkv"
+              },
+              {
+                "length": 1679561407,
+                "name": "[Vodes] Hunter x Hunter (2011) - 077.mkv"
+              },
+              {
+                "length": 1544890839,
+                "name": "[Vodes] Hunter x Hunter (2011) - 078.mkv"
+              },
+              {
+                "length": 1823990826,
+                "name": "[Vodes] Hunter x Hunter (2011) - 079.mkv"
+              },
+              {
+                "length": 2751691208,
+                "name": "[Vodes] Hunter x Hunter (2011) - 080.mkv"
+              },
+              {
+                "length": 1884828006,
+                "name": "[Vodes] Hunter x Hunter (2011) - 081.mkv"
+              },
+              {
+                "length": 1953666699,
+                "name": "[Vodes] Hunter x Hunter (2011) - 082.mkv"
+              },
+              {
+                "length": 2053608575,
+                "name": "[Vodes] Hunter x Hunter (2011) - 083.mkv"
+              },
+              {
+                "length": 1869314230,
+                "name": "[Vodes] Hunter x Hunter (2011) - 084.mkv"
+              },
+              {
+                "length": 1996040457,
+                "name": "[Vodes] Hunter x Hunter (2011) - 085.mkv"
+              },
+              {
+                "length": 1766862967,
+                "name": "[Vodes] Hunter x Hunter (2011) - 086.mkv"
+              },
+              {
+                "length": 1888766253,
+                "name": "[Vodes] Hunter x Hunter (2011) - 087.mkv"
+              },
+              {
+                "length": 1818822656,
+                "name": "[Vodes] Hunter x Hunter (2011) - 088.mkv"
+              },
+              {
+                "length": 1982018544,
+                "name": "[Vodes] Hunter x Hunter (2011) - 089.mkv"
+              },
+              {
+                "length": 2035517860,
+                "name": "[Vodes] Hunter x Hunter (2011) - 090.mkv"
+              },
+              {
+                "length": 1698364974,
+                "name": "[Vodes] Hunter x Hunter (2011) - 091.mkv"
+              },
+              {
+                "length": 1778870846,
+                "name": "[Vodes] Hunter x Hunter (2011) - 092.mkv"
+              },
+              {
+                "length": 1848722966,
+                "name": "[Vodes] Hunter x Hunter (2011) - 093.mkv"
+              },
+              {
+                "length": 2010536982,
+                "name": "[Vodes] Hunter x Hunter (2011) - 094.mkv"
+              },
+              {
+                "length": 1864281565,
+                "name": "[Vodes] Hunter x Hunter (2011) - 095.mkv"
+              },
+              {
+                "length": 2084088146,
+                "name": "[Vodes] Hunter x Hunter (2011) - 096.mkv"
+              },
+              {
+                "length": 1962834136,
+                "name": "[Vodes] Hunter x Hunter (2011) - 097.mkv"
+              },
+              {
+                "length": 1939789213,
+                "name": "[Vodes] Hunter x Hunter (2011) - 098.mkv"
+              },
+              {
+                "length": 2191184060,
+                "name": "[Vodes] Hunter x Hunter (2011) - 099.mkv"
+              },
+              {
+                "length": 2085129693,
+                "name": "[Vodes] Hunter x Hunter (2011) - 100.mkv"
+              },
+              {
+                "length": 1914252299,
+                "name": "[Vodes] Hunter x Hunter (2011) - 101.mkv"
+              },
+              {
+                "length": 1871460002,
+                "name": "[Vodes] Hunter x Hunter (2011) - 102.mkv"
+              },
+              {
+                "length": 1838322806,
+                "name": "[Vodes] Hunter x Hunter (2011) - 103.mkv"
+              },
+              {
+                "length": 2038444131,
+                "name": "[Vodes] Hunter x Hunter (2011) - 104.mkv"
+              },
+              {
+                "length": 2127255132,
+                "name": "[Vodes] Hunter x Hunter (2011) - 105.mkv"
+              },
+              {
+                "length": 2091789384,
+                "name": "[Vodes] Hunter x Hunter (2011) - 106.mkv"
+              },
+              {
+                "length": 2087587621,
+                "name": "[Vodes] Hunter x Hunter (2011) - 107.mkv"
+              },
+              {
+                "length": 1814464443,
+                "name": "[Vodes] Hunter x Hunter (2011) - 108.mkv"
+              },
+              {
+                "length": 1876403423,
+                "name": "[Vodes] Hunter x Hunter (2011) - 109.mkv"
+              },
+              {
+                "length": 1827484476,
+                "name": "[Vodes] Hunter x Hunter (2011) - 110.mkv"
+              },
+              {
+                "length": 2214243345,
+                "name": "[Vodes] Hunter x Hunter (2011) - 111.mkv"
+              },
+              {
+                "length": 2270577813,
+                "name": "[Vodes] Hunter x Hunter (2011) - 112.mkv"
+              },
+              {
+                "length": 2210508350,
+                "name": "[Vodes] Hunter x Hunter (2011) - 113.mkv"
+              },
+              {
+                "length": 2468836469,
+                "name": "[Vodes] Hunter x Hunter (2011) - 114.mkv"
+              },
+              {
+                "length": 2033881849,
+                "name": "[Vodes] Hunter x Hunter (2011) - 115.mkv"
+              },
+              {
+                "length": 2105396397,
+                "name": "[Vodes] Hunter x Hunter (2011) - 116.mkv"
+              },
+              {
+                "length": 2165354577,
+                "name": "[Vodes] Hunter x Hunter (2011) - 117.mkv"
+              },
+              {
+                "length": 2129125958,
+                "name": "[Vodes] Hunter x Hunter (2011) - 118.mkv"
+              },
+              {
+                "length": 2041282417,
+                "name": "[Vodes] Hunter x Hunter (2011) - 119.mkv"
+              },
+              {
+                "length": 2177243253,
+                "name": "[Vodes] Hunter x Hunter (2011) - 120.mkv"
+              },
+              {
+                "length": 2221240251,
+                "name": "[Vodes] Hunter x Hunter (2011) - 121.mkv"
+              },
+              {
+                "length": 1932751927,
+                "name": "[Vodes] Hunter x Hunter (2011) - 122.mkv"
+              },
+              {
+                "length": 2107074970,
+                "name": "[Vodes] Hunter x Hunter (2011) - 123.mkv"
+              },
+              {
+                "length": 2017480497,
+                "name": "[Vodes] Hunter x Hunter (2011) - 124.mkv"
+              },
+              {
+                "length": 2140367262,
+                "name": "[Vodes] Hunter x Hunter (2011) - 125.mkv"
+              },
+              {
+                "length": 2245389588,
+                "name": "[Vodes] Hunter x Hunter (2011) - 126.mkv"
+              },
+              {
+                "length": 2284084222,
+                "name": "[Vodes] Hunter x Hunter (2011) - 127.mkv"
+              },
+              {
+                "length": 2291669271,
+                "name": "[Vodes] Hunter x Hunter (2011) - 128.mkv"
+              },
+              {
+                "length": 2216418017,
+                "name": "[Vodes] Hunter x Hunter (2011) - 129.mkv"
+              },
+              {
+                "length": 1973645735,
+                "name": "[Vodes] Hunter x Hunter (2011) - 130.mkv"
+              },
+              {
+                "length": 2289865397,
+                "name": "[Vodes] Hunter x Hunter (2011) - 131.mkv"
+              },
+              {
+                "length": 2131373982,
+                "name": "[Vodes] Hunter x Hunter (2011) - 132.mkv"
+              },
+              {
+                "length": 1916213416,
+                "name": "[Vodes] Hunter x Hunter (2011) - 133.mkv"
+              },
+              {
+                "length": 2283689918,
+                "name": "[Vodes] Hunter x Hunter (2011) - 134.mkv"
+              },
+              {
+                "length": 1781285385,
+                "name": "[Vodes] Hunter x Hunter (2011) - 135.mkv"
+              },
+              {
+                "length": 1799246711,
+                "name": "[Vodes] Hunter x Hunter (2011) - 136.mkv"
+              },
+              {
+                "length": 1786573373,
+                "name": "[Vodes] Hunter x Hunter (2011) - 137.mkv"
+              },
+              {
+                "length": 1616186318,
+                "name": "[Vodes] Hunter x Hunter (2011) - 138.mkv"
+              },
+              {
+                "length": 1889498888,
+                "name": "[Vodes] Hunter x Hunter (2011) - 139.mkv"
+              },
+              {
+                "length": 1687766939,
+                "name": "[Vodes] Hunter x Hunter (2011) - 140.mkv"
+              },
+              {
+                "length": 1798719232,
+                "name": "[Vodes] Hunter x Hunter (2011) - 141.mkv"
+              },
+              {
+                "length": 2072096701,
+                "name": "[Vodes] Hunter x Hunter (2011) - 142.mkv"
+              },
+              {
+                "length": 1786561263,
+                "name": "[Vodes] Hunter x Hunter (2011) - 143.mkv"
+              },
+              {
+                "length": 1769128937,
+                "name": "[Vodes] Hunter x Hunter (2011) - 144.mkv"
+              },
+              {
+                "length": 1857425735,
+                "name": "[Vodes] Hunter x Hunter (2011) - 145.mkv"
+              },
+              {
+                "length": 1903717370,
+                "name": "[Vodes] Hunter x Hunter (2011) - 146.mkv"
+              },
+              {
+                "length": 1853546624,
+                "name": "[Vodes] Hunter x Hunter (2011) - 147.mkv"
+              },
+              {
+                "length": 1817896257,
+                "name": "[Vodes] Hunter x Hunter (2011) - 148.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "qy9df4p8aeqhred",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Vodes",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-08-21 22:15:58.559Z",
+            "url": "/torrents.php?id=13826&torrentid=922169"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2026-08-21 22:15:58.768Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 3190835747,
+                "name": "[sam] Hunter x Hunter (2011) - 059 [BD 1080p FLAC] [F6240800].mkv"
+              },
+              {
+                "length": 2916584524,
+                "name": "[sam] Hunter x Hunter (2011) - 060 [BD 1080p FLAC] [52AA82B9].mkv"
+              },
+              {
+                "length": 2869394620,
+                "name": "[sam] Hunter x Hunter (2011) - 061 [BD 1080p FLAC] [5476C68C].mkv"
+              },
+              {
+                "length": 3228611960,
+                "name": "[sam] Hunter x Hunter (2011) - 062 [BD 1080p FLAC] [7C5B8B34].mkv"
+              },
+              {
+                "length": 3074015647,
+                "name": "[sam] Hunter x Hunter (2011) - 063 [BD 1080p FLAC] [824C815E].mkv"
+              },
+              {
+                "length": 3248018778,
+                "name": "[sam] Hunter x Hunter (2011) - 064 [BD 1080p FLAC] [C6F28A64].mkv"
+              },
+              {
+                "length": 3029735104,
+                "name": "[sam] Hunter x Hunter (2011) - 065 [BD 1080p FLAC] [F4F7D7AC].mkv"
+              },
+              {
+                "length": 2947940152,
+                "name": "[sam] Hunter x Hunter (2011) - 066 [BD 1080p FLAC] [B7BA95B8].mkv"
+              },
+              {
+                "length": 3195986486,
+                "name": "[sam] Hunter x Hunter (2011) - 067 [BD 1080p FLAC] [E3E8B0A1].mkv"
+              },
+              {
+                "length": 3255293785,
+                "name": "[sam] Hunter x Hunter (2011) - 068 [BD 1080p FLAC] [BD4328A1].mkv"
+              },
+              {
+                "length": 3266172666,
+                "name": "[sam] Hunter x Hunter (2011) - 069 [BD 1080p FLAC] [51E4BD48].mkv"
+              },
+              {
+                "length": 3361840834,
+                "name": "[sam] Hunter x Hunter (2011) - 070 [BD 1080p FLAC] [AFCC3363].mkv"
+              },
+              {
+                "length": 3399137527,
+                "name": "[sam] Hunter x Hunter (2011) - 071 [BD 1080p FLAC] [665BCF04].mkv"
+              },
+              {
+                "length": 3017342417,
+                "name": "[sam] Hunter x Hunter (2011) - 072 [BD 1080p FLAC] [D83DF44A].mkv"
+              },
+              {
+                "length": 3193884218,
+                "name": "[sam] Hunter x Hunter (2011) - 073 [BD 1080p FLAC] [7ACF3A43].mkv"
+              },
+              {
+                "length": 3791181188,
+                "name": "[sam] Hunter x Hunter (2011) - 074 [BD 1080p FLAC] [9499ABC8].mkv"
+              },
+              {
+                "length": 2955558533,
+                "name": "[sam] Hunter x Hunter (2011) - 075 [BD 1080p FLAC] [30ECC3DA].mkv"
+              },
+              {
+                "length": 205886126,
+                "name": "[sam] Hunter x Hunter (2011) - NCED 03 [BD 1080p FLAC] [E194396F].mkv"
+              },
+              {
+                "length": 285296267,
+                "name": "[sam] Hunter x Hunter (2011) - NCOP 04v2 [BD 1080p FLAC] [F517B1DF].mkv"
+              }
+            ],
+            "groupedUrl": "https://nyaa.si/?f=0&c=0_0&q=%22%5Bsam%5D+Hunter+x+Hunter%22",
+            "id": "leemiwhrjdgr3kv",
+            "infoHash": "4ee3458da3f34a11dacb1692e16300014045cb8b",
+            "isBest": true,
+            "releaseGroup": "sam",
+            "tags": [
+              "Incomplete"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2026-08-21 22:15:58.768Z",
+            "url": "https://nyaa.si/view/2149488"
+          }
+        ]
+      },
+      "id": "1lnupvy95qi2yph",
+      "incomplete": false,
+      "notes": "sam is ITA BD Encode+modified Coalgirls\nVodes is SOFCJ-Raws+Coalgirls",
+      "theoreticalBest": "",
+      "trs": [
+        "dororvmkecv266q",
+        "6aek6iehabg7a3d",
+        "1t5bcfn661yjukd",
+        "4xo7lq595c3itbn",
+        "qy9df4p8aeqhred",
+        "leemiwhrjdgr3kv"
+      ],
+      "updated": "2026-08-21 22:15:58.904Z"
+    }
+  ]
+}

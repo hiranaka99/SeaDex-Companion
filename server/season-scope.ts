@@ -32,7 +32,7 @@ import {
  * lists, which files it takes or which one is the target: results judged under an earlier version are not comparable, so
  * the next full scan is a baseline.
  */
-export const SEASON_SCOPE_VERSION = 10
+export const SEASON_SCOPE_VERSION = 11
 
 function seasonEpisodes(release: ReleaseCandidate, season: number, titles: string[]): EpisodeFile[] {
   const numbered = numberedEpisodes(listedFiles(release))
@@ -298,7 +298,7 @@ function mappedSeasonScopes({
       const own = parts[index].anchor
       const ownEpisodes = new Set(own.episodes)
       const onOwn = (item: PlacedFile) => item.episode?.season === own.season && ownEpisodes.has(item.episode.episode)
-      if (own.entryStart !== undefined && own.episodes.some(episode => unplaced.has(episode))) continue
+      if (own.entryStart !== undefined && own.episodes.every(episode => unplaced.has(episode))) continue
       if (map.misfit) {
         const listed = unscoped(candidate)
         scopes[index][at] = {

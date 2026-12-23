@@ -1,0 +1,93 @@
+## holding no episodes
+Season 1: upgrade · best sam · 176788050385 bytes
+  Season · best sam (Nyaa) · 58 files, Eps 1–58 · 176788050385 bytes · 3 torrents
+      target
+      whole release: seasons 1, 2
+  Season · alt Vodes (Nyaa) · 56 files, Eps 1–12, 14–25, 27–58 · 101887854657 bytes · 1 torrent
+      whole release: seasons 1, 2, 3
+Season 2: upgrade · best sam + Vodes · 177189842107 bytes
+  Season · best sam (Nyaa) · 17 files, Eps 59–75 · 53941534186 bytes · 1 torrent
+      target
+      whole release: seasons 1, 2
+  Season · alt Vodes (Nyaa) · 61 files, Eps 76–136 · 123248307921 bytes · 1 torrent
+      target
+      whole release: seasons 1, 2, 3
+Season 3: upgrade · best Vodes · 21839117637 bytes
+  Season · best Vodes (Nyaa) · 12 files, Eps 137–148 · 21839117637 bytes · 1 torrent
+      target
+      whole release: seasons 1, 2, 3
+
+## holding sam for 1–75 and Vodes for 76–148
+Season 1: best · best sam · 176788050385 bytes
+  Season: settled
+  Season · best sam (Nyaa) · 58 files, Eps 1–58 · 176788050385 bytes · 3 torrents
+      target
+      ownership: named
+      whole release: seasons 1, 2
+  Season · alt Vodes (Nyaa) · 56 files, Eps 1–12, 14–25, 27–58 · 101887854657 bytes · 1 torrent
+      whole release: seasons 1, 2, 3
+Season 2: best · best sam + Vodes · 177189842107 bytes
+  Season: settled
+  Season · best sam (Nyaa) · 17 files, Eps 59–75 · 53941534186 bytes · 1 torrent
+      target
+      ownership: named
+      whole release: seasons 1, 2
+  Season · alt Vodes (Nyaa) · 61 files, Eps 76–136 · 123248307921 bytes · 1 torrent
+      target
+      ownership: partial
+      whole release: seasons 1, 2, 3
+Season 3: best · best Vodes · 21839117637 bytes
+  Season: settled
+  Season · best Vodes (Nyaa) · 12 files, Eps 137–148 · 21839117637 bytes · 1 torrent
+      target
+      ownership: named
+      whole release: seasons 1, 2, 3
+
+## holding sam for 1–75 and Vodes for 76–148, alternatives accepted
+Season 1: best · best sam · 176788050385 bytes
+  Season: settled
+  Season · best sam (Nyaa) · 58 files, Eps 1–58 · 176788050385 bytes · 3 torrents
+      target
+      ownership: named
+      whole release: seasons 1, 2
+  Season · alt Vodes (Nyaa) · 56 files, Eps 1–12, 14–25, 27–58 · 101887854657 bytes · 1 torrent
+      whole release: seasons 1, 2, 3
+Season 2: best · best Vodes · 152433063540 bytes
+  Season: settled
+  Season · alt Vodes (Nyaa) · 78 files, Eps 59–136 · 152433063540 bytes · 1 torrent
+      target
+      ownership: partial
+      whole release: seasons 1, 2, 3
+  Season · best sam (Nyaa) · 17 files, Eps 59–75 · 53941534186 bytes · 1 torrent
+      ownership: named
+      whole release: seasons 1, 2
+Season 3: best · best Vodes · 21839117637 bytes
+  Season: settled
+  Season · best Vodes (Nyaa) · 12 files, Eps 137–148 · 21839117637 bytes · 1 torrent
+      target
+      ownership: named
+      whole release: seasons 1, 2, 3
+
+## holding Vodes past episode 58
+Season 1: best · best sam · 176788050385 bytes
+  Season: settled
+  Season · best sam (Nyaa) · 58 files, Eps 1–58 · 176788050385 bytes · 3 torrents
+      target
+      ownership: named
+      whole release: seasons 1, 2
+  Season · alt Vodes (Nyaa) · 56 files, Eps 1–12, 14–25, 27–58 · 101887854657 bytes · 1 torrent
+      whole release: seasons 1, 2, 3
+Season 2: upgrade · best sam + Vodes · 177189842107 bytes
+  Season · best sam (Nyaa) · 17 files, Eps 59–75 · 53941534186 bytes · 1 torrent
+      target
+      whole release: seasons 1, 2
+  Season · alt Vodes (Nyaa) · 61 files, Eps 76–136 · 123248307921 bytes · 1 torrent
+      target
+      ownership: named
+      whole release: seasons 1, 2, 3
+Season 3: best · best Vodes · 21839117637 bytes
+  Season: settled
+  Season · best Vodes (Nyaa) · 12 files, Eps 137–148 · 21839117637 bytes · 1 torrent
+      target
+      ownership: named
+      whole release: seasons 1, 2, 3
