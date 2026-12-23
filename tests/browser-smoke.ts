@@ -6788,6 +6788,88 @@ try {
       console.log(
         'PASS cards mark planned titles, plan titles open their details, and the plan survives scans, drops outdated picks and renews an expired review',
       )
+
+      const twoCuts = {
+        ...second,
+        key: 'Sonarr:plan:cuts',
+        title: 'Anime with two cuts',
+        releases: [
+          {
+            ...release('Cut group', 'c'),
+            size: 1.4 * 1024 ** 3,
+            torrent_files: [
+              {
+                hash: 'c'.repeat(40),
+                files: [
+                  { name: '01.mkv', length: 0.8 * 1024 ** 3 },
+                  { name: '02.mkv', length: 0.6 * 1024 ** 3 },
+                  { name: '02 (Extended).mkv', length: 0.9 * 1024 ** 3 },
+                ],
+              },
+            ],
+            cuts: [
+              {
+                episodes: [2],
+                cuts: [
+                  { file: '02.mkv', label: 'Standard', size: 0.6 * 1024 ** 3 },
+                  { file: '02 (Extended).mkv', label: 'Extended', size: 0.9 * 1024 ** 3 },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+      fixtureResults = [twoCuts]
+      revision++
+      await reload(`location.hash='anime'`)
+      const cutsShown = (within: string) =>
+        evaluate<[string, boolean][]>(
+          `[...document.querySelectorAll('${within} .episode-cuts label')].map(label => [label.textContent, label.querySelector('input').checked])`,
+        )
+      const chosenCut = (within: string, label: string) =>
+        wait(
+          `document.querySelector('${within} .episode-cuts label:has(:checked)')?.textContent.startsWith('${label}')`,
+        )
+      await wait(`document.querySelector('button[aria-label="Details for Anime with two cuts"]')`)
+      await evaluate(`document.querySelector('button[aria-label="Details for Anime with two cuts"]').click()`)
+      await chosenCut('dialog[open]', 'Standard')
+      assert.deepEqual(await cutsShown('dialog[open]'), [
+        ['Standard614 MB', true],
+        ['Extended922 MB', false],
+      ])
+      await press('dialog[open] .episode-cuts label:nth-of-type(2)')
+      await chosenCut('dialog[open]', 'Extended')
+      assert.match(
+        await evaluate<string>(`document.querySelector('dialog[open] .release-decision').textContent`),
+        /1\.7 GB/,
+        'The download size follows the chosen cut',
+      )
+      await pause(300)
+      await capture('episode-cuts-details')
+      await evaluate(`document.querySelector('dialog[open] button[aria-label^="Add to plan"]').click()`)
+      await wait(`document.querySelector('dialog[open] button[aria-label^="Remove from plan"]')`)
+      await key('Escape')
+      await wait(`!document.querySelector('dialog[open]')`)
+      await click('Upgrade plan')
+      await chosenCut('.upgrade-plan', 'Extended')
+      await capture('episode-cuts-plan')
+      await press('.upgrade-plan .episode-cuts label')
+      await chosenCut('.upgrade-plan', 'Standard')
+      assert.ok(
+        await evaluate(`document.querySelector('.upgrade-plan .plan-row input[type=checkbox]').checked`),
+        'Choosing a cut leaves its row in the plan',
+      )
+      await press('.upgrade-plan .episode-cuts label:nth-of-type(2)')
+      await chosenCut('.upgrade-plan', 'Extended')
+      await reload(`location.hash='anime'`)
+      await chosenCut('.upgrade-plan', 'Extended')
+      await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+      await evaluate(nextFrames)
+      assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), 'The choice of cut fits a phone')
+      await evaluate(`document.querySelector('.upgrade-plan .episode-cuts').scrollIntoView({ block: 'center' })`)
+      await capture('episode-cuts-plan-phone')
+      await clearPlan()
+      console.log('PASS a cut chosen in Details is kept in the plan, across a reload and on a phone')
       ;({ fixtureResults, preflightMode } = beforePlanFixes)
       await send('Emulation.setDeviceMetricsOverride', {
         width: 1440,

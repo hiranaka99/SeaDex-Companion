@@ -7,6 +7,7 @@ import {
   type UnwantedReason,
 } from '../shared/download-plan.js'
 import { splitSiblings, wholeRelease, wholeReleaseOf } from '../shared/split-season.js'
+import { cutsListed, withCuts } from '../shared/episode-cuts.js'
 import { EPISODE_MISFIT_TITLE } from '../shared/episode-order.js'
 import { rowKey, seasonTag } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
@@ -142,6 +143,7 @@ async function everyClient<Client, Answer>(
 interface ResolvedRow extends UnitRow {
   identity: string
   protocol: DownloadProtocol
+  cuts?: string[]
   whole_release?: true
   links?: DownloadSelectionRef[]
 }
@@ -173,9 +175,13 @@ class PlannedUnits {
   }
 }
 
-function selectionLabel(result: ResultItem, release: Release): string {
+function selectionLabel(result: ResultItem, release: Release, chosen: readonly string[] = []): string {
   const episodes = episodeNumbersLabel(release.episode_selection?.wanted ?? [])
-  return `${result.title || result.key}${result.season ? ` ${seasonTag(result.season)}` : ''}${release.part ? ` · ${release.part}` : ''}${episodes ? ` · ${episodes}` : ''} [${release.releaseGroup}]`
+  const cuts = (release.cuts || [])
+    .flatMap(each => each.cuts.filter(cut => chosen.includes(cut.file)))
+    .map(cut => ` · ${cut.label}`)
+    .join('')
+  return `${result.title || result.key}${result.season ? ` ${seasonTag(result.season)}` : ''}${release.part ? ` · ${release.part}` : ''}${episodes ? ` · ${episodes}` : ''}${cuts} [${release.releaseGroup}]`
 }
 
 const NZB_CHOICE = /^\d+-[0-9a-f]{20}$/
@@ -185,7 +191,7 @@ export function parseSelections(raw: unknown): DownloadSelection[] {
   return raw.map(item => {
     const selection = isRecord(item) ? item : {}
     const key = typeof selection.key === 'string' ? selection.key.trim() : ''
-    const { release, identity, protocol, nzb, whole_release: whole } = selection
+    const { release, identity, protocol, nzb, whole_release: whole, cuts } = selection
     if (!key) throw new HttpError(400, 'No key provided')
     if (whole !== undefined && typeof whole !== 'boolean')
       throw new HttpError(400, 'Whole release must be true or false')
@@ -197,6 +203,8 @@ export function parseSelections(raw: unknown): DownloadSelection[] {
       throw new HttpError(400, 'Protocol must be torrent or usenet')
     if (nzb !== undefined && (typeof nzb !== 'string' || !NZB_CHOICE.test(nzb) || protocol !== 'usenet'))
       throw new HttpError(400, 'A chosen NZB needs the Usenet protocol and a valid entry ID')
+    if (cuts !== undefined && !(Array.isArray(cuts) && cuts.every(file => typeof file === 'string' && file)))
+      throw new HttpError(400, 'Chosen cuts must be a list of file names')
     return {
       key,
       release,
@@ -204,6 +212,7 @@ export function parseSelections(raw: unknown): DownloadSelection[] {
       ...(protocol ? { protocol } : {}),
       ...(nzb ? { nzb } : {}),
       ...(whole ? { whole_release: true } : {}),
+      ...(cuts?.length ? { cuts } : {}),
     }
   })
 }
@@ -297,16 +306,25 @@ function resolveRows(
       blocks.add(selection, 'invalid', { reason: sendRouteSentence(nzbBlocked) })
       continue
     }
+    const { cuts } = selection
+    if (cuts && (protocol === 'usenet' || selection.whole_release))
+      throw new HttpError(400, 'A cut can only be chosen for a torrent download of selected files')
+    if (cuts && !cutsListed(release, cuts)) throw new HttpError(409, RELEASE_CHANGED)
     rows.push({
       key: selection.key,
       release: selection.release,
       identity: releaseIdentity(release),
       protocol,
-      source: selection.whole_release ? wholeRelease(release) : release,
+      source: selection.whole_release ? wholeRelease(release) : withCuts(release, cuts),
       ...(selection.whole_release ? { whole_release: true as const, links: siblingsOf(result, release) } : {}),
       result,
       category: instanceCategoryOf(instanceFor(result), protocol),
-      label: selectionLabel(result, selection.whole_release ? { ...release, episode_selection: undefined } : release),
+      label: selectionLabel(
+        result,
+        selection.whole_release ? { ...release, episode_selection: undefined } : release,
+        cuts,
+      ),
+      ...(cuts ? { cuts } : {}),
       search: searchContext(result, release),
       ...(selection.nzb ? { nzb: selection.nzb } : {}),
     })
@@ -447,6 +465,7 @@ export async function planDownloads(
       protocol: row.protocol,
       ...(row.nzb ? { nzb: row.nzb } : {}),
       ...(row.whole_release ? { whole_release: true } : {}),
+      ...(row.cuts ? { cuts: row.cuts } : {}),
     })),
     review: {
       ok: true,

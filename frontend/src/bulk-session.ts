@@ -6,7 +6,7 @@ import type { BulkOperation } from './bulk-operation.js'
 import type { Submission, SubmissionPort } from './bulk-review.js'
 import type { Notify } from './release-actions.js'
 import type { ResultItem } from './types.js'
-import { changedPicks, type PlanChanges, type PlanPicks, type PlanStorage } from './upgrade-plan.js'
+import { changedPicks, samePickedFiles, type PlanChanges, type PlanPicks, type PlanStorage } from './upgrade-plan.js'
 
 export type BulkAction = 'start' | 'cancel'
 
@@ -111,7 +111,7 @@ function cancelMessage(
 }
 
 function extended(listed: PlanPicks, picks: PlanPicks): PlanPicks {
-  const added = [...picks].filter(([id, pick]) => listed.get(id)?.identity !== pick.identity)
+  const added = [...picks].filter(([id, pick]) => !samePickedFiles(listed.get(id), pick))
   return added.length ? changedPicks(listed, new Map(added)) : listed
 }
 

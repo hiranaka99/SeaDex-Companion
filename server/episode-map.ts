@@ -135,11 +135,22 @@ function oneFileEach<File extends EpisodeFile>(files: File[], episodeOf: (file: 
 }
 
 const CUT_LABEL =
-  /(?<![a-z])(?:(?:[a-z'-]+ )*edition|(?:director'?s|extended|canon|theatrical) cut|extended|uncut|uncensored|unrated|(?:tv|bd|broadcast) ver(?:sion)?)(?![a-z])/g
+  /(?<![a-z])(?:(?:[a-z'-]+ )*edition|(?:director'?s|extended|canon|theatrical) cut|extended|uncut|uncensored|unrated|(?:tv|bd|broadcast) ver(?:sion)?)(?![a-z])/gi
 const CUT_VERSION = /(?<![a-z\d])v(\d{1,2})(?![a-z\d])/i
 
-const cutLabel = (name: string): string =>
-  [...baseName(name).toLowerCase().replaceAll('’', "'").replace(TITLE_SPACING, ' ').matchAll(CUT_LABEL)].join(' ')
+const cutWords = (name: string): string[] =>
+  baseName(name).replaceAll('’', "'").replace(TITLE_SPACING, ' ').match(CUT_LABEL) ?? []
+
+const cutLabel = (name: string): string => cutWords(name).join(' ').toLowerCase()
+
+export function cutNames(names: string[]): string[] {
+  const words = names.map(cutWords)
+  const shared = new Set(words[0].filter(word => words.every(each => each.includes(word))))
+  return words.map(each => {
+    const own = each.filter(word => !shared.has(word)).join(' ')
+    return own ? own[0].toUpperCase() + own.slice(1) : 'Standard'
+  })
+}
 
 const cutVersion = (name: string): number =>
   Math.max(fileVersion(name), Number(baseName(name).match(CUT_VERSION)?.[1] ?? 1))

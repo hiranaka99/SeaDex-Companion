@@ -67,6 +67,12 @@ export interface EpisodeSelection {
   listed_hashes?: string[]
 }
 
+/** The first cut is the one a download takes unless another is chosen. */
+export interface EpisodeCuts {
+  episodes: number[]
+  cuts: { file: string; label: string; size: number }[]
+}
+
 export interface Release {
   kind: 'best' | 'alt'
   part?: string
@@ -81,6 +87,7 @@ export interface Release {
   info_hashes: string[]
   torrent_available: boolean
   selected_files?: string[]
+  cuts?: EpisodeCuts[]
   bundled_specials?: BundledSpecial[]
   torrent_files?: TorrentFiles[]
   private_sources?: PrivateSource[]

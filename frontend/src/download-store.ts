@@ -3,6 +3,7 @@ import * as api from './api.js'
 import { isCancelable, movingPhase, revisionBefore, type DownloadProgress } from '../../shared/download-contracts.js'
 import type { ActiveDownloads } from '../../shared/contracts.js'
 import { normalizeTorrentPath, planTorrents } from '../../shared/download-plan.js'
+import { cutInScope } from '../../shared/episode-cuts.js'
 import { liveEvents } from './live-events.js'
 import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
 import { browserPage } from './page-environment.js'
@@ -21,6 +22,7 @@ export function currentDownloadAssociations(
     seen.add(id)
     const release = seasons.find(season => season.key === ref.key)?.releases[ref.release]
     if (!release) return false
+    const fetched = scope && cutInScope([release], scope)
     const privateIds = new Set((release.private_sources || []).map(source => source.id))
     if (progress.protocol === 'usenet')
       return (
@@ -28,17 +30,14 @@ export function currentDownloadAssociations(
         privateIds.has(progress.source_hash)
       )
     if (progress.source_alias && privateIds.has(progress.source_alias)) {
-      const wanted = (release.selected_files || []).map(normalizeTorrentPath)
-      return !scope || (wanted.length > 0 && wanted.every(name => scope.has(name)))
+      const wanted = release.selected_files || []
+      return !fetched || (wanted.length > 0 && wanted.every(fetched))
     }
     const source = planTorrents([{ release, category: progress.category }]).find(
       source => source.hash === progress.source_hash.toLowerCase(),
     )
     if (!source) return false
-    return (
-      !scope ||
-      Boolean(source.selectedFiles?.length && source.selectedFiles.every(name => scope.has(normalizeTorrentPath(name))))
-    )
+    return !fetched || Boolean(source.selectedFiles?.length && source.selectedFiles.every(fetched))
   })
 }
 

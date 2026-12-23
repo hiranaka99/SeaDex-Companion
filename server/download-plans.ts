@@ -14,6 +14,7 @@ export interface StoredPlanSelection {
   protocol: DownloadProtocol
   nzb?: string
   whole_release?: boolean
+  cuts?: string[]
 }
 
 export interface StoredPlan {

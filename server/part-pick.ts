@@ -6,6 +6,7 @@ import { releaseComparison, sameEpisodes } from '../shared/releases.js'
 import { trackerCoverage, trackerKey } from '../shared/send-routes.js'
 import { DEFAULT_RELEASE_PREFERENCES, unreachableTrackerReason } from '../shared/settings.js'
 import type { AssessmentSettings } from './assessment.js'
+import { episodeCuts } from './episode-cuts.js'
 import { applyEpisodeTargets } from './episode-targets.js'
 import { episodeOwnership, partOwnership, type PartHoldings, type Stretch } from './part-ownership.js'
 import { listedRelease, scopeHashes } from './season-scope.js'
@@ -249,7 +250,10 @@ export function pickPart(
       }),
     }))
     if (perEpisode) applyEpisodeTargets(options, targets, holdings, owned, sameListing)
-    return options.map(option => option.row)
+    return options.map(({ row, scope }) => {
+      const cuts = episodeCuts(scope, row.selected_files)
+      return cuts.length ? { ...row, cuts } : row
+    })
   }
   return {
     picked: true,

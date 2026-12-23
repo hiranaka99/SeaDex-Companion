@@ -61,7 +61,7 @@ The files of a listed release that one season, part or split season takes: its o
 _Avoid_: selected files, scoping (for the concept), narrowing
 
 **Alternate cut**:
-Another edit of an episode that a release holds beside the file the season scope takes for it, named as one: extended, director's cut, uncut, an edition, a TV or BD version (sam's Violet Evergarden release holds episode 13 and "13 (Extended)"). Holding its latest version counts as holding the release's file of that episode, and it is never among the season scope's files. An earlier version of the same cut is superseded, not an alternate cut. Known for Sonarr's regular seasons only.
+Another edit of an episode that a release holds beside the file the season scope takes for it, named as one: extended, director's cut, uncut, an edition, a TV or BD version (sam's Violet Evergarden release holds episode 13 and "13 (Extended)"). Holding its latest version counts as holding the release's file of that episode, and it is never among the season scope's files; the user can have a torrent download fetch it in place of that file (the **chosen cut**). An earlier version of the same cut is superseded, not an alternate cut. Known for Sonarr's regular seasons only.
 _Avoid_: variant, edition, version (a v2 replaces the v1 of one cut)
 
 **File summary**:
@@ -85,7 +85,7 @@ A listed release that the release preferences, a private tracker Prowlarr cannot
 _Avoid_: ignored release
 
 **Ignored**:
-A season or part the user has set aside: no bulk download, notification or upgrade tag is made for it, an Ignored season or movie is never unmonitored in Sonarr or Radarr (see ADR 0004), and it no longer puts its title among the upgrades, although release details still show that a better release exists, and a single review can still send one of its releases. It is ignored either until the user restores it, or until its targets change: a scan that finds a different target for it than when it was ignored (a new best release, a replaced torrent, or release preferences that now pick another release) ends the ignore, and the season or part comes back as an upgrade and is announced again.
+A season or part the user has set aside: the upgrade plan leaves it out, no notification or upgrade tag is made for it, an Ignored season or movie is never unmonitored in Sonarr or Radarr (see ADR 0004), and it no longer puts its title among the upgrades, although release details still show that a better release exists, and a single review can still send one of its releases. It is ignored either until the user restores it, or until its targets change: a scan that finds a different target for it than when it was ignored (a new best release, a replaced torrent, or release preferences that now pick another release) ends the ignore, and the season or part comes back as an upgrade and is announced again.
 _Avoid_: excluded (that is a release ruled out as a download target), hidden (a removed feature), dismissed, snoozed
 
 **Covered episodes**:
@@ -111,7 +111,7 @@ _Avoid_: upgradable (when wanted parts are meant)
 The episodes a release covers, the ones held in the library, the ones it leads and the ones a download would fetch. A release that already settles its own stretch may still be a choice for other wanted episodes. A selection is inseparable when its files cannot be isolated without including other episodes.
 
 **Wanted part**:
-A part of a season with an upgrade available where neither the season nor the part is ignored, the part is unsettled and at least one offered release is still unowned. Bulk download, notifications and upgrade tags use wanted parts; a notification also reports a season that lost its best release where none is offered in its place. Each target contributes only its unsettled episodes. A partial selection requires a torrent with files that can be selected separately.
+A part of a season with an upgrade available where neither the season nor the part is ignored, the part is unsettled and at least one offered release is still unowned. The upgrade plan, notifications and upgrade tags use wanted parts; a notification also reports a season that lost its best release where none is offered in its place. Each target contributes only its unsettled episodes. A partial selection requires a torrent with files that can be selected separately.
 _Avoid_: upgrade part, upgradable part
 
 **Season status**:
@@ -135,7 +135,7 @@ _Avoid_: route (alone, since it also names a server address), download path
 **Review**:
 The server's check of releases chosen for download before they are sent, which the user then confirms. It is one of two kinds, named by whoever asks for it and kept until the confirmation:
 - **Single review**: one release chosen in its release details. An explicit choice: an excluded release, one the library already holds, or one of an ignored season or part can still be sent, and its Usenet copy may be searched for and checked.
-- **Bulk review**: the wanted options Bulk download offers, one release per target, however many rows are checked. A release that is no longer a wanted option when it is checked or confirmed is blocked, and Usenet copies are only read as stored.
+- **Bulk review**: the wanted options the upgrade plan offers, one release per target, however many rows are checked. A release that is no longer a wanted option when it is checked or confirmed is blocked, and Usenet copies are only read as stored.
 
 _Avoid_: preflight (for the concept), batch
 

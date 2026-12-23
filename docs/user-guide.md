@@ -92,7 +92,7 @@ Each release starts with the group name. **SeaDex best** and **SeaDex alternativ
 A release group's name does not say which of the group's releases you have. An earlier batch, or the group's web release beside its Blu-ray release, carries the same name. SeaDex Companion therefore compares the sizes of your files with the files SeaDex lists for a release:
 
 - When Sonarr episode numbers are known, each file is compared with the listed file for that episode. When every file matches, release details show **Your files match this release exactly**. This also recognizes a release whose files carry no group name.
-- Some releases hold two cuts of an episode, such as a standard and an extended version. Either one counts as owned. A torrent download takes the standard cut, while an NZB always brings both. An older version of the same cut, which the release replaces with a v2, still shows an upgrade.
+- Some releases hold two cuts of an episode, such as a standard and an extended version. Either one counts as owned. You can [choose which one to download](#choose-between-two-cuts-of-an-episode). An older version of the same cut, which the release replaces with a v2, still shows an upgrade.
 - When your files carry the right group but differ in size, the season shows **Upgrade available**, and release details say that your files differ from the listed release.
 - When your files of a group hold only some of the episodes a release covers, that release says so in release details, and it does not count as owned. Your files still count for the episodes they hold.
 - A release counts as owned when you hold all the episodes it covers. You can earn **Best owned** with a mix of releases. For example, you might have the best release for episodes 1–51 and the only listed release for episodes 52–170. If the best release later adds episode 52, the next scan can flag an upgrade for that episode.
@@ -121,7 +121,7 @@ The button then says which kind is set, such as **Season 1 ignored until SeaDex 
 
 Either kind of ignore:
 
-- leaves the season or cour out of bulk download, Discord notifications and upgrade tags in Sonarr or Radarr, and it is never unmonitored in Sonarr or Radarr;
+- leaves the season or cour out of **Upgrade plan**, Discord notifications and upgrade tags in Sonarr or Radarr, and it is never unmonitored in Sonarr or Radarr;
 - stops the upgrade from counting as one in the library. The sidebar's upgrade count, the upgrades listed under **History** and the card's **Review upgrade** leave it out. The **Details** headline counts it apart, for example **Best releases owned for 3 seasons** with **1 ignored**, or **Upgrade ignored** when it is the only season;
 - keeps showing that a better release exists. In release details the season reads **Upgrade available · ignored**, and **Download** still sends any of its releases;
 - keeps recording what SeaDex changes for it under **Unseen changes**.
@@ -179,6 +179,12 @@ When you need only some episodes from a release, qBittorrent can select their fi
 ### Download a single release
 
 **Download** in release details sends that one release straight to its client without a review step: it skips releases already queued and does not ask about extra files in whole Usenet sources. It asks first only when the download client reports less free space than the release needs; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
+
+### Choose between two cuts of an episode
+
+Some releases hold an episode twice, such as sam's Violet Evergarden with a standard and an extended episode 13. These releases show the cuts with their sizes in **Details**, Compare and **Upgrade plan**. The standard cut is chosen until you select another, also with **Add all upgrades**. A download takes one cut of each episode, because Sonarr keeps one file per episode.
+
+Your choice applies to **Download** and is saved with **Add to plan**. If SeaDex later drops the cut you planned, the release moves to **Needs attention** instead of downloading the other cut. You can choose only for torrents: an NZB downloads every cut, and Sonarr decides which one to keep. Once you own either cut or are downloading it, the release no longer offers the choice.
 
 ### Upgrade plan
 

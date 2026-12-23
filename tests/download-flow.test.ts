@@ -711,3 +711,87 @@ test('an intent write failure finalizes every pending unit without submitting to
     cleanup()
   }
 })
+
+const CUT = { file: 'Show - 02 (Extended).mkv', label: 'Extended', size: 900_000 }
+const cutResults = () =>
+  [
+    resultFixture([
+      releaseFixture({
+        size: 1_600_000,
+        selected_files: ['Show - 01.mkv', 'Show - 02.mkv'],
+        cuts: [{ episodes: [2], cuts: [{ file: 'Show - 02.mkv', label: 'Standard', size: 600_000 }, CUT] }],
+        torrent_files: [
+          {
+            hash: HASH,
+            files: [
+              { name: 'Show - 01.mkv', length: 1_000_000 },
+              { name: 'Show - 02.mkv', length: 600_000 },
+              { name: CUT.file, length: CUT.size },
+            ],
+          },
+        ],
+      }),
+    ]),
+  ] as unknown as ResultItem[]
+
+test('a chosen cut is fetched in place of the default one, and the other is never added to it later', async () => {
+  const state: RouterState = {
+    calls: [],
+    qbFiles: ['Show - 01.mkv', 'Show - 02.mkv', CUT.file].map((name, index) => ({ index, name, size: 1, priority: 1 })),
+  }
+  const cleanup = installRouter(state)
+  try {
+    const config = baseConfig()
+    const results = cutResults()
+    const planned = (cuts?: string[]) =>
+      buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent', ...(cuts ? { cuts } : {}) }], {
+        kind: 'single',
+        results,
+        clients: downloadClients(config),
+      })
+    const standard = (await planned()).review.units[0]
+    assert.equal(standard.size_bytes, 1_600_000)
+
+    const { review } = await planned([CUT.file])
+    assert.equal(review.units[0].size_bytes, 1_900_000)
+    assert.match(review.units[0].labels[0], / · Extended \[Group\]$/)
+    const accepted = await acceptDownloadPlan(
+      config,
+      consumePlan(review.plan_id)!,
+      undefined,
+      results,
+      downloadClients(config),
+    )
+    assert.equal((await accepted.completion).count, 1)
+    const record = findTorrentRecord(HASH)!
+    assert.deepEqual(record.scope, ['Show - 01.mkv', CUT.file])
+    assert.equal(record.card?.size, 1_900_000)
+
+    const [again] = (await planned()).review.units
+    assert.equal(again.status, 'existing')
+    assert.equal(again.widens, undefined)
+  } finally {
+    cleanup()
+  }
+})
+
+test('a cut the release no longer lists, or one no torrent can single out, is refused', async () => {
+  const cleanup = installRouter({ calls: [] })
+  try {
+    const config = baseConfig()
+    const refused = (selection: Partial<Parameters<typeof buildDownloadPlan>[1][number]>, status: number) =>
+      assert.rejects(
+        buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent', ...selection }], {
+          kind: 'single',
+          results: cutResults(),
+          clients: downloadClients(config),
+        }),
+        (error: HttpError) => error.status === status,
+      )
+    await refused({ cuts: ['Show - 02 (Uncut).mkv'] }, 409)
+    await refused({ cuts: ['Show - 02.mkv'] }, 409)
+    await refused({ cuts: [CUT.file], protocol: 'usenet' }, 400)
+  } finally {
+    cleanup()
+  }
+})

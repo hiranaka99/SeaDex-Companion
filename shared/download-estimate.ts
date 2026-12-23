@@ -1,3 +1,4 @@
+import type { EpisodeCuts } from './contracts.js'
 import { planTorrents, torrentPathNormalizer, type PlannedTorrent } from './download-plan.js'
 import { fileSummary, namedFiles, type AnyTorrent } from './file-summaries.js'
 
@@ -5,6 +6,7 @@ export interface EstimatableRelease {
   info_hashes: string[]
   size?: number
   selected_files?: string[]
+  cuts?: EpisodeCuts[]
   torrent_files?: AnyTorrent[]
 }
 

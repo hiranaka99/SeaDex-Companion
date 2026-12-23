@@ -47,6 +47,7 @@ const RELEASE_FIELDS: Record<OptionalKeys<Release>, 'scan'> = {
   tracker_url: 'scan',
   dual_audio: 'scan',
   selected_files: 'scan',
+  cuts: 'scan',
   bundled_specials: 'scan',
   torrent_files: 'scan',
   private_sources: 'scan',
@@ -106,10 +107,13 @@ function instanceTitle(): ResultItem[] {
             file_count: 10,
             info_hashes: ['a'.repeat(40)],
             is_best: true,
-            source_files: covered.map(number => ({
-              name: `Show.S01E${String(number).padStart(2, '0')}.mkv`,
-              length: 100,
-            })),
+            source_files: [
+              ...covered.map(number => ({
+                name: `Show.S01E${String(number).padStart(2, '0')}.mkv`,
+                length: 100,
+              })),
+              { name: 'Show.S01E10.Extended.mkv', length: 150 },
+            ],
           },
         ]),
       ],

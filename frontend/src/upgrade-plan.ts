@@ -1,13 +1,15 @@
 import { leadsSelection, targetKey, wantedParts } from '../../shared/download-plan.js'
 import type { DownloadProtocol } from '../../shared/download-contracts.js'
+import { cutsListed } from '../../shared/episode-cuts.js'
 import { episodeNumbersLabel, releaseIdentity } from '../../shared/releases.js'
 import type { BrowserSendRoutes } from './send-routes.js'
 import type { Release, ResultItem } from './types.js'
-import { seasonLabel } from './utils.js'
+import { sameValues, seasonLabel } from './utils.js'
 
 export interface PlanPick {
   identity: string | null
   protocol?: DownloadProtocol
+  cuts?: string[]
   label: string
 }
 
@@ -46,7 +48,9 @@ export function browserPlanStorage(
             !id ||
             typeof pick?.label !== 'string' ||
             (pick.identity !== null && typeof pick.identity !== 'string') ||
-            (pick.protocol !== undefined && pick.protocol !== 'torrent' && pick.protocol !== 'usenet')
+            (pick.protocol !== undefined && pick.protocol !== 'torrent' && pick.protocol !== 'usenet') ||
+            (pick.cuts !== undefined &&
+              !(Array.isArray(pick.cuts) && pick.cuts.every((file: unknown) => typeof file === 'string')))
           )
             return NO_PICKS
           picks.set(id, pick)
@@ -129,11 +133,16 @@ export function planRows(result: ResultItem): PlanRow[] {
 export function matchesPick(options: readonly PlanOption[], pick: PlanPick): boolean {
   return pick.identity === null
     ? options.length > 1
-    : options.some(option => identityOf(option.release) === pick.identity)
+    : options.some(
+        option => identityOf(option.release) === pick.identity && cutsListed(option.release, pick.cuts ?? []),
+      )
 }
 
+export const samePickedFiles = (left: PlanPick | undefined, right: PlanPick) =>
+  left !== undefined && left.identity === right.identity && sameValues(left.cuts ?? [], right.cuts ?? [])
+
 export const samePick = (left: PlanPick | undefined, right: PlanPick) =>
-  left !== undefined && left.identity === right.identity && left.protocol === right.protocol
+  samePickedFiles(left, right) && left?.protocol === right.protocol
 
 /** Picks whose release changed or is no longer an upgrade. An empty library says nothing about them. */
 export function outdatedPicks(picks: PlanPicks, library: readonly ResultItem[]): { id: string; label: string }[] {
@@ -155,10 +164,12 @@ export function planPick(
   row: Pick<PlanRow, 'label'>,
   option: PlanOption | undefined,
   protocol?: DownloadProtocol,
+  cuts: readonly string[] = [],
 ): PlanPick {
   return {
     identity: option ? identityOf(option.release) : null,
     protocol,
+    ...(option && cuts.length ? { cuts: [...cuts] } : {}),
     label: [result.title, seasonLabel(result), row.label, option?.release.releaseGroup].filter(Boolean).join(' · '),
   }
 }
