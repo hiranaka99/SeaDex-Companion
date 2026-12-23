@@ -6676,6 +6676,7 @@ try {
         )
       await pickTitle('Planned anime')
       await wait(`document.querySelectorAll('.season-comparison [data-release-index]').length === 12`)
+      await capture('library-compare-ratings')
       await evaluate(
         `document.querySelector('.season-comparison [data-release-index="9"]').scrollIntoView({ block: 'center', behavior: 'instant' })`,
       )

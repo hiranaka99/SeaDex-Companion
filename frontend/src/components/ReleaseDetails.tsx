@@ -286,11 +286,19 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               )}
             </div>
             <div className="release-metadata mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+              <span
+                className={cx(
+                  'release-kind inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold',
+                  isBest ? 'bg-seadex-best text-on-seadex-best' : 'bg-seadex-alternative text-on-seadex-alternative',
+                )}
+              >
+                {isBest && <Icon name="star" size={13} className="shrink-0 fill-current" />}
+                {isBest ? 'SeaDex best' : 'SeaDex alternative'}
+              </span>
               <span className="release-scope">
                 {seasonLabel(r)}
                 {rel.part ? ` · ${rel.part}` : ''}
               </span>
-              <span className="release-kind">{isBest ? 'SeaDex best' : 'SeaDex alternative'}</span>
               {(rel.quality || (!privateTracker && tracker)) && (
                 <span>{[rel.quality, !privateTracker && tracker].filter(Boolean).join(' · ')}</span>
               )}

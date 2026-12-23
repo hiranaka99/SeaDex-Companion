@@ -26,6 +26,10 @@
   --color-warn: #fbbf24;
   --color-purple: #c084fc;
   --color-sky: #7cc0ff;
+  --color-seadex-best: #14532d;
+  --color-on-seadex-best: #86efac;
+  --color-seadex-alternative: #7f1d1d;
+  --color-on-seadex-alternative: #fca5a5;
 
   --radius-card: 14px;
   --radius-control: 10px;

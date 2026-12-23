@@ -29,6 +29,7 @@ export type IconName =
   | 'server'
   | 'settings'
   | 'sparkles'
+  | 'star'
   | 'trash'
   | 'user'
   | 'copy'
@@ -223,6 +224,7 @@ const paths: Record<IconName, ReactElement> = {
       <circle cx="9" cy="17" r="2" />
     </>
   ),
+  star: <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z" />,
   sparkles: (
     <>
       <path d="m12 3 1.2 3.3L16.5 7l-3.3 1.2L12 11.5l-1.2-3.3L7.5 7l3.3-.7Z" />
