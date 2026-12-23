@@ -178,7 +178,7 @@ When you need only some episodes from a release, qBittorrent can select their fi
 
 ### Download a single release
 
-**Download** in release details sends that one release straight to its client without a review step: it does not ask about extra files in whole Usenet sources. If qBittorrent or SABnzbd already has a download with every file you asked for, nothing new is sent and a notification names that client. If the app added a torrent with only some of the files, a torrent download adds the rest to it, and a Usenet download is fetched beside it. It asks first only when the download client reports less free space than the release needs; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
+**Download** in release details sends that one release straight to its client without a review step: it does not ask about extra files in whole Usenet sources. If qBittorrent or SABnzbd already has a download with every file you asked for, nothing new is sent and a notification names that client. The season or part you asked for then shows that download's progress. If the app added a torrent with only some of the files, a torrent download adds the rest to it, and a Usenet download is fetched beside it. It asks first only when the download client reports less free space than the release needs; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
 
 ### Choose between two cuts of an episode
 

@@ -646,6 +646,41 @@ export function widenDownloadRecord(
   return current().byId.get(id)!
 }
 
+const sameTarget = (a: LibraryTarget, b: LibraryTarget): boolean =>
+  a.key === b.key && a.season === b.season && a.part === b.part && a.group === b.group
+
+/** Attaches what a download already fetches to more releases. Its import is followed afresh only for a new target. */
+export function linkDownloadRecord(
+  id: string,
+  links: { rows: AssociationRow[]; library: LibraryTarget[]; labels: string[] },
+): void {
+  const { file, byId } = current()
+  const stored = byId.get(id)
+  if (!stored || stored.removed_at) return
+  const library = structuredClone(stored.library || [])
+  let added = false
+  for (const target of structuredClone(links.library)) {
+    const index = library.findIndex(each => sameTarget(each, target))
+    const held = library[index]
+    const episodes = held?.episodes && target.episodes && [...new Set([...held.episodes, ...target.episodes])]
+    if (held && (!held.episodes || episodes?.length === held.episodes.length)) continue
+    if (held) library[index] = { ...target, ...(episodes ? { episodes } : {}) }
+    else library.push(target)
+    added = true
+  }
+  const rows = uniqueRows([...(file.rows[id] || []), ...links.rows])
+  if (!added && rows.length === (file.rows[id]?.length ?? 0)) return
+  const timestamp = now()
+  const record = draft(stored)
+  record.labels = [...new Set([...record.labels, ...links.labels])].slice(0, 16)
+  record.updated_at = timestamp
+  if (added) {
+    record.library = library
+    if (record.import?.state !== 'mismatch') record.import = { state: 'waiting', since: timestamp }
+  }
+  save([record], { ...file.rows, [id]: rows })
+}
+
 export function findDownloadRecord(id: string): OwnedDownloadRecord | null {
   return current().byId.get(id) ?? null
 }

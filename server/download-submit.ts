@@ -16,6 +16,8 @@ import { downloadJobs } from './download-jobs.js'
 import { invalidateProgressSnapshot } from './download-progress.js'
 import {
   addDownloadRecord,
+  findDownloadRecord,
+  linkDownloadRecord,
   markDownloadRemoved,
   setDownloadNative,
   widenDownloadRecord,
@@ -30,6 +32,7 @@ import {
 import { HttpError } from './http-error.js'
 import { errorMessage } from '../shared/errors.js'
 import { forEachBounded } from './concurrency.js'
+import { parseLibraryKey } from '../shared/arr-instances.js'
 import { rowKey } from '../shared/ids.js'
 import { seasonPart } from '../shared/season-parts.js'
 import { selectedEpisodes } from '../shared/download-plan.js'
@@ -113,6 +116,22 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
   return [...targets.values()]
 }
 
+/** One instance imports a download, so a season of another is not linked to it: that import would never be confirmed. */
+function linkCovered(unit: SubmissionUnit, clients: DownloadClients, resultsById: Map<string, ResultItem>): void {
+  const download = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id) : null
+  if (!download || !unit.selections.length) return
+  const home = download.library?.[0]
+  const library = libraryTargets(unit, resultsById)
+  const instanceOf = (target: LibraryTarget) => parseLibraryKey(target.key)?.instanceId
+  if (home && library.some(target => instanceOf(target) !== instanceOf(home))) return
+  const followed = home && download.endpoint === clients[download.protocol].endpointId
+  linkDownloadRecord(download.id, {
+    rows: [...unit.selections, ...(unit.links || [])],
+    library: followed ? library : [],
+    labels: unit.labels,
+  })
+}
+
 export async function acceptDownloadPlan(
   config: Config,
   plan: StoredPlan,
@@ -174,14 +193,16 @@ export async function acceptDownloadPlan(
         ]
       : []
   })
-  const existing: DownloadUnitEntry[] = units
+  const covered = units
     .filter(unit => unit.status === 'existing')
+    .map(unit => ({ ...unit, selections: sendable(unit.selections) }))
+  const existing: DownloadUnitEntry[] = covered
     .map(unit => ({
       unit_id: unit.unit_id,
       protocol: unit.existing_protocol ?? unit.protocol,
       source_hash: unit.source_hash,
       label: unit.labels[0] || unit.source_hash,
-      selections: sendable(unit.selections),
+      selections: unit.selections,
       record_id: unit.existing_record_id,
       native_id: unit.existing_native_id,
     }))
@@ -206,6 +227,8 @@ export async function acceptDownloadPlan(
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const completion = serialized(async () => {
     try {
+      for (const unit of covered) linkCovered(unit, clients, resultsByKey)
+      if (covered.length) invalidateProgressSnapshot()
       await sendConcurrently(newUnits, unit => {
         const library = libraryTargets(unit, resultsByKey)
         return unit.widens && unit.existing_record_id
