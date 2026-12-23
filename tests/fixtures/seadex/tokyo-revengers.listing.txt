@@ -13,3 +13,11 @@ Season 3: upgrade · best CRUCiBLE · 75395079296 bytes
   Season · alt SEV (Nyaa) · 13 files, Eps 38–50 · 36935244679 bytes · 1 torrent
 Season 4: missing · best none · 0 bytes
   S04: Not listed on SeaDex
+
+## season 1, public trackers, holding -ZR-'s files byte for byte
+Season 1: best · best SEV · 79062150396 bytes
+  Season: settled
+  Season · best SEV (Nyaa) · 24 files, Eps 1–24 · 79062150396 bytes · 1 torrent
+      target
+  Season · best -ZR- (AB) · 24 files, Eps 1–24 · 158700004379 bytes · 1 private source(s)
+      ownership: verified

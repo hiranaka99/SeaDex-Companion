@@ -2,22 +2,15 @@ import { groupKey } from '../shared/season-parts.js'
 import type { PartOutcome } from '../shared/contracts.js'
 import { isDownloadable, releaseForbidden, type Ownership } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
-import { releaseComparison, sameEpisodes } from '../shared/releases.js'
+import { releaseComparison } from '../shared/releases.js'
 import { trackerCoverage, trackerKey } from '../shared/send-routes.js'
 import { DEFAULT_RELEASE_PREFERENCES, unreachableTrackerReason } from '../shared/settings.js'
 import type { AssessmentSettings } from './assessment.js'
 import { episodeCuts } from './episode-cuts.js'
 import { applyEpisodeTargets } from './episode-targets.js'
-import { episodeOwnership, partOwnership, type PartHoldings, type Stretch } from './part-ownership.js'
+import { partOwnership, type HeldCandidate, type PartHoldings, type Stretch } from './part-ownership.js'
 import { listedRelease, scopeHashes } from './season-scope.js'
-import type {
-  Release,
-  ReleaseCandidate,
-  ReleasePreferences,
-  ScopedCandidate,
-  SeaDexEntry,
-  SeasonScope,
-} from './types.js'
+import type { Release, ReleaseCandidate, ReleasePreferences, ScopedCandidate, SeaDexEntry } from './types.js'
 
 export interface PartToPick {
   label: string | null
@@ -55,9 +48,6 @@ export interface PickedPart {
 
 export type PartPick = UnpickedPart | PickedPart
 
-const acceptedFiles = (scope: SeasonScope | undefined): SeasonScope['episode_files'] =>
-  scope?.episode_files && [...scope.episode_files, ...(scope.alternate_cuts || [])]
-
 export function pickPart(
   { label, entry, candidates, holdings }: PartToPick,
   { season, settings }: SeasonPick,
@@ -70,17 +60,8 @@ export function pickPart(
   // unless the library already holds it: then it stays listed, so your own release is recognized, but never targeted.
   const publicOnly = settings.trackers === 'public'
   const episodes = holdings.episodes || []
-  const covered = (candidate: ScopedCandidate) => coveredEpisodes(episodes, candidate.scope?.missing_episodes)
-  const checkPrivate = publicOnly && holdings.episodesByGroup ? episodeOwnership(holdings, settings.verify) : undefined
-  const ownedGroups = new Set(holdings.named.map(groupKey))
-  const hasPublic = publicOnly && candidates.some(other => isDownloadable(other.release))
-  const listed = candidates.filter(candidate => {
-    if (!publicOnly || isDownloadable(candidate.release)) return true
-    if (!checkPrivate || !episodes.length) return ownedGroups.has(groupKey(candidate.release.releaseGroup))
-    const expected = covered(candidate) ?? new Set(episodes)
-    const held = checkPrivate(candidate.release, expected, acceptedFiles(candidate.scope)).held
-    return held.size > 0 && (held.size === expected.size || hasPublic)
-  })
+  const ownership = partOwnership(holdings, settings.verify)
+  const listed = publicOnly ? ownership.listedInPublicMode(candidates) : [...candidates]
   if (candidates.length && !listed.length) return { picked: false, label, outcome: 'private_only', url }
   if (!listed.length) return { picked: false, label, outcome: 'none_in_scope', url }
   const excludes = preferenceExclusion(preferences)
@@ -121,12 +102,12 @@ export function pickPart(
     return { selected, displaced, blocked: !preferred }
   }
 
-  const episodesByCandidate = new Map(scoped.map(candidate => [candidate, covered(candidate)]))
+  const episodesByCandidate = new Map(scoped.map(candidate => [candidate, ownership.covered(candidate)]))
   const uncoveredEpisodes: number[] = []
   const stretches: { episodes: number[]; pool: ScopedCandidate[]; choice: ReturnType<typeof choose> }[] = []
-  if ([...episodesByCandidate.values()].some(set => set && set.size < episodes.length)) {
+  if ([...episodesByCandidate.values()].some(covered => covered.size < episodes.length)) {
     for (const episode of episodes) {
-      const pool = scoped.filter(candidate => episodesByCandidate.get(candidate)?.has(episode) ?? true)
+      const pool = scoped.filter(candidate => episodesByCandidate.get(candidate)!.has(episode))
       if (!pool.length) {
         uncoveredEpisodes.push(episode)
         continue
@@ -148,78 +129,62 @@ export function pickPart(
   const picks = stretches.length ? stretches.map(stretch => stretch.choice) : [whole]
   const displacedOnly = new Set(picks.flatMap(pick => pick.displaced))
   for (const pick of picks) if (!pick.blocked) displacedOnly.delete(pick.selected)
-  const releases = new Map(
+  const finalized = new Map(
     scoped.map(candidate => {
-      const listed = displacedOnly.has(candidate)
+      const marked = displacedOnly.has(candidate)
         ? excluded(candidate, {
             excluded_by: unreachableTrackerReason(candidate.release.tracker),
             excluded_kind: 'unreachable_tracker',
           })
         : candidate
-      return [candidate, listedRelease(listed)]
+      return [candidate, { ...marked, release: listedRelease(marked) }]
     }),
   )
-  const releaseOf = (candidate: ScopedCandidate) => releases.get(candidate)!
-  const target = releaseOf(selected)
-  const alts = scoped.filter(candidate => candidate !== selected).map(releaseOf)
+  const listedOf = (candidate: ScopedCandidate) => finalized.get(candidate)!
+  const target = listedOf(selected)
+  const alts = scoped.filter(candidate => candidate !== selected).map(listedOf)
   const candidatesOfPart = [target, ...alts]
-  const coveredBy = new Map(scoped.map(candidate => [releaseOf(candidate), episodesByCandidate.get(candidate)]))
-  const scopes = new Map(scoped.map(candidate => [releaseOf(candidate), candidate.scope]))
-  const all = new Set(episodes)
-  const sameListing = (left: ReleaseCandidate, right: ReleaseCandidate) => {
-    if (left === right) return true
-    if (!same(left, right, true)) return false
-    const a = coveredBy.get(left) ?? all
-    const b = coveredBy.get(right) ?? all
-    return sameEpisodes(a, b)
-  }
   function bestOf(pool: ScopedCandidate[], pick: ReturnType<typeof choose>) {
     const marked = pool.filter(candidate => candidate.release.is_best)
-    const best = new Set((marked.length ? marked : [pick.selected, ...pick.displaced]).map(releaseOf))
+    const best = new Set<HeldCandidate>((marked.length ? marked : [pick.selected, ...pick.displaced]).map(listedOf))
     if (
       publicOnly &&
       !marked.some(candidate => isDownloadable(candidate.release)) &&
       isDownloadable(pick.selected.release)
     )
-      best.add(releaseOf(pick.selected))
-    return (release: ReleaseCandidate) => best.has(release)
+      best.add(listedOf(pick.selected))
+    return (candidate: HeldCandidate) => best.has(candidate)
   }
   const isBestKind = bestOf(scoped, choice)
   const choices = stretches.map(({ episodes, pool, choice: pick }): Stretch => ({
     episodes,
-    target: pick.blocked ? undefined : releaseOf(pick.selected),
+    target: pick.blocked ? undefined : listedOf(pick.selected),
     isBest: bestOf(pool, pick),
     dormant: pick.blocked && !releaseForbidden(pick.selected.release),
   }))
-  const owned = partOwnership(
-    holdings,
+  const owned = ownership.settle(
     {
-      target,
-      alternatives: alts,
-      blocked,
+      candidates: candidatesOfPart,
+      target: blocked ? undefined : target,
       isBest: isBestKind,
-      covered: release => coveredBy.get(release),
-      episodeFiles: release => acceptedFiles(scopes.get(release)),
-      movieFile: release => scopes.get(release)?.movie_file,
-      sameListing,
       ...(choices.length ? { stretches: choices } : {}),
     },
-    { strict: preferences.strict, acceptAlternatives: preferences.accept_alternatives, verify: settings.verify },
+    { strict: preferences.strict, acceptAlternatives: preferences.accept_alternatives },
   )
   const dormant =
     !owned.settled &&
-    (choices.length ? choices.every(stretch => stretch.dormant) : blocked && !releaseForbidden(target))
+    (choices.length ? choices.every(stretch => stretch.dormant) : blocked && !releaseForbidden(target.release))
   const unsettled = owned.episodes?.unsettled.size ?? 0
   const evidence = owned.episodes
   const perEpisode =
     choices.length > 0 ||
     (unsettled > 0 && unsettled < episodes.length) ||
     (evidence &&
-      candidatesOfPart.some(release => {
-        const count = evidence.held(release).size
+      candidatesOfPart.some(candidate => {
+        const count = evidence.held(candidate).size
         return count > 0 && count < episodes.length
       }))
-  const targets = choices.length
+  const targets: readonly Stretch[] = choices.length
     ? choices
     : [
         {
@@ -230,28 +195,27 @@ export function pickPart(
         },
       ]
   const rows = (sharedBatch?: ReleaseCandidate): Release[] => {
-    const primary = sharedBatch
-      ? candidatesOfPart.find(candidate => same(candidate, sharedBatch)) || sharedBatch
+    const primary: HeldCandidate = sharedBatch
+      ? (candidatesOfPart.find(candidate => same(candidate.release, sharedBatch)) ?? { release: sharedBatch })
       : target
-    const others = primary === target ? alts : [target, ...alts]
-    const options = distinctReleases(primary, others, sameListing).map(release => ({
-      candidate: release,
-      scope: scopes.get(release),
+    const others = primary === target ? alts : candidatesOfPart
+    const options = distinctReleases(primary, others, ownership.sameListing).map(candidate => ({
+      candidate,
       publicOnly,
-      covered: coveredBy.get(release) ?? all,
-      row: releaseDict(isBestKind(release) ? 'best' : 'alt', release, label, url, {
+      covered: ownership.covered(candidate),
+      row: releaseDict(isBestKind(candidate) ? 'best' : 'alt', candidate.release, label, url, {
         // A private-tracker release is never a public-tracker mode target, even when it is all the library holds.
         // Nor is the release Prowlarr cannot reach, whose place another release took.
         target:
-          !release.excluded_by &&
-          targets.some(choice => choice.target && sameListing(release, choice.target)) &&
-          (!publicOnly || isDownloadable(release)),
-        ownership: owned.ownership(release),
+          !candidate.release.excluded_by &&
+          targets.some(choice => choice.target && ownership.sameListing(candidate, choice.target)) &&
+          (!publicOnly || isDownloadable(candidate.release)),
+        ownership: owned.ownership(candidate),
       }),
     }))
-    if (perEpisode) applyEpisodeTargets(options, targets, holdings, owned, sameListing)
-    return options.map(({ row, scope }) => {
-      const cuts = episodeCuts(scope, row.selected_files)
+    if (perEpisode) applyEpisodeTargets(options, targets, holdings, owned, ownership.sameListing)
+    return options.map(({ row, candidate }) => {
+      const cuts = episodeCuts(candidate.scope, row.selected_files)
       return cuts.length ? { ...row, cuts } : row
     })
   }
@@ -261,23 +225,14 @@ export function pickPart(
     outcome: dormant ? 'outside_preferences' : 'listed',
     url,
     ...(entry.notes ? { notes: entry.notes } : {}),
-    target,
-    alternatives: alts,
+    target: target.release,
+    alternatives: alts.map(candidate => candidate.release),
     blocked,
     settled: owned.settled,
     heldGroups: owned.heldGroups,
     uncoveredEpisodes,
     rows,
   }
-}
-
-function coveredEpisodes(
-  episodes: readonly number[] | undefined,
-  missing: readonly number[] | undefined,
-): ReadonlySet<number> | undefined {
-  if (!episodes?.length || !missing) return undefined
-  const lacking = new Set(missing)
-  return new Set(episodes.filter(episode => !lacking.has(episode)))
 }
 
 export function replacesCopy(
@@ -362,21 +317,21 @@ function pickBest(
 }
 
 function distinctReleases(
-  first: ReleaseCandidate,
-  others: ReleaseCandidate[],
-  same: (left: ReleaseCandidate, right: ReleaseCandidate) => boolean,
-): ReleaseCandidate[] {
-  const listings: ReleaseCandidate[] = []
-  for (const release of [first, ...others]) {
-    const index = listings.findIndex(listing => same(listing, release))
-    if (index < 0) listings.push(release)
+  first: HeldCandidate,
+  others: readonly HeldCandidate[],
+  same: (left: HeldCandidate, right: HeldCandidate) => boolean,
+): HeldCandidate[] {
+  const listings: HeldCandidate[] = []
+  for (const candidate of [first, ...others]) {
+    const index = listings.findIndex(listing => same(listing, candidate))
+    if (index < 0) listings.push(candidate)
     else if (
-      replacesCopy(release, listings[index], {
-        copy: isDownloadable(release),
-        listed: isDownloadable(listings[index]),
+      replacesCopy(candidate.release, listings[index].release, {
+        copy: isDownloadable(candidate.release),
+        listed: isDownloadable(listings[index].release),
       })
     )
-      listings[index] = release
+      listings[index] = candidate
   }
   return listings
 }

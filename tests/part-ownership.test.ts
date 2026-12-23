@@ -3,19 +3,24 @@ import { test } from 'node:test'
 import { groupKey } from '../shared/season-parts.js'
 import {
   partOwnership,
-  type Stretch,
   seasonHoldings,
+  type HeldCandidate,
   type PartHoldings,
-  type PartListing,
   type SettlementRule,
+  type Stretch,
 } from '../server/part-ownership.js'
-import type { LocalFile, ReleaseCandidate } from '../server/types.js'
+import type { LocalFile, ReleaseCandidate, SeasonScope } from '../server/types.js'
 
 const gb = (count: number) => Math.round(count * 1024 ** 3)
 const hash = (letter: string) => letter.repeat(40)
 
-function release(group: string, sizes: number[], extra: Partial<ReleaseCandidate> = {}): ReleaseCandidate {
-  return {
+function candidate(
+  group: string,
+  sizes: number[],
+  extra: Partial<ReleaseCandidate> = {},
+  scope?: SeasonScope,
+): HeldCandidate {
+  const release: ReleaseCandidate = {
     releaseGroup: group,
     tracker: 'Nyaa',
     quality: '1080p Blu-ray',
@@ -27,6 +32,7 @@ function release(group: string, sizes: number[], extra: Partial<ReleaseCandidate
     source_files: sizes.map((length, index) => ({ name: `Show - S01E0${index + 1}.mkv`, length })),
     ...extra,
   }
+  return scope ? { release, scope } : { release }
 }
 
 const filesOf = (group: string, sizes: number[]): LocalFile[] =>
@@ -36,24 +42,50 @@ const BD = [gb(3), gb(3.1)]
 const WEB = [gb(0.7), gb(0.8)]
 const OTHER = [gb(2), gb(2.1)]
 
-const DEFAULT_RULE: SettlementRule = { strict: false, acceptAlternatives: false, verify: true }
+const DEFAULT_RULE: SettlementRule = { strict: false, acceptAlternatives: false }
 
 interface Case {
   name: string
   holdings: Partial<PartHoldings>
-  target: ReleaseCandidate
-  alternatives?: ReleaseCandidate[]
-  listing?: Partial<PartListing>
+  target: HeldCandidate
+  alternatives?: HeldCandidate[]
+  blocked?: boolean
+  verify?: boolean
   rule?: Partial<SettlementRule>
   ownership: string[]
   settled: boolean
 }
 
-const bd = release('Best', BD)
-const web = release('Best', WEB, { is_best: false, info_hashes: [hash('w')], quality: '1080p Web-DL' })
-const other = release('Other', OTHER, { is_best: false })
-const otherBest = release('Other', OTHER)
-const smallBest = release('Best', WEB, { info_hashes: [hash('s')] })
+const bd = candidate('Best', BD)
+const web = candidate('Best', WEB, { is_best: false, info_hashes: [hash('w')], quality: '1080p Web-DL' })
+const other = candidate('Other', OTHER, { is_best: false })
+const otherBest = candidate('Other', OTHER)
+const smallBest = candidate('Best', WEB, { info_hashes: [hash('s')] })
+const multiMovie = candidate(
+  'Best',
+  [gb(10), gb(12)],
+  {
+    source_files: [
+      { name: 'Anime - 01.mkv', length: gb(10) },
+      { name: 'Anime - 02.mkv', length: gb(12) },
+    ],
+  },
+  { size: gb(12), file_count: 1, movie_file: { name: 'Anime - 02.mkv', length: gb(12) } },
+)
+const withCut = candidate(
+  'Best',
+  [gb(1.5), gb(2.9), gb(3.9)],
+  {},
+  {
+    size: gb(1.5) + gb(2.9),
+    file_count: 2,
+    episode_files: [
+      { file: { name: 'Show - 01.mkv', length: gb(1.5) }, episodes: [1] },
+      { file: { name: 'Show - 02.mkv', length: gb(2.9) }, episodes: [2] },
+    ],
+    alternate_cuts: [{ file: { name: 'Show - 02 (Extended).mkv', length: gb(3.9) }, episodes: [2] }],
+  },
+)
 
 const cases: Case[] = [
   {
@@ -105,7 +137,7 @@ const cases: Case[] = [
     name: 'with the file check off, names decide whatever the sizes are',
     holdings: { files: filesOf('Best', [gb(3), gb(2.9)]), named: ['Best'], partial: ['Best'] },
     target: bd,
-    rule: { verify: false },
+    verify: false,
     ownership: ['named'],
     settled: true,
   },
@@ -163,28 +195,90 @@ const cases: Case[] = [
     holdings: { named: ['Other'], partial: ['Other'] },
     target: bd,
     alternatives: [otherBest],
-    listing: { blocked: true },
+    blocked: true,
     rule: { strict: true },
     ownership: ['none', 'named'],
     settled: true,
   },
+  {
+    name: "a movie's season scope verifies the movie's own file",
+    holdings: { files: [{ size: gb(12), episodes: [], group: '' }] },
+    target: multiMovie,
+    ownership: ['verified'],
+    settled: true,
+  },
+  {
+    name: 'holding another movie of a multi-movie torrent reads as a mismatch',
+    holdings: { files: [{ size: gb(10), episodes: [], group: 'Best' }], named: ['Best'], partial: ['Best'] },
+    target: multiMovie,
+    ownership: ['mismatched'],
+    settled: false,
+  },
+  {
+    name: 'holding an alternate cut of an episode from the season scope verifies the release',
+    holdings: {
+      episodes: [1, 2],
+      episodesByGroup: new Map([['best', new Set([1, 2])]]),
+      files: filesOf('Best', [gb(1.5), gb(3.9)]),
+      named: ['Best'],
+      partial: ['Best'],
+    },
+    target: withCut,
+    ownership: ['verified'],
+    settled: true,
+  },
+  {
+    name: 'an episode known only by its group name keeps a release from reading as verified',
+    holdings: {
+      episodes: [1, 2],
+      episodesByGroup: new Map([['best', new Set([1, 2])]]),
+      files: [{ size: BD[0], episodes: [1], group: 'Best' }],
+      named: ['Best'],
+      partial: ['Best'],
+    },
+    target: bd,
+    ownership: ['named'],
+    settled: true,
+  },
+  {
+    name: 'a release held in its other cut is held when the cut it would download has no recorded size',
+    holdings: { files: filesOf('', [gb(3.9)]) },
+    target: candidate('Best', [], {
+      info_hashes: [],
+      source_files: [
+        { name: 'Show - 01.mkv', length: 0 },
+        { name: 'Show - 01 (Extended).mkv', length: gb(3.9) },
+      ],
+      selected_files: ['Show - 01.mkv'],
+    }),
+    ownership: ['verified'],
+    settled: true,
+  },
 ]
 
-for (const { name, holdings, target, alternatives = [], listing, rule, ownership, settled } of cases)
+for (const {
+  name,
+  holdings,
+  target,
+  alternatives = [],
+  blocked = false,
+  verify = true,
+  rule,
+  ownership,
+  settled,
+} of cases)
   test(name, () => {
-    const owned = partOwnership(
-      { wholeSeason: true, named: [], partial: [], size: 0, ...holdings },
+    const candidates = [target, ...alternatives]
+    const owned = partOwnership({ wholeSeason: true, named: [], partial: [], size: 0, ...holdings }, verify).settle(
       {
-        target,
-        alternatives,
-        blocked: false,
-        isBest: candidate => Boolean(candidate.is_best),
-        ...listing,
+        candidates,
+        target: blocked ? undefined : target,
+        isBest: item => Boolean(item.release.is_best),
       },
       { ...DEFAULT_RULE, ...rule },
     )
     assert.deepEqual(
-      [target, ...alternatives].map(candidate => owned.ownership(candidate)),
+      candidates.map(item => owned.ownership(item)),
       ownership,
     )
     assert.equal(owned.settled, settled)
@@ -193,16 +287,69 @@ for (const { name, holdings, target, alternatives = [], listing, rule, ownership
 test('the groups a part is held by leave out a group whose files are its other release, and add a verified one', () => {
   const owned = partOwnership(
     { files: filesOf('Best', WEB), wholeSeason: true, named: ['Best', 'Other'], partial: ['Best', 'Other'], size: 0 },
-    { target: bd, alternatives: [web], blocked: false, isBest: c => Boolean(c.is_best) },
-    DEFAULT_RULE,
-  )
+    true,
+  ).settle({ candidates: [bd, web], target: bd, isBest: item => Boolean(item.release.is_best) }, DEFAULT_RULE)
   assert.deepEqual([...owned.heldGroups], ['other'])
   const verified = partOwnership(
     { files: filesOf('', BD), wholeSeason: true, named: [], partial: [], size: 0 },
-    { target: bd, alternatives: [], blocked: false, isBest: c => Boolean(c.is_best) },
-    DEFAULT_RULE,
-  )
+    true,
+  ).settle({ candidates: [bd], target: bd, isBest: item => Boolean(item.release.is_best) }, DEFAULT_RULE)
   assert.deepEqual([...verified.heldGroups], ['best'])
+})
+
+test('a group is not a holder when its files differ from its release, or are an alternative of it', () => {
+  const isBest = (item: HeldCandidate) => Boolean(item.release.is_best)
+  const named = { wholeSeason: true, named: ['Best'], partial: ['Best'], size: 0 }
+  const differing = partOwnership({ ...named, files: filesOf('Best', OTHER) }, true)
+  assert.deepEqual([...differing.settle({ candidates: [bd], target: bd, isBest }, DEFAULT_RULE).heldGroups], [])
+
+  const byEpisode = { episodes: [1, 2], episodesByGroup: new Map([['best', new Set([1, 2])]]) }
+  const alternative = partOwnership({ ...named, ...byEpisode, files: filesOf('Best', WEB) }, true)
+  const owned = alternative.settle({ candidates: [bd, web], target: bd, isBest }, DEFAULT_RULE)
+  assert.equal(owned.ownership(web), 'verified')
+  assert.deepEqual([...owned.heldGroups], [])
+})
+
+test('public-tracker filtering keeps owned private releases and partial holds beside public options', () => {
+  const privateBest = candidate('Priv', BD, { tracker: 'AB', info_hashes: [] })
+  const publicAlt = candidate('Pub', OTHER, { is_best: false, info_hashes: [hash('b')] })
+  const wholeOwnedUnnamed = partOwnership(
+    { files: filesOf('', BD), wholeSeason: true, named: [], partial: [], size: 0 },
+    true,
+  )
+  assert.deepEqual(wholeOwnedUnnamed.listedInPublicMode([privateBest, publicAlt]), [privateBest, publicAlt])
+
+  const wholeMismatched = partOwnership(
+    { files: filesOf('Priv', [gb(3), gb(2.9)]), wholeSeason: true, named: ['Priv'], partial: ['Priv'], size: 0 },
+    true,
+  )
+  assert.deepEqual(wholeMismatched.listedInPublicMode([privateBest, publicAlt]), [publicAlt])
+  assert.deepEqual(wholeMismatched.listedInPublicMode([privateBest]), [])
+
+  const partial = partOwnership(
+    {
+      episodes: [1, 2],
+      episodesByGroup: new Map([['priv', new Set([1])]]),
+      files: [{ size: BD[0], episodes: [1], group: 'Priv' }],
+      wholeSeason: true,
+      named: [],
+      partial: ['Priv'],
+      size: 0,
+    },
+    true,
+  )
+  assert.deepEqual(partial.listedInPublicMode([privateBest, publicAlt]), [privateBest, publicAlt])
+  assert.deepEqual(partial.listedInPublicMode([privateBest]), [])
+
+  const firstEpisodeOnly: HeldCandidate = {
+    release: candidate('Priv', [BD[0]], { tracker: 'AB', info_hashes: [] }).release,
+    scope: { size: BD[0], file_count: 1, missing_episodes: [2] },
+  }
+  assert.deepEqual(
+    partial.listedInPublicMode([firstEpisodeOnly]),
+    [firstEpisodeOnly],
+    'A release that covers only episode 1 is held in full',
+  )
 })
 
 const episodes = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
@@ -279,15 +426,16 @@ test("a season's only part is the whole season, and takes the season's files and
 
 const FIRST = [gb(1), gb(1.1)]
 const WHOLE = [gb(0.5), gb(0.6), gb(0.7), gb(0.8)]
-const firstBest = release('Knights', FIRST)
-const wholeAlt = release('Whole', WHOLE, { is_best: false })
-const COVERED = new Map([
-  [firstBest, new Set([1, 2])],
-  [wholeAlt, new Set([1, 2, 3, 4])],
-])
+const firstBest = candidate(
+  'Knights',
+  FIRST,
+  {},
+  { size: FIRST[0] + FIRST[1], file_count: 2, missing_episodes: [3, 4] },
+)
+const wholeAlt = candidate('Whole', WHOLE, { is_best: false })
 const STRETCHES: Stretch[] = [
-  { episodes: [1, 2], target: firstBest, isBest: c => c === firstBest, dormant: false },
-  { episodes: [3, 4], target: wholeAlt, isBest: c => c === wholeAlt, dormant: false },
+  { episodes: [1, 2], target: firstBest, isBest: item => item === firstBest, dormant: false },
+  { episodes: [3, 4], target: wholeAlt, isBest: item => item === wholeAlt, dormant: false },
 ]
 
 function mixedOwnership(
@@ -308,12 +456,12 @@ function mixedOwnership(
       size: 0,
       ...(files ? { files } : {}),
     },
+    true,
+  ).settle(
     {
+      candidates: [firstBest, wholeAlt],
       target: firstBest,
-      alternatives: [wholeAlt],
-      blocked: false,
-      isBest: candidate => Boolean(candidate.is_best),
-      covered: candidate => COVERED.get(candidate),
+      isBest: item => Boolean(item.release.is_best),
       stretches,
     },
     { ...DEFAULT_RULE, ...rule },
@@ -364,12 +512,12 @@ test('files matching a stretch release byte for byte verify it, though other fil
 test('without groups named per episode, each release is judged on the whole part as before', () => {
   const owned = partOwnership(
     { wholeSeason: true, episodes: [1, 2, 3, 4], named: ['Knights', 'Whole'], partial: ['Knights', 'Whole'], size: 0 },
+    true,
+  ).settle(
     {
+      candidates: [firstBest, wholeAlt],
       target: firstBest,
-      alternatives: [wholeAlt],
-      blocked: false,
-      isBest: candidate => Boolean(candidate.is_best),
-      covered: candidate => COVERED.get(candidate),
+      isBest: item => Boolean(item.release.is_best),
       stretches: STRETCHES,
     },
     DEFAULT_RULE,
