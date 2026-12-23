@@ -1,6 +1,5 @@
-import type { EpisodeSelection } from './contracts.js'
+import { listedHashes } from './download-plan.js'
 import { isRecord } from './guards.js'
-import { listedHashes } from './releases.js'
 
 export interface IgnoredTarget {
   part: string
@@ -17,11 +16,11 @@ interface TargetRelease {
   tracker: string
   info_hashes: string[]
   target?: boolean
-  episode_selection?: Pick<EpisodeSelection, 'listed_hashes'>
   torrent_files?: readonly { hash: string }[]
 }
 
 interface TargetSeason {
+  arr?: string
   releases: readonly TargetRelease[]
 }
 
@@ -46,15 +45,15 @@ function currentTargets(season: TargetSeason, part: string): CurrentTarget[] {
     season.releases
       .filter(release => release.target === true && (!part || (release.part || '') === part))
       .map(release => {
-        const hashes = listedHashes(release)
-        const torrents = [...hashes, ...(release.torrent_files ?? []).map(torrent => torrent.hash)]
+        const torrents = listedHashes(release)
         return {
           part: release.part || '',
           group: release.releaseGroup,
           tracker: release.tracker,
-          info_hashes: hashes,
+          // Another movie's torrent in the same release is not this movie's target.
+          info_hashes: season.arr === 'Radarr' ? release.info_hashes : torrents,
           listed: true,
-          torrents: new Set(torrents.map(hash => hash.toLowerCase())),
+          torrents: new Set(torrents),
         }
       }),
   )

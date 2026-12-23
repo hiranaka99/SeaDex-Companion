@@ -37,6 +37,14 @@ export function torrentPathNormalizer(): (path: string) => string {
 export const torrentHashes = (release: EstimatableRelease): string[] => [
   ...new Set(release.info_hashes.map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash))),
 ]
+/** `info_hashes` leaves out the torrents that hold none of the release's selected files. */
+export const listedHashes = (release: {
+  info_hashes?: string[]
+  torrent_files?: readonly { hash: string }[]
+}): string[] =>
+  torrentHashes({
+    info_hashes: [...(release.info_hashes || []), ...(release.torrent_files || []).map(torrent => torrent.hash)],
+  })
 export const isDownloadable = (release: Pick<EstimatableRelease, 'info_hashes'>): boolean =>
   torrentHashes(release).length > 0
 

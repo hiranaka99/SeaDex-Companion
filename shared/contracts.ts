@@ -63,8 +63,6 @@ export interface EpisodeSelection {
   wanted: number[]
   local_size?: number
   scope?: 'narrowed' | 'inseparable'
-  listed_size?: number
-  listed_hashes?: string[]
 }
 
 /** The first cut is the one a download takes unless another is chosen. */
@@ -84,6 +82,7 @@ export interface Release {
   tags: string[]
   dual_audio?: boolean
   size: number
+  listed_size?: number
   info_hashes: string[]
   torrent_available: boolean
   selected_files?: string[]

@@ -12,6 +12,7 @@ import {
   type ResultItem,
 } from '../shared/contracts.js'
 import { needsFileSelection, torrentHashes } from '../shared/download-plan.js'
+import { fileSummary, totalBytes, type AnyFiles } from '../shared/file-summaries.js'
 import { releaseOwned } from '../shared/release-ownership.js'
 import { releaseComparison } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
@@ -94,8 +95,6 @@ function savedSelection(value: unknown, release: Release): EpisodeSelection | un
   }
   if (value.scope === 'narrowed' && release.selected_files?.length) {
     selection.scope = 'narrowed'
-    selection.listed_size = number(value.listed_size)
-    selection.listed_hashes = strings(value.listed_hashes)
   } else if (value.scope || !covered.length || needsFileSelection(selection)) {
     selection.scope = 'inseparable'
   }
@@ -168,6 +167,19 @@ function legacyOwnership(
   return [
     ...new Set(releases.flatMap(release => (releaseOwned(release) && settles(release) ? [release.part || ''] : []))),
   ]
+}
+
+const listedBytes = (lists: readonly AnyFiles[] | undefined): number | undefined =>
+  lists?.length && lists.every(list => fileSummary(list).file_count > 0) ? (totalBytes(lists) ?? undefined) : undefined
+
+function legacyListedSize(release: Release, savedSelection: unknown): number {
+  const narrowed = release.episode_selection?.scope === 'narrowed'
+  return (
+    listedBytes(release.torrent_files) ??
+    listedBytes(release.private_sources) ??
+    (narrowed ? partSize(asRecord(savedSelection).listed_size) : undefined) ??
+    release.size
+  )
 }
 
 const partSize = (value: unknown): number | undefined =>
@@ -348,6 +360,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
         release.torrent_available = release.info_hashes.length > 0
         const sources = release.torrent_available ? undefined : privateSources(source.private_sources)
         if (sources) release.private_sources = sources
+        release.listed_size = partSize(source.listed_size) ?? legacyListedSize(release, source.episode_selection)
         legacy.set(release, {
           files_match: source.files_match === true,
           ...(typeof source.satisfies === 'boolean' ? { satisfies: source.satisfies } : {}),

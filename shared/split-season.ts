@@ -2,16 +2,10 @@ import type { Release, ResultItem, WholeRelease } from './contracts.js'
 import type { DownloadProtocol, DownloadSelectionRef } from './download-contracts.js'
 import type { EstimatableRelease } from './download-estimate.js'
 import { fileSummary, totalBytes, type AnyFiles } from './file-summaries.js'
-import { releaseForbidden, torrentHashes } from './download-plan.js'
+import { listedHashes, releaseForbidden } from './download-plan.js'
 import { releaseOwned } from './release-ownership.js'
 import { releaseIdentity } from './releases.js'
 import { addToList, getOrCreate } from './maps.js'
-
-function listedHashes(release: { info_hashes?: string[]; torrent_files?: { hash: string }[] }): string[] {
-  return torrentHashes({
-    info_hashes: [...(release.info_hashes || []), ...(release.torrent_files || []).map(torrent => torrent.hash)],
-  })
-}
 
 export function wholeReleaseIdentity(release: {
   part?: string
