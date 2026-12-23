@@ -12,6 +12,7 @@ import type { PartRecord, TrackerMode } from '../shared/contracts.js'
 import { seasonHoldings } from './part-ownership.js'
 import { pickPart, type PickedPart, type SeasonPick } from './part-pick.js'
 import { scopeTitle } from './season-scope.js'
+import { seadexPartListing } from './seadex-listing.js'
 import { layoutSeasons, type SeasonLayout, type SeasonMatch } from './season-layout.js'
 import { isDownloadable } from '../shared/download-plan.js'
 import { normalizeInfoHash } from '../shared/ids.js'
@@ -173,6 +174,7 @@ function assessSeason(
       ...(pick.picked && pick.uncoveredEpisodes.length ? { uncovered_episodes: pick.uncoveredEpisodes } : {}),
       local_size: held.size,
       ...(notes ? { notes } : {}),
+      seadex_listing: seadexPartListing(catalog.get(part.id)),
       ignored: false,
     }
   })

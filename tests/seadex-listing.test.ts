@@ -117,6 +117,8 @@ const PREFERENCES: Partial<ReleasePreferences>[] = [
   { accept_alternatives: true, size: 'smallest' },
   { strict: true },
   { max_episode_gb: 2 },
+  { ignored_groups: ['Vault'] },
+  { ignored_groups: ['Large'] },
 ]
 
 for (const [catalogName, catalog] of Object.entries(CATALOGS)) {
@@ -190,9 +192,9 @@ const EPISODE_CATALOGS: Record<string, ReleaseCandidate[][]> = {
   ],
   'two parts sharing a batch with a special': [[withSpecial], [withSpecial]],
 }
-const inSonarr = (episodes: number[], special: boolean): SonarrEpisode[] => [
+const inSonarr = (episodes: number[], special: boolean, absolute = 12): SonarrEpisode[] => [
   ...episodes.map(episode => ({ season: 1, episode, absolute: episode })),
-  ...(special ? [{ season: 0, episode: 1, absolute: 12, title: 'OVA' }] : []),
+  ...(special ? [{ season: 0, episode: 1, absolute, title: 'OVA' }] : []),
 ]
 
 for (const [catalogName, catalog] of Object.entries(EPISODE_CATALOGS))
@@ -216,6 +218,377 @@ for (const [catalogName, catalog] of Object.entries(EPISODE_CATALOGS))
       }
     }
   })
+
+const batchFiles = batch.source_files!
+const privateCopy = (files: { name: string; length: number }[], changes: Partial<ReleaseCandidate> = {}) =>
+  candidate('Batch', 'f', 3, EPISODES, {
+    ...upload('f', files),
+    ...onPrivateTracker,
+    private_sources: [{ id: `files:${'f'.repeat(40)}`, files }],
+    ...changes,
+  })
+const otherFinale = [...batchFiles.slice(0, 11), { ...batchFiles[11], length: batchFiles[11].length + 5000 }]
+const batchWithSpecial = candidate('Batch', 'b', 3, EPISODES, upload('b', [...batchFiles, SPECIAL]))
+const SEVERAL_UPLOADS: Record<string, ReleaseCandidate[][]> = {
+  'two uploads that differ in one episode': [[batch, candidate('Batch', 'c', 3, EPISODES, upload('c', otherFinale))]],
+  'two uploads, the first without the last episode': [
+    [candidate('Batch', 'd', 3, numbers(1, 11), upload('d', batchFiles.slice(0, 11))), batch],
+  ],
+  'two parts sharing a batch and the same batch with a special': [
+    [batch, batchWithSpecial],
+    [batch, batchWithSpecial],
+  ],
+  'a private copy without the last episode': [[batch, privateCopy(batchFiles.slice(0, 11))]],
+  'a private copy with a special': [[batch, privateCopy([...batchFiles, SPECIAL])]],
+  'a public copy without the last episode': [
+    [privateCopy(batchFiles), candidate('Batch', 'd', 3, numbers(1, 11), upload('d', batchFiles.slice(0, 11)))],
+  ],
+}
+
+for (const [catalogName, catalog] of Object.entries(SEVERAL_UPLOADS))
+  for (const trackers of ['private', 'reachable', 'public'] as const)
+    test(`${catalogName}: only the library changes in ${trackers} mode, so SeaDex lists the same`, () => {
+      const libraries = [undefined, ...catalog[0]].flatMap(held =>
+        [numbers(1, 11), EPISODES].flatMap(episodes =>
+          [undefined, 3, 12].map(absolute =>
+            assess(
+              catalog,
+              holding(() => held, episodes),
+              {},
+              trackers,
+              inSonarr(episodes, absolute !== undefined, absolute),
+            ),
+          ),
+        ),
+      )
+      for (const previous of libraries)
+        for (const current of libraries) {
+          const [season] = compareScans([previous], [current], { publicOnly: trackers === 'public' }).seasons
+          assert.deepEqual([season.releaseChanges, season.newBest], [[], []])
+        }
+    })
+
+const edits = (before: ReleaseCandidate[], after: ReleaseCandidate[], trackers: TrackerMode = 'private') => {
+  const [previous, current] = [before, after].map(releases =>
+    assess(
+      [releases],
+      holding(() => undefined),
+      {},
+      trackers,
+      inSonarr(EPISODES, false),
+    ),
+  )
+  const [season] = compareScans([previous], [current], { publicOnly: trackers === 'public' }).seasons
+  return season.releaseChanges.map(change => change.description)
+}
+
+const weekly = candidate('Weekly', '9', 1)
+const CREDITLESS = { name: 'Show - NCOP.mkv', length: 1000 }
+const EXTENDED = { name: 'Show - S01E12 (Extended).mkv', length: 2 * GB }
+const renamed = batchFiles.map(({ length }, index) => ({ name: `[Batch] Other Name - ${index + 13}.mkv`, length }))
+const unnumbered = ['A', 'B', 'C'].map((letter, index) => ({ name: `Show ${letter}.mkv`, length: GB + index }))
+const COPIES: Record<string, { files: { name: string; length: number }[]; copy: typeof batchFiles; listed: string[] }> =
+  {
+    'the same files': { files: batchFiles, copy: batchFiles, listed: ['Batch (Nyaa)'] },
+    'the same files under other numbers': { files: batchFiles, copy: renamed, listed: ['Batch (Nyaa)'] },
+    'a creditless opening more': {
+      files: batchFiles,
+      copy: [...batchFiles, CREDITLESS],
+      listed: ['Batch (Nyaa)'],
+    },
+    'a creditless opening less': {
+      files: [...batchFiles, CREDITLESS],
+      copy: batchFiles,
+      listed: ['Batch (Nyaa)'],
+    },
+    'a bundled special more': { files: batchFiles, copy: [...batchFiles, SPECIAL], listed: ['Batch (Nyaa)'] },
+    'another cut of an episode more': { files: batchFiles, copy: [...batchFiles, EXTENDED], listed: ['Batch (Nyaa)'] },
+    'an episode less': {
+      files: batchFiles,
+      copy: batchFiles.slice(0, 11),
+      listed: ['Batch (Nyaa)', 'Batch (AB)'],
+    },
+    'another season more': {
+      files: batchFiles,
+      copy: [
+        ...batchFiles,
+        ...batchFiles.map(({ name, length }) => ({ name: name.replace('S01', 'S02'), length: length + 100 })),
+      ],
+      listed: ['Batch (Nyaa)', 'Batch (AB)'],
+    },
+    'another encode of an episode': { files: batchFiles, copy: otherFinale, listed: ['Batch (Nyaa)', 'Batch (AB)'] },
+    'files whose episodes cannot be read, one less': {
+      files: unnumbered,
+      copy: unnumbered.slice(0, 2),
+      listed: ['Batch (Nyaa)', 'Batch (AB)'],
+    },
+    'the same files whose episodes cannot be read': {
+      files: unnumbered,
+      copy: unnumbered,
+      listed: ['Batch (Nyaa)'],
+    },
+  }
+
+for (const [difference, { files, copy, listed }] of Object.entries(COPIES))
+  test(`a release SeaDex adds on two trackers, the private copy with ${difference}, is listed ${listed.length === 1 ? 'once' : 'twice'}`, () => {
+    const uploaded = candidate('Batch', 'a', 3, EPISODES, { ...upload('a', files), is_best: false })
+    const alternative = privateCopy(copy, { is_best: false })
+    const expected = listed.map(name => `New alternative: ${name}`)
+    for (const added of [
+      [uploaded, alternative],
+      [alternative, uploaded],
+    ])
+      assert.deepEqual(
+        edits([weekly], [weekly, ...added])
+          .map(line => line.split(' · ')[0])
+          .sort(),
+        expected.sort(),
+      )
+  })
+
+test('settings change nothing between two saved listings, and SeaDex moving a mark in between is reported', () => {
+  const catalog = SEVERAL_UPLOADS['a private copy without the last episode']
+  const settings = (['public', 'private', 'reachable'] as const).flatMap(trackers =>
+    [...PREFERENCES, { ignored_groups: ['Batch'] }].map(preferences => ({ trackers, preferences })),
+  )
+  const scan = (releases: ReleaseCandidate[], { trackers, preferences }: (typeof settings)[number]) =>
+    assess(
+      [releases],
+      holding(() => releases[0]),
+      preferences,
+      trackers,
+    )
+  const compare = (previous: ResultItem, current: ResultItem) =>
+    compareScans([previous], [current], { settingsChanged: true, publicOnly: true }).seasons[0].releaseChanges
+  for (const before of settings)
+    for (const after of settings) {
+      assert.deepEqual(compare(scan(catalog[0], before), scan(catalog[0], after)), [])
+      const marked = (best: boolean) => [weekly, { ...batch, is_best: best }]
+      assert.deepEqual(
+        compare(scan(marked(true), before), scan(marked(false), after)).map(change => change.description),
+        ['Best release changed: Batch, Weekly → Weekly', 'Now an alternative: Batch (Nyaa)'],
+      )
+    }
+})
+
+test('holding the private copy of a release excluded for its episode order removes nothing from SeaDex', () => {
+  const longer = Array.from({ length: 24 }, (_, index) => ({
+    name: `Show - S01E${String(index + 1).padStart(2, '0')}.mkv`,
+    length: 3 * GB + index + 1,
+  }))
+  const catalog = [[candidate('Batch', 'a', 3, EPISODES, upload('a', longer)), privateCopy(batchFiles), weekly]]
+  const [previous, current] = [undefined, catalog[0][1]].map(held =>
+    assess(
+      catalog,
+      holding(() => held),
+      {},
+      'public',
+      inSonarr(EPISODES, false),
+    ),
+  )
+  const rows = ({ releases }: ResultItem) =>
+    releases.filter(row => row.releaseGroup === 'Batch').map(row => [row.tracker, row.excluded_kind])
+  assert.deepEqual([rows(previous), rows(current)], [[['Nyaa', 'episode_order']], [['AB', undefined]]])
+  const changes = (from: ResultItem, to: ResultItem) =>
+    compareScans([from], [to], { publicOnly: true }).seasons[0].releaseChanges
+  assert.deepEqual([changes(previous, current), changes(current, previous)], [[], []])
+})
+
+test('a part stays as available as SeaDex makes it when the library takes its private release', () => {
+  const firstHalf = candidate('Batch', 'a', 3, EPISODES, upload('a', batchFiles.slice(0, 6)))
+  const secondHalf = privateCopy(batchFiles.slice(6))
+  const longer = Array.from({ length: 24 }, (_, index) => ({
+    name: `Show - S01E${String(index + 1).padStart(2, '0')}.mkv`,
+    length: 3 * GB + index + 1,
+  }))
+  const catalogs = {
+    'its public release holds only another part': [[firstHalf], [firstHalf, secondHalf]],
+    'its public copy does not fit the episode order': [
+      [candidate('Batch', 'a', 3, EPISODES, upload('a', longer)), privateCopy(batchFiles)],
+    ],
+    'it has private releases only': [[privateCopy(batchFiles)]],
+  }
+  for (const [reason, catalog] of Object.entries(catalogs)) {
+    const seasons = [undefined, batch].map(held =>
+      assess(
+        catalog,
+        holding(() => held),
+        {},
+        'public',
+        inSonarr(EPISODES, false),
+      ),
+    )
+    for (const [from, to] of [seasons, seasons.toReversed()])
+      assert.deepEqual(compareScans([from], [to], { publicOnly: true }).seasons[0].releaseChanges, [], reason)
+  }
+})
+
+test('every edit SeaDex makes is reported', () => {
+  const remux = candidate('Remux', '7', 5, EPISODES, { is_best: false })
+  const otherSeason = [{ name: 'Show - S02E01.mkv', length: GB }]
+  const cases: [string, ReleaseCandidate[], string[]][] = [
+    [
+      'added',
+      [batch, remux, candidate('Other', '8', 2, EPISODES, { is_best: false })],
+      ['New alternative: Other (Nyaa) · 1080p'],
+    ],
+    [
+      'added for another season',
+      [batch, remux, candidate('Other', '8', 2, EPISODES, { ...upload('8', otherSeason), is_best: false })],
+      ['New alternative: Other (Nyaa) · 1080p'],
+    ],
+    ['removed', [batch], ['Alternative removed: Remux (Nyaa)']],
+    ['marked', [batch, { ...remux, is_best: true }], ['Best release changed: Batch → Batch, Remux']],
+    [
+      'uploaded again',
+      [{ ...batch, ...upload('c', [...batchFiles, CREDITLESS]) }, remux],
+      ['Batch (Nyaa) · Torrent changed; Release size changed'],
+    ],
+    [
+      'tagged',
+      [{ ...batch, tags: ['VFR'], dual_audio: true, quality: '720p' }, remux],
+      ['Batch (Nyaa) · Quality: 1080p → 720p; Tags: None → vfr; Dual audio: Yes'],
+    ],
+  ]
+  for (const trackers of ['private', 'public'] as const)
+    for (const [edit, after, expected] of cases)
+      assert.deepEqual(edits([batch, remux], after, trackers), expected, edit)
+})
+
+test('a private release SeaDex edits is reported outside public-tracker mode only', () => {
+  const vault = privateCopy(batchFiles, { releaseGroup: 'Vault', is_best: false })
+  for (const [before, after] of [
+    [[batch], [batch, vault]],
+    [[batch, vault], [batch]],
+    [
+      [batch, vault],
+      [batch, { ...vault, tags: ['VFR'] }],
+    ],
+  ]) {
+    assert.equal(edits(before, after).length, 1)
+    assert.deepEqual(edits(before, after, 'public'), [])
+  }
+})
+
+test('notes SeaDex edits are read from the saved listing', () => {
+  const scan = (notes: string, held: ReleaseCandidate | undefined) => {
+    const [result] = assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: holding(() => held) } },
+      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 12 }], episodeCount: 12 }],
+      catalog: new Map([[42, seadexEntry([batch], { notes })]]),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    })
+    return result
+  }
+  const [season] = compareScans([scan('Take Batch', undefined)], [scan('Take Weekly', batch)]).seasons
+  assert.deepEqual(
+    season.releaseChanges.map(change => change.note_change),
+    [{ previous: 'Take Batch', next: 'Take Weekly' }],
+  )
+  assert.deepEqual(compareScans([scan('Same', undefined)], [scan('Same', batch)]).seasons[0].releaseChanges, [])
+})
+
+test('a season saved without a listing is compared by its release rows, as is the scan after it', () => {
+  const catalog = SEVERAL_UPLOADS['a private copy without the last episode']
+  const [before, after] = [numbers(1, 11), EPISODES].map(episodes =>
+    assess(
+      catalog,
+      holding(() => undefined, episodes),
+      {},
+      'private',
+      inSonarr(episodes, false),
+    ),
+  )
+  const changes = (previous: ResultItem, current: ResultItem) =>
+    compareScans(normalizeResults(JSON.parse(JSON.stringify([previous]))), [current]).seasons[0].releaseChanges.map(
+      change => change.description,
+    )
+  assert.deepEqual(changes(before, after), [])
+  for (const [previous, current] of [
+    [withoutListing(before), after],
+    [before, withoutListing(after)],
+    [withoutListing(before), withoutListing(after)],
+  ])
+    assert.deepEqual(changes(previous, current), ['New best release: Batch (AB) · 1080p'])
+})
+
+test('a movie is compared by the uploads SeaDex lists, whatever file the library holds', () => {
+  const film = { name: 'Movie (2020).mkv', length: 30 * GB }
+  const uploaded = candidate('Film', 'a', 30, EPISODES, upload('a', [film]))
+  const copy = privateCopy([film], { releaseGroup: 'Film' })
+  const scan = (releases: ReleaseCandidate[], held: boolean) =>
+    assessTitle({
+      item: {
+        arr: 'Radarr',
+        id: 5,
+        title: 'Movie',
+        seasons: { 0: held ? { groups: ['Film'], size: film.length } : { groups: [], size: 0 } },
+      },
+      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
+      catalog: new Map([[42, seadexEntry(releases)]]),
+      libraryKey: 'Radarr:item5',
+      arrUrl: null,
+    })
+  const changes = (from: ResultItem[], to: ResultItem[]) =>
+    compareScans(from, to).seasons[0].releaseChanges.map(change => change.description)
+  assert.deepEqual(changes(scan([uploaded, copy], false), scan([uploaded, copy], true)), [])
+  assert.deepEqual(changes(scan([], false), scan([uploaded, copy], false)).slice(0, 1), ['New best release: Film'])
+  assert.deepEqual(changes(scan([uploaded], false), scan([uploaded, copy], false)), [])
+})
+
+test('a library that lost its release is reported in the scan that finds the episode two uploads differ in', () => {
+  for (const [catalogName, catalog] of Object.entries(SEVERAL_UPLOADS)) {
+    const held = catalog[0].find(release => release.source_files!.length >= 12)
+    const scan = (release: ReleaseCandidate | undefined, episodes: number[], special: boolean) => [
+      assess(
+        catalog,
+        holding(() => release, episodes),
+        {},
+        'private',
+        inSonarr(episodes, special, 3),
+      ),
+    ]
+    const [season] = compareScans(scan(held, numbers(1, 11), false), scan(undefined, EPISODES, true)).seasons
+    assert.equal(season.regression?.description, 'Your files changed: Batch → Weekly', catalogName)
+  }
+})
+
+test('a best group replaced by one listed on two trackers with different episodes is still one replacement', () => {
+  const [previous, current] = [[weekly], [privateCopy(batchFiles.slice(0, 11)), batch]].map(releases =>
+    assess(
+      [releases],
+      holding(() => undefined),
+      {},
+      'private',
+    ),
+  )
+  const changes = (from: ResultItem, to: ResultItem) => compareScans([from], [to]).seasons[0].releaseChanges
+  assert.deepEqual(changes(previous, current), [
+    {
+      kind: 'best',
+      part: '',
+      release_replacement: { previous: 'Weekly (Nyaa)', next: 'Batch (Nyaa)', torrent_changed: true },
+      description: 'Best release changed: Weekly → Batch',
+    },
+  ])
+  assert.deepEqual(changes(current, previous)[0].release_replacement, {
+    previous: 'Batch (Nyaa)',
+    next: 'Weekly (Nyaa)',
+    torrent_changed: true,
+  })
+  const twoEncodes = assess(
+    [[batch, SEVERAL_UPLOADS['two uploads that differ in one episode'][0][1]]],
+    holding(() => undefined),
+    {},
+    'private',
+  )
+  assert.equal(
+    changes(previous, twoEncodes)[0].release_replacement,
+    undefined,
+    'neither of two uploads on one tracker stands for the group',
+  )
+})
 
 test('a library that lost its release is reported in the scan that finds a new bundled special', () => {
   const scan = (release: ReleaseCandidate | undefined, special: boolean, listed = withSpecial) => [
@@ -279,8 +652,13 @@ test('a selection of files is compared by the size and torrents SeaDex lists', (
   ])
 })
 
-const withoutListedSize = (result: ResultItem) => ({
+const withoutListing = (result: ResultItem): ResultItem => ({
   ...result,
+  parts: result.parts!.map(({ seadex_listing: _listing, ...part }) => part),
+})
+
+const withoutListedSize = (result: ResultItem) => ({
+  ...withoutListing(result),
   releases: result.releases.map(({ listed_size: _listed, ...row }) => row),
 })
 

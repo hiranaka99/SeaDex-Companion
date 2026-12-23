@@ -1,6 +1,17 @@
-import type { PartOutcome, Release, ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
+import type {
+  SeaDexPartListing,
+  PartOutcome,
+  Release,
+  ReleaseChangeDetail,
+  ResultItem,
+  SeaDexRelease,
+} from '../shared/contracts.js'
 import { listedHashes } from '../shared/download-plan.js'
-import { isUnmatched, seasonParts } from '../shared/season-parts.js'
+import { VIDEO_FILE } from '../shared/releases.js'
+import { isUnmatched, sameGroup, seasonParts } from '../shared/season-parts.js'
+import { trackerKey } from '../shared/send-routes.js'
+import { episodeKey, listedFiles, numberedEpisodes, type EpisodeFile } from './episode-map.js'
+import type { ReleaseCandidate, SeaDexEntry } from './types.js'
 
 /** Holds nothing the library or the release preferences decide, so neither can be reported as a SeaDex change. */
 interface SeaDexListing {
@@ -15,16 +26,8 @@ interface PartOffer {
   offer: Exclude<PartOutcome, 'outside_preferences'>
 }
 
-interface ListedRelease {
+interface ListedRelease extends SeaDexRelease {
   part: string
-  group: string
-  tracker: string
-  best: boolean
-  quality: string
-  tags: string[]
-  dualAudio: boolean
-  size: number
-  torrents: string[]
 }
 
 export interface ListingChanges {
@@ -40,6 +43,65 @@ const slot = (release: ListedRelease) =>
 const name = (release: ListedRelease) =>
   `${release.group || 'Unknown group'}${release.tracker ? ` (${release.tracker})` : ''}`
 
+export function seadexPartListing(entry: SeaDexEntry | undefined): SeaDexPartListing {
+  return {
+    releases: withoutCopies(entry?.releases || []).map(seadexRelease),
+    ...(entry?.notes ? { notes: entry.notes } : {}),
+  }
+}
+
+function withoutCopies(releases: readonly ReleaseCandidate[]): ReleaseCandidate[] {
+  const listed: ReleaseCandidate[][] = []
+  for (const release of releases) {
+    const copies = listed.find(others =>
+      others.every(other => trackerKey(other.tracker) !== trackerKey(release.tracker) && isCopy(other, release)),
+    )
+    if (copies) copies.push(release)
+    else listed.push([release])
+  }
+  return listed.map(preferredCopy)
+}
+
+const preferredCopy = (copies: readonly ReleaseCandidate[]): ReleaseCandidate =>
+  copies.find(copy => listedHashes(copy).length > 0) ?? copies[0]
+
+function isCopy(left: ReleaseCandidate, right: ReleaseCandidate): boolean {
+  if (!sameGroup(left.releaseGroup, right.releaseGroup)) return false
+  const videos = (release: ReleaseCandidate) =>
+    listedFiles(release).filter(file => VIDEO_FILE.test(file.name) && file.length > 0)
+  const [smaller, larger] = [videos(left), videos(right)].sort((one, other) => one.length - other.length)
+  const unmatched = smaller.map(file => file.length)
+  const extras = new Set(
+    larger.filter(file => {
+      const index = unmatched.indexOf(file.length)
+      if (index >= 0) unmatched.splice(index, 1)
+      return index < 0
+    }),
+  )
+  if (!smaller.length || unmatched.length) return false
+  if (!extras.size) return true
+  // Both copies' episodes are read from the larger one's names, as a tracker can number the same files otherwise.
+  const episodes = numberedEpisodes(larger)
+  const regular = episodes.filter(({ episode }) => episode.season !== 0)
+  const judged = regular.length ? regular : episodes
+  const shared = new Set(judged.filter(({ file }) => !extras.has(file)).flatMap(episodeKeys))
+  return shared.size > 0 && judged.flatMap(episodeKeys).every(key => shared.has(key))
+}
+
+const episodeKeys = ({ episode: { season, episode, last = episode } }: EpisodeFile): string[] =>
+  Array.from({ length: last - episode + 1 }, (_, index) => episodeKey({ season, episode: episode + index }))
+
+const seadexRelease = (release: ReleaseCandidate): SeaDexRelease => ({
+  group: release.releaseGroup,
+  tracker: release.tracker,
+  best: release.is_best,
+  quality: release.quality,
+  tags: [...release.tags],
+  dual_audio: Boolean(release.dual_audio),
+  size: release.size,
+  torrents: listedHashes(release),
+})
+
 /** `publicOnly` says that either scan ran in public-tracker mode. */
 export function listingChanges(
   previous: ResultItem,
@@ -48,22 +110,51 @@ export function listingChanges(
 ): ListingChanges {
   // Public-tracker mode lists a private release only while the library holds it, so it says nothing about SeaDex.
   const leaveOutPrivate = publicOnly && !isUnmatched(previous) && !isUnmatched(current)
-  const before = listingOf(previous, leaveOutPrivate)
-  const after = listingOf(current, leaveOutPrivate)
-  return compareListings(before, settingsChanged ? withEarlierMarks(before, after) : after)
+  // Results saved by 3.6.3 or earlier have no saved listing, and one read from release rows compares only with another.
+  const saved = [previous, current].every(hasSavedListing)
+  const before = listingOf(previous, { saved, leaveOutPrivate })
+  const after = listingOf(current, { saved, leaveOutPrivate })
+  return compareListings(before, settingsChanged && !saved ? withEarlierMarks(before, after) : after)
 }
 
-function listingOf(season: ResultItem, leaveOutPrivate: boolean): SeaDexListing {
-  const isListed = (release: Release) => !leaveOutPrivate || listedHashes(release).length > 0
+function hasSavedListing(season: ResultItem): boolean {
+  const parts = seasonParts(season)
+  return parts.length > 0 && parts.every(part => part.seadexListing)
+}
+
+function listingOf(
+  season: ResultItem,
+  { saved, leaveOutPrivate }: { saved: boolean; leaveOutPrivate: boolean },
+): SeaDexListing {
+  const releases = saved ? savedReleases(season) : season.releases.map(listedRelease)
+  const isListed = (release: ListedRelease) => !leaveOutPrivate || release.torrents.length > 0
   return {
-    releases: season.releases.filter(isListed).map(listedRelease),
-    offers: seasonParts(season).map(({ key, name, outcome, releases }) => {
-      const onlyPrivate = releases.length > 0 && !releases.some(({ release }) => isListed(release))
-      return { key, name, offer: onlyPrivate ? 'private_only' : outcome === 'outside_preferences' ? 'listed' : outcome }
+    releases: releases.filter(isListed),
+    offers: seasonParts(season).map(({ key, name, outcome }) => {
+      const ofPart = releases.filter(release => release.part === clean(key))
+      if (ofPart.length && outcome !== 'none_in_scope')
+        return { key, name, offer: ofPart.some(isListed) ? 'listed' : 'private_only' }
+      return { key, name, offer: outcome === 'outside_preferences' ? 'listed' : outcome }
     }),
-    notes: notesByPart(season),
+    notes: saved ? savedNotes(season) : notesByPart(season),
   }
 }
+
+const savedReleases = (season: ResultItem): ListedRelease[] =>
+  seasonParts(season).flatMap(({ key, seadexListing }) =>
+    (seadexListing?.releases || []).map(release => ({
+      ...release,
+      part: clean(key),
+      group: clean(release.group),
+      tracker: clean(release.tracker),
+      quality: clean(release.quality),
+    })),
+  )
+
+const noteText = (note: string | null | undefined) => (note?.trim() ? note : null)
+
+const savedNotes = (season: ResultItem) =>
+  new Map(seasonParts(season).map(({ key, seadexListing }) => [key, noteText(seadexListing?.notes)]))
 
 function listedRelease(release: Release): ListedRelease {
   return {
@@ -73,14 +164,13 @@ function listedRelease(release: Release): ListedRelease {
     best: release.kind === 'best',
     quality: clean(release.quality),
     tags: release.tags,
-    dualAudio: Boolean(release.dual_audio),
+    dual_audio: Boolean(release.dual_audio),
     size: release.listed_size ?? release.size,
     torrents: listedHashes(release),
   }
 }
 
 function notesByPart(season: ResultItem): Map<string, string | null> {
-  const noteText = (note: string | null | undefined) => (note?.trim() ? note : null)
   const noted = seasonParts(season).filter(part => noteText(part.notes))
   if (!noted.length) return new Map([['', season.notes?.trim() === '-' ? null : noteText(season.notes)]])
   return new Map(noted.map(part => [part.key, noteText(part.notes)]))
@@ -151,15 +241,22 @@ function releaseReplacement(
     const groups = new Set(others.map(release => normalized(release.group)))
     return releases.filter(release => !groups.has(normalized(release.group)))
   }
-  const removed = missingFrom(previous, current)
-  const added = missingFrom(current, previous)
-  if (removed.length !== 1 || added.length !== 1) return undefined
-  const [oldHashes, newHashes] = [removed[0], added[0]].map(release => values(release.torrents))
+  const removed = soleRelease(missingFrom(previous, current))
+  const added = soleRelease(missingFrom(current, previous))
+  if (!removed || !added) return undefined
+  const [oldHashes, newHashes] = [removed, added].map(release => values(release.torrents))
   return {
-    previous: name(removed[0]),
-    next: name(added[0]),
+    previous: name(removed),
+    next: name(added),
     torrent_changed: Boolean(oldHashes && newHashes && oldHashes !== newHashes),
   }
+}
+
+/** One group's copies on several trackers, which are listed apart when their episodes differ, stand for one release. */
+function soleRelease(releases: ListedRelease[]): ListedRelease | undefined {
+  const distinct = (key: 'group' | 'tracker') => new Set(releases.map(release => normalized(release[key]))).size
+  if (distinct('group') !== 1 || distinct('tracker') !== releases.length) return undefined
+  return releases.find(release => release.torrents.length > 0) ?? releases[0]
 }
 
 function sharesTorrent(left: ListedRelease, right: ListedRelease): boolean {
@@ -220,7 +317,7 @@ function describeEdits(old: ListedRelease, release: ListedRelease): ReleaseChang
   if (values(old.torrents) !== values(release.torrents)) edits.push('Torrent changed')
   if (values(old.tags) !== values(release.tags))
     edits.push(`Tags: ${values(old.tags) || 'None'} → ${values(release.tags) || 'None'}`)
-  if (old.dualAudio !== release.dualAudio) edits.push(`Dual audio: ${release.dualAudio ? 'Yes' : 'No'}`)
+  if (old.dual_audio !== release.dual_audio) edits.push(`Dual audio: ${release.dual_audio ? 'Yes' : 'No'}`)
   if (old.size !== release.size) edits.push('Release size changed')
   return [
     ...(old.best && !release.best

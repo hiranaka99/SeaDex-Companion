@@ -142,6 +142,22 @@ export const PART_OUTCOMES: readonly PartOutcome[] = [
   'outside_preferences',
 ]
 
+export interface SeaDexRelease {
+  group: string
+  tracker: string
+  best: boolean
+  quality: string
+  tags: string[]
+  dual_audio: boolean
+  size: number
+  torrents: string[]
+}
+
+export interface SeaDexPartListing {
+  releases: SeaDexRelease[]
+  notes?: string
+}
+
 export interface PartRecord {
   label: string
   anilist_id: number | null
@@ -153,6 +169,7 @@ export interface PartRecord {
   uncovered_episodes?: number[]
   local_size?: number
   notes?: string
+  seadex_listing?: SeaDexPartListing
   ignored: boolean
   ignore_kind?: IgnoreKind
 }
@@ -328,8 +345,9 @@ export interface LibraryRelease extends Omit<Release, 'torrent_files' | 'private
   private_sources?: PrivateSourceSummary[]
 }
 
-export interface LibraryResult extends Omit<ResultItem, 'releases' | 'search_titles'> {
+export interface LibraryResult extends Omit<ResultItem, 'releases' | 'parts' | 'search_titles'> {
   releases: LibraryRelease[]
+  parts?: Omit<PartRecord, 'seadex_listing'>[]
 }
 
 export type AnyRelease = Release | LibraryRelease

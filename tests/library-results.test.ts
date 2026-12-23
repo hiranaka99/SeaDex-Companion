@@ -107,22 +107,29 @@ const legacy: Release = {
   torrent_available: true,
 }
 
+const withListing = (season: ResultItem): ResultItem => ({
+  ...season,
+  parts: season.parts!.map(part => ({ ...part, notes: 'Take Batch', seadex_listing: { releases: [] } })),
+})
+
 const seasons: ResultItem[] = [
-  seasonResult({
-    key: 'Sonarr:item1:1',
-    library_key: 'Sonarr:item1',
-    group_id: 1,
-    arr: 'Sonarr',
-    title: 'Show',
-    season: 1,
-    split_seasons: [1, 2],
-    have: ['Old'],
-    local_size: 1,
-    best_group: 'Batch',
-    best_size: batch(1).size,
-    search_titles: ['Show', 'Show Alternate'],
-    releases: [batch(1), whole, multi],
-  }),
+  withListing(
+    seasonResult({
+      key: 'Sonarr:item1:1',
+      library_key: 'Sonarr:item1',
+      group_id: 1,
+      arr: 'Sonarr',
+      title: 'Show',
+      season: 1,
+      split_seasons: [1, 2],
+      have: ['Old'],
+      local_size: 1,
+      best_group: 'Batch',
+      best_size: batch(1).size,
+      search_titles: ['Show', 'Show Alternate'],
+      releases: [batch(1), whole, multi],
+    }),
+  ),
   seasonResult({
     key: 'Sonarr:item1:2',
     library_key: 'Sonarr:item1',
@@ -185,9 +192,11 @@ async function slimAndFull(): Promise<{ text: string; slim: LibraryResult[]; ful
   return { text, slim: body.results, full: currentResults().results }
 }
 
-test('the library results leave out search titles and every file list, keeping summaries, identities and selections', async () => {
+test('the library results leave out search titles, saved SeaDex listings and every file list, keeping summaries, identities and selections', async () => {
   const { text, slim, full } = await slimAndFull()
-  assert.doesNotMatch(text, /search_titles/)
+  assert.doesNotMatch(text, /search_titles|seadex_listing/)
+  assert.ok(full[0].parts![0].seadex_listing, 'the server keeps the listing')
+  assert.equal(slim[0].parts![0].notes, 'Take Batch')
   assert.doesNotMatch(text, /"files":/)
   assert.equal(slim.length, full.length)
   slim.forEach((result, index) => {

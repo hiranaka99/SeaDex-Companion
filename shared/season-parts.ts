@@ -1,5 +1,5 @@
 /** The one reading of what a season result says about each of its parts; ask it instead of reading the part records. */
-import type { IgnoreKind, PartOutcome, PartRecord, ResultItem } from './contracts.js'
+import type { IgnoreKind, PartOutcome, PartRecord, ResultItem, SeaDexPartListing } from './contracts.js'
 import { seasonTag } from './ids.js'
 import { ignoreKindOf } from './ignore-kinds.js'
 
@@ -31,6 +31,7 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
   ignoreKind?: IgnoreKind
   localSize?: number
   notes?: string
+  seadexListing?: SeaDexPartListing
   holders: string[]
   partialHolders: string[]
   uncoveredEpisodes: number[]
@@ -62,6 +63,7 @@ function partView<R extends PartRelease>(
     ...(record.ignored ? { ignoreKind: ignoreKindOf(record.ignore_kind) } : {}),
     localSize: typeof size === 'number' && Number.isFinite(size) ? size : undefined,
     notes: record.notes,
+    ...(record.seadex_listing ? { seadexListing: record.seadex_listing } : {}),
     holders,
     partialHolders: (perPart ? record.partial_holders : season.have) || [],
     uncoveredEpisodes: record.uncovered_episodes || [],

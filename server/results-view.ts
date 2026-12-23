@@ -49,8 +49,12 @@ export function libraryRelease(release: Release, nameEvery = false): LibraryRele
 }
 
 export function libraryResult(result: ResultItem): LibraryResult {
-  const { search_titles: _searchTitles, releases, ...rest } = result
-  return { ...rest, releases: releases.map(release => libraryRelease(release, !result.library_key)) }
+  const { search_titles: _searchTitles, releases, parts, ...rest } = result
+  return {
+    ...rest,
+    releases: releases.map(release => libraryRelease(release, !result.library_key)),
+    ...(parts ? { parts: parts.map(({ seadex_listing: _listing, ...part }) => part) } : {}),
+  }
 }
 
 const summaries = new WeakMap<ResultItem, LibraryResult>()

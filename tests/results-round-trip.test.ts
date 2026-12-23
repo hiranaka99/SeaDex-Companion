@@ -66,6 +66,7 @@ const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan' | 'read'> = {
   local_size: 'scan',
   notes: 'scan',
   uncovered_episodes: 'scan',
+  seadex_listing: 'scan',
 }
 const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { page: 'scan' }
 const BUNDLED_SPECIAL_FIELDS: Record<OptionalKeys<BundledSpecial>, 'scan'> = { title: 'scan' }

@@ -141,6 +141,11 @@ export default defineConfig({
       rules: restrictedProperties('parts'),
     },
     {
+      // The library view copies the part records for the browser, without their saved SeaDex listing.
+      files: ['server/results-view.ts'],
+      rules: restrictedProperties('parts'),
+    },
+    {
       // The season-parts reader reads the part records, and `isUnmatched` recognises results saved before match statuses
       // by their stored `status`.
       files: ['shared/season-parts.ts'],
