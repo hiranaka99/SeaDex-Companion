@@ -10,7 +10,7 @@ import type {
 } from '../shared/download-contracts.js'
 import { jobResult } from '../shared/download-contracts.js'
 import { currentGeneration } from './config-generation.js'
-import type { StoredPlan } from './download-plans.js'
+import type { StoredPlan, StoredPlanSelection } from './download-plans.js'
 import { planDownloads } from './download-preflight.js'
 import { downloadJobs } from './download-jobs.js'
 import { invalidateProgressSnapshot } from './download-progress.js'
@@ -33,6 +33,7 @@ import { forEachBounded } from './concurrency.js'
 import { rowKey } from '../shared/ids.js'
 import { seasonPart } from '../shared/season-parts.js'
 import { selectedEpisodes } from '../shared/download-plan.js'
+import { withCuts } from '../shared/episode-cuts.js'
 import { wholeRelease } from '../shared/split-season.js'
 
 export class PlanRejected extends HttpError {
@@ -69,12 +70,16 @@ export interface AcknowledgeFlags {
 const unitLabel = (unit: { labels: string[]; source_hash: string }): string =>
   unit.labels.join(' / ') || unit.source_hash
 
-function cardFor(unit: SubmissionUnit, resultsByKey: Map<string, ResultItem>) {
+function cardFor(
+  unit: SubmissionUnit,
+  resultsByKey: Map<string, ResultItem>,
+  targetByRow: ReadonlyMap<string, StoredPlanSelection>,
+) {
   const first = unit.selections[0]
   const result = first && resultsByKey.get(first.key)
   const listed = result?.releases[first.release]
   if (!result || !listed) return undefined
-  const release = unit.whole_release ? wholeRelease(listed) : listed
+  const release = unit.whole_release ? wholeRelease(listed) : withCuts(listed, targetByRow.get(rowKey(first))?.cuts)
   return {
     title: result.title || result.key,
     season: result.season ?? null,
@@ -205,7 +210,7 @@ export async function acceptDownloadPlan(
         const library = libraryTargets(unit, resultsByKey)
         return unit.widens && unit.existing_record_id
           ? widenUnit(clients[unit.protocol], job.id, unit, library)
-          : submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey), library)
+          : submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey, targetByRow), library)
       })
       return jobResult(downloadJobs.finish(job.id))
     } catch (error) {

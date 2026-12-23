@@ -129,6 +129,15 @@ test('either cut of an episode a release holds twice is that release, and a down
   const [missing] = assess(localSeason('Other', [gb(1), gb(1)]), [listed]).releases
   assert.deepEqual(missing.selected_files, [first.name, plain.name])
   assert.equal(missing.size, first.length + plain.length)
+  assert.deepEqual(missing.cuts, [
+    {
+      episodes: [2],
+      cuts: [
+        { file: plain.name, label: 'Standard', size: plain.length },
+        { file: extended.name, label: 'Extended', size: extended.length },
+      ],
+    },
+  ])
 })
 
 test('a version of an episode its release supersedes stays an upgrade', () => {

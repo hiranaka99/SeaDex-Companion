@@ -1,6 +1,9 @@
 import { memo, useContext, useEffect, useRef } from 'react'
 import { PlanContext } from '../PlanContext'
+import EpisodeCuts from './EpisodeCuts'
 import ReleaseTags from './ReleaseTags'
+import { cutsListed } from '../../../shared/episode-cuts'
+import { chooseCut } from '../episode-cuts'
 import { planRowId } from '../upgrade-plan'
 import type { Release, ResultItem } from '../types'
 import { formatBytes, formatEta, seasonLabel } from '../utils'
@@ -43,7 +46,22 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const plan = useContext(PlanContext)
   const planId = planRowId(r.key, rel)
   const pick = plan?.saved.get(planId)
-  const inPlan = pick?.identity === row.identity
+  const inPlan = pick?.identity === row.identity && cutsListed(rel, pick.cuts ?? [])
+  const planCuts = inPlan ? pick.cuts : undefined
+  useEffect(() => {
+    if (inPlan) void dispatch({ type: 'cuts', ref, files: planCuts ?? [] })
+  }, [inPlan, planCuts])
+  const planPick = (cuts: readonly string[] = []) => ({
+    identity: row.identity,
+    protocol: chosen,
+    ...(cuts.length ? { cuts: [...cuts] } : {}),
+    label: `${r.title} · ${releaseLabel}`,
+  })
+  const pickCut = (file: string) => {
+    const files = chooseCut(rel, row.cuts?.chosen ?? [], file)
+    void dispatch({ type: 'cuts', ref, files })
+    if (inPlan) plan?.save(new Map([[planId, planPick(files)]]))
+  }
   const planLabel = inPlan ? 'Remove from plan' : pick ? 'Replace in plan' : 'Add to plan'
 
   const rowRef = useRef<HTMLElement>(null)
@@ -448,6 +466,16 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             )}
           </div>
         )}
+        {row.cuts && (
+          <div className="release-cuts mb-3 grid gap-2">
+            <EpisodeCuts
+              view={row.cuts}
+              name={`${r.title} · ${releaseLabel}`}
+              disabled={sendLocked || held || Boolean(inPlan && plan?.locked)}
+              onChoose={pickCut}
+            />
+          </div>
+        )}
         <div className="release-decision flex min-w-0 flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 flex-1 basis-44">
             {row.decision === 'status' ? (
@@ -537,18 +565,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                   className="touch-target inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold text-accent-bright hover:bg-accent/10 disabled:opacity-50"
                   disabled={plan.locked || held || sendLocked}
                   aria-label={`${planLabel} · ${r.title} · ${releaseLabel}`}
-                  onClick={() =>
-                    plan.save(
-                      new Map([
-                        [
-                          planId,
-                          inPlan
-                            ? null
-                            : { identity: row.identity, protocol: chosen, label: `${r.title} · ${releaseLabel}` },
-                        ],
-                      ]),
-                    )
-                  }
+                  onClick={() => plan.save(new Map([[planId, inPlan ? null : planPick(row.cuts?.chosen)]]))}
                 >
                   <Icon name={inPlan ? 'check' : pick ? 'refresh' : 'plus'} size={15} />
                   {planLabel}

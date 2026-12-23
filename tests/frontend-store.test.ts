@@ -541,6 +541,19 @@ test('shared records attach to all covered current releases without duplicate as
     [],
     'A scoped acquisition cannot block a new whole-source recommendation',
   )
+  const cuts = [
+    {
+      episodes: [1],
+      cuts: ['01.mkv', '01 (Extended).mkv'].map(file => ({ file, label: file, size: 100 })),
+    },
+  ]
+  assert.deepEqual(
+    currentDownloadAssociations({ ...progress, scope: ['01 (Extended).mkv'] }, [
+      { key: 'one', releases: [{ ...release, cuts }] },
+    ] as ResultItem[]).length,
+    1,
+    'A download of the chosen cut is the release it was chosen from',
+  )
   const replaced = [{ key: 'one', releases: [{ ...release, info_hashes: ['b'.repeat(40)] }] }] as ResultItem[]
   assert.deepEqual(
     currentDownloadAssociations(progress, replaced),

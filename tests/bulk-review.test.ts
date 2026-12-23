@@ -1274,3 +1274,68 @@ test('overlapping best options wait for a choice and preferences select the lead
   preferred.sync()
   assert.equal(preferred.view().ready[0].release?.releaseGroup, 'Earlier')
 })
+
+const cutRelease = (changes: Partial<Release> = {}) =>
+  release({
+    selected_files: ['01.mkv', '02.mkv'],
+    cuts: [
+      {
+        episodes: [2],
+        cuts: [
+          { file: '02.mkv', label: 'Standard', size: 500 },
+          { file: '02 (Extended).mkv', label: 'Extended', size: 800 },
+        ],
+      },
+    ],
+    ...changes,
+  })
+const EXTENDED = ['02 (Extended).mkv']
+
+test('a chosen cut changes what its row weighs and sends, and is saved with its pick', async () => {
+  const w = world([season('show', [cutRelease()])], { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  assert.deepEqual(
+    w.row('show::all').cuts?.choices.map(({ episodes, cuts }) => [episodes, cuts.map(cut => [cut.label, cut.checked])]),
+    [
+      [
+        'Ep 2',
+        [
+          ['Standard', true],
+          ['Extended', false],
+        ],
+      ],
+    ],
+  )
+  assert.equal((await w.preflight()).selections[0].cuts, undefined)
+  const before = w.row('show::all').sizes?.size
+  w.review.dispatch({ type: 'cuts', row: 'show::all', files: EXTENDED })
+  assert.deepEqual(w.picks().get('show::all')?.cuts, EXTENDED)
+  assert.notEqual(w.row('show::all').sizes?.size, before)
+  assert.equal(w.row('show::all').cuts?.choices[0].cuts[1].checked, true)
+  assert.deepEqual((await w.preflight()).selections[0].cuts, EXTENDED)
+  w.review.dispatch({ type: 'cuts', row: 'show::all', files: [] })
+  assert.equal(w.picks().get('show::all')?.cuts, undefined)
+})
+
+test('a planned cut its release no longer lists leaves the pick outdated instead of taking the default', () => {
+  const w = world([season('show', [cutRelease()])], { ...USENET, download_mode: 'torrent_only' })
+  w.sync()
+  w.review.dispatch({ type: 'cuts', row: 'show::all', files: EXTENDED })
+  w.sync({ results: [season('show', [cutRelease({ cuts: undefined })])] })
+  assert.equal(w.row('show::all').included, false)
+  assert.equal(w.view().plan.selectionCount, 0)
+  assert.deepEqual(ids(w.view().outdated), ['show::all'])
+})
+
+test('a planned cut is not sent over Usenet, which brings every cut', async () => {
+  const w = world([season('show', [cutRelease()])], USENET)
+  w.answers.show = usenetRow('available')
+  w.sync()
+  await w.observe()
+  w.review.dispatch({ type: 'cuts', row: 'show::all', files: EXTENDED })
+  w.review.dispatch({ type: 'pick', row: 'show::all', protocol: 'usenet' })
+  assert.equal(w.row('show::all').cuts?.usenet, true)
+  const [selection] = (await w.preflight()).selections
+  assert.equal(selection.protocol, 'usenet')
+  assert.equal(selection.cuts, undefined)
+})

@@ -35,7 +35,11 @@ export function libraryRelease(release: Release, nameEvery = false): LibraryRele
     nameEvery || sharesPaths([...(torrents || []), ...(sources || [])])
       ? 'every'
       : release.selected_files?.length
-        ? new Set(release.selected_files.map(normalizeTorrentPath))
+        ? new Set(
+            [...release.selected_files, ...(release.cuts || []).flatMap(({ cuts }) => cuts.map(cut => cut.file))].map(
+              normalizeTorrentPath,
+            ),
+          )
         : 'none'
   return {
     ...rest,

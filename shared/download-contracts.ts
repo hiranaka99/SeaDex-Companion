@@ -45,6 +45,8 @@ export interface DownloadSelection extends DownloadSelectionRef {
   protocol?: DownloadProtocol
   nzb?: string
   whole_release?: boolean
+  /** Files taken in place of the default cut of their episodes. */
+  cuts?: string[]
 }
 
 export interface DownloadCapabilities {

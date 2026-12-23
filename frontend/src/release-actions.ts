@@ -65,6 +65,8 @@ import {
   type CandidateFinding,
   type UsenetInfo,
 } from './usenet-review.js'
+import { cutsListed, withCuts } from '../../shared/episode-cuts.js'
+import { cutsView, type CutsView } from './episode-cuts.js'
 import { formatBytes, releaseTags, sameValues, seasonLabel, sizeDelta } from './utils.js'
 import { seasonSummary, type PartReleases, type SeasonSummary } from './season-summary.js'
 import { titleSummary, type TitleSummary } from './title-summary.js'
@@ -488,6 +490,7 @@ export type Command =
   | { type: 'season'; key: string; open: boolean }
   | { type: 'leave-season'; key: string }
   | { type: 'pick'; ref: ReleaseRef; protocol: DownloadProtocol }
+  | { type: 'cuts'; ref: ReleaseRef; files: string[] }
   | { type: 'send'; ref: ReleaseRef; payload: SendPayload }
   | { type: 'confirm' | 'cancel'; prompt: number }
   | { type: 'retry' | 'dismiss'; ref: ReleaseRef }
@@ -601,6 +604,7 @@ export interface RowView {
     torrent: { usable: boolean; title: string }
     usenet: { usable: boolean; title: string }
   } | null
+  cuts: CutsView | null
   usenet: UsenetRowView | null
   files: RowFiles | null
 }
@@ -808,6 +812,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   const requests = new Map<string, { controller: AbortController; signature: string }>()
   const requested = new Map<string, string>()
   let picks: Record<string, DownloadProtocol> = {}
+  let cutPicks: Record<string, string[]> = {}
   let prompt: StoredPrompt | null = null
   let promptSeq = 0
   let sending: (ReleaseRef & { whole: boolean }) | null = null
@@ -839,6 +844,11 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     JSON.stringify([ports.usenet.revision(), sendRoutes().availabilityFingerprint, season.releases.map(identityOf)])
   const pickKey = (key: string, identity: string) =>
     `${ports.usenet.revision()}\u0000${sendRoutes().availabilityFingerprint}\u0000${key}\u0000${identity}`
+  const cutKey = (key: string, release: Release) => `${key}\u0000${identityOf(release)}`
+  const cutsOf = (key: string, release: Release): string[] => {
+    const chosen = cutPicks[cutKey(key, release)] ?? []
+    return cutsListed(release, chosen) ? chosen : []
+  }
   const seasonOf = (key: string) => inputs.group.seasons.find(season => season.key === key)
   const observing = () => detailsOpen && sendRoutes().usenetAllowed
 
@@ -995,7 +1005,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     // The row has one protocol for both of its sends. Only the whole release may go over Usenet, so its send route
     // decides it, and the season's own send then explains why it cannot.
     const sendRoute = send.release(item, rel, rowAvailability, chosen ?? wholeRoute?.protocol)
-    const fileScope = fileScopeOf(rel)
+    const chosenCuts = cutsOf(key, rel)
+    const sentCuts = sendRoute.protocol === 'torrent' ? chosenCuts : []
+    const sent = withCuts(rel, sentCuts)
+    const fileScope = fileScopeOf(sent)
     const inspection = inspectionOf(item, index)
     const inspected = inspection.state === 'ready' ? inspection.release : null
     const verdictInput: SendVerdictInput = {
@@ -1213,12 +1226,12 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
               : 'Size unavailable'
             : sizeLabel.replace(/^s/, 'S'),
         libraryChange:
-          owned || verified || !(rel.size > 0)
+          owned || verified || !(sent.size > 0)
             ? ''
             : localSize === undefined
               ? 'Unknown'
               : localSize > 0
-                ? sizeDelta(rel.size, localSize) || 'No change'
+                ? sizeDelta(sent.size, localSize) || 'No change'
                 : '',
         note:
           protocol === 'torrent' && !inClient && !complete && !forbidden && torrentUsable && !fileScope.exact
@@ -1248,8 +1261,18 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
               usenet: { usable: usenetUsable, title: usenetInfo?.detail || 'Usenet availability not checked' },
             }
           : null,
+      cuts:
+        owned || inClient || complete || forbidden || manualOnly ? null : cutsView(rel, chosenCuts, sendRoute.protocol),
       usenet,
-      files: inClient || complete || protocol === 'usenet' || manualOnly ? null : rowFiles(inspection, rel),
+      files:
+        inClient || complete || protocol === 'usenet' || manualOnly
+          ? null
+          : rowFiles(
+              inspection.state === 'ready'
+                ? { state: 'ready', release: withCuts(inspection.release, sentCuts) }
+                : inspection,
+              sent,
+            ),
     }
     const failure = failures.get(sendKey(ref))
     if (failure?.identity === identity)
@@ -1326,6 +1349,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     busy !== null,
     ...item.releases.flatMap((release, index) => [
       picks[pickKey(item.key, identityOf(release))],
+      cutPicks[cutKey(item.key, release)],
       failures.get(sendKey({ key: item.key, release: index })),
     ]),
   ]
@@ -1515,6 +1539,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     payload: SendPayload,
     protocol: DownloadProtocol,
   ): Promise<ReviewedPlan | null> => {
+    const release = seasonOf(ref.key)?.releases[ref.release]
+    const cuts = release && payload.kind === 'season' && protocol === 'torrent' ? cutsOf(ref.key, release) : []
     const preflight = await ports.review.preflightDownload(
       [
         {
@@ -1523,6 +1549,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           protocol,
           ...(payload.kind === 'nzb' ? { nzb: payload.nzb } : {}),
           ...(payload.kind === 'whole' ? { whole_release: true } : {}),
+          ...(cuts.length ? { cuts } : {}),
         },
       ],
       'single',
@@ -1677,6 +1704,14 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         const row = rowOf(command.ref)
         if (!row) return false
         picks = { ...picks, [pickKey(command.ref.key, row.identity)]: command.protocol }
+        changed()
+        return true
+      }
+      case 'cuts': {
+        const release = seasonOf(command.ref.key)?.releases[command.ref.release]
+        if (!release || !cutsListed(release, command.files)) return false
+        if (sameValues(cutsOf(command.ref.key, release), command.files)) return true
+        cutPicks = { ...cutPicks, [cutKey(command.ref.key, release)]: command.files }
         changed()
         return true
       }

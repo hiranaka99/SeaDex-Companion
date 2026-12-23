@@ -6,6 +6,7 @@ import {
   torrentPathNormalizer,
   type PlannedTorrent,
 } from '../shared/download-plan.js'
+import { cutInScope } from '../shared/episode-cuts.js'
 import { namedFiles } from '../shared/file-summaries.js'
 import type { OwnedDownloadRecord } from './download-store.js'
 import type { Config, Release } from './types.js'
@@ -80,14 +81,15 @@ function widening(
       if (listed.hash.toLowerCase() === entry.hash)
         for (const file of namedFiles(listed)) catalog.set(normalizeTorrentPath(file.name), file)
   const wanted = entry.selectedFiles || [...catalog.values()].map(file => file.name)
-  const addPaths = [...new Map(wanted.map(name => [normalizeTorrentPath(name), name])).entries()]
-    .filter(([path]) => !scope.has(path))
-    .map(([, name]) => name)
+  const held = cutInScope(entry.selectedFiles ? entry.releases : [], scope)
+  const addPaths = [...new Map(wanted.map(name => [normalizeTorrentPath(name), name])).values()].filter(
+    name => !held(name),
+  )
   if (!addPaths.length && (entry.selectedFiles || catalog.size)) return null
   const sizes = addPaths.map(name => catalog.get(normalizeTorrentPath(name))?.length)
   return {
     addPaths,
-    ...(entry.selectedFiles ? { scope: [...new Set([...owned.scope, ...entry.selectedFiles])] } : {}),
+    ...(entry.selectedFiles ? { scope: [...owned.scope, ...addPaths] } : {}),
     bytes:
       addPaths.length && sizes.every(size => Number.isSafeInteger(size) && size! >= 0)
         ? sizes.reduce((sum, size) => sum! + size!, 0)!

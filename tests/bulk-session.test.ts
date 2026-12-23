@@ -233,7 +233,13 @@ test('storage is isolated by account, and an unreadable plan is empty', () => {
   assert.equal(plans.read().size, 1)
   assert.equal(browserPlanStorage('Other', storage).read().size, 0)
   const key = [...stored.keys()][0]
-  for (const invalid of ['invalid', '{}', '[["id",null]]', '[["id",{"label":"show","identity":1}]]']) {
+  for (const invalid of [
+    'invalid',
+    '{}',
+    '[["id",null]]',
+    '[["id",{"label":"show","identity":1}]]',
+    '[["id",{"label":"show","identity":"a","cuts":"b"}]]',
+  ]) {
     stored.set(key, invalid)
     assert.equal(plans.read().size, 0)
   }

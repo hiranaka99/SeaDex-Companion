@@ -2,6 +2,7 @@ import { isRecord, asRecord, strings } from '../shared/guards.js'
 import {
   OWNERSHIPS,
   PART_OUTCOMES,
+  type EpisodeCuts,
   type ExclusionKind,
   type EpisodeSelection,
   type Ownership,
@@ -60,6 +61,21 @@ const seasonList = (value: unknown): number[] =>
         (left, right) => left - right,
       )
     : []
+
+function savedCuts(value: unknown, selected: string[]): Pick<Release, 'cuts'> {
+  const cuts = (Array.isArray(value) ? value : []).flatMap((raw): EpisodeCuts[] => {
+    const source = asRecord(raw)
+    const episodes = seasonList(source.episodes)
+    const listed = (Array.isArray(source.cuts) ? source.cuts : []).map(asRecord)
+    const files = listed.flatMap(cut => {
+      const [file, label, size] = [text(cut.file), text(cut.label), partSize(cut.size)]
+      return file && label && size !== undefined ? [{ file, label, size }] : []
+    })
+    const complete = files.length > 1 && files.length === listed.length
+    return episodes.length && complete && selected.includes(files[0].file) ? [{ episodes, cuts: files }] : []
+  })
+  return cuts.length ? { cuts } : {}
+}
 
 function savedSelection(value: unknown, release: Release): EpisodeSelection | undefined {
   if (!isRecord(value)) return undefined
@@ -305,6 +321,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
           ...(text(source.url) ? { url: String(source.url) } : {}),
           ...(trackerUrl(source.tracker_url) ? { tracker_url: trackerUrl(source.tracker_url) } : {}),
           ...(strings(source.selected_files).length ? { selected_files: strings(source.selected_files) } : {}),
+          ...savedCuts(source.cuts, strings(source.selected_files)),
           ...bundledSpecials(source.bundled_specials),
           ...(source.target === true ? { target: true } : {}),
           ...ownershipOf(source.ownership),

@@ -4,6 +4,8 @@ import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore }
 import type { BrowserSendRoutes } from '../send-routes'
 import { buttonBase, control, cx } from '../styles'
 import ArtBackdrop from './ArtBackdrop'
+import { chooseCut } from '../episode-cuts'
+import EpisodeCuts from './EpisodeCuts'
 import Icon from './Icons'
 import { bulkDialog } from './bulk-dialog-styles'
 import BulkPlanSummary from './BulkPlanSummary'
@@ -238,6 +240,16 @@ const UpgradeRow = memo(function UpgradeRow({
               )}
             </span>
           </label>
+          {row.cuts && release && (
+            <EpisodeCuts
+              view={row.cuts}
+              name={name}
+              disabled={locked}
+              onChoose={file =>
+                dispatch({ type: 'cuts', row: row.id, files: chooseCut(release, row.cuts?.chosen ?? [], file) })
+              }
+            />
+          )}
           <Usenet line={row.usenet} />
           <Notes notes={row.notes} />
           <OutcomeLabel status={status} protocols={row.outcome.protocols} />

@@ -21,10 +21,12 @@ import {
   type DownloadSelection,
   type SubmissionRow,
 } from '../../shared/download-contracts.js'
+import { withCuts } from '../../shared/episode-cuts.js'
 import { cardKey, rowKey } from '../../shared/ids.js'
 import { seasonPart } from '../../shared/season-parts.js'
 import type { UsenetAvailabilityResult, UsenetProof } from '../../shared/usenet-contracts.js'
 import { jobProgress } from './bulk-operation.js'
+import { cutsView, type CutsView } from './episode-cuts.js'
 import { awaitsCheck, type BrowserSendRoutes } from './send-routes.js'
 import type { Release, ResultItem } from './types.js'
 import {
@@ -87,6 +89,7 @@ export type BulkReviewCommand =
   | { type: 'forget'; rows: string[] }
   | { type: 'choose'; row: string; option: number }
   | { type: 'pick'; row: string; protocol: DownloadProtocol }
+  | { type: 'cuts'; row: string; files: string[] }
   | { type: 'pick-all'; protocol: DownloadProtocol }
   | { type: 'expand'; row: string }
   | { type: 'view'; view: ReviewViewId }
@@ -127,6 +130,7 @@ export interface ReadyRow {
   release: Release | null
   sizes: { local: string | null; size: string; delta: string | null } | null
   method: MethodView | null
+  cuts: CutsView | null
   usenet: UsenetLine | null
   skipped: boolean
   notes: string[]
@@ -290,6 +294,7 @@ function batchSelections(
   selected: Readonly<Record<string, number>>,
   enabled: Readonly<Record<string, boolean>>,
   protocols: Readonly<Record<string, DownloadProtocol>>,
+  cuts: Readonly<Record<string, readonly string[]>>,
   rows: Rows,
   routes: BrowserSendRoutes,
 ): DownloadSelection[] {
@@ -297,7 +302,9 @@ function batchSelections(
     .filter(group => enabled[group.id] && selected[group.id] !== undefined)
     .map(group => {
       const option = pickedOption(group, selected)
-      return { ...optionRef(group.result, option), protocol: protocolOf(routes, rows, protocols, group, option) }
+      const protocol = protocolOf(routes, rows, protocols, group, option)
+      const chosen = protocol === 'torrent' ? cuts[group.id] : undefined
+      return { ...optionRef(group.result, option), protocol, ...(chosen?.length ? { cuts: [...chosen] } : {}) }
     })
 }
 
@@ -459,6 +466,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   let selected: Record<string, number> = {}
   let enabled: Record<string, boolean> = {}
   let protocols: Readonly<Record<string, DownloadProtocol>> = NO_PROTOCOLS
+  let cuts: Readonly<Record<string, readonly string[]>> = {}
   let expanded: Record<string, boolean> = {}
   let view: ReviewViewId = 'ready'
   let immediate = false
@@ -525,7 +533,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   const included = (group: ReviewGroup) => enabled[group.id] === true
   const picked = (group: ReviewGroup) => pickedOption(group, selected)
   const selectionsOf = memoized(batchSelections)
-  const selections = () => selectionsOf(sorted(), selected, enabled, protocols, rows(), inputs.sendRoutes)
+  const selections = () => selectionsOf(sorted(), selected, enabled, protocols, cuts, rows(), inputs.sendRoutes)
   const unavailableChoices = (test: ReturnType<typeof usenetEligibility>) =>
     candidates().ready.filter(
       group =>
@@ -566,6 +574,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     const nextSelected = { ...selected }
     const nextProtocols = { ...protocols }
     const nextEnabled = { ...enabled }
+    const nextCuts = { ...cuts }
     for (const { id, options } of stale) {
       const pick = picks.get(id)
       if (!pick || !matchesPick(options, pick)) {
@@ -578,6 +587,8 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         else delete nextSelected[id]
         if (pick.protocol && inputs.sendRoutes.mode === 'choose') nextProtocols[id] = pick.protocol
         else delete nextProtocols[id]
+        if (pick.cuts) nextCuts[id] = pick.cuts
+        else delete nextCuts[id]
         nextEnabled[id] = true
       }
       seeded.add(id)
@@ -585,12 +596,14 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     if (!sameData(selected, nextSelected)) selected = nextSelected
     if (!sameData(protocols, nextProtocols)) protocols = nextProtocols
     if (!sameData(enabled, nextEnabled)) enabled = nextEnabled
+    if (!sameData(cuts, nextCuts)) cuts = nextCuts
   }
 
   const resetRows = () => {
     selected = {}
     enabled = {}
     protocols = NO_PROTOCOLS
+    cuts = {}
     seeded = new Set()
     adoptPicks(groupsOf(candidates()))
   }
@@ -599,7 +612,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     if (!included(group)) return null
     const option = group.options.find(({ index }) => index === selected[group.id])
     const protocol = inputs.sendRoutes.mode === 'choose' ? protocols[group.id] : inputs.picks.get(group.id)?.protocol
-    return planPick(group.result, group, option, protocol)
+    return planPick(group.result, group, option, protocol, cuts[group.id])
   }
 
   const savePicks = () => {
@@ -824,8 +837,13 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         enabled = { ...enabled, [command.row]: true }
         const { [command.row]: _dropped, ...kept } = protocols
         protocols = kept
+        const { [command.row]: _cuts, ...otherCuts } = cuts
+        cuts = otherCuts
         break
       }
+      case 'cuts':
+        cuts = { ...cuts, [command.row]: command.files }
+        break
       case 'pick':
         if (inputs.sendRoutes.mode !== 'choose') return
         protocols = { ...protocols, [command.row]: command.protocol }
@@ -927,9 +945,17 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       }
     }
 
-    const rowInputs = [current, selected, enabled, protocols, expanded, pre, isLocked, loading, known, routes]
+    const sentRelease = (group: ReviewGroup, option: PlanOption): Release =>
+      option.index === (selected[group.id] ?? option.index) &&
+      protocolOf(routes, known, protocols, group, option) === 'torrent'
+        ? withCuts(option.release, cuts[group.id])
+        : option.release
+
+    const rowInputs = [current, selected, enabled, protocols, cuts, expanded, pre, isLocked, loading, known, routes]
     const reuseRows = sameValues(rowInputs, previousRowInputs)
     previousRowInputs = rowInputs
+    const cutsFor = (group: ReviewGroup, option: PlanOption) =>
+      cutsView(option.release, cuts[group.id] ?? [], protocolOf(routes, known, protocols, group, option))
     const readyRow = (group: ReviewGroup, index: number): ReadyRow => {
       const outcome = outcomeFor(group)
       const previous = shownBefore.ready[index]
@@ -970,11 +996,12 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         const chosenOption = group.options.find(({ index }) => index === selected[group.id]) || null
         return {
           ...base,
+          cuts: chosenOption && cutsFor(group, chosenOption),
           release: chosenOption?.release ?? null,
           sizes: chosenOption
             ? {
                 local,
-                size: formatBytes(chosenOption.release.size) || 'Unknown',
+                size: formatBytes(sentRelease(group, chosenOption).size) || 'Unknown',
                 delta: null,
               }
             : null,
@@ -989,7 +1016,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
               index: option.index,
               release: option.release,
               checked: selected[group.id] === option.index,
-              size: formatBytes(option.release.size) || 'Unknown size',
+              size: formatBytes(sentRelease(group, option).size) || 'Unknown size',
               usenet: usenetShown ? usenetLine(group, option) : null,
             })),
             note:
@@ -1000,14 +1027,16 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         }
       }
       const { release } = option
-      const delta = release.size && localSize ? release.size - localSize : 0
+      const { size } = sentRelease(group, option)
+      const delta = size && localSize ? size - localSize : 0
       const usenet = usenetShown ? usenetLine(group, option, true) : null
       return {
         ...base,
         release,
+        cuts: cutsFor(group, option),
         sizes: {
           local,
-          size: formatBytes(release.size) || 'Unknown',
+          size: formatBytes(size) || 'Unknown',
           delta: delta ? `${delta > 0 ? '+' : '−'}${formatBytes(Math.abs(delta))}` : null,
         },
         method: methodFor(group, option),
@@ -1063,7 +1092,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       const local = release.episode_selection
         ? release.episode_selection.local_size
         : seasonPart(result, release.part)?.localSize
-      return local === undefined || !release.size ? null : sum + release.size - local
+      return local === undefined || !release.size ? null : sum + withCuts(release, selection.cuts).size - local
     }, 0)
     const pendingChoices = current.ready.filter(
       group => group.options.length > 1 && included(group) && selected[group.id] === undefined,

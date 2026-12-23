@@ -2128,3 +2128,52 @@ test('a partial release labels covered, held, targeted and wanted episodes and o
   assert.equal(row().whole?.enabled, true)
   assert.equal(row(1).recommended, false)
 })
+
+test('a release with an episode in two cuts sends the one chosen, and lists its file and size', async () => {
+  const files = [
+    { name: 'Show - 01.mkv', length: 1000 },
+    { name: 'Show - 02.mkv', length: 500 },
+    { name: 'Show - 02 (Extended).mkv', length: 800 },
+  ]
+  const listed: Release = {
+    ...publicRelease,
+    size: 1500,
+    selected_files: [files[0].name, files[1].name],
+    torrent_files: [{ hash: 'a'.repeat(40), files }],
+    cuts: [
+      {
+        episodes: [2],
+        cuts: [
+          { file: files[1].name, label: 'Standard', size: 500 },
+          { file: files[2].name, label: 'Extended', size: 800 },
+        ],
+      },
+    ],
+  }
+  const { card, world, row } = await openCard(config('torrent_only'), [season([listed], { local_size: 100 })])
+  const ref = { key: 'show', release: 0 }
+  const checked = () => row().cuts?.choices[0].cuts.map(cut => cut.checked)
+  assert.deepEqual(checked(), [true, false])
+  const before = row()
+  assert.equal(await card.dispatch({ type: 'cuts', ref, files: ['Show - 02 (Uncut).mkv'] }), false)
+  assert.equal(await card.dispatch({ type: 'cuts', ref, files: [files[2].name] }), true)
+  assert.deepEqual(checked(), [false, true])
+  assert.equal(row().identity, before.identity)
+  assert.notDeepEqual(row().files, before.files)
+  await card.dispatch({ type: 'send', ref, payload: { kind: 'season' } })
+  assert.deepEqual(world.calls.preflight[0][0][0].cuts, [files[2].name])
+})
+
+test('a release already sent, or owned, offers no choice of cut', async () => {
+  const cuts = [
+    {
+      episodes: [1],
+      cuts: ['Show - 01.mkv', 'Show - 01 (Extended).mkv'].map(file => ({ file, label: file, size: 1 })),
+    },
+  ]
+  const listed: Release = { ...publicRelease, selected_files: ['Show - 01.mkv'], cuts }
+  const sent = await openCard(config('torrent_only'), [season([listed])], memoryWorld({ downloads: [progress()] }))
+  assert.equal(sent.row().cuts, null)
+  const owned = await openCard(config('torrent_only'), [season([{ ...listed, ownership: 'verified' }])])
+  assert.equal(owned.row().cuts, null)
+})
