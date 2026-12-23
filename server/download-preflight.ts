@@ -78,7 +78,7 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
   processing: 'Not found on Usenet indexers yet; the indexer has not finished converting this source.',
   incomplete: 'Usenet is unavailable: some source torrents have no matching NZB.',
   lookup_failed: 'Could not check Usenet availability for this release.',
-  conflict: 'The same source was requested through both protocols; choose one acquisition.',
+  conflict: 'The same source was requested through both protocols; choose one of them.',
   acceptance_unknown:
     'An earlier send of this release was never confirmed by the download client. Check the client; if the download is not there, stop tracking that entry to send it again.',
   client_unreachable:
