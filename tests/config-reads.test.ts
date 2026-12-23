@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import fs, { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { test, type TestContext } from 'node:test'
-import { DEFAULT_CONFIG, loadConfig, readOnlyConfig, saveConfig } from '../server/config.js'
+import { DEFAULT_CONFIG, loadConfig, publicConfig, readOnlyConfig, saveConfig } from '../server/config.js'
 import { encryptSecretValues } from '../server/config-secrets.js'
 import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import type { Config } from '../server/types.js'
@@ -121,4 +121,49 @@ test('the shared configuration cannot be modified, and every loaded copy is its 
   assert.deepEqual(loadConfig().sonarr_scope.include_tags, [])
   assert.equal(readOnlyConfig().sonarr_url, 'http://sonarr', 'A copy does not change the shared configuration')
   assert.deepEqual(readOnlyConfig().sonarr_scope.include_tags, [])
+})
+
+function loadedSchedule(stored: Record<string, unknown>): Config['scan_schedule'] {
+  writeFileSync(CONFIG_FILE, JSON.stringify(stored))
+  return loadConfig().scan_schedule
+}
+
+const DAILY = { enabled: true, mode: 'interval', interval_minutes: 1440 }
+
+test('a new install loads with one automatic scan a day', t => {
+  keepConfigFiles(t)
+  rmSync(CONFIG_FILE, { force: true })
+  assert.partialDeepStrictEqual(loadConfig().scan_schedule, DAILY)
+  assert.partialDeepStrictEqual(JSON.parse(JSON.stringify(publicConfig(loadConfig()))).scan_schedule, DAILY)
+  assert.partialDeepStrictEqual(loadedSchedule({ sonarr_url: 'http://sonarr' }), DAILY)
+})
+
+test('an old automatic scan setting is carried over only when it holds a number', t => {
+  keepConfigFiles(t)
+  assert.partialDeepStrictEqual(loadedSchedule({ autocheck_minutes: 90 }), { ...DAILY, interval_minutes: 90 })
+  for (const off of [0, -5])
+    assert.partialDeepStrictEqual(loadedSchedule({ autocheck_minutes: off }), { ...DAILY, enabled: false })
+  for (const unusable of [null, '', 'often'])
+    assert.partialDeepStrictEqual(loadedSchedule({ autocheck_minutes: unusable }), DAILY, JSON.stringify(unusable))
+  assert.partialDeepStrictEqual(
+    loadedSchedule({ autocheck_minutes: 90, scan_schedule: { enabled: false, interval_minutes: 60 } }),
+    { enabled: false, interval_minutes: 60 },
+    'A saved schedule wins over the old setting',
+  )
+})
+
+test('an unusable interval loads as 24 hours when the schedule does not run by it', t => {
+  keepConfigFiles(t)
+  for (const interval_minutes of [undefined, null, 0, -30, 3, 7.5, 600_000, 'often'])
+    for (const schedule of [
+      { enabled: false, mode: 'interval' },
+      { enabled: true, mode: 'daily', times: ['04:00'] },
+    ])
+      assert.partialDeepStrictEqual(
+        loadedSchedule({ scan_schedule: { ...schedule, interval_minutes } }),
+        { ...schedule, interval_minutes: 1440 },
+        JSON.stringify({ ...schedule, interval_minutes }),
+      )
+  assert.equal(loadedSchedule({ scan_schedule: { enabled: false, interval_minutes: 45 } }).interval_minutes, 45)
+  assert.throws(() => loadedSchedule({ scan_schedule: { enabled: true, interval_minutes: 0 } }), /between 5 and 525600/)
 })

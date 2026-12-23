@@ -214,8 +214,12 @@ function recordStarts() {
 
 const neverScan = async () => assert.fail('No scan is due')
 
-const withSchedule = (schedule: Partial<Config['scan_schedule']>): Config => ({
+const SONARR = { sonarr_url: 'http://sonarr', sonarr_key: 'sonarr-key' }
+const RADARR = { radarr_url: 'http://radarr', radarr_key: 'radarr-key' }
+
+const withSchedule = (schedule: Partial<Config['scan_schedule']>, library: Partial<Config> = SONARR): Config => ({
   ...DEFAULT_CONFIG,
+  ...library,
   scan_schedule: { ...DEFAULT_CONFIG.scan_schedule, ...schedule },
 })
 
@@ -722,5 +726,108 @@ test('a restart works out the next check of a schedule saved without one, and ke
     assert.equal(coordinator.statusFields().next_check, next)
     assert.deepEqual(savedSchedule(), { signature, next, pending: false })
     assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
+  }
+})
+
+const ADDITIONAL_SONARR: Partial<Config> = {
+  arr_instances: [
+    {
+      id: 'uhd4k',
+      kind: 'sonarr',
+      name: 'Sonarr 4K',
+      url: 'http://sonarr4k',
+      key: 'second-key',
+      category: '',
+      sabnzbd_category: '',
+      scope: { anime_only: false, include_tags: [], exclude_tags: [], root_folders: [] },
+    },
+  ],
+}
+
+test('without a connected library no automatic scan is scheduled and the disk is left alone', async () => {
+  for (const library of [{}, { sonarr_url: 'http://sonarr' }, { radarr_key: 'radarr-key' }])
+    for (const enabled of [true, false]) {
+      const coordinator = freshCoordinator()
+      const config = withSchedule({ enabled, interval_minutes: 30 }, library)
+      coordinator.restoreSchedule(config, 1_000)
+      for (let now = 1_000; now <= 10_000; now += 500) await coordinator.runDue(() => config, neverScan, now)
+      assert.equal(coordinator.statusFields().next_check, null)
+      assert.equal(existsSync(SCHEDULE_FILE), false)
+    }
+})
+
+test('connecting any library instance starts the saved schedule', async () => {
+  for (const library of [SONARR, RADARR, ADDITIONAL_SONARR]) {
+    const coordinator = freshCoordinator()
+    const schedule = { interval_minutes: 30 }
+    coordinator.restoreSchedule(withSchedule(schedule, {}), 1_000)
+    const config = withSchedule(schedule, library)
+    coordinator.scheduleChanged(config, 5_000)
+    assert.equal(coordinator.statusFields().next_check, 6_800)
+    assert.equal(savedSchedule().next, 6_800)
+    const { calls, start } = recordStarts()
+    await coordinator.runDue(() => config, start, 6_795)
+    assert.deepEqual(calls, [])
+    await coordinator.runDue(() => config, start, 6_800)
+    assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
+  }
+})
+
+test('disconnecting the last library drops the next and the pending scan, and reconnecting starts the schedule again', async () => {
+  const coordinator = freshCoordinator()
+  const connected = withSchedule({ interval_minutes: 30 })
+  const disconnected = withSchedule({ interval_minutes: 30 }, {})
+  coordinator.scheduleChanged(connected, 1_000)
+  const scan = holdScan(coordinator)
+  await coordinator.runDue(() => connected, neverScan, 2_800)
+  assert.equal(savedSchedule().pending, true)
+
+  coordinator.scheduleChanged(disconnected, 2_900)
+  await scan.finish()
+  assert.equal(coordinator.statusFields().next_check, null)
+  assert.partialDeepStrictEqual(savedSchedule(), { next: null, pending: false })
+  rmSync(SCHEDULE_FILE)
+  for (let now = 2_900; now <= 9_000; now += 500) await coordinator.runDue(() => disconnected, neverScan, now)
+  assert.equal(existsSync(SCHEDULE_FILE), false, 'Idle ticks write nothing')
+
+  coordinator.scheduleChanged(connected, 9_000)
+  assert.equal(coordinator.statusFields().next_check, 10_800)
+  await coordinator.runDue(() => connected, neverScan, 9_005)
+  assert.equal(savedSchedule().next, 10_800)
+})
+
+test('editing or removing an instance while a library stays connected keeps the next and the pending scan', async () => {
+  const coordinator = freshCoordinator()
+  const schedule = { interval_minutes: 30 }
+  coordinator.scheduleChanged(withSchedule(schedule, { ...SONARR, ...RADARR }), 1_000)
+  const scan = holdScan(coordinator)
+  await coordinator.runDue(() => withSchedule(schedule, { ...SONARR, ...RADARR }), neverScan, 2_800)
+  const saved = savedSchedule()
+  assert.partialDeepStrictEqual(saved, { next: 4_600, pending: true })
+  for (const library of [SONARR, { ...SONARR, sonarr_url: 'http://moved' }, RADARR]) {
+    coordinator.scheduleChanged(withSchedule(schedule, library), 2_900)
+    assert.equal(coordinator.statusFields().next_check, 4_600)
+    assert.deepEqual(savedSchedule(), saved)
+  }
+  await scan.finish()
+})
+
+test('a restart without a connected library drops the saved next, pending and interrupted scan', async () => {
+  const connected = withSchedule({ interval_minutes: 30 })
+  const disconnected = withSchedule({ interval_minutes: 30 }, {})
+  const signature = JSON.stringify(connected.scan_schedule)
+  for (const held of [
+    { next: 2_800, pending: false },
+    { next: 2_800, pending: true },
+    { next: null, pending: false, running: true },
+  ]) {
+    writeFileSync(SCHEDULE_FILE, JSON.stringify({ signature, ...held }))
+    const coordinator = createScanCoordinator()
+    coordinator.restoreSchedule(disconnected, 5_000)
+    await coordinator.runDue(() => disconnected, neverScan, 5_005)
+    assert.equal(coordinator.statusFields().next_check, null)
+    assert.deepEqual(savedSchedule(), { signature, next: null, pending: false })
+    await coordinator.runDue(() => connected, neverScan, 6_000)
+    assert.equal(coordinator.statusFields().next_check, 7_800, 'Connecting later starts the schedule from then')
   }
 })

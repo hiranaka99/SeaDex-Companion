@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { errorMessage } from '../shared/errors.js'
 import { nextScanTime } from '../shared/scan-schedule.js'
-import type { ArrInstance } from '../shared/arr-instances.js'
+import { libraryConnected, type ArrInstance } from '../shared/arr-instances.js'
 import type { ArrSource, ArrWebhookEvent } from './arr-webhook-events.js'
 import type { Status } from '../shared/contracts.js'
 import { isScopedScan } from './library.js'
@@ -19,6 +19,10 @@ const SCHEDULE_STATE_FILE = resolve(DATA_DIR, 'scan_schedule_state.json')
 export function nextScheduledTime(schedule: ScanSchedule, after: number): number | null {
   const next = nextScanTime(schedule, after * 1000)
   return next === null ? null : next / 1000
+}
+
+function scheduleActive(config: Config): boolean {
+  return config.scan_schedule.enabled && libraryConnected(config)
 }
 
 export type ScanProgress = Omit<ScanState, 'running'>
@@ -168,9 +172,12 @@ function buildScanCoordinator(): ScanCoordinator {
 
   function refreshSchedule(config: Config, now: number): void {
     const signature = JSON.stringify(config.scan_schedule)
-    if (!config.scan_schedule.enabled) {
-      // An idle disabled schedule writes nothing, so NAS drives can spin down.
-      if (schedule.signature === signature && schedule.next === null && !schedule.pending) return
+    if (!scheduleActive(config)) {
+      // Reconnecting a library leaves the signature as it was, so the next run must be worked out again.
+      schedule.workedOut = false
+      const signatureToSave = libraryConnected(config) && schedule.signature !== signature
+      // An idle inactive schedule writes nothing, so NAS drives can spin down.
+      if (!signatureToSave && schedule.next === null && !schedule.pending) return
       schedule.signature = signature
       setNext(null)
       dropPending()
@@ -204,7 +211,7 @@ function buildScanCoordinator(): ScanCoordinator {
 
   async function runScheduled(config: Config, now: number, start: ScanStarter): Promise<void> {
     refreshSchedule(config, now)
-    if (!config.scan_schedule.enabled) return
+    if (!scheduleActive(config)) return
     const due = schedule.next !== null && now >= schedule.next
     const busy = active !== null || queue.dueAt !== null
     if (due) {
