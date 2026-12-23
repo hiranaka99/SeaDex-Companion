@@ -2226,15 +2226,27 @@ test('an inseparable release names Download whole release only where its row off
       }
 })
 
-test('a narrowed selection still says that only a torrent can fetch its episodes', async () => {
+test('a narrowed selection is sent by torrent, and says over Usenet that only a torrent can fetch its episodes', async () => {
   const narrowed: Release = {
     ...publicRelease,
     selected_files: ['Show - 01.mkv'],
     episode_selection: { covered: [1, 2], held: [2], target: [], wanted: [1], scope: 'narrowed' },
   }
-  const { row } = await openCard(config('usenet_only'), [season([narrowed])])
-  assert.equal(row().send.label, 'Episodes require a torrent')
-  assert.equal(row().send.reason, 'Only a torrent can fetch the selected episodes. An NZB downloads the whole release')
+  for (const mode of ['torrent_only', 'choose'] as const) {
+    const { row } = await openCard(config(mode), [season([narrowed])])
+    assert.equal(row().send.label, 'Download 1 file', mode)
+    assert.equal(row().send.reason, 'Send this release to qBittorrent (category: anime)', mode)
+  }
+  for (const mode of ['choose', 'usenet_only'] as const) {
+    const { card, row } = await openCard(config(mode), [season([narrowed])])
+    if (mode === 'choose') await card.dispatch({ type: 'pick', ref: { key: 'show', release: 0 }, protocol: 'usenet' })
+    assert.equal(row().send.label, 'Episodes require a torrent', mode)
+    assert.equal(
+      row().send.reason,
+      'Only a torrent can fetch the selected episodes. An NZB downloads the whole release',
+      mode,
+    )
+  }
 })
 
 test('an inseparable private release is a manual download unless Prowlarr covers its tracker or an NZB is proven', async () => {

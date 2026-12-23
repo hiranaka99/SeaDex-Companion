@@ -371,7 +371,11 @@ test('an inseparable selection has one reason for both protocols, set by whether
   }
   assert.deepEqual(reasons({}, release), Array(3).fill('inseparable'))
   assert.deepEqual(reasons(split, linked), Array(3).fill('inseparable'))
-  assert.deepEqual(reasons(split, release), Array(3).fill('inseparable_not_whole'))
+  assert.deepEqual(reasons(split, release), Array(3).fill('inseparable_no_whole_release'))
+  const usenet = (c: Partial<Case>) =>
+    sendRoutes(serverSettings({ mode: 'usenet_only', release: 'public', ...c })).send(split, release).usenet.reason
+  assert.equal(usenet({ mode: 'torrent_only' }), 'torrent_only_mode')
+  assert.equal(usenet({ sabnzbd: 'off' }), 'sabnzbd_missing')
 })
 
 test('a split season refuses Usenet for its own files whatever else stands in the way', () => {

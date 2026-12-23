@@ -304,7 +304,9 @@ function resolveRows(
     if (
       protocol === 'usenet' &&
       !selection.whole_release &&
-      (refused === 'split_season' || refused === 'episode_selection')
+      refused &&
+      refused !== 'inseparable' &&
+      refused !== 'inseparable_no_whole_release'
     ) {
       blocks.add(selection, refused)
       continue

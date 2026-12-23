@@ -84,7 +84,7 @@ export const SEND_ROUTE_REASONS = [
   'split_season',
   'episode_selection',
   'inseparable',
-  'inseparable_not_whole',
+  'inseparable_no_whole_release',
 ] as const
 export type SendRouteReason = (typeof SEND_ROUTE_REASONS)[number]
 
@@ -92,7 +92,7 @@ export type TorrentReason = Extract<
   SendRouteReason,
   | 'episode_order'
   | 'inseparable'
-  | 'inseparable_not_whole'
+  | 'inseparable_no_whole_release'
   | 'usenet_only_mode'
   | 'private_tracker'
   | 'tracker_uncovered'
@@ -103,12 +103,12 @@ export type UsenetReason = Exclude<
   'usenet_only_mode' | 'private_tracker' | 'tracker_uncovered' | 'chosen_nzb'
 >
 
-export type InseparableReason = Extract<SendRouteReason, 'inseparable' | 'inseparable_not_whole'>
+export type InseparableReason = Extract<SendRouteReason, 'inseparable' | 'inseparable_no_whole_release'>
 
 export const SEND_ROUTE_WORDING: Record<SendRouteReason, string> = {
   episode_selection: 'Only a torrent can fetch the selected episodes. An NZB downloads the whole release',
   inseparable: 'The files cannot be separated safely. Use Download whole release to include all episodes',
-  inseparable_not_whole:
+  inseparable_no_whole_release:
     'The files cannot be separated safely, so this release cannot be downloaded for these episodes',
   episode_order: EPISODE_MISFIT_TITLE,
   usenet_only_mode: 'The download mode sends over Usenet only',
@@ -191,7 +191,7 @@ export const chosenNzbBlocked = (protocol: DownloadProtocol): 'chosen_nzb' | nul
 
 export function inseparableReason(season: SendSeason, release: SendRelease): InseparableReason | null {
   if (!requiresWholeRelease(release)) return null
-  return wholeReleaseOf(season, release) ? 'inseparable' : 'inseparable_not_whole'
+  return wholeReleaseOf(season, release) ? 'inseparable' : 'inseparable_no_whole_release'
 }
 
 export function sendRoutes(
