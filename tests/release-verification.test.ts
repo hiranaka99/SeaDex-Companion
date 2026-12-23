@@ -332,17 +332,17 @@ test('extras and subtitles in a release never count as episode files', () => {
     { name: 'Extras/NCOP.mkv', length: 90_000_000 },
     { name: 'Show - S01E01.ass', length: gb(2) + 2 },
   )
+  const listed = { release }
   const owned = (local: LocalSeason) =>
     partOwnership(
       { files: local.files, episodeNumbers: [1, 2], wholeSeason: true, named: ['Best'], partial: ['Best'], size: 0 },
-      { target: release, alternatives: [], blocked: false, isBest: () => true },
-      { strict: false, acceptAlternatives: false, verify: true },
-    )
+      true,
+    ).settle({ candidates: [listed], target: listed, isBest: () => true }, { strict: false, acceptAlternatives: false })
   const verified = owned(localSeason('Best', sizes))
-  assert.equal(verified.ownership(release), 'verified')
+  assert.equal(verified.ownership(listed), 'verified')
   assert.equal(verified.settled, true)
   const mismatched = owned(localSeason('Best', [gb(2), gb(2) + 2]))
-  assert.equal(mismatched.ownership(release), 'mismatched')
+  assert.equal(mismatched.ownership(listed), 'mismatched')
   assert.equal(mismatched.settled, false)
 })
 

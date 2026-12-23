@@ -1,14 +1,13 @@
 import type { EpisodeSelection, Release } from '../shared/contracts.js'
 import { needsFileSelection, releaseOffered, selectedEpisodes } from '../shared/download-plan.js'
 import { sameEpisodes } from '../shared/releases.js'
-import type { PartHoldings, PartOwnership, Stretch } from './part-ownership.js'
+import type { HeldCandidate, PartHoldings, PartOwnership, Stretch } from './part-ownership.js'
 import { scopeHashes } from './season-scope.js'
-import type { ReleaseCandidate, SeasonScope } from './types.js'
+import type { SeasonScope } from './types.js'
 
 export interface EpisodeOption {
-  candidate: ReleaseCandidate
+  candidate: HeldCandidate
   row: Release
-  scope?: SeasonScope
   covered: ReadonlySet<number>
   publicOnly: boolean
 }
@@ -18,7 +17,7 @@ export function applyEpisodeTargets(
   stretches: readonly Stretch[],
   holdings: PartHoldings,
   owned: PartOwnership,
-  sameListing: (left: ReleaseCandidate, right: ReleaseCandidate) => boolean,
+  sameListing: (left: HeldCandidate, right: HeldCandidate) => boolean,
 ): void {
   const targets = new Map<EpisodeOption, number[]>()
   for (const stretch of stretches) {
@@ -52,7 +51,7 @@ export function applyEpisodeTargets(
     }
   }
   for (const option of options) {
-    const { candidate, row, covered, scope } = option
+    const { candidate, row, covered } = option
     const target = targets.get(option) ?? []
     const needed = wanted.get(option) ?? []
     const selection: EpisodeSelection = {
@@ -64,7 +63,7 @@ export function applyEpisodeTargets(
     const localSize = needed.length ? replacedBytes(holdings, needed) : undefined
     if (localSize !== undefined) selection.local_size = localSize
     row.episode_selection = selection
-    if (needsFileSelection(selection)) narrow(row, selection, scope, new Set(selectedEpisodes(selection)))
+    if (needsFileSelection(selection)) narrow(row, selection, candidate.scope, new Set(selectedEpisodes(selection)))
   }
 }
 
