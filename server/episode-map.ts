@@ -289,10 +289,19 @@ function numberings(
     episode.season === null && episode.episode >= 1 ? (index.regular[episode.episode - 1] ?? null) : null
   const countsSpecials = index.regular.some((episode, place) => episode.absolute !== place + 1)
   const { entryStart, partStart } = starts(index, anchor)
+  const labelled = numbered.filter(({ episode }) => episode.season !== null && episode.season === primary)
+  const labelsSplitSeasons =
+    anchor.entryStart !== undefined &&
+    labelled.length > 0 &&
+    labelled.every(item => {
+      const to = exact(item)
+      return to !== null && known(to.season) && index.place.get(episodeKey(to))! >= anchor.entryStart! - 1
+    })
   const ways: NumberingWay[] = [
     { numbering: sonarr },
     ...(countsSpecials ? [{ numbering: throughSeries, byCoverageAlone: true }] : []),
-    ...(entryStart === undefined ? [] : [{ numbering: countedFrom(entryStart) }]),
+    // Counted from the entry's start, an upload of a later split season would read as the entry's first episodes.
+    ...(entryStart === undefined || labelsSplitSeasons ? [] : [{ numbering: countedFrom(entryStart) }]),
     // A split season's share is no part with an upload of its own: a count from its start would read the start of a
     // whole-series encode as its episodes.
     ...(partStart === undefined || partStart === entryStart || anchor.entryStart !== undefined

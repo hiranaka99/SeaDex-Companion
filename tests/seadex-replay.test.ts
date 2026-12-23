@@ -425,6 +425,59 @@ test('Black Clover wants only the unsettled files of each target and announces t
 const selectedFiles = (result: ResultItem) =>
   result.releases.map(release => [`${release.releaseGroup} (${release.tracker})`, release.selected_files])
 
+test('replaying the real Hunter x Hunter catalog settles a split season from sam for its first 17 episodes and Vodes past them', async () => {
+  const { results, violations } = await replayCase('hunter-x-hunter.json', 'holding sam for 1–75 and Vodes for 76–148')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(
+    results.map(result => [seasonStatus(result).kind, upgradeAvailable(result), wantedParts(result)]),
+    results.map(() => ['best', false, []]),
+  )
+  const [, second, third] = results
+  assert.equal(releaseOwnership(releaseRow(second, 'sam')), 'named')
+  assert.equal(releaseOwnership(releaseRow(second, 'Vodes')), 'partial')
+  assert.deepEqual(
+    third.releases.map(release => release.releaseGroup),
+    ['Vodes'],
+  )
+})
+
+test('replaying the real Hunter x Hunter catalog keeps sam settling its episodes when Vodes leads the split season', async () => {
+  const { results, violations } = await replayCase(
+    'hunter-x-hunter.json',
+    'holding sam for 1–75 and Vodes for 76–148, alternatives accepted',
+  )
+  assert.deepEqual(violations, [])
+  assert.deepEqual(
+    results[1].releases.map(release => [release.releaseGroup, Boolean(release.target)]),
+    [
+      ['Vodes', true],
+      ['sam', false],
+    ],
+  )
+  for (const result of results) {
+    assert.equal(seasonStatus(result).kind, 'best')
+    assert.deepEqual(wantedParts(result), [])
+  }
+})
+
+test('replaying the real Hunter x Hunter catalog gives a split season one target per stretch', async () => {
+  const wanted = (result: ResultItem) =>
+    result.releases.flatMap(release =>
+      release.target && release.episode_selection?.wanted.length
+        ? [[release.releaseGroup, episodeRangeLabel(release.selected_files || [])]]
+        : [],
+    )
+  const missing = await replayCase('hunter-x-hunter.json', 'holding no episodes')
+  assert.deepEqual(missing.violations, [])
+  assert.deepEqual(wanted(missing.results[1]), [
+    ['sam', 'Eps 59–75'],
+    ['Vodes', 'Eps 76–136'],
+  ])
+  const vodes = await replayCase('hunter-x-hunter.json', 'holding Vodes past episode 58')
+  assert.deepEqual(vodes.violations, [])
+  assert.deepEqual(wanted(vodes.results[1]), [['sam', 'Eps 59–75']])
+})
+
 test('replaying the real Broken Blade 3 catalog takes the third movie of the torrent that holds all six', async () => {
   const { result, violations } = await replaySeason('movies.json', 'Broken Blade 3')
   assert.deepEqual(violations, [])

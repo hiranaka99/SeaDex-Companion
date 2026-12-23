@@ -95,6 +95,12 @@ test('a split replay gives the library item the episodes of every split season',
   ])
 })
 
+test("a split replay's ranges hold nothing in a season they do not reach", async () => {
+  const { item } = await replaySplitCatalog([], { alid: 1, seasons: [2, 2], own: ['Group:1-2'] })
+  assert.deepEqual(item.seasons[1].groups_by_episode, { Group: [1, 2] })
+  assert.deepEqual([item.seasons[2].groups, item.seasons[2].size], [[], 0])
+})
+
 async function replayCommand(...options: string[]): Promise<string> {
   const { stdout } = await run(process.execPath, ['scripts/replay-seadex.mjs', ...options], { windowsHide: true })
   return stdout

@@ -131,7 +131,12 @@ test('episodes past every release leave a settled season partially on SeaDex wit
 async function scannedTitles(): Promise<ResultItem[][]> {
   const titles: ResultItem[][] = [instanceTitle()]
   for (const fixture of seadexCases())
-    for (const replay of fixture.cases) titles.push((await replayFixtureCase(fixture, replay)).results)
+    for (const replay of fixture.cases) {
+      const { results } = await replayFixtureCase(fixture, replay)
+      // Every replay holds library item 1, and split seasons are linked by library item.
+      const libraryKey = `Sonarr:item${titles.length + 1}`
+      titles.push(results.map(result => ({ ...result, library_key: libraryKey })))
+    }
   return titles
 }
 

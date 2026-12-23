@@ -650,6 +650,30 @@
     ]
   },
   {
+    "fixture": "hunter-x-hunter.json",
+    "fetched": "2026-12-23",
+    "about": "Hunter x Hunter (2011) (AniList 11061): one entry of 148 episodes, sam's best release covering episodes 1–75 and Vodes's alternative covering all but 13 and 26. TVDB splits the entry into three Sonarr seasons of 58, 78 and 12 episodes, so sam ends partway through the second (issue #365).",
+    "cases": [
+      { "name": "holding no episodes", "split": { "alid": 11061, "seasons": [58, 78, 12] } },
+      {
+        "name": "holding sam for 1–75 and Vodes for 76–148",
+        "split": { "alid": 11061, "seasons": [58, 78, 12] },
+        "own": ["sam:1-75", "Vodes:76-148"]
+      },
+      {
+        "name": "holding sam for 1–75 and Vodes for 76–148, alternatives accepted",
+        "split": { "alid": 11061, "seasons": [58, 78, 12] },
+        "own": ["sam:1-75", "Vodes:76-148"],
+        "preferences": { "accept_alternatives": true }
+      },
+      {
+        "name": "holding Vodes past episode 58",
+        "split": { "alid": 11061, "seasons": [58, 78, 12] },
+        "own": ["sam:1-58", "Vodes:59-148"]
+      }
+    ]
+  },
+  {
     "fixture": "movies.json",
     "fetched": "2026-12-22",
     "about": "Radarr movies whose releases hold several video files: Lulu's torrent of the six Broken Blade movies (AniList 9252 is the third, named \"Break Blade - 03\"), smol's torrent of the three Kizumonogatari movies and MTBB's 103-file Monogatari batch around them (21399 is the second), Reza's ten chapters of the Garden of sinners (3783 is the third), Venus Wars (544) beside numbered special features, and Pop in Q (21412), where npz's public torrent names nineteen videos \"Pop in Q - …\", and Date A Bullet (111852), one entry for two movies with a file each.",
