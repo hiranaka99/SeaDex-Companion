@@ -25,7 +25,8 @@ import type { Config, Release, ResultItem } from './types.js'
 import { instanceCategoryOf, instanceFinder } from '../shared/arr-instances.js'
 import { currentGeneration } from './config-generation.js'
 import { putPlan, type StoredPlan, type StoredPlanSelection } from './download-plans.js'
-import { readTrackedDownloads } from './tracked-downloads.js'
+import { readHeldDownloads } from './tracked-downloads.js'
+import { prowlarrHasUsenet } from './usenet-copies.js'
 import type {
   ClientPresence,
   DownloadClients,
@@ -150,7 +151,6 @@ async function everyClient<Client, Answer>(
 interface ResolvedRow extends UnitRow {
   identity: string
   protocol: DownloadProtocol
-  usenetOpen: boolean
   cuts?: string[]
   whole_release?: true
   links?: DownloadSelectionRef[]
@@ -323,7 +323,6 @@ function resolveRows(
       release: selection.release,
       identity: releaseIdentity(release),
       protocol,
-      usenetOpen: Boolean((selection.whole_release ? sendRouteRules.sendWhole(result, release)?.usenet : usenet)?.open),
       source: selection.whole_release ? wholeRelease(release) : withCuts(release, cuts),
       ...(selection.whole_release ? { whole_release: true as const, links: siblingsOf(result, release) } : {}),
       result,
@@ -339,6 +338,12 @@ function resolveRows(
     })
   }
   return rows
+}
+
+function usenetOpen(config: Config, { result, release, whole_release: whole }: ResolvedRow): boolean {
+  const routes = sendRoutes(config, { trackers: [], usenet: prowlarrHasUsenet(config) !== false })
+  const listed = result.releases[release]
+  return Boolean((whole ? routes.sendWhole(result, listed) : routes.send(result, listed))?.usenet.open)
 }
 
 function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
@@ -413,12 +418,13 @@ export async function planDownloads(
   const sends = rows
     .filter(row => !blocks.has(row))
     .map(row => ({ row, protocol: row.protocol, sources: plans.get(row.protocol)?.sources(row) ?? [] }))
-  const tracked = await readTrackedDownloads(clients, sends, config.download_mode)
+  const downloads = await readHeldDownloads(clients, sends, config.download_mode)
   for (const { row, protocol, sources } of sends)
     for (const source of sources) {
-      const held = tracked.check(protocol, source)
-      if (held.kind === 'blocked')
-        blocks.add(row, held.code, held.code === 'untracked_partial' && row.usenetOpen ? USENET_INSTEAD : undefined)
+      const held = downloads.check(protocol, source)
+      if (held.kind !== 'blocked') continue
+      const suggestUsenet = held.code === 'untracked_partial' && usenetOpen(config, row)
+      blocks.add(row, held.code, suggestUsenet ? USENET_INSTEAD : undefined)
     }
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
 
@@ -437,8 +443,8 @@ export async function planDownloads(
   const units = new PlannedUnits()
   const clientUnits = await everyClient(adapters, (client, index) =>
     planned[index].units({
-      presence: tracked.presence(client.protocol),
-      check: source => tracked.check(client.protocol, source),
+      presence: downloads.presence(client.protocol),
+      check: source => downloads.check(client.protocol, source),
     }),
   )
   flushBlocks()
@@ -450,7 +456,7 @@ export async function planDownloads(
 
   const all = units.all()
   const newUnits = all.filter(unit => unit.status === 'new')
-  const disk_space = await collectDiskChecks(clients, newUnits, tracked.presence)
+  const disk_space = await collectDiskChecks(clients, newUnits, downloads.presence)
   return {
     units: all,
     selections: rows.map(row => ({

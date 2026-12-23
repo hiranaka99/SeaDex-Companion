@@ -97,7 +97,7 @@ export interface UsenetCopies {
   fileListSources: PrivateSource[]
 }
 
-function prowlarrHasUsenet(config: Config): boolean | undefined {
+export function prowlarrHasUsenet(config: Config): boolean | undefined {
   const settings = prowlarrSettings(config)
   if (!settings) return false
   return knownProwlarrIndexers(settings)?.some(indexer => indexer.protocol === 'usenet')

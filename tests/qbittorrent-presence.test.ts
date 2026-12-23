@@ -144,10 +144,10 @@ test('presence reads the whole torrent list only for more than 100 unique hashes
 
 const filesReads = (state: RouterState) => state.calls.filter(call => call.includes('/torrents/files'))
 
-async function reviewOverUsenet(state: RouterState, config = baseConfig()) {
+async function reviewOverUsenet(state: RouterState, config = baseConfig(), release = releaseFixture()) {
   const cleanup = installRouter({ ...state, animetosho: () => animetoshoMatch() })
   try {
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+    const results = [resultFixture([release])] as unknown as ResultItem[]
     const { review } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
       kind: 'single',
       results,
@@ -183,6 +183,25 @@ for (const [name, overrides] of [
     assert.deepEqual(await reviewOverUsenet(state, baseConfig(overrides)), ['new'])
     assert.ok(!state.calls.some(call => call.includes(QB)))
   })
+
+test('a Usenet review asks qBittorrent nothing about a release known only by its file list', async () => {
+  const state: RouterState = { calls: [], qbTorrents: [{ hash: HASH }] }
+  const release = releaseFixture({
+    tracker: 'AB',
+    info_hashes: [],
+    torrent_files: [],
+    torrent_available: false,
+    private_sources: [{ id: `files:${OTHER}`, files: [{ name: 'Show - 01.mkv', length: 1_000_000 }] }],
+  })
+  const config = baseConfig({
+    prowlarr_enabled: true,
+    prowlarr_url: 'http://prowlarr.test',
+    prowlarr_key: 'key',
+    tracker_mode: 'private',
+  })
+  assert.deepEqual(await reviewOverUsenet(state, config, release), [])
+  assert.ok(!state.calls.some(call => call.includes(QB)))
+})
 
 test('qBittorrent reports which files are on, and nothing for a list it has not loaded or refuses', async () => {
   const state: RouterState = {

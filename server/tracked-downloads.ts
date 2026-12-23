@@ -1,6 +1,11 @@
 import { downloadCovers, missingFiles, type WantedFiles } from '../shared/download-coverage.js'
 import { normalizeTorrentPath, sameTrailingPath } from '../shared/download-plan.js'
-import type { DownloadMode, DownloadProtocol, PreflightBlocked } from '../shared/download-contracts.js'
+import {
+  modeAllowsProtocol,
+  type DownloadMode,
+  type DownloadProtocol,
+  type PreflightBlocked,
+} from '../shared/download-contracts.js'
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import { forEachBounded, settleAll } from './concurrency.js'
 import type { ClientPresence, CoveringDownload, DownloadClients, SelectableFile } from './download-client-types.js'
@@ -18,7 +23,7 @@ export type SendCheck =
   | { kind: 'widen'; download: OwnedDownloadRecord; files: string[] }
   | { kind: 'blocked'; code: PreflightBlocked['code'] }
 
-export interface TrackedDownloads {
+export interface HeldDownloads {
   presence: (protocol: DownloadProtocol) => ClientPresence
   check: (protocol: DownloadProtocol, source: SendSource) => SendCheck
 }
@@ -27,7 +32,6 @@ const NOT_READ: ClientPresence = { ids: new Set(), complete: false }
 
 const FILE_READS_AT_ONCE = 4
 
-/** The listed files, other cuts included, that a torrent has switched on under its own paths. */
 function namesSwitchedOn(files: readonly SelectableFile[], wanted: WantedFiles): string[] {
   const states = new Map(files.map(file => [normalizeTorrentPath(file.name), file.on]))
   const isOn = (name: string) => {
@@ -41,7 +45,6 @@ function namesSwitchedOn(files: readonly SelectableFile[], wanted: WantedFiles):
   return [...(wanted.files ?? wanted.listed ?? []), ...cuts.map(cut => cut.file)].filter(isOn)
 }
 
-/** What an untracked torrent fetches of a send that it covers, or null when it does not cover it. */
 function untrackedCoverage(files: readonly SelectableFile[], wanted: WantedFiles): { scope?: string[] } | null {
   if (files.every(file => file.on)) return {}
   const scope = namesSwitchedOn(files, wanted)
@@ -49,11 +52,11 @@ function untrackedCoverage(files: readonly SelectableFile[], wanted: WantedFiles
   return scope.length && downloadCovers(scope, wanted) ? { scope } : null
 }
 
-export async function readTrackedDownloads(
+export async function readHeldDownloads(
   clients: DownloadClients,
   sends: readonly { protocol: DownloadProtocol; sources: readonly SendSource[] }[],
   mode: DownloadMode,
-): Promise<TrackedDownloads> {
+): Promise<HeldDownloads> {
   const bySource = new Map<string, OwnedDownloadRecord[]>()
   for (const record of downloadRecords())
     for (const id of new Set([record.source_hash, record.source_alias]))
@@ -68,8 +71,9 @@ export async function readTrackedDownloads(
     !record.endpoint || record.endpoint !== clients[record.protocol].endpointId
 
   const { torrent } = clients
-  const mayBeUntracked = (protocol: DownloadProtocol, { id }: SendSource) =>
-    (protocol === 'torrent' || (mode === 'choose' && Boolean(torrent.endpointId))) &&
+  const mayBeUntracked = ({ id }: SendSource) =>
+    modeAllowsProtocol(mode, 'torrent') &&
+    Boolean(torrent.endpointId) &&
     INFO_HASH_PATTERN.test(id) &&
     !bySource.get(id)?.some(record => record.protocol === 'torrent' && !atOtherAddress(record))
 
@@ -79,8 +83,7 @@ export async function readTrackedDownloads(
   const reads = await settleAll(
     adapters.map(async client => {
       const sources = wanted.filter(
-        ({ protocol, source }) =>
-          protocol === client.protocol || (client === torrent && mayBeUntracked(protocol, source)),
+        ({ protocol, source }) => protocol === client.protocol || (client === torrent && mayBeUntracked(source)),
       )
       return sources.length || tracked.some(record => record.protocol === client.protocol)
         ? await client.presence(
@@ -118,7 +121,7 @@ export async function readTrackedDownloads(
     wanted
       .filter(
         ({ protocol, source }) =>
-          mayBeUntracked(protocol, source) &&
+          mayBeUntracked(source) &&
           presence('torrent').complete &&
           presence('torrent').ids.has(source.id) &&
           checkTracked(protocol, source).kind === 'none',
@@ -126,20 +129,21 @@ export async function readTrackedDownloads(
       .map(({ source }) => source.id),
   )
   await forEachBounded([...untrackedIds], FILE_READS_AT_ONCE, async id => {
-    untracked.set(id, (await torrent.fileSelection?.(id)) ?? null)
+    const files = await torrent.fileSelection?.(id)
+    untracked.set(id, files?.length ? files : null)
   })
 
   const checkUntracked = (protocol: DownloadProtocol, source: SendSource): SendCheck => {
+    if (!untracked.has(source.id)) return { kind: 'none' }
     const files = untracked.get(source.id)
-    if (files === undefined) return { kind: 'none' }
-    const coverage = files?.length ? untrackedCoverage(files, source) : null
+    const coverage = files && untrackedCoverage(files, source)
     if (coverage)
       return {
         kind: 'covered',
         download: { protocol: 'torrent', native_id: source.id, endpoint: torrent.endpointId, ...coverage },
       }
     if (protocol !== 'torrent') return { kind: 'none' }
-    return { kind: 'blocked', code: files?.length ? 'untracked_partial' : 'untracked_unreadable' }
+    return { kind: 'blocked', code: files ? 'untracked_partial' : 'untracked_unreadable' }
   }
 
   return {

@@ -1,4 +1,5 @@
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
+import type { SelectableFile } from './download-client-types.js'
 import { normalizeTorrentPath, sameTrailingPath } from '../shared/download-plan.js'
 import { fetchWithTimeout, sleep } from './http.js'
 import { errorMessage } from '../shared/errors.js'
@@ -304,7 +305,7 @@ async function qbTorrentFiles(config: Config, hash: string): Promise<JsonObject[
   return files as JsonObject[]
 }
 
-export async function qbReadFileSelection(config: Config, hash: string): Promise<{ name: string; on: boolean }[]> {
+export async function qbReadFileSelection(config: Config, hash: string): Promise<SelectableFile[]> {
   return (await qbTorrentFiles(config, hash)).map(file => ({ name: String(file.name || ''), on: switchedOn(file) }))
 }
 

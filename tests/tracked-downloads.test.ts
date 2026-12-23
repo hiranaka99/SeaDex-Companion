@@ -89,8 +89,7 @@ const files = (states: Record<string, boolean>): SelectableFile[] =>
 
 interface Situation {
   tracked?: NewDownloadRecord[]
-  /** The files of a torrent in qBittorrent under the release's hash, or null when they cannot be read. */
-  inClient?: SelectableFile[] | null
+  inQbittorrent?: SelectableFile[] | null
   config?: Partial<Config>
   ask: { cour: 1 | 2; protocol: DownloadProtocol }
   results?: ResultItem[]
@@ -99,7 +98,7 @@ interface Situation {
 }
 
 async function situation<T>(
-  { tracked = [], inClient, config: settings, ask, results = publicSeason(), offline, absent }: Situation,
+  { tracked = [], inQbittorrent, config: settings, ask, results = publicSeason(), offline, absent }: Situation,
   use: (world: {
     config: ReturnType<typeof baseConfig>
     results: ResultItem[]
@@ -120,8 +119,9 @@ async function situation<T>(
     const memory = memoryDownloadClients({
       config,
       torrent: {
-        jobs: inClient !== undefined || tracked.some(record => record.protocol === 'torrent') ? jobs(HASH) : new Map(),
-        ...(inClient === undefined ? {} : { files: new Map([[HASH, inClient]]) }),
+        jobs:
+          inQbittorrent !== undefined || tracked.some(record => record.protocol === 'torrent') ? jobs(HASH) : new Map(),
+        ...(inQbittorrent === undefined ? {} : { files: new Map([[HASH, inQbittorrent]]) }),
         presenceComplete: offline !== 'torrent',
       },
       usenet: { jobs: jobs('nzo-old'), presenceComplete: offline !== 'usenet' },
@@ -282,81 +282,87 @@ const withCut = () =>
 const wholeListedAs = (listed: unknown[]) =>
   [resultFixture([releaseFixture({ torrent_files: [{ hash: HASH, files: listed }] })])] as unknown as ResultItem[]
 
-const eitherWay = (name: string, given: Omit<Situation, 'ask'>, number: 1 | 2, torrent: string, usenet: string) =>
+const eitherWay = (name: string, given: Omit<Situation, 'ask'>, part: 1 | 2, asTorrent: string, overUsenet: string) =>
   (['torrent', 'usenet'] as const).map(protocol => ({
     name: `${name}, asked for as ${protocol}`,
-    given: { ...given, ask: { cour: number, protocol } },
-    expected: [protocol === 'torrent' ? torrent : usenet],
+    given: { ...given, ask: { cour: part, protocol } },
+    expected: [protocol === 'torrent' ? asTorrent : overUsenet],
   }))
 
 const untracked: typeof cases = [
   ...eitherWay(
     'an untracked torrent with every file on covers any part',
-    { inClient: ALL_ON },
+    { inQbittorrent: ALL_ON },
     2,
     'existing',
     'existing',
   ),
-  ...eitherWay('an untracked torrent with Cour 1 on covers Cour 1', { inClient: COUR_1_ON }, 1, 'existing', 'existing'),
+  ...eitherWay(
+    'an untracked torrent with Cour 1 on covers Cour 1',
+    { inQbittorrent: COUR_1_ON },
+    1,
+    'existing',
+    'existing',
+  ),
   ...eitherWay(
     'an untracked torrent with Cour 1 on does not cover Cour 2',
-    { inClient: COUR_1_ON },
+    { inQbittorrent: COUR_1_ON },
     2,
     'untracked_partial',
     'new',
   ),
   ...eitherWay(
     'an untracked torrent with every file off covers nothing',
-    { inClient: ALL_OFF },
+    { inQbittorrent: ALL_OFF },
     1,
     'untracked_partial',
     'new',
   ),
   ...eitherWay(
     'an untracked torrent without a file list yet covers nothing',
-    { inClient: [] },
+    { inQbittorrent: [] },
     1,
     'untracked_unreadable',
     'new',
   ),
   ...eitherWay(
     'an untracked torrent whose files cannot be read covers nothing',
-    { inClient: null },
+    { inQbittorrent: null },
     1,
     'untracked_unreadable',
     'new',
   ),
   ...eitherWay(
     'an untracked torrent with every file on covers a release whose files are not all listed',
-    { inClient: files({ 'Renamed - 01.mkv': true }), results: wholeListedAs([]) },
+    { inQbittorrent: files({ 'Renamed - 01.mkv': true }), results: wholeListedAs([]) },
     1,
     'existing',
     'existing',
   ),
   ...eitherWay(
     'an untracked torrent with a file off does not cover a release whose files are not all listed',
-    { inClient: COUR_1_ON, results: wholeListedAs([]) },
+    { inQbittorrent: COUR_1_ON, results: wholeListedAs([]) },
     1,
     'untracked_partial',
     'new',
   ),
   ...eitherWay(
     'an untracked torrent with only an unlisted file on covers nothing',
-    { inClient: files({ 'Extras/Menu.mkv': true, [COUR_1]: false, [COUR_2]: false }) },
+    { inQbittorrent: files({ 'Extras/Menu.mkv': true, [COUR_1]: false, [COUR_2]: false }) },
     1,
     'untracked_partial',
     'new',
   ),
   ...eitherWay(
     'an untracked torrent with another cut of the episode on covers it',
-    { inClient: files({ [COUR_1]: false, [COUR_2]: false, [`Show/${OTHER_CUT}`]: true }), results: withCut() },
+    { inQbittorrent: files({ [COUR_1]: false, [COUR_2]: false, [`Show/${OTHER_CUT}`]: true }), results: withCut() },
     2,
     'existing',
     'existing',
   ),
   ...eitherWay(
     'an untracked torrent is read past the root folder qBittorrent shows',
-    { inClient: files({ [`Show/${COUR_1}`]: true, [`Show/${COUR_2}`]: false }) },
+    { inQbittorrent: files({ [`Show/${COUR_1}`]: true, [`Show/${COUR_2}`]: false }) },
     1,
     'existing',
     'existing',
@@ -364,7 +370,7 @@ const untracked: typeof cases = [
   ...eitherWay(
     'an untracked torrent is read past the root folder SeaDex lists',
     {
-      inClient: files({ [COUR_1]: true, [COUR_2]: false }),
+      inQbittorrent: files({ [COUR_1]: true, [COUR_2]: false }),
       results: wholeListedAs([{ name: `Show/${COUR_1}`, length: 1_000_000 }]),
     },
     1,
@@ -373,43 +379,41 @@ const untracked: typeof cases = [
   ),
   ...eitherWay(
     'a file two paths of an untracked torrent could be is held only when both are on',
-    { inClient: files({ [`A/${COUR_1}`]: true, [`B/${COUR_1}`]: false }) },
+    { inQbittorrent: files({ [`A/${COUR_1}`]: true, [`B/${COUR_1}`]: false }) },
     1,
     'untracked_partial',
     'new',
   ),
   {
     name: 'an NZB beside a partial untracked torrent covers Cour 2 for a torrent',
-    given: { tracked: [nzb()], inClient: COUR_1_ON, ask: { cour: 2, protocol: 'torrent' } },
+    given: { tracked: [nzb()], inQbittorrent: COUR_1_ON, ask: { cour: 2, protocol: 'torrent' } },
     expected: ['existing'],
   },
   {
     name: 'a tracked torrent of Cour 1 is widened for Cour 2 whatever is on in qBittorrent',
-    given: { tracked: [torrent({ scope: [COUR_1] })], inClient: ALL_ON, ask: { cour: 2, protocol: 'torrent' } },
+    given: { tracked: [torrent({ scope: [COUR_1] })], inQbittorrent: ALL_ON, ask: { cour: 2, protocol: 'torrent' } },
     expected: ['widens'],
   },
   {
     name: 'a tracked torrent of Cour 1 leaves Cour 2 to Usenet whatever is on in qBittorrent',
-    given: { tracked: [torrent({ scope: [COUR_1] })], inClient: ALL_ON, ask: { cour: 2, protocol: 'usenet' } },
+    given: { tracked: [torrent({ scope: [COUR_1] })], inQbittorrent: ALL_ON, ask: { cour: 2, protocol: 'usenet' } },
     expected: ['new'],
   },
-  {
-    name: 'a torrent tracked at another address is untracked in this qBittorrent',
-    given: {
-      tracked: [torrent({ scope: [COUR_1], endpoint: 'http://old-qb.test' })],
-      inClient: ALL_ON,
-      ask: { cour: 2, protocol: 'usenet' },
-    },
-    expected: ['existing'],
-  },
+  ...eitherWay(
+    'a torrent tracked at another address and present here too, with every file on',
+    { tracked: [torrent({ scope: [COUR_1], endpoint: 'http://old-qb.test' })], inQbittorrent: ALL_ON },
+    2,
+    'other_address',
+    'existing',
+  ),
   {
     name: 'an unreachable qBittorrent without a tracked torrent does not stop Usenet',
-    given: { inClient: ALL_ON, offline: 'torrent', ask: { cour: 1, protocol: 'usenet' } },
+    given: { inQbittorrent: ALL_ON, offline: 'torrent', ask: { cour: 1, protocol: 'usenet' } },
     expected: ['new'],
   },
   {
     name: 'an untracked torrent is not looked for in Usenet only mode',
-    given: { inClient: ALL_ON, config: { download_mode: 'usenet_only' }, ask: { cour: 1, protocol: 'usenet' } },
+    given: { inQbittorrent: ALL_ON, config: { download_mode: 'usenet_only' }, ask: { cour: 1, protocol: 'usenet' } },
     expected: ['new'],
   },
 ]
@@ -419,31 +423,34 @@ for (const { name, given, expected } of [...cases, ...untracked])
 
 test('a send an untracked torrent covers names qBittorrent, sends nothing and tracks nothing', async () => {
   for (const protocol of ['torrent', 'usenet'] as const)
-    await situation({ inClient: ALL_ON, ask: { cour: 2, protocol } }, async ({ config, results, memory, built }) => {
-      const [unit] = built.review.units
-      assert.deepEqual(
-        [unit.size_bytes, unit.existing_protocol, unit.existing_record_id, built.review.total_new_bytes],
-        [0, 'torrent', undefined, 0],
-      )
-      const { job, completion } = await acceptDownloadPlan(
-        config,
-        consumePlan(built.plan.id)!,
-        undefined,
-        results,
-        memory.clients,
-      )
-      await completion
-      const receipt = receiptFromJob(downloadJobs.get(job.id)!)
-      assert.ok('ok' in receipt)
-      assert.deepEqual([receipt.ok, receipt.client, receipt.covered], [true, 'qbittorrent', true])
-      assert.deepEqual([memory.torrent.submitted, memory.usenet.submitted], [[], []])
-      assert.deepEqual(downloadRecords(), [])
-    })
+    await situation(
+      { inQbittorrent: ALL_ON, ask: { cour: 2, protocol } },
+      async ({ config, results, memory, built }) => {
+        const [unit] = built.review.units
+        assert.deepEqual(
+          [unit.size_bytes, unit.existing_protocol, unit.existing_record_id, built.review.total_new_bytes],
+          [0, 'torrent', undefined, 0],
+        )
+        const { job, completion } = await acceptDownloadPlan(
+          config,
+          consumePlan(built.plan.id)!,
+          undefined,
+          results,
+          memory.clients,
+        )
+        await completion
+        const receipt = receiptFromJob(downloadJobs.get(job.id)!)
+        assert.ok('ok' in receipt)
+        assert.deepEqual([receipt.ok, receipt.client, receipt.covered], [true, 'qbittorrent', true])
+        assert.deepEqual([memory.torrent.submitted, memory.usenet.submitted], [[], []])
+        assert.deepEqual(downloadRecords(), [])
+      },
+    )
 })
 
 test('a private-tracker release is not looked for in qBittorrent by its file list', async () => {
   await situation(
-    { inClient: ALL_ON, results: privateSeason(), ask: { cour: 1, protocol: 'usenet' } },
+    { inQbittorrent: ALL_ON, results: privateSeason(), ask: { cour: 1, protocol: 'usenet' } },
     ({ memory, built }) => {
       assert.deepEqual(built.review.units, [])
       assert.deepEqual(memory.torrent.filesRead, [])
@@ -451,8 +458,16 @@ test('a private-tracker release is not looked for in qBittorrent by its file lis
   )
 })
 
+test('the files of a tracked torrent are not read from qBittorrent', async () => {
+  for (const protocol of ['torrent', 'usenet'] as const)
+    await situation(
+      { tracked: [torrent({ scope: [COUR_1] })], inQbittorrent: ALL_ON, ask: { cour: 2, protocol } },
+      ({ memory }) => assert.deepEqual(memory.torrent.filesRead, []),
+    )
+})
+
 test('files switched off in an untracked torrent after the review are noticed when it is confirmed', async () => {
-  await situation({ inClient: ALL_ON, ask: { cour: 2, protocol: 'torrent' } }, async world => {
+  await situation({ inQbittorrent: ALL_ON, ask: { cour: 2, protocol: 'torrent' } }, async world => {
     world.memory.torrent.files.set(HASH, COUR_1_ON)
     const plan = consumePlan(world.built.plan.id)!
     const { completion } = await acceptDownloadPlan(world.config, plan, undefined, world.results, world.memory.clients)
@@ -467,7 +482,7 @@ test('files switched off in an untracked torrent after the review are noticed wh
 test('the block on a partial untracked torrent suggests Usenet only when the release can go over it', async () => {
   const reason = (config: Partial<Config>) =>
     situation(
-      { inClient: COUR_1_ON, config, ask: { cour: 2, protocol: 'torrent' } },
+      { inQbittorrent: COUR_1_ON, config, ask: { cour: 2, protocol: 'torrent' } },
       ({ built }) => built.review.blocked[0].reason,
     )
   assert.match(
