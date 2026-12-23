@@ -27,7 +27,7 @@ import { seasonPart } from '../../shared/season-parts.js'
 import type { UsenetAvailabilityResult, UsenetProof } from '../../shared/usenet-contracts.js'
 import { jobProgress } from './bulk-operation.js'
 import { cutsView, type CutsView } from './episode-cuts.js'
-import { awaitsCheck, type BrowserSendRoutes } from './send-routes.js'
+import { awaitsCheck, torrentPrivate, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
 import type { Release, ResultItem } from './types.js'
 import {
   availabilityKey as rowId,
@@ -38,6 +38,7 @@ import {
 import { checkBlockedReason, usageText, verifyProgressText } from './usenet-review.js'
 import { formatBytes, sameValues, seasonLabel } from './utils.js'
 import { byTitleSeasonPart } from '../../shared/library-order.js'
+import type { UsenetReason } from '../../shared/send-routes.js'
 
 export type PreflightPort = (
   selections: DownloadSelection[],
@@ -437,6 +438,33 @@ const CLOSED: BulkReviewView = {
   start: { disabled: true, title: '' },
   confirmation: null,
 }
+const USENET_ONLY_BLOCKS: Record<UsenetReason, string> = {
+  episode_selection: 'Torrent only',
+  split_season: 'Torrent only',
+  no_usenet_copy: 'No Usenet copy',
+  usenet_unchecked: 'Usenet not checked',
+  sabnzbd_missing: 'Usenet unavailable',
+  hash_indexer_missing: 'Usenet unavailable',
+  prowlarr_usenet_missing: 'Usenet unavailable',
+  private_trackers_off: 'Usenet unavailable',
+  no_usenet_source: 'Usenet unavailable',
+  episode_order: 'Unavailable',
+  inseparable: 'Unavailable',
+  torrent_only_mode: 'Unavailable',
+}
+
+function blockOf({ torrent, usenet }: ReleaseSendRoute): string {
+  if (torrentPrivate(torrent)) return 'Private'
+  return torrent.reason === 'usenet_only_mode' && usenet.reason ? USENET_ONLY_BLOCKS[usenet.reason] : 'Unavailable'
+}
+
+function blockedLabel(routes: ReleaseSendRoute[], groups: string): string {
+  if (!routes.length) return 'No public magnet available'
+  const [block, ...others] = new Set(routes.map(blockOf))
+  if (others.length) return `Unavailable · ${groups}`
+  return block === 'Private' ? `Private: ${groups}` : `${block} · ${groups}`
+}
+
 const UNAVAILABLE_USENET = 'Selected Usenet source is unavailable. Choose Torrent or exclude this release.'
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback)
@@ -1056,11 +1084,12 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
             ? { included: included(group), usenet: protocols[group.id] === 'usenet' }
             : null,
         sources: {
-          label: group.options.every(option => option.release.episode_selection?.scope)
-            ? `Torrent only · ${groups}`
-            : group.options.length
-              ? `Private: ${groups}`
-              : 'No public magnet available',
+          label: blockedLabel(
+            group.options.map(option =>
+              routes.release(group.result, option.release, known[rowId(optionRef(group.result, option))]),
+            ),
+            groups,
+          ),
           title: groups,
         },
         usenet: usenetShown ? group.options.map(option => usenetLine(group, option)) : [],

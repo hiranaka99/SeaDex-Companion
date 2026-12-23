@@ -332,6 +332,7 @@ test('Usenet availability, when the browser passes it, decides whether a Usenet 
   const split: Case = { mode: 'usenet_only', release: 'public', season: 'split' }
   assert.deepEqual(usenet(split, 'proven'), [false, 'split_season', 'usenet'])
   assert.deepEqual(usenet(split, 'ruled_out'), [false, 'no_usenet_copy', 'usenet'])
+  assert.deepEqual(usenet(split, 'unchecked'), [false, 'split_season', 'usenet'], 'no check could open it')
   assert.deepEqual(usenet({ ...split, season: 'whole' }, 'proven'), [true, null, 'usenet'])
   assert.deepEqual(usenet({ mode: 'usenet_only', release: 'misfit' }, 'proven'), [false, 'episode_order', 'usenet'])
 })
@@ -341,6 +342,21 @@ test('a pending Usenet copy keeps the send open until a check settles it', () =>
   assert.equal(routes.send({}, publicRelease, { availability: 'pending' }).usenet.pending, true)
   assert.equal(routes.send({}, publicRelease, { availability: 'proven' }).usenet.pending, false)
   assert.equal(routes.send({}, publicRelease).usenet.pending, false)
+})
+
+test('an inseparable selection closes only a torrent route that was open, and otherwise keeps its reason', () => {
+  const episode_selection = { covered: [1, 2], held: [1], target: [], wanted: [2], scope: 'inseparable' as const }
+  const reason = (c: Case) =>
+    sendRoutes(serverSettings(c), PROWLARR[c.prowlarr || 'off'].coverage).send(
+      {},
+      { ...RELEASES[c.release], episode_selection },
+    ).torrent.reason
+  assert.equal(reason({ mode: 'choose', release: 'public' }), 'inseparable')
+  assert.equal(reason({ mode: 'torrent_only', release: 'private', prowlarr: 'both' }), 'inseparable')
+  assert.equal(reason({ mode: 'usenet_only', release: 'public' }), 'usenet_only_mode')
+  assert.equal(reason({ mode: 'torrent_only', release: 'private' }), 'private_tracker')
+  assert.equal(reason({ mode: 'choose', release: 'private', prowlarr: 'usenet' }), 'tracker_uncovered')
+  assert.equal(reason({ mode: 'choose', release: 'misfit' }), 'episode_order')
 })
 
 test('a split season refuses Usenet for its own files whatever else stands in the way', () => {

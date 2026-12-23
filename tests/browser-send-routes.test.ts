@@ -71,20 +71,20 @@ test('a proven Usenet copy is sendable, one a search or NZB check may still prov
   const private_ = config('choose', PROWLARR, { trackers: [], usenet: true })
   const both = (usenet: 'usenet_unchecked' | 'no_usenet_copy') =>
     `${sendRouteWording('tracker_uncovered', 'AB')}; ${sendRouteWording(usenet)}`
-  const cases: [keyof typeof AVAILABILITY, boolean, boolean, string, string | null][] = [
-    ['none', false, false, 'torrent', both('usenet_unchecked')],
-    ['proven', true, false, 'usenet', null],
-    ['unsearched', false, true, 'usenet', null],
-    ['unverified', false, true, 'usenet', null],
-    ['fallback', false, true, 'usenet', null],
-    ['ruledOut', false, false, 'torrent', both('no_usenet_copy')],
-    ['failed', false, false, 'torrent', both('no_usenet_copy')],
+  const cases: [keyof typeof AVAILABILITY, boolean, boolean, 'usenet_unchecked' | 'no_usenet_copy' | null][] = [
+    ['none', false, false, 'usenet_unchecked'],
+    ['proven', true, false, null],
+    ['unsearched', false, true, null],
+    ['unverified', false, true, null],
+    ['fallback', false, true, null],
+    ['ruledOut', false, false, 'no_usenet_copy'],
+    ['failed', false, false, 'no_usenet_copy'],
   ]
-  for (const [availability, sendable, pending, protocol, blocked] of cases) {
+  for (const [availability, sendable, pending, reason] of cases) {
     const route = browserSendRoutes(private_).release(ORDINARY, privateRelease, AVAILABILITY[availability])
-    assert.deepEqual(route.usenet, { sendable, pending }, availability)
-    assert.equal(route.protocol, protocol, availability)
-    assert.equal(route.blocked, blocked, availability)
+    assert.deepEqual(route.usenet, { sendable, pending, reason }, availability)
+    assert.equal(route.protocol, reason ? 'torrent' : 'usenet', availability)
+    assert.equal(route.blocked, reason && both(reason), availability)
   }
 })
 
@@ -93,10 +93,12 @@ test('a copy found stays sendable while what Prowlarr covers is still loading', 
   assert.deepEqual(loading.release(ORDINARY, privateRelease, AVAILABILITY.proven).usenet, {
     sendable: true,
     pending: false,
+    reason: null,
   })
   assert.deepEqual(loading.release(ORDINARY, privateRelease, AVAILABILITY.unsearched).usenet, {
     sendable: false,
     pending: true,
+    reason: null,
   })
   assert.equal(loading.usenetSearchable(privateRelease), true)
   assert.equal(
@@ -117,7 +119,7 @@ test('no copy counts without SABnzbd, and the reason says Usenet needs it', () =
     publicRelease,
     AVAILABILITY.proven,
   )
-  assert.deepEqual(route.usenet, { sendable: false, pending: false })
+  assert.deepEqual(route.usenet, { sendable: false, pending: false, reason: 'sabnzbd_missing' })
   assert.equal(route.blocked, sendRouteWording('sabnzbd_missing'))
 })
 
@@ -129,14 +131,25 @@ test('a split season refuses Usenet its own files whatever its copies, and its w
   const choose = browserSendRoutes(config('choose'))
   const season = choose.release(split, release, proven)
   assert.equal(season.protocol, 'torrent')
-  assert.deepEqual(season.usenet, { sendable: false, pending: false, refused })
+  assert.deepEqual(season.usenet, { sendable: false, pending: false, reason: 'split_season', refused })
   assert.equal(season.blocked, null, 'the torrent still sends the season')
-  assert.deepEqual(choose.whole(split, release, proven)?.usenet, { sendable: true, pending: false })
+  assert.deepEqual(choose.whole(split, release, proven)?.usenet, { sendable: true, pending: false, reason: null })
 
   const usenetOnly = browserSendRoutes(config('usenet_only'))
   assert.equal(usenetOnly.release(split, release, proven).blocked, refused)
   assert.equal(usenetOnly.release(split, release, row('no_match')).blocked, sendRouteWording('no_usenet_copy'))
   assert.equal(choose.whole(ORDINARY, release, proven), null)
+})
+
+test('Usenet only never blames a torrent for an inseparable selection', () => {
+  const release: Release = {
+    ...publicRelease,
+    episode_selection: { covered: [1, 2], held: [1], target: [], wanted: [2], scope: 'inseparable' },
+  }
+  const blocked = (mode: DownloadMode) =>
+    browserSendRoutes(config(mode)).release(ORDINARY, release, AVAILABILITY.ruledOut).blocked
+  assert.equal(blocked('usenet_only'), sendRouteWording('episode_selection'))
+  assert.equal(blocked('torrent_only'), sendRouteWording('inseparable'))
 })
 
 test('the availability fingerprint changes with the Usenet sources, not with the download mode', () => {

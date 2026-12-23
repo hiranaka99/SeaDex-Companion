@@ -10,6 +10,7 @@ import {
   type SendSeason,
   type TorrentSendRoute,
   type UsenetAvailability,
+  type UsenetReason,
 } from '../../shared/send-routes.js'
 import {
   HASH_INDEXER_CONFIG_KEYS,
@@ -55,6 +56,7 @@ function availabilityOf(row: UsenetAvailabilityResult | undefined): UsenetAvaila
 export interface BrowserUsenetSendRoute {
   sendable: boolean
   pending: boolean
+  reason: UsenetReason | null
   refused?: string
 }
 
@@ -86,6 +88,9 @@ export interface BrowserSendRoutes {
   ): ReleaseSendRoute | null
 }
 
+export const torrentPrivate = ({ reason }: TorrentSendRoute): boolean =>
+  reason === 'private_tracker' || reason === 'tracker_uncovered'
+
 function releaseSendRoute(release: RoutedRelease, { torrent, usenet, protocol }: SendRoute): ReleaseSendRoute {
   const wording = (code: SendRouteReason) =>
     code === 'episode_order' ? release.excluded_by || sendRouteWording(code) : sendRouteWording(code, release.tracker)
@@ -99,6 +104,7 @@ function releaseSendRoute(release: RoutedRelease, { torrent, usenet, protocol }:
     usenet: {
       sendable: usenet.open && !usenet.pending,
       pending: usenet.pending,
+      reason: usenet.reason,
       ...(usenet.refused ? { refused: sendRouteWording(usenet.refused) } : {}),
     },
     protocol,
