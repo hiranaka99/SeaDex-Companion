@@ -25,7 +25,8 @@ import type { Config, Release, ResultItem } from './types.js'
 import { instanceCategoryOf, instanceFinder } from '../shared/arr-instances.js'
 import { currentGeneration } from './config-generation.js'
 import { putPlan, type StoredPlan, type StoredPlanSelection } from './download-plans.js'
-import { readTrackedDownloads } from './tracked-downloads.js'
+import { readHeldDownloads } from './tracked-downloads.js'
+import { prowlarrHasUsenet } from './usenet-copies.js'
 import type {
   ClientPresence,
   DownloadClients,
@@ -85,11 +86,17 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
   other_address:
     'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest.',
+  untracked_partial:
+    'This torrent is already in qBittorrent, but SeaDex Companion did not add it and not all of these files are switched on there. Switch them on in qBittorrent.',
+  untracked_unreadable:
+    'This torrent is already in qBittorrent, but SeaDex Companion did not add it and cannot read yet which of its files are switched on. Try again once qBittorrent has loaded its files.',
   split_season: sendRouteSentence('split_season'),
   episode_selection: sendRouteSentence('episode_selection'),
   category_missing:
     'SABnzbd has no category with this name, so the download would never be imported. Create the category in SABnzbd or change it under Configuration → Downloads.',
 }
+
+const USENET_INSTEAD = 'You can also download this release over Usenet.'
 
 class BlockedRows implements RowBlocks {
   readonly entries: PreflightBlocked[] = []
@@ -333,6 +340,12 @@ function resolveRows(
   return rows
 }
 
+function usenetOpen(config: Config, { result, release, whole_release: whole }: ResolvedRow): boolean {
+  const routes = sendRoutes(config, { trackers: [], usenet: prowlarrHasUsenet(config) !== false })
+  const listed = result.releases[release]
+  return Boolean((whole ? routes.sendWhole(result, listed) : routes.send(result, listed))?.usenet.open)
+}
+
 function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
   const byRow = new Map(rows.map(row => [rowKey(row), row]))
   for (const unit of units) {
@@ -405,11 +418,13 @@ export async function planDownloads(
   const sends = rows
     .filter(row => !blocks.has(row))
     .map(row => ({ row, protocol: row.protocol, sources: plans.get(row.protocol)?.sources(row) ?? [] }))
-  const tracked = await readTrackedDownloads(clients, sends)
+  const downloads = await readHeldDownloads(clients, sends, config.download_mode)
   for (const { row, protocol, sources } of sends)
     for (const source of sources) {
-      const held = tracked.check(protocol, source)
-      if (held.kind === 'blocked') blocks.add(row, held.code)
+      const held = downloads.check(protocol, source)
+      if (held.kind !== 'blocked') continue
+      const suggestUsenet = held.code === 'untracked_partial' && usenetOpen(config, row)
+      blocks.add(row, held.code, suggestUsenet ? USENET_INSTEAD : undefined)
     }
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
 
@@ -428,8 +443,8 @@ export async function planDownloads(
   const units = new PlannedUnits()
   const clientUnits = await everyClient(adapters, (client, index) =>
     planned[index].units({
-      presence: tracked.presence(client.protocol),
-      check: source => tracked.check(client.protocol, source),
+      presence: downloads.presence(client.protocol),
+      check: source => downloads.check(client.protocol, source),
     }),
   )
   flushBlocks()
@@ -441,7 +456,7 @@ export async function planDownloads(
 
   const all = units.all()
   const newUnits = all.filter(unit => unit.status === 'new')
-  const disk_space = await collectDiskChecks(clients, newUnits, tracked.presence)
+  const disk_space = await collectDiskChecks(clients, newUnits, downloads.presence)
   return {
     units: all,
     selections: rows.map(row => ({

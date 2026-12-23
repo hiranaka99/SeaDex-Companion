@@ -7,6 +7,7 @@ import {
   type DownloadClients,
   type DownloadSpaceLocation,
   type LiveJob,
+  type SelectableFile,
   type SubmissionOwnership,
   type SubmissionUnit,
   type TorrentSend,
@@ -27,6 +28,7 @@ export interface MemoryClientOptions {
   planUnits?: (rows: UnitRow[], review: UnitReview) => Promise<UnitPlan> | UnitPlan
   jobs?: Map<string, LiveJob>
   presenceComplete?: boolean
+  files?: Map<string, SelectableFile[] | null>
   readComplete?: boolean
   freeBytes?: number | null
   missingCategories?: string[] | null
@@ -49,6 +51,8 @@ export interface MemoryClientState {
   removed: { nativeId: string; removeFiles: boolean }[]
   freeSpaceCalls: string[][]
   forgotten: string[]
+  files: Map<string, SelectableFile[] | null>
+  filesRead: string[]
   presenceComplete: boolean
   readComplete: boolean
   freeBytes: number | null
@@ -100,6 +104,8 @@ function createMemoryClient(
     removed: [],
     freeSpaceCalls: [],
     forgotten: [],
+    files: new Map(options.files),
+    filesRead: [],
     presenceComplete: options.presenceComplete ?? true,
     readComplete: options.readComplete ?? true,
     freeBytes: options.freeBytes === undefined ? 500_000_000_000 : options.freeBytes,
@@ -121,6 +127,14 @@ function createMemoryClient(
     async presence(): Promise<ClientPresence> {
       return { ids: new Set(state.jobs.keys()), complete: state.presenceComplete }
     },
+    ...(protocol === 'torrent'
+      ? {
+          async fileSelection(nativeId: string) {
+            state.filesRead.push(nativeId)
+            return state.files.get(nativeId) ?? null
+          },
+        }
+      : {}),
     async planUnits(rows, review) {
       if (options.planUnits) return await options.planUnits(rows, review)
       return protocol === 'torrent'

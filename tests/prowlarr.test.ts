@@ -519,6 +519,36 @@ test('a private-tracker torrent is found by its tracker ID, checked file by file
   }
 })
 
+test('the block on an untracked private torrent suggests Usenet only when Prowlarr has a Usenet indexer', async () => {
+  const real = torrentFile()
+  for (const [indexers, suggested] of [
+    [INDEXERS, true],
+    [INDEXERS.filter(indexer => indexer.protocol !== 'usenet'), false],
+  ] as const) {
+    const restore = install({
+      calls: [],
+      indexers: [...indexers],
+      torrents: { real: real.bytes },
+      torrentResults: () => [result({ guid: 'https://animebytes.tv/torrent/951508/group', infoUrl: source.page })],
+      qbTorrents: [{ hash: real.hash, state: 'stoppedDL' }],
+      qbAdded: { torrent: real.bytes, fields: {} },
+      qbFilePriorities: ['id=0&priority=0'],
+    })
+    try {
+      const config = prowlarrConfig({ download_mode: 'choose' })
+      const { review } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+        kind: 'single',
+        results: privateResults(),
+        clients: downloadClients(config),
+      })
+      assert.equal(review.blocked[0].code, 'untracked_partial')
+      assert.equal(review.blocked[0].reason.includes('over Usenet'), suggested)
+    } finally {
+      restore()
+    }
+  }
+})
+
 test('a private-tracker torrent whose files differ is never sent', async () => {
   const decoy = torrentFile([FILES[0], { name: 'other.mkv', length: FILES[1].length }])
   const state: FakeState = { calls: [], torrents: { real: decoy.bytes }, torrentResults: () => [result({})] }

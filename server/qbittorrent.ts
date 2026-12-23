@@ -1,5 +1,6 @@
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
-import { normalizeTorrentPath } from '../shared/download-plan.js'
+import type { SelectableFile } from './download-client-types.js'
+import { normalizeTorrentPath, sameTrailingPath } from '../shared/download-plan.js'
 import { fetchWithTimeout, sleep } from './http.js'
 import { errorMessage } from '../shared/errors.js'
 import { settleAll } from './concurrency.js'
@@ -273,7 +274,7 @@ async function qbSelectTorrentFiles(
   if (!selected.length) {
     selected = indexedFiles.filter(({ file }) => {
       const path = normalizedTorrentPath(file.name)
-      return [...wanted].some(wantedPath => path.endsWith(`/${wantedPath}`) || wantedPath.endsWith(`/${path}`))
+      return [...wanted].some(wantedPath => sameTrailingPath(path, wantedPath))
     })
   }
   if (!selected.length) throw new Error('The selected cour files could not be matched in qBittorrent')
@@ -291,24 +292,34 @@ async function qbSelectTorrentFiles(
   await qbSetTorrentState(config, 'start', stateBody)
 }
 
+const switchedOn = (file: JsonObject) => Number(file.priority ?? 0) > 0
+
+async function qbTorrentFiles(config: Config, hash: string): Promise<JsonObject[]> {
+  const response = await qbRequest(config, `/api/v2/torrents/files?hash=${encodeURIComponent(hash)}`)
+  const text = await response.text()
+  if (response.status !== 200)
+    throw new Error(`Could not load torrent files (HTTP ${response.status}: ${text.slice(0, 120)})`)
+  const files: unknown = JSON.parse(text)
+  if (!Array.isArray(files) || !files.length)
+    throw new Error('qBittorrent has not loaded this torrent’s file list yet; try again once it has')
+  return files as JsonObject[]
+}
+
+export async function qbReadFileSelection(config: Config, hash: string): Promise<SelectableFile[]> {
+  return (await qbTorrentFiles(config, hash)).map(file => ({ name: String(file.name || ''), on: switchedOn(file) }))
+}
+
 export async function qbEnableTorrentFiles(config: Config, hash: string, paths: string[]): Promise<void> {
   const id = hash.toLowerCase()
   return withTorrentLocks(config, [id], async () => {
-    const response = await qbRequest(config, `/api/v2/torrents/files?hash=${encodeURIComponent(id)}`)
-    const text = await response.text()
-    if (response.status !== 200)
-      throw new Error(`Could not load torrent files (HTTP ${response.status}: ${text.slice(0, 120)})`)
-    const files = JSON.parse(text) as JsonObject[]
-    if (!Array.isArray(files) || !files.length)
-      throw new Error('qBittorrent has not loaded this torrent’s file list yet; try again once it has')
+    const files = await qbTorrentFiles(config, id)
     const wanted = new Set(paths.map(normalizedTorrentPath).filter(Boolean))
     const indexed = files.map((file, index) => ({ file, index, path: normalizedTorrentPath(file.name) }))
     const matches = (path: string) =>
-      wanted.has(path) ||
-      [...wanted].some(wantedPath => path.endsWith(`/${wantedPath}`) || wantedPath.endsWith(`/${path}`))
+      wanted.has(path) || [...wanted].some(wantedPath => sameTrailingPath(path, wantedPath))
     const chosen = wanted.size ? indexed.filter(({ path }) => matches(path)) : indexed
     if (wanted.size && !chosen.length) throw new Error('The files to add could not be matched in qBittorrent')
-    const off = chosen.filter(({ file }) => Number(file.priority ?? 0) === 0)
+    const off = chosen.filter(({ file }) => !switchedOn(file))
     if (off.length) {
       // A retry does nothing once the files are on, so they are switched on only in a torrent that was started.
       await qbSetTorrentState(config, 'start', new URLSearchParams({ hashes: id }))

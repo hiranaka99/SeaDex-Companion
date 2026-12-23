@@ -178,7 +178,7 @@ When you need only some episodes from a release, qBittorrent can select their fi
 
 ### Download a single release
 
-**Download** in release details sends that one release straight to its client without a review step: it does not ask about extra files in whole Usenet sources. If qBittorrent or SABnzbd already has a download with every file you asked for, nothing new is sent and a notification names that client. The season or part you asked for then shows that download's progress. If the app added a torrent with only some of the files, a torrent download adds the rest to it, and a Usenet download is fetched beside it. It asks first only when the download client reports less free space than the release needs; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
+**Download** in release details sends that one release straight to its client without a review step: it does not ask about extra files in whole Usenet sources. If qBittorrent or SABnzbd already has a download with every file you asked for, nothing new is sent and a notification names that client. If SeaDex Companion sent that download, the season or part you asked for then shows its progress. If the app added a torrent with only some of the files, a torrent download adds the rest to it, and a Usenet download is fetched beside it. For a torrent you added to qBittorrent yourself, see [Torrents you added yourself](#torrents-you-added-yourself). The app asks first only when the download client reports less free space than the release needs; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
 
 ### Choose between two cuts of an episode
 
@@ -196,9 +196,17 @@ You can also build the plan while you look around: open a title's **Details**, o
 
 **Needs attention** lists unresolved choices, unavailable sources and saved releases that changed after a scan. Choose a release or exclude that row. A row that cannot be downloaded says why beside its release groups, such as **No Usenet copy**, **Usenet unavailable**, **Torrent only** or **Private**. A saved release that changed or is no longer an upgrade is not downloaded; choose **Remove** beside it to take it out of your plan. **Plan summary** updates as you make changes. On a phone, tap the selected count at the bottom to jump to the summary. Only **Download selected** submits the reviewed batch. Once the server accepts the batch, submitted releases leave your saved picks. You can open and edit the plan while a scan runs, and download once it finishes. If the plan stayed open for a while, **Download selected** checks it again first, and asks you to look at the summary if sizes or free space changed.
 
-Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads already present in qBittorrent or SABnzbd are skipped, and the notice after the batch counts them apart from those it sent. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; torrents you added yourself are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
+Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads whose files qBittorrent or SABnzbd already has are skipped, and the notice after the batch counts them apart from those it sent. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; [torrents you added yourself](#torrents-you-added-yourself) are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
 
 Choose **Continue in background** to keep using the app while a batch runs. Closing the page does not cancel downloads. **Review batch** reopens your latest submitted review in the same session, and download progress is recovered after a reload. After a SeaDex Companion restart, check the download client before retrying downloads reported as interrupted.
+
+### Torrents you added yourself
+
+SeaDex Companion checks which files are switched on in a torrent you added to qBittorrent yourself, but never changes, starts or tracks it.
+
+- When every file you ask for is switched on, the app reports that qBittorrent already has the release and sends nothing. The torrent does not appear among the app's downloads.
+- When some of them are switched off, or qBittorrent has not loaded the torrent's files yet, a torrent download is not sent and the app says why. Switch the files on in qBittorrent, or use Usenet if you have it set up.
+- A Usenet download still fetches a release your torrent does not fully have. It asks qBittorrent first only when both clients are set up and the download mode is **Let me choose per release**.
 
 ### Disk space and size estimates
 

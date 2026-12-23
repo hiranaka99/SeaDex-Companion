@@ -147,7 +147,7 @@ export function installRouter(state: RouterState, usenet: UsenetRuntimeOptions =
         })
       if (url.includes('getFreeSpaceAtPath')) return new Response(state.qbFreeBytes ?? '500000000000')
       if (url.includes('/torrents/files'))
-        return Response.json(state.qbFiles || [{ name: 'Show - 01.mkv', index: 0, size: 1_000_000 }])
+        return Response.json(state.qbFiles || [{ name: 'Show - 01.mkv', index: 0, size: 1_000_000, priority: 1 }])
       if (url.includes('/torrents/delete')) {
         if (!state.qbDeleteStatus || state.qbDeleteStatus === 200) {
           const hash = new URLSearchParams(body).get('hashes')

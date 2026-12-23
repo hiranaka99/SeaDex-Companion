@@ -157,15 +157,15 @@ export async function planTorrentUnits(
             })
             continue
           }
-          const owned = held.kind === 'covered' ? held.download : undefined
+          const covering = held.kind === 'covered' ? held.download : undefined
           units.push({
             unit_id: `torrent:${entry.hash}:${entry.category}`,
             protocol: 'torrent',
             client: client.client,
             source_hash: entry.hash,
             category: entry.category,
-            status: owned || presence.ids.has(entry.hash) ? 'existing' : 'new',
-            ...existingFields(owned, client),
+            status: covering ? 'existing' : 'new',
+            ...existingFields(covering, client),
             whole_source: !entry.selectedFiles,
             scope_expanded: false,
             size_bytes: estimate?.existing ? 0 : (estimate?.bytes ?? null),

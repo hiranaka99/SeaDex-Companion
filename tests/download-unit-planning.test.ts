@@ -73,8 +73,15 @@ test('the qBittorrent adapter plans one torrent unit per hash with its files to 
     assert.deepEqual(blocks.entries, [{ key: 'other', release: 0, code: 'no_torrent' }])
 
     const held = await adapter.planUnits([scoped], { blocks: new Blocks(), intent: 'single_review' })
-    const [existing] = await held.units({ presence: { ids: new Set([HASH]), complete: true }, check: nobody })
+    const [existing] = await held.units({
+      presence: { ids: new Set([HASH]), complete: true },
+      check: () => ({
+        kind: 'covered',
+        download: { protocol: 'torrent', native_id: HASH, endpoint: adapter.endpointId },
+      }),
+    })
     assert.equal(existing.status, 'existing')
+    assert.ok(!('existing_record_id' in existing), 'a torrent the app does not track has no record')
   } finally {
     restore()
   }

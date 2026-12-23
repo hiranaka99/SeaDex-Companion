@@ -147,6 +147,10 @@ _Avoid_: preflight (for the concept), batch
 A download the app asked a client for and still follows, whether or not the client confirmed it. It **covers** a new send when it fetches every file that send asks for.
 _Avoid_: owned download (ownership is what the library holds), acquisition
 
+**Untracked torrent**:
+A torrent present in qBittorrent that is not a **tracked download**. The app never changes or starts it, and it **covers** a new send only when every file that send asks for is switched on in qBittorrent.
+_Avoid_: external torrent, unowned torrent
+
 ## Usenet acquisition
 
 **Source**:
