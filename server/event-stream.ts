@@ -81,7 +81,7 @@ interface Ticked extends TickedTopic {
 }
 
 /**
- * Fans state changes out to the open event streams; see "Responses and polling" in docs/maintainability.md. Nothing is
+ * Fans state changes out to the open event streams; see docs/maintainability/event-stream.md. Nothing is
  * read or timed while no stream is open. Streams over a cap get a 429, which EventSource does not retry, so that
  * browser polls instead.
  */
