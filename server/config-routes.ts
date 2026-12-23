@@ -61,7 +61,7 @@ export const configRoutes: Route[] = [
   route('GET', '/api/update/status', ({ response }) => sendJson(response, 200, updateStatus())),
   route('POST', '/api/update/install', async ({ response }) => {
     if (scanCoordinator().scanning()) throw new HttpError(409, 'Wait for the current scan to finish before updating')
-    if (downloadJobs.active()) throw new HttpError(409, 'Wait for the bulk download to finish before updating')
+    if (downloadJobs.active()) throw new HttpError(409, 'Wait for the current downloads to be sent before updating')
     // The restart would cut off the last scan's Sonarr and Radarr writes and notifications, and a scan may start
     // meanwhile.
     if (!(await scanCoordinator().idle()))

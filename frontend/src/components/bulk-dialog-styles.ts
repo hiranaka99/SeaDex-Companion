@@ -17,6 +17,5 @@ export const bulkDialog = {
   rowUnchecked: 'border-line/60 bg-canvas-soft text-muted',
   seasonBadge: 'rounded border border-line-strong bg-canvas-soft px-1.5 py-0.5 text-xs font-extrabold text-ink',
   neutralButton: `${buttonBase} border-line bg-panel-raised text-ink enabled:hover:text-ink`,
-  downloadButton: `${buttonBase} border-good/35 bg-good/12 text-good enabled:hover:bg-good/20`,
   removeButton: `${buttonBase} border-bad/35 bg-bad/12 text-bad enabled:hover:bg-bad/20`,
 }

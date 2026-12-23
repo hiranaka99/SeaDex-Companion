@@ -221,7 +221,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
     try {
       await work()
     } catch (error) {
-      notify(`Bulk ${action === 'start' ? 'download' : 'cancel'} failed: ${errorMessage(error)}`, 'error')
+      notify(`${action === 'start' ? 'Download' : 'Cancelling downloads'} failed: ${errorMessage(error)}`, 'error')
       operation.failed(action, total, errorMessage(error))
     } finally {
       busy = null

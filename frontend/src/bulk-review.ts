@@ -174,7 +174,6 @@ export interface BulkReviewView {
   counts: { eligible: number; unavailable: number | null }
   methodChoice: boolean
   presets: { torrent: boolean; usenet: boolean }
-  usenetShown: boolean
   notices: { refreshing: boolean; checks: string | null; usage: string | null; error: string | null }
   refresh: boolean
   emptyText: string
@@ -192,7 +191,7 @@ export interface BulkReviewView {
     diskSpace: boolean
   }
   footer: { pendingChoices: number; unavailableChoices: number; skipped: number } | null
-  start: { disabled: boolean; title: string; units: number }
+  start: { disabled: boolean; title: string }
   confirmation: { planId: string; rows: string[]; acknowledge: { whole_source?: boolean; disk_space?: boolean } } | null
 }
 
@@ -418,7 +417,6 @@ const CLOSED: BulkReviewView = {
   counts: { eligible: 0, unavailable: null },
   methodChoice: false,
   presets: { torrent: false, usenet: false },
-  usenetShown: false,
   notices: { refreshing: false, checks: null, usage: null, error: null },
   refresh: false,
   emptyText: '',
@@ -436,7 +434,7 @@ const CLOSED: BulkReviewView = {
     diskSpace: false,
   },
   footer: null,
-  start: { disabled: true, title: '', units: 0 },
+  start: { disabled: true, title: '' },
   confirmation: null,
 }
 const UNAVAILABLE_USENET = 'Selected Usenet source is unavailable. Choose Torrent or exclude this release.'
@@ -1126,7 +1124,6 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         torrent: !isLocked && current.ready.length > 0,
         usenet: !isLocked && current.ready.some(group => group.options.some(option => test(group.result, option))),
       },
-      usenetShown,
       notices: {
         refreshing: usenetChecking && checkCount === 0,
         checks: checkCount > 0 ? verifyProgressText(checkCount) : null,
@@ -1157,7 +1154,6 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       footer: job ? null : { pendingChoices, unavailableChoices: unavailable.size, skipped: serverBlocked.length },
       start: {
         disabled: startDisabled,
-        units,
         title: unavailable.size
           ? 'Choose another method or exclude unavailable Usenet choices'
           : !chosen.length
