@@ -8,6 +8,8 @@ Send routes, protocol picks, single sends and Usenet observation start when Deta
 
 The card holds at most one prompt at a time (re-download, whole release, unproven NZB, or low free space), and opening one or starting a send replaces the last; a prompt whose question no longer applies goes away by itself. A low free space prompt keeps the plan its single review returned, so **Send anyway** submits that plan without reviewing again; only when the server answers that the plan expired or was already used does the store review the release afresh, with the acknowledgements reset, so short space asks again. Download progress is read again after a send only once a plan was submitted, whether it then succeeded or failed: a send blocked, held for a prompt or cancelled before submission leaves it alone.
 
+Whether a row can send a torrent, and whether it is a manual download, is read from the whole release's send route where the row offers one, and from its own files' otherwise. A public release whose episodes cannot be separated therefore keeps both methods for its whole release, and only a private-tracker release is marked as a manual download, on its row and in the note of its season or part.
+
 A failed send keeps what it sent (the season's files, the whole release, or the chosen NZB), so Try again repeats exactly that, and only while it can still be sent.
 
 The store reaches the outside world through four ports: the single review and send (`api.ts`), Usenet availability (`usenet-observation.ts` and the availability revision), owned downloads (`download-store.ts`, whose progress rows the card reads by season key through `bySeason()`), and the card itself for notifications and the remove confirmation.
@@ -53,6 +55,8 @@ A running scan or the session's `locked` flag prevents starting a scan, a batch 
 The plan's review is one store too (`createBulkReview` in `frontend/src/bulk-review.ts`), bound to React by `useBulkReview`, which the page feeds the session's results, along with the send routes and whether release preferences name a target, both read from the configuration. The store reads the batch the session started (its job, and whether it is being started) itself, through its `submission` port, rather than being told it. The page renders the store's snapshot and sends it commands, and never derives a row, a send or a gate itself.
 
 The store sorts the wanted parts into eligible and unavailable rows, counts as unavailable the rows it lists as such (those it rules out itself and those the server's review blocks, a row ruled out by both once), shows each row with a default release (a lone release, or the preferred target where preferences name one) and reads which rows are in the batch, with their release and protocol, from the saved picks.
+
+An unavailable row's label names what rules its releases out, read from the reason codes of their send routes (`blockedLabel`): private, torrent only, no Usenet copy, Usenet not checked or Usenet unavailable, and plain unavailable when its releases differ.
 
 No row is in the batch until the person adds it, so opening a plan starts no preflight and spends no Usenet check. New results and scopes read the picks again; picks changed by another tab update the rows without resetting the open tab or expanded choices. Protocol picks exist only in the mode that lets the person choose: a reload into another mode drops them, so a Usenet choice cannot block a torrent-only batch.
 

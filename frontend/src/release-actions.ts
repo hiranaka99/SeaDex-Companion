@@ -37,7 +37,7 @@ import {
 } from './download-entry.js'
 import { currentDownloadAssociations, type DownloadsBySeason } from './download-store.js'
 import type { PreciseKind, Reading } from '../../shared/season-status.js'
-import { browserSendRoutes, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
+import { browserSendRoutes, torrentPrivate, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
 import type { Config, GroupedCard, Release, ResultItem } from './types.js'
 import type { AnyRelease } from '../../shared/contracts.js'
 import {
@@ -1036,9 +1036,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const publicOnly = (config?.tracker_mode || DEFAULT_TRACKER_MODE) === 'public'
     const usenetEnabled = send.usenetAllowed
     const protocol = verdict.protocol
-    const torrentUsable = sendRoute.torrent.open
+    const torrentRoute = (wholeRoute ?? sendRoute).torrent
+    const torrentUsable = torrentRoute.open
     const usenetUsable = sendRoute.usenet.sendable || Boolean(wholeRoute?.usenet.sendable)
-    const manualOnly = protocol === 'torrent' && !torrentUsable && !inClient && !complete && !usenetUsable
+    const manualOnly = protocol === 'torrent' && torrentPrivate(torrentRoute) && !inClient && !complete && !usenetUsable
     const forbidden = releaseForbidden(rel) && !inClient && !complete
     const tracker = rel.tracker.trim()
     const privateTracker = !rel.torrent_available
@@ -1215,7 +1216,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
               ? 'public_only'
               : manualOnly
                 ? 'manual'
-                : protocol === 'torrent' && !torrentUsable
+                : protocol === 'torrent' && !torrentUsable && usenetUsable
                   ? 'usenet_only'
                   : 'sizes',
       sizes: {
@@ -1254,7 +1255,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
                 usable: torrentUsable,
                 title: rel.torrent_available
                   ? 'Download with qBittorrent'
-                  : sendRoute.torrent.viaProwlarr
+                  : torrentRoute.viaProwlarr
                     ? 'Find on the private tracker through Prowlarr and download with qBittorrent'
                     : 'No magnet available (private tracker)',
               },
@@ -1262,10 +1263,12 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
             }
           : null,
       cuts:
-        owned || inClient || complete || forbidden || manualOnly ? null : cutsView(rel, chosenCuts, sendRoute.protocol),
+        owned || inClient || complete || forbidden || manualOnly || requiresWholeRelease(rel)
+          ? null
+          : cutsView(rel, chosenCuts, sendRoute.protocol),
       usenet,
       files:
-        inClient || complete || protocol === 'usenet' || manualOnly
+        inClient || complete || forbidden || protocol === 'usenet' || manualOnly
           ? null
           : rowFiles(
               inspection.state === 'ready'
@@ -1406,7 +1409,9 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         send.mode === 'torrent_only' &&
         (reading.kind === 'upgrade' || reading.kind === 'ignored') &&
         wanted.length > 0 &&
-        wanted.every(({ release }) => !send.release(item, release, undefined).torrent.open)
+        wanted.every(({ release }) =>
+          torrentPrivate((send.whole(item, release, undefined) ?? send.release(item, release, undefined)).torrent),
+        )
       )
     }
     const parts = seasonParts(item)

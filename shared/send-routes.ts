@@ -238,7 +238,7 @@ export function sendRoutes(
       const blocked = sourcesBlocked(release)
       if (blocked) return closed(blocked)
       if (availability === 'ruled_out') return closed('no_usenet_copy')
-      if (availability === 'unchecked') return closed('usenet_unchecked')
+      if (availability === 'unchecked') return closed(refused ?? 'usenet_unchecked')
     }
     if (refused) return closed(refused)
     return { open: true, pending: availability === 'pending', reason: null, refused }
@@ -279,7 +279,7 @@ export function sendRoutes(
           ? null
           : 'split_season'
       const route = sendRoute(release, refusal, options)
-      if (!releaseForbidden(release) && requiresWholeRelease(release))
+      if (route.torrent.open && requiresWholeRelease(release))
         route.torrent = { open: false, viaProwlarr: false, reason: 'inseparable' }
       return route
     },

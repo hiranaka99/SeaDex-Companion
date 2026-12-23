@@ -508,6 +508,60 @@ test('bulk review never offers Usenet for a split season whose release covers mo
   assert.deepEqual(ids(w.view().blocked), ['split::all'])
 })
 
+test('an unavailable row says what rules its releases out, and calls only private ones private', async () => {
+  const usenetOnly: Config = { ...USENET, download_mode: 'usenet_only' }
+  const sourceless = release({ releaseGroup: 'Bare', info_hashes: [] })
+  const narrowed = (changes: Partial<Release> = {}) =>
+    release({
+      selected_files: ['Show - 02.mkv'],
+      episode_selection: { covered: [1, 2], held: [1], target: [], wanted: [2], scope: 'narrowed' },
+      ...changes,
+    })
+  const label = async (config: Config, releases: Release[], answer?: Answer, changes: SeasonFields = {}) => {
+    const w = world([season('show', releases, changes)], config)
+    if (answer) w.answers.show = answer
+    w.sync()
+    if (answer) await w.observe()
+    const [row] = w.view().blocked
+    return row?.sources.label
+  }
+  const none = usenetRow('no_match')
+  const split = { split_seasons: [1, 2] }
+  const whole = release({ whole_release: { seasons: [1, 2], held: [] } })
+
+  assert.equal(await label(usenetOnly, [release()], none), 'No Usenet copy · Group A')
+  assert.equal(await label(usenetOnly, [release()]), 'Usenet not checked · Group A')
+  assert.equal(await label(usenetOnly, [whole], undefined, split), 'Torrent only · Group A')
+  assert.equal(await label(usenetOnly, [narrowed()]), 'Torrent only · Group A')
+  assert.equal(await label({ ...usenetOnly, sabnzbd_url: '' }, [release()]), 'Usenet unavailable · Group A')
+  assert.equal(await label({ ...usenetOnly, animetosho_enabled: false }, [release()]), 'Usenet unavailable · Group A')
+  assert.equal(await label(usenetOnly, [sourceless]), 'Usenet unavailable · Bare')
+  assert.equal(
+    await label({ ...usenetOnly, tracker_mode: 'private' }, [privateRelease]),
+    'Usenet unavailable · Group A',
+  )
+  assert.equal(
+    await label({ ...PROWLARR, download_mode: 'usenet_only', tracker_mode: 'public' }, [privateRelease]),
+    'Usenet unavailable · Group A',
+    'Release preferences leave private trackers out',
+  )
+  const second = release({ releaseGroup: 'Group B', info_hashes: ['b'.repeat(40)] })
+  assert.equal(await label(usenetOnly, [release(), second], none), 'No Usenet copy · Group A · Group B')
+  const target = { ...privateRelease, releaseGroup: 'Target', target: true, dual_audio: true }
+  assert.equal(await label(usenetOnly, [release(), target], none), 'Unavailable · Target · Group A')
+
+  const torrentOnly: Config = { ...USENET, download_mode: 'torrent_only' }
+  const privateLabel = `Private: ${privateRelease.releaseGroup}`
+  assert.equal(await label(torrentOnly, [privateRelease]), privateLabel)
+  assert.equal(await label(USENET, [privateRelease]), privateLabel)
+  assert.equal(await label(PROWLARR, [privateRelease], none), privateLabel, 'Prowlarr covers no indexer for it')
+  assert.equal(
+    await label(torrentOnly, [narrowed(privateRelease)]),
+    privateLabel,
+    'no torrent can fetch the episodes either',
+  )
+})
+
 test('a pending Usenet check sends a release over Usenet, and a picked Torrent stands', async () => {
   const w = world([season('pending', [privateRelease])], PROWLARR)
   w.answers.pending = usenetRow('not_checked', { search: 'prowlarr' })

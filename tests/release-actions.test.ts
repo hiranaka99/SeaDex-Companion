@@ -1260,6 +1260,7 @@ test('a release excluded for its episode order offers no torrent or Usenet downl
     assert.equal(misfit().send.reason, misfitRelease.excluded_by)
     assert.equal(misfit().decision, 'forbidden')
     assert.equal(misfit().method, null, 'No download method is offered')
+    assert.equal(misfit().files, null, 'No files to download are listed')
   }
 })
 
@@ -2138,6 +2139,87 @@ test('a partial release labels covered, held, targeted and wanted episodes and o
   assert.equal(row().whole?.label, 'Download whole release')
   assert.equal(row().whole?.enabled, true)
   assert.equal(row(1).recommended, false)
+})
+
+const inseparable = (release: Release, changes: Partial<Release> = {}): Release => ({
+  ...release,
+  episode_selection: { covered: [1, 2], held: [1], target: [], wanted: [2], scope: 'inseparable' },
+  ...changes,
+})
+const PROWLARR_ON = { prowlarr_enabled: true, prowlarr_url: 'http://prowlarr.test', prowlarr_key: 'prowlarr-key' }
+
+test('a public release whose episodes cannot be separated is offered whole, never as a manual download', async () => {
+  const cuts = [{ episodes: [2], cuts: ['02.mkv', '02 (Extended).mkv'].map(file => ({ file, label: file, size: 1 })) }]
+  for (const tracker_mode of ['public', 'private'] as const)
+    for (const mode of ['torrent_only', 'choose'] as const) {
+      const { card, row } = await openCard(config(mode, { tracker_mode }), [
+        seasonResult(season([inseparable(publicRelease, { cuts })])),
+      ])
+      const name = `${mode} ${tracker_mode}`
+      assert.equal(row().manualOnly, false, name)
+      assert.equal(row().decision, 'sizes', name)
+      assert.equal(row().send.enabled, false, name)
+      assert.equal(row().whole?.enabled, true, name)
+      assert.equal(row().whole?.protocol, 'torrent', name)
+      assert.equal(row().cuts, null, 'a whole release brings every cut')
+      assert.equal(card.getSnapshot().details!.seasons.show.manualOnly.season, false, name)
+    }
+  const { card } = await openCard(config('torrent_only'), [
+    twoParts({ releases: [inseparable(publicRelease, { part: 'Cour 1' }), { ...privateRelease, part: 'Cour 2' }] }, [
+      { key: 'Cour 1' },
+      { key: 'Cour 2' },
+    ]),
+  ])
+  assert.deepEqual(card.getSnapshot().details!.seasons.show.manualOnly.byPart, { 'Cour 1': false, 'Cour 2': true })
+})
+
+test('an inseparable public release with a proven NZB is sent whole over either method', async () => {
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  const { card, row } = await openCard(config('choose'), [season([inseparable(publicRelease)])], world)
+  for (const protocol of ['usenet', 'torrent'] as const) {
+    await card.dispatch({ type: 'pick', ref: { key: 'show', release: 0 }, protocol })
+    assert.equal(row().method?.torrent.usable, true)
+    assert.equal(row().method?.usenet.usable, true)
+    assert.equal(row().decision, 'sizes')
+    assert.equal(row().whole?.protocol, protocol)
+    assert.equal(row().whole?.enabled, true)
+  }
+})
+
+test('an inseparable public release that cannot be downloaded whole is still not a manual download', async () => {
+  const { card, row } = await openCard(config('torrent_only'), [
+    seasonResult(season([inseparable(publicRelease)], { split_seasons: [1, 2] })),
+  ])
+  assert.equal(row().whole, null)
+  assert.equal(row().manualOnly, false)
+  assert.equal(row().decision, 'sizes')
+  assert.equal(card.getSnapshot().details!.seasons.show.manualOnly.season, false)
+})
+
+test('an inseparable private release is a manual download unless Prowlarr covers its tracker or an NZB is proven', async () => {
+  const result = seasonResult(season([inseparable(privateRelease)]))
+  for (const mode of ['torrent_only', 'choose'] as const) {
+    const { card, row } = await openCard(config(mode), [result])
+    assert.equal(row().manualOnly, true, mode)
+    assert.equal(row().decision, 'manual', mode)
+    assert.equal(card.getSnapshot().details!.seasons.show.manualOnly.season, mode === 'torrent_only')
+  }
+
+  const uncovered = { ...config('choose', PROWLARR_ON), prowlarr_coverage: { trackers: [], usenet: true } }
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available', { search: 'prowlarr' })) })
+  const proven = (await openCard(uncovered, [result], world)).row()
+  assert.equal(proven.manualOnly, false)
+  assert.equal(proven.method?.torrent.usable, false)
+  assert.equal(proven.method?.usenet.usable, true)
+
+  const covered = { ...uncovered, prowlarr_coverage: { trackers: ['AB'], usenet: true } }
+  const reachable = (await openCard(covered, [result])).row()
+  assert.equal(reachable.manualOnly, false)
+  assert.equal(reachable.whole?.enabled, true)
+  assert.deepEqual(reachable.method?.torrent, {
+    usable: true,
+    title: 'Find on the private tracker through Prowlarr and download with qBittorrent',
+  })
 })
 
 test('a release with an episode in two cuts sends the one chosen, and lists its file and size', async () => {
