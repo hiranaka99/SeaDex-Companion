@@ -1,6 +1,7 @@
 import { groupKey } from '../shared/season-parts.js'
 import type { PartOutcome } from '../shared/contracts.js'
 import { isDownloadable, releaseForbidden, type Ownership } from '../shared/download-plan.js'
+import { releaseOwned } from '../shared/release-ownership.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { releaseComparison, sameEpisodes } from '../shared/releases.js'
 import { trackerCoverage, trackerKey } from '../shared/send-routes.js'
@@ -72,11 +73,26 @@ export function pickPart(
   const episodes = holdings.episodes || []
   const covered = (candidate: ScopedCandidate) => coveredEpisodes(episodes, candidate.scope?.missing_episodes)
   const checkPrivate = publicOnly && holdings.episodesByGroup ? episodeOwnership(holdings, settings.verify) : undefined
-  const ownedGroups = new Set(holdings.named.map(groupKey))
+  const hasPrivate = publicOnly && candidates.some(candidate => !isDownloadable(candidate.release))
+  const wholeOwned =
+    hasPrivate && (!checkPrivate || !episodes.length)
+      ? partOwnership(
+          holdings,
+          {
+            target: candidates[0].release,
+            alternatives: candidates.slice(1).map(candidate => candidate.release),
+            blocked: false,
+            isBest: release => Boolean(release.is_best),
+            movieFile: release => candidates.find(candidate => candidate.release === release)?.scope?.movie_file,
+          },
+          { strict: false, acceptAlternatives: false, verify: settings.verify },
+        )
+      : undefined
   const hasPublic = publicOnly && candidates.some(other => isDownloadable(other.release))
   const listed = candidates.filter(candidate => {
     if (!publicOnly || isDownloadable(candidate.release)) return true
-    if (!checkPrivate || !episodes.length) return ownedGroups.has(groupKey(candidate.release.releaseGroup))
+    if (wholeOwned) return releaseOwned({ ownership: wholeOwned.ownership(candidate.release) })
+    if (!checkPrivate) return false
     const expected = covered(candidate) ?? new Set(episodes)
     const held = checkPrivate(candidate.release, expected, acceptedFiles(candidate.scope)).held
     return held.size > 0 && (held.size === expected.size || hasPublic)

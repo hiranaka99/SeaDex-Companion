@@ -502,6 +502,144 @@ test('a movie is verified by the size of its single file', () => {
   assert.equal(different.releases[0].ownership, 'mismatched')
 })
 
+test('in public-tracker mode, a private release held byte for byte stays listed even without a release group name', () => {
+  const sizes = [gb(1.5), gb(1.6)]
+  const privateBest = candidate('Priv', sizes, { tracker: 'AB', info_hashes: [] })
+  const publicAlt = candidate('Pub', [gb(1), gb(1.1)], { is_best: false, info_hashes: [hash('b')] })
+  const unnamedSeason: LocalSeason = { ...localSeason('', sizes), groups: [] }
+
+  const seasonAlone = assess(unnamedSeason, [privateBest])
+  assert.equal(seasonAlone.status, 'best')
+  assert.equal(seasonAlone.releases[0].ownership, 'verified')
+
+  const seasonWithPublic = assess(unnamedSeason, [privateBest, publicAlt])
+  assert.equal(seasonWithPublic.status, 'best')
+  assert.deepEqual(wantedParts(seasonWithPublic), [])
+
+  const movieBest = candidate('Priv', [gb(20)], {
+    tracker: 'AB',
+    info_hashes: [],
+    source_files: [{ name: 'Movie (2020).mkv', length: gb(20) }],
+  })
+  const moviePublic = candidate('Pub', [gb(10)], {
+    is_best: false,
+    info_hashes: [hash('c')],
+    source_files: [{ name: 'Movie (2020).mkv', length: gb(10) }],
+  })
+  const assessMovie = (local: LocalSeason, candidates: ReleaseCandidate[], verify = true) =>
+    assessedSeason(
+      assessTitle({
+        item: { arr: 'Radarr', id: 7, title: 'Movie', seasons: { 0: local } },
+        chain: [
+          { season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1, title: 'Movie', titles: ['Movie'] }] },
+        ],
+        catalog: catalog({ 42: candidates }),
+        libraryKey: 'Radarr:item7',
+        arrUrl: null,
+        settings: settings(verify),
+      }),
+      0,
+    )
+  const unnamedMovie: LocalSeason = { groups: [], size: gb(20), files: [{ size: gb(20), episodes: [], group: '' }] }
+
+  const movieAlone = assessMovie(unnamedMovie, [movieBest])
+  assert.equal(movieAlone.status, 'best')
+  assert.equal(movieAlone.releases[0].ownership, 'verified')
+
+  const movieWithPublic = assessMovie(unnamedMovie, [movieBest, moviePublic])
+  assert.equal(movieWithPublic.status, 'best')
+  assert.deepEqual(wantedParts(movieWithPublic), [])
+})
+
+test('in public-tracker mode, a movie whose files differ from a private release is left out like a season', () => {
+  const movieBest = candidate('Priv', [gb(20)], {
+    tracker: 'AB',
+    info_hashes: [],
+    source_files: [{ name: 'Movie (2020).mkv', length: gb(20) }],
+  })
+  const movieAlt = candidate('Priv', [gb(10)], {
+    tracker: 'AB',
+    info_hashes: [],
+    is_best: false,
+    quality: '720p Blu-ray',
+    source_files: [{ name: 'Movie (2020).mkv', length: gb(10) }],
+  })
+  const moviePublic = candidate('Pub', [gb(12)], {
+    is_best: false,
+    info_hashes: [hash('b')],
+    source_files: [{ name: 'Movie (2020).mkv', length: gb(12) }],
+  })
+  const assessMovie = (local: LocalSeason, candidates: ReleaseCandidate[], verify = true, titles = ['Movie']) =>
+    assessedSeason(
+      assessTitle({
+        item: { arr: 'Radarr', id: 7, title: titles[0], seasons: { 0: local } },
+        chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1, title: titles[0], titles }] }],
+        catalog: catalog({ 42: candidates }),
+        libraryKey: 'Radarr:item7',
+        arrUrl: null,
+        settings: settings(verify),
+      }),
+      0,
+    )
+  const mismatched: LocalSeason = {
+    groups: ['Priv'],
+    size: gb(8),
+    files: [{ size: gb(8), episodes: [], group: 'Priv' }],
+  }
+
+  const alone = assessMovie(mismatched, [movieBest])
+  assert.equal(alone.status, 'uncovered')
+  assert.equal(alone.parts?.[0].outcome, 'private_only')
+  assert.deepEqual(alone.releases, [])
+
+  const withPublic = assessMovie(mismatched, [movieBest, moviePublic])
+  assert.equal(withPublic.status, 'upgrade')
+  assert.deepEqual(
+    withPublic.releases.map(release => release.releaseGroup),
+    ['Pub'],
+  )
+
+  const unverified = assessMovie(mismatched, [movieBest], false)
+  assert.equal(unverified.status, 'best')
+  assert.equal(unverified.releases[0].ownership, 'named')
+
+  const holdsSibling = assessMovie(
+    { groups: ['Priv'], size: gb(10), files: [{ size: gb(10), episodes: [], group: 'Priv' }] },
+    [movieBest, movieAlt, moviePublic],
+  )
+  assert.deepEqual(
+    holdsSibling.releases.map(release => [release.releaseGroup, release.quality, release.ownership]),
+    [
+      ['Pub', '1080p Blu-ray', undefined],
+      ['Priv', '720p Blu-ray', 'verified'],
+    ],
+  )
+
+  const multiMovie = candidate('Priv', [gb(10), gb(12)], {
+    tracker: 'AB',
+    info_hashes: [],
+    source_files: [
+      { name: 'Anime - 01.mkv', length: gb(10) },
+      { name: 'Anime - 02.mkv', length: gb(12) },
+    ],
+  })
+  const wrongMovie = assessMovie(
+    { groups: ['Priv'], size: gb(10), files: [{ size: gb(10), episodes: [], group: 'Priv' }] },
+    [multiMovie],
+    true,
+    ['Anime Part 2'],
+  )
+  assert.equal(wrongMovie.parts?.[0].outcome, 'private_only')
+  const rightMovieUnnamed = assessMovie(
+    { groups: [], size: gb(12), files: [{ size: gb(12), episodes: [], group: '' }] },
+    [multiMovie],
+    true,
+    ['Anime Part 2'],
+  )
+  assert.equal(rightMovieUnnamed.status, 'best')
+  assert.equal(rightMovieUnnamed.releases[0].ownership, 'verified')
+})
+
 test('verification survives saving and reloading results', () => {
   const sizes = [gb(1), gb(1) + 5]
   const verified = assess(localSeason('Best', sizes), [candidate('Best', sizes)])
