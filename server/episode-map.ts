@@ -113,26 +113,54 @@ export function seriesFiles<File extends EpisodeFile>(
 
 const FILE_VERSION = /\d[ ._]?v(\d{1,2})(?!\d)/i
 
-const fileVersion = (name: string): number =>
-  Number((name.split(PATH_SEPARATOR).pop() || '').match(FILE_VERSION)?.[1] ?? 1)
+const baseName = (name: string): string => name.split(PATH_SEPARATOR).pop() || ''
+
+const fileVersion = (name: string): number => Number(baseName(name).match(FILE_VERSION)?.[1] ?? 1)
+
+function preferredFile(left: string, right: string, versionOf = fileVersion): boolean {
+  const newer = versionOf(left) - versionOf(right)
+  if (newer) return newer > 0
+  return left.length < right.length || (left.length === right.length && left < right)
+}
 
 function oneFileEach<File extends EpisodeFile>(files: File[], episodeOf: (file: File) => string): File[] {
-  const preferred = (left: File, right: File): boolean => {
-    const [leftName, rightName] = [left.file.name, right.file.name]
-    return (
-      fileVersion(leftName) - fileVersion(rightName) > 0 ||
-      (fileVersion(leftName) === fileVersion(rightName) &&
-        (leftName.length < rightName.length || (leftName.length === rightName.length && leftName < rightName)))
-    )
-  }
   const chosen = new Map<string, File>()
   for (const item of files) {
     const key = `${episodeOf(item)}\0${fileSeries(item)}`
     const held = chosen.get(key)
-    if (!held || preferred(item, held)) chosen.set(key, item)
+    if (!held || preferredFile(item.file.name, held.file.name)) chosen.set(key, item)
   }
   const kept = new Set(chosen.values())
   return files.filter(item => kept.has(item))
+}
+
+const CUT_LABEL =
+  /(?<![a-z])(?:(?:[a-z'-]+ )*edition|(?:director'?s|extended|canon|theatrical) cut|extended|uncut|uncensored|unrated|(?:tv|bd|broadcast) ver(?:sion)?)(?![a-z])/g
+const CUT_VERSION = /(?<![a-z\d])v(\d{1,2})(?![a-z\d])/i
+
+const cutLabel = (name: string): string =>
+  [...baseName(name).toLowerCase().replaceAll('’', "'").replace(TITLE_SPACING, ' ').matchAll(CUT_LABEL)].join(' ')
+
+const cutVersion = (name: string): number =>
+  Math.max(fileVersion(name), Number(baseName(name).match(CUT_VERSION)?.[1] ?? 1))
+
+function otherCuts<File extends EpisodeFile>(
+  files: File[],
+  taken: ReadonlyMap<ListedFile, unknown>,
+  episodeOf: (file: File) => string,
+): File[] {
+  if (files.length === taken.size) return []
+  const takenCuts = new Set(
+    files.flatMap(item => (taken.has(item.file) ? [`${episodeOf(item)}\0${cutLabel(item.file.name)}`] : [])),
+  )
+  const latest = new Map<string, File>()
+  for (const item of files) {
+    const key = `${episodeOf(item)}\0${cutLabel(item.file.name)}`
+    const held = latest.get(key)
+    if (!takenCuts.has(key) && (!held || preferredFile(item.file.name, held.file.name, cutVersion)))
+      latest.set(key, item)
+  }
+  return [...latest.values()]
 }
 
 export interface EpisodeRef {
@@ -171,6 +199,7 @@ export interface EpisodeMap {
   taken: ListedFile[]
   whole: boolean
   missing: number[]
+  alternateCuts: PlacedFile[]
   misfit?: EpisodeMisfit
 }
 
@@ -398,11 +427,9 @@ export function mapEpisodes({
       const to = numbering(item)
       return to ? [{ ...item, to }] : []
     })
+    const inSeries = seriesFiles(landed, titles, item => episodeKey(item.to))
     const placed = new Map(
-      oneFileEach(
-        seriesFiles(landed, titles, item => episodeKey(item.to)),
-        item => episodeKey(item.to),
-      ).map(item => [item.file, item.to] as const),
+      oneFileEach(inSeries, item => episodeKey(item.to)).map(item => [item.file, item.to] as const),
     )
     const also = new Map(
       landed.flatMap(item => (placed.has(item.file) ? [[item.file, following(item, item.to)] as const] : [])),
@@ -416,6 +443,7 @@ export function mapEpisodes({
       ).size
     return {
       also,
+      inSeries,
       numbering,
       placed,
       score: [
@@ -458,6 +486,11 @@ export function mapEpisodes({
     taken: whole ? files : taken,
     whole,
     missing: anchor.episodes.filter(episode => !held.has(episode)),
+    alternateCuts: otherCuts(best.inSeries, best.placed, item => episodeKey(item.to)).map(item => ({
+      file: item.file,
+      episode: { season: item.to.season, episode: item.to.episode },
+      also: following(item, item.to).map(({ season, episode }) => ({ season, episode })),
+    })),
     ...(misfit ? { misfit: { ...misfit, ...(episodeOrder ? { episode_order: episodeOrder } : {}) } } : {}),
   }
 }

@@ -103,6 +103,54 @@ test('the right release group with different file sizes is an upgrade, not the b
   assert.deepEqual(result.have, ['Best'], 'The library groups stay visible')
 })
 
+const CUT_FILES = {
+  first: { name: '[Best] Show - 01 [1080p].mkv', length: gb(1.5) },
+  plain: { name: '[Best] Show - 02 [1080p].mkv', length: gb(2.9) },
+  extended: { name: '[Best] Show - 02 (Extended) [1080p].mkv', length: gb(3.9) },
+}
+const cutRelease = (files: { name: string; length: number }[], extra: Partial<ReleaseCandidate> = {}) =>
+  candidate('Best', [], {
+    size: files.reduce((sum, file) => sum + file.length, 0),
+    file_count: files.length,
+    source_files: files,
+    torrent_files: [{ hash: hash('a'), files }],
+    ...extra,
+  })
+
+test('either cut of an episode a release holds twice is that release, and a download takes the plain cut', () => {
+  const { first, plain, extended } = CUT_FILES
+  const listed = cutRelease([first, extended, plain])
+  for (const held of [plain, extended]) {
+    const result = assess(localSeason('Best', [first.length, held.length]), [listed])
+    assert.equal(result.status, 'best', held.name)
+    assert.equal(result.releases[0].ownership, 'verified', held.name)
+    assert.deepEqual(wantedParts(result), [], held.name)
+  }
+  const [missing] = assess(localSeason('Other', [gb(1), gb(1)]), [listed]).releases
+  assert.deepEqual(missing.selected_files, [first.name, plain.name])
+  assert.equal(missing.size, first.length + plain.length)
+})
+
+test('a version of an episode its release supersedes stays an upgrade', () => {
+  const { first, plain } = CUT_FILES
+  const revised = { name: '[Best] Show - 02v2 [1080p].mkv', length: gb(3) }
+  const result = assess(localSeason('Best', [first.length, plain.length]), [cutRelease([first, plain, revised])])
+  assert.equal(result.status, 'upgrade')
+  assert.equal(result.releases[0].ownership, 'mismatched')
+})
+
+test('a private release held in its other cut stays listed where only public trackers are', () => {
+  const { first, plain, extended } = CUT_FILES
+  const held = cutRelease([first, extended, plain], {
+    tracker: 'AB',
+    info_hashes: [],
+    torrent_files: [],
+  })
+  const result = assess(localSeason('Renamed', [first.length, extended.length]), [held])
+  assert.equal(result.status, 'best')
+  assert.equal(result.releases[0].ownership, 'verified')
+})
+
 test('turning the file check off restores the name-based verdict', () => {
   const result = assess(localSeason('Best', [gb(1), gb(1)]), [candidate('Best', [gb(2), gb(2)])], false)
   assert.equal(result.status, 'best')

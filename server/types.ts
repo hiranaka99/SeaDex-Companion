@@ -73,6 +73,7 @@ export interface SeasonScope extends Pick<ReleaseCandidate, 'size' | 'selected_f
   file_count: number
   missing_episodes?: number[]
   episode_files?: { file: ListedFile; episodes: number[] }[]
+  alternate_cuts?: { file: ListedFile; episodes: number[] }[]
   movie_file?: ListedFile
   bundled_specials?: BundledSpecialFile[]
 }

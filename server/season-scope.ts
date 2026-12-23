@@ -29,10 +29,10 @@ import {
 
 /**
  * Raise with every change to the rules that decide which AniList entry a title is matched to, which releases a season
- * lists, which files it takes or which one is the target: results judged under an earlier version are not comparable, so
- * the next full scan is a baseline.
+ * lists, which files it takes or accepts as held, or which one is the target: results judged under an earlier version are
+ * not comparable, so the next full scan is a baseline.
  */
-export const SEASON_SCOPE_VERSION = 11
+export const SEASON_SCOPE_VERSION = 12
 
 function seasonEpisodes(release: ReleaseCandidate, season: number, titles: string[]): EpisodeFile[] {
   const numbered = numberedEpisodes(listedFiles(release))
@@ -336,6 +336,14 @@ function mappedSeasonScopes({
           .map(episode => episode.episode),
       )
       const missing = own.episodes.filter(episode => !held.has(episode))
+      const placements = (items: PlacedFile[]) =>
+        items.map(item => ({
+          file: item.file,
+          episodes: heldEpisodes(item)
+            .filter(episode => episode.season === own.season)
+            .map(episode => episode.episode),
+        }))
+      const cuts = map.alternateCuts.filter(item => onOwn(item) && names.has(normalizeTorrentPath(item.file.name)))
       const scoped = namesEveryFile(
         candidate,
         files.map(item => item.file.name),
@@ -353,12 +361,8 @@ function mappedSeasonScopes({
           size: scoped.size,
           ...(scoped.selected_files ? { selected_files: scoped.selected_files } : {}),
           missing_episodes: missing,
-          episode_files: files.map(item => ({
-            file: item.file,
-            episodes: heldEpisodes(item)
-              .filter(episode => episode.season === own.season)
-              .map(episode => episode.episode),
-          })),
+          episode_files: placements(files),
+          ...(cuts.length ? { alternate_cuts: placements(cuts) } : {}),
         },
       }
     }
@@ -597,6 +601,7 @@ export function listedRelease({ release, scope }: ScopedCandidate): ReleaseCandi
   const {
     missing_episodes: _missing,
     episode_files: _placed,
+    alternate_cuts: _cuts,
     movie_file: _movie,
     bundled_specials: bundled,
     ...files
