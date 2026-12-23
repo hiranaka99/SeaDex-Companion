@@ -6360,7 +6360,7 @@ try {
       `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
     await click('Download selected')
-    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Already queued in the client')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Already in qBittorrent')`)
     await click('Back to library')
     bulkOutcome = 'added'
     failBulk = true
@@ -7915,7 +7915,7 @@ try {
   }
   await reload()
   await wait(
-    `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('1 already queued')`,
+    `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('1 already in qBittorrent')`,
   )
   assert.ok(
     await evaluate(`document.querySelector('[aria-label="Application operations"]').textContent.includes('1/1')`),
@@ -7940,7 +7940,7 @@ try {
   statusOverrides = { cancelled: true }
   await reload()
   await wait(
-    `document.querySelector('.sidebar-status')?.textContent.includes('1 already queued') && document.querySelector('.sidebar-status')?.textContent.includes('Scan cancelled')`,
+    `document.querySelector('.sidebar-status')?.textContent.includes('1 already in qBittorrent') && document.querySelector('.sidebar-status')?.textContent.includes('Scan cancelled')`,
   )
   assert.ok(
     await evaluate(`!document.querySelector('.operation-center')`),

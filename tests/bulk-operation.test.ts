@@ -101,7 +101,7 @@ test('a live batch shows its progress and then its outcome, failures included', 
     await finished
     const operation = banner.getSnapshot().operation
     assert.equal(operation?.phase, 'warning')
-    assert.equal(operation?.message, '1 sent · 1 already queued · 1 failed')
+    assert.equal(operation?.message, '1 sent · 1 already in qBittorrent · 1 failed')
     assert.equal(`${operation?.settled}/${operation?.total}`, '3/3')
     assert.deepEqual(operation?.failures, [{ label: 'c', error: 'c timed out' }])
   } finally {
@@ -125,7 +125,7 @@ test('a reload restores the latest job with the banner a live batch would show',
     const operation = banner.getSnapshot().operation
     assert.equal(operation?.jobId, 'reloaded-job')
     assert.equal(operation?.phase, 'warning')
-    assert.equal(operation?.message, '1 sent · 1 already queued · 1 failed')
+    assert.equal(operation?.message, '1 sent · 1 already in qBittorrent · 1 failed')
     assert.equal(`${operation?.settled}/${operation?.total}`, '3/3')
   } finally {
     unsubscribe()
@@ -156,7 +156,7 @@ test('a dismissed job stays dismissed after a reload, while a newer job appears'
     await reloaded.jobs.waitForDownloadJob(job('newer-job', { finished: true, existing: [unit('b')] }))
     const operation = reloaded.banner.getSnapshot().operation
     assert.equal(operation?.jobId, 'newer-job')
-    assert.equal(operation?.message, '0 sent · 1 already queued')
+    assert.equal(operation?.message, '0 sent · 1 already in qBittorrent')
     assert.equal(operation?.phase, 'success')
   } finally {
     unsubscribe()

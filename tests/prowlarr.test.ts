@@ -17,7 +17,7 @@ import { PrivateTorrentCache, resolvePrivateTorrent, trackerTorrentId } from '..
 import { resolveSource } from '../server/usenet-search.js'
 import { cleanSearchTitle, searchTitles } from '../server/search-titles.js'
 import { downloadClients } from '../server/download-clients.js'
-import { buildDownloadPlan } from '../server/download-preflight.js'
+import { buildDownloadPlan, planDownloads } from '../server/download-preflight.js'
 import { consumePlan } from '../server/download-plans.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import { addDownloadRecord, downloadRecords, resetOwnedRuntime } from '../server/download-store.js'
@@ -1161,6 +1161,18 @@ test('a private-tracker torrent the app added for one split season is widened by
     const adds = () => state.calls.filter(call => call.includes('/torrents/add')).length
     assert.equal(adds(), 1)
     const earlier = state.qbFilePriorities?.length || 0
+
+    const { units } = await planDownloads(config, [{ key: 'show-2', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
+      stage: 'review',
+      results,
+      clients: downloadClients(config),
+    })
+    assert.deepEqual(
+      units.map(unit => [unit.widens, unit.sourceAlias]),
+      [[true, source.id]],
+      'a widened private torrent still names the source its Usenet copy shares',
+    )
 
     const { review, outcome } = await send({ key: 'show-2', release: 0, protocol: 'torrent', whole_release: true })
     const [unit] = review.units

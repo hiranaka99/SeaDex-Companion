@@ -8,7 +8,7 @@ import { checkBlockedReason, reviewStatusLabel } from '../usenet-review'
 import Icon from './Icons'
 import ReleaseTags from './ReleaseTags'
 import { releaseTags } from '../utils'
-import { protocolClientName } from '../download-entry'
+import { protocolClientNames } from '../download-entry'
 
 export function PlanTags({ release }: { release: Release }) {
   const tags = releaseTags(release).filter(tag => tag && tag !== release.quality)
@@ -47,12 +47,12 @@ export function OutcomeLabel({
   protocols: DownloadProtocol[]
 }) {
   if (!status) return null
-  const clients = [...new Set(protocols.map(protocolClientName))].join(' and ') || 'the download client'
+  const clients = protocolClientNames(protocols)
   const copy =
     status === 'success'
       ? `Sent to ${clients}`
       : status === 'existing'
-        ? 'Already queued in the client'
+        ? `Already in ${clients}`
         : status === 'partial'
           ? `Partly sent — see Operation Center`
           : status === 'failure'

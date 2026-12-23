@@ -742,6 +742,17 @@ test('an expired plan reviewed afresh with enough space sends without asking', a
   assert.equal(world.reloads(), 1)
 })
 
+test('a send a tracked download already covers names the client that has it and says nothing was sent', async () => {
+  const world = memoryWorld({ review: () => preflight() })
+  world.setOutcome(() => ({ kind: 'covered', client: 'sabnzbd' }))
+  const { card, row } = await openCard(config('torrent_only'), [show], world)
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.equal(row(0).prompt, null)
+  assert.deepEqual(world.notes, [
+    { message: 'S01 · Group A is already in SABnzbd. Nothing new was sent.', tone: 'info' },
+  ])
+})
+
 test('progress is read again only after a send reached the client, not when it was blocked or held', async () => {
   const world = memoryWorld({
     review: () =>

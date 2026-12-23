@@ -67,6 +67,9 @@ export const protocolClient = (protocol: DownloadProtocol): DownloadClient =>
 
 export const protocolClientName = (protocol: DownloadProtocol) => clientName(protocolClient(protocol))
 
+export const protocolClientNames = (protocols: readonly DownloadProtocol[]): string =>
+  [...new Set(protocols.map(protocolClientName))].join(' and ') || 'the download client'
+
 const PHASE_LABEL: Record<DownloadPhase, string> = {
   queued: 'Queued',
   downloading: 'Downloading',

@@ -178,7 +178,7 @@ export async function acceptDownloadPlan(
     .filter(unit => unit.status === 'existing')
     .map(unit => ({
       unit_id: unit.unit_id,
-      protocol: unit.protocol,
+      protocol: unit.existing_protocol ?? unit.protocol,
       source_hash: unit.source_hash,
       label: unit.labels[0] || unit.source_hash,
       selections: sendable(unit.selections),
@@ -388,6 +388,7 @@ export function receiptFromJob(job: DownloadJob): DownloadReceipt | { error: str
     client: CLIENT_FOR_PROTOCOL[entry.protocol],
     source_hash: entry.source_hash || '',
     category: '',
+    ...(job.existing.length && !job.added.length && !failures.length ? { covered: true } : {}),
     ...(failures.some(failure => failure.code === 'acceptance_unknown') ? { acceptance_unknown: true } : {}),
     ...(failures.length
       ? {

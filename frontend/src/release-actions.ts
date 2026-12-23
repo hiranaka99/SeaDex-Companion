@@ -1521,8 +1521,9 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         report(
           `${outcome.reason ?? `${where} was asked to start this download but did not confirm it.`} Check ${where} before retrying.`,
         )
-      } else
-        ports.host.notify(`Sent ${label()} to ${clientName(outcome.client)}${freeSpaceNote(plan.checks)}`, 'success')
+      } else if (outcome.kind === 'covered')
+        ports.host.notify(`${label()} is already in ${clientName(outcome.client)}. Nothing new was sent.`, 'info')
+      else ports.host.notify(`Sent ${label()} to ${clientName(outcome.client)}${freeSpaceNote(plan.checks)}`, 'success')
     } catch (error) {
       report(errorMessage(error))
     } finally {

@@ -3,6 +3,7 @@ import type { OwnedDownloadRecord } from './download-store.js'
 import type { SourceFile } from './source-files.js'
 import type { Release, ResultItem } from './types.js'
 import type { PrivateSearchContext } from './private-sources.js'
+import type { SendCheck, SendSource } from './tracked-downloads.js'
 import type { CopyIntent } from './usenet-copies.js'
 import type {
   DiskSpaceCheck,
@@ -75,19 +76,13 @@ export interface RowBlocks {
   has(row: DownloadSelectionRef): boolean
 }
 
-export interface SourceOwnership {
-  record?: OwnedDownloadRecord
-  unresolved?: true
-  unreachable?: true
-}
-
 export interface UnitPlanning {
   presence: ClientPresence
-  ownership: (sourceId: string) => SourceOwnership
+  check: (source: SendSource) => SendCheck
 }
 
 export interface UnitPlan<U extends SubmissionUnit = SubmissionUnit> {
-  sources(row: UnitRow): string[]
+  sources(row: UnitRow): SendSource[]
   units(planning: UnitPlanning): Promise<U[]>
 }
 
@@ -100,17 +95,15 @@ export interface UnitReview {
 export function existingFields(
   owned: OwnedDownloadRecord | undefined,
   client: Pick<DownloadClientAdapter, 'protocol' | 'endpointId'>,
-): Pick<PlannedUnit, 'existing_record_id' | 'existing_native_id' | 'existing_unbound'> {
+): Pick<PlannedUnit, 'existing_record_id' | 'existing_native_id' | 'existing_protocol' | 'existing_unbound'> {
   if (!owned) return {}
   return {
     existing_record_id: owned.id,
     existing_native_id: owned.native_id,
+    existing_protocol: owned.protocol,
     existing_unbound: owned.protocol !== client.protocol || owned.endpoint !== client.endpointId,
   }
 }
-
-export const unresolvedCode = (unreachable: boolean | undefined): PreflightBlocked['code'] =>
-  unreachable ? 'client_unreachable' : 'acceptance_unknown'
 
 export interface LiveJob {
   phase: DownloadPhase
