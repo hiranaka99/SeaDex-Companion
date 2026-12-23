@@ -22,10 +22,9 @@ export function normalizeScanSchedule(value: unknown, legacyMinutes?: number): C
       : source.enabled === true
   const runsByInterval = requestedEnabled && mode === 'interval'
   const rawInterval = Number(source.interval_minutes ?? legacyMinutes ?? DEFAULT_SCAN_SCHEDULE.interval_minutes)
-  const usable = Number.isFinite(rawInterval) && rawInterval > 0
-  const intervalMinutes = runsByInterval || usable ? rawInterval : DEFAULT_SCAN_SCHEDULE.interval_minutes
-  if (runsByInterval && (!Number.isInteger(intervalMinutes) || intervalMinutes < 5 || intervalMinutes > 525_600))
-    throw new Error('scan_schedule.interval_minutes must be between 5 and 525600')
+  const validInterval = Number.isInteger(rawInterval) && rawInterval >= 5 && rawInterval <= 525_600
+  if (runsByInterval && !validInterval) throw new Error('scan_schedule.interval_minutes must be between 5 and 525600')
+  const intervalMinutes = validInterval ? rawInterval : DEFAULT_SCAN_SCHEDULE.interval_minutes
   const rawTimes = Array.isArray(source.times) ? source.times : ['03:00']
   const times = rawTimes
     .filter((time): time is string => typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))

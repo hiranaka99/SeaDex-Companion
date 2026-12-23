@@ -175,9 +175,9 @@ function buildScanCoordinator(): ScanCoordinator {
     if (!scheduleActive(config)) {
       // Reconnecting a library leaves the signature as it was, so the next run must be worked out again.
       schedule.workedOut = false
-      const saved = schedule.signature === signature || !libraryConnected(config)
+      const signatureToSave = libraryConnected(config) && schedule.signature !== signature
       // An idle inactive schedule writes nothing, so NAS drives can spin down.
-      if (saved && schedule.next === null && !schedule.pending) return
+      if (!signatureToSave && schedule.next === null && !schedule.pending) return
       schedule.signature = signature
       setNext(null)
       dropPending()

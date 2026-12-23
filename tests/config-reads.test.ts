@@ -154,7 +154,7 @@ test('an old automatic scan setting is carried over only when it holds a number'
 
 test('an unusable interval loads as 24 hours when the schedule does not run by it', t => {
   keepConfigFiles(t)
-  for (const interval_minutes of [undefined, null, 0, -30, 'often'])
+  for (const interval_minutes of [undefined, null, 0, -30, 3, 7.5, 600_000, 'often'])
     for (const schedule of [
       { enabled: false, mode: 'interval' },
       { enabled: true, mode: 'daily', times: ['04:00'] },

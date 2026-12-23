@@ -20,7 +20,9 @@ Every change to what `statusFields` reports sends `liveChanged('status')`. The s
 
 `scan_schedule_state.json` holds the automatic scan schedule's signature, next run and pending flag, so a restart keeps the next run and a missed run queued behind another scan. The scan coordinator writes it when the schedule becomes active, is edited or stops being active, when a run comes due while another scan runs or is queued, and when a scheduled scan starts and ends.
 
-The schedule is active when automatic scans are on and the library is connected (`scheduleActive`). Without a connected library the coordinator holds no next run and no pending or interrupted one, and saves that once if it held any, so an install with no library never creates the file. The gate leaves the saved `scan_schedule` as it is: guided setup hides that setting and saves what was loaded, so loading it as off for an unconnected install would switch automatic scans off for good.
+The schedule is active when automatic scans are on and the library is connected (`scheduleActive`). Without a connected library the coordinator holds no next or pending run, and a restart drops an interrupted one. It saves that once if it held any, so an install with no library never creates the file.
+
+The gate leaves the saved `scan_schedule` as it is: guided setup hides that setting and saves what was loaded, so loading it as off for an unconnected install would switch automatic scans off for good.
 
 Connecting a library works the next run out from that moment. The signature covers the schedule's settings and not the instances, so editing or removing an instance while another stays connected moves nothing.
 
