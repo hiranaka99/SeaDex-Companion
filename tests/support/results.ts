@@ -3,7 +3,14 @@ import { clearResults, commitResults } from '../../server/current-results.js'
 import { libraryResult } from '../../server/results-view.js'
 import { resultItem, seasonResult, type SeasonFields } from './season-result.js'
 
-export { partRecord, resultItem, seasonResult, type PartFixture, type SeasonFields } from './season-result.js'
+export {
+  partRecord,
+  resultItem,
+  seasonResult,
+  withoutSeaDexListing,
+  type PartFixture,
+  type SeasonFields,
+} from './season-result.js'
 
 export const libraryItem = (fields: Partial<ResultItem>): LibraryResult => libraryResult(resultItem(fields))
 

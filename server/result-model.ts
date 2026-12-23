@@ -6,10 +6,12 @@ import {
   type ExclusionKind,
   type EpisodeSelection,
   type Ownership,
+  type SeaDexPartListing,
   type PartOutcome,
   type PartRecord,
   type Release,
   type ResultItem,
+  type SeaDexRelease,
 } from '../shared/contracts.js'
 import { needsFileSelection, torrentHashes } from '../shared/download-plan.js'
 import { fileSummary, totalBytes, type AnyFiles } from '../shared/file-summaries.js'
@@ -187,12 +189,34 @@ const partSize = (value: unknown): number | undefined =>
 
 const partOutcome = (value: unknown): PartOutcome => PART_OUTCOMES.find(known => known === value) ?? 'no_releases'
 
+function savedSeaDexListing(value: unknown): SeaDexPartListing | undefined {
+  if (!isRecord(value) || !Array.isArray(value.releases)) return undefined
+  const notes = text(value.notes)
+  return {
+    releases: value.releases.map((raw): SeaDexRelease => {
+      const release = asRecord(raw)
+      return {
+        group: text(release.group) || '',
+        tracker: text(release.tracker) || '',
+        best: release.best === true,
+        quality: text(release.quality) || '',
+        tags: strings(release.tags),
+        dual_audio: release.dual_audio === true,
+        size: number(release.size),
+        torrents: torrentHashes({ info_hashes: strings(release.torrents) }),
+      }
+    }),
+    ...(notes ? { notes } : {}),
+  }
+}
+
 function savedParts(value: unknown[]): PartRecord[] {
   return value.flatMap(raw => {
     if (!isRecord(raw) || typeof raw.label !== 'string') return []
     const url = trackerUrl(raw.url)
     const notes = text(raw.notes)
     const size = partSize(raw.local_size)
+    const listing = savedSeaDexListing(raw.seadex_listing)
     const uncovered = Array.isArray(raw.uncovered_episodes)
       ? raw.uncovered_episodes.filter((episode): episode is number => Number.isSafeInteger(episode) && episode > 0)
       : []
@@ -208,6 +232,7 @@ function savedParts(value: unknown[]): PartRecord[] {
         ...(uncovered.length ? { uncovered_episodes: uncovered } : {}),
         ...(size === undefined ? {} : { local_size: size }),
         ...(notes ? { notes } : {}),
+        ...(listing ? { seadex_listing: listing } : {}),
         ignored: false,
       },
     ]

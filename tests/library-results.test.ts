@@ -121,6 +121,7 @@ const seasons: ResultItem[] = [
     best_group: 'Batch',
     best_size: batch(1).size,
     search_titles: ['Show', 'Show Alternate'],
+    parts: [{ notes: 'Take Batch', seadexListing: { releases: [] } }],
     releases: [batch(1), whole, multi],
   }),
   seasonResult({
@@ -185,9 +186,11 @@ async function slimAndFull(): Promise<{ text: string; slim: LibraryResult[]; ful
   return { text, slim: body.results, full: currentResults().results }
 }
 
-test('the library results leave out search titles and every file list, keeping summaries, identities and selections', async () => {
+test('the library results leave out search titles, saved SeaDex listings and every file list, keeping summaries, identities and selections', async () => {
   const { text, slim, full } = await slimAndFull()
-  assert.doesNotMatch(text, /search_titles/)
+  assert.doesNotMatch(text, /search_titles|seadex_listing/)
+  assert.ok(full[0].parts![0].seadex_listing, 'the server keeps the listing')
+  assert.equal(slim[0].parts![0].notes, 'Take Batch')
   assert.doesNotMatch(text, /"files":/)
   assert.equal(slim.length, full.length)
   slim.forEach((result, index) => {

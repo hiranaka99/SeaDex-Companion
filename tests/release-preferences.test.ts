@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { assessTitle, assessedSeason } from './support/assessment.js'
+import { withoutSeaDexListing } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
@@ -411,7 +412,7 @@ test('when the preferences exclude every release the season offers nothing, but 
 
 test("a single-part season records its one part: the season's link, size and groups, and no notes when SeaDex gives none", () => {
   const result = assess([remux, encode], prefs(), ['Old'])
-  assert.deepEqual(result.parts, [
+  assert.deepEqual(withoutSeaDexListing(result).parts, [
     {
       label: '',
       anilist_id: 42,
@@ -917,7 +918,7 @@ test('results saved before seasons carried part records work without a scan, and
     resetRuntimeForTests()
     assert.deepEqual(
       currentResults().results.map(result => result.parts),
-      scanned.map(result => result.parts),
+      scanned.map(result => withoutSeaDexListing(result).parts),
       'The saved results read as the scan wrote them',
     )
     await service.run(DEFAULT_CONFIG)

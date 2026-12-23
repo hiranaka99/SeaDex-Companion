@@ -1,4 +1,4 @@
-import type { IgnoreKind, PartOutcome, PartRecord, ResultItem } from '../../shared/contracts.js'
+import type { IgnoreKind, PartOutcome, PartRecord, ResultItem, SeaDexPartListing } from '../../shared/contracts.js'
 
 export function resultItem(fields: Partial<ResultItem>): ResultItem {
   return {
@@ -23,6 +23,11 @@ export function resultItem(fields: Partial<ResultItem>): ResultItem {
   }
 }
 
+export const withoutSeaDexListing = (result: ResultItem): ResultItem => ({
+  ...result,
+  ...(result.parts ? { parts: result.parts.map(({ seadex_listing: _listing, ...part }) => part) } : {}),
+})
+
 export interface PartFixture {
   key?: string
   outcome?: PartOutcome
@@ -32,6 +37,7 @@ export interface PartFixture {
   ignoreKind?: IgnoreKind
   localSize?: number
   notes?: string
+  seadexListing?: SeaDexPartListing
   holders?: string[]
   partialHolders?: string[]
   uncoveredEpisodes?: number[]
@@ -53,6 +59,7 @@ export function partRecord(part: PartFixture = {}, seasonSize?: number): PartRec
     ...(part.uncoveredEpisodes ? { uncovered_episodes: part.uncoveredEpisodes } : {}),
     ...(size === undefined ? {} : { local_size: size }),
     ...(part.notes ? { notes: part.notes } : {}),
+    ...(part.seadexListing ? { seadex_listing: part.seadexListing } : {}),
     ignored: part.ignored ?? false,
     ...(part.ignored && part.ignoreKind ? { ignore_kind: part.ignoreKind } : {}),
   }
