@@ -9,7 +9,14 @@ import type { AssessmentSettings } from './assessment.js'
 import { applyEpisodeTargets } from './episode-targets.js'
 import { episodeOwnership, partOwnership, type PartHoldings, type Stretch } from './part-ownership.js'
 import { listedRelease, scopeHashes } from './season-scope.js'
-import type { Release, ReleaseCandidate, ReleasePreferences, ScopedCandidate, SeaDexEntry } from './types.js'
+import type {
+  Release,
+  ReleaseCandidate,
+  ReleasePreferences,
+  ScopedCandidate,
+  SeaDexEntry,
+  SeasonScope,
+} from './types.js'
 
 export interface PartToPick {
   label: string | null
@@ -47,6 +54,9 @@ export interface PickedPart {
 
 export type PartPick = UnpickedPart | PickedPart
 
+const acceptedFiles = (scope: SeasonScope | undefined): SeasonScope['episode_files'] =>
+  scope?.episode_files && [...scope.episode_files, ...(scope.alternate_cuts || [])]
+
 export function pickPart(
   { label, entry, candidates, holdings }: PartToPick,
   { season, settings }: SeasonPick,
@@ -67,7 +77,7 @@ export function pickPart(
     if (!publicOnly || isDownloadable(candidate.release)) return true
     if (!checkPrivate || !episodes.length) return ownedGroups.has(groupKey(candidate.release.releaseGroup))
     const expected = covered(candidate) ?? new Set(episodes)
-    const held = checkPrivate(candidate.release, expected, candidate.scope?.episode_files).held
+    const held = checkPrivate(candidate.release, expected, acceptedFiles(candidate.scope)).held
     return held.size > 0 && (held.size === expected.size || hasPublic)
   })
   if (candidates.length && !listed.length) return { picked: false, label, outcome: 'private_only', url }
@@ -188,7 +198,7 @@ export function pickPart(
       blocked,
       isBest: isBestKind,
       covered: release => coveredBy.get(release),
-      episodeFiles: release => scopes.get(release)?.episode_files,
+      episodeFiles: release => acceptedFiles(scopes.get(release)),
       movieFile: release => scopes.get(release)?.movie_file,
       sameListing,
       ...(choices.length ? { stretches: choices } : {}),

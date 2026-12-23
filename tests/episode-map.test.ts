@@ -35,6 +35,7 @@ function map(
     whole: result.whole,
     misfit: result.misfit,
     missing: result.missing,
+    cuts: Object.fromEntries(result.alternateCuts.map(file => [file.file.name, tag(file.episode)])),
   }
 }
 
@@ -384,6 +385,31 @@ test('an episode takes one file: the latest version of it, and its plain cut bef
   assert.equal(result.placed[revised], 'S01E07')
   assert.deepEqual(result.taken, [...episodes.slice(0, 6), ...episodes.slice(7), revised])
   assert.deepEqual(result.missing, [])
+})
+
+const cutsOf = (...names: string[]) =>
+  map([...unlabelled(range(1, 12)), ...names], series([13]), { season: 1, episodes: range(1, 13) }).cuts
+
+test('the latest version of each other cut of an episode is an alternate cut', () => {
+  const plain = '[Group] Show - 13v2 [1080p].mkv'
+  const cut = "[Group] Show - 13 Director's Cut [1080p].mkv"
+  assert.deepEqual(cutsOf(plain, cut), { [cut]: 'S01E13' }, 'A revised plain cut does not supersede it')
+
+  const extended = '[Group] Show - 13 (Extended) [1080p].mkv'
+  const revised = '[Group] Show - 13 (Extended) v2 [1080p].mkv'
+  assert.deepEqual(cutsOf('[Group] Show - 13 [1080p].mkv', extended, revised), { [revised]: 'S01E13' })
+
+  const [first, second, third] = ['Broadcast', 'Deculture', 'Yack Deculture'].map(
+    edition => `[Group] Show - 13 (${edition} Edition) [1080p].mkv`,
+  )
+  assert.deepEqual(cutsOf(first, second, third), { [second]: 'S01E13', [third]: 'S01E13' })
+})
+
+test('a superseded version or other content of an episode number is no alternate cut', () => {
+  const plain = '[Group] Show - 12 [1080p].mkv'
+  assert.deepEqual(cutsOf('[Group] Show - 12v2 [1080p].mkv'), {})
+  for (const other of ['12_5', '12 WEB Preview', '12 Storyboard Version', '12 - Another Episode'])
+    assert.deepEqual(cutsOf(plain.replace('12', other)), {}, other)
 })
 
 test('a file of two episodes is placed on the first and fills both', () => {
