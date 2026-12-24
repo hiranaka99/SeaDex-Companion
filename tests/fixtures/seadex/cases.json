@@ -703,6 +703,96 @@
     ]
   },
   {
+    "fixture": "monogatari.json",
+    "fetched": "2026-12-24",
+    "about": "Monogatari, TVDB seasons 4–6 (12, 7 and 14 episodes): Owarimonogatari (AniList 21262), its second season (21745, 7 episodes) and Off & Monster Season (173533, 14), with the four-episode Tsukimonogatari (20918), which TVDB files as specials, between the first two. MTBB's 103-file torrent holds every series. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 5081,
+              "episodes": 15,
+              "titles": [
+                "Bakemonogatari"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 11597,
+              "episodes": 11,
+              "titles": [
+                "Nisemonogatari"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 17074,
+              "episodes": 26,
+              "titles": [
+                "Monogatari Series Second Season",
+                "Monogatari Series: Second Season"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 21262,
+              "episodes": 12,
+              "titles": [
+                "Owarimonogatari"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 20918,
+              "episodes": 4,
+              "titles": [
+                "Tsukimonogatari"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 21745,
+              "episodes": 7,
+              "titles": [
+                "Owarimonogatari Second Season",
+                "Owarimonogatari (Ge)"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 20593,
+              "episodes": 5,
+              "titles": [
+                "Hanamonogatari"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 173533,
+              "episodes": 14,
+              "titles": [
+                "MONOGATARI Series: OFF & MONSTER Season",
+                "Monogatari Series: Off & Monster Season"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "monogatari-episodes.json",
+        "now": "2026-12-24",
+        "title": "Monogatari"
+      }
+    ]
+  },
+  {
     "fixture": "movies.json",
     "fetched": "2026-12-22",
     "about": "Radarr movies whose releases hold several video files: Lulu's torrent of the six Broken Blade movies (AniList 9252 is the third, named \"Break Blade - 03\"), smol's torrent of the three Kizumonogatari movies and MTBB's 103-file Monogatari batch around them (21399 is the second), Reza's ten chapters of the Garden of sinners (3783 is the third), Venus Wars (544) beside numbered special features, and Pop in Q (21412), where npz's public torrent names nineteen videos \"Pop in Q - …\", and Date A Bullet (111852), one entry for two movies with a file each.",
@@ -1200,7 +1290,7 @@
 {
   "fixture": "gatchaman-crowds.json",
   "fetched": "2026-12-24",
-  "about": "Gatchaman Crowds insight and its episode 0 (AniList 20487 and 21252), one TVDB season of 12 with \"Inbound\" as the special S00E02, directly before it: UnHoly's best release of the episode 0 is one file labelled S00E02, Drag numbers it 00 in its season torrent. The Sonarr episodes are TVDB's, saved on the same day.",
+  "about": "Gatchaman Crowds insight and its episode 0 (AniList 20487 and 21252), one TVDB season of 12 with \"Inbound\" as the special S00E02, directly before it, so the episode 0's entry takes no season: UnHoly's best release of the episode 0 is one file labelled S00E02, Drag numbers it 00 in its season torrent. The Sonarr episodes are TVDB's, saved on the same day.",
   "cases": [
     {
       "name": "every season",
@@ -1235,6 +1325,45 @@
         ]
       ],
       "sonarrEpisodes": "gatchaman-crowds-episodes.json",
+      "now": "2026-12-24",
+      "title": "Gatchaman Crowds"
+    },
+    {
+      "name": "every season, holding UnHoly",
+      "chain": [
+        [
+          {
+            "alid": 18229,
+            "episodes": 12,
+            "titles": [
+              "Gatchaman Crowds"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 21252,
+            "episodes": 1,
+            "titles": [
+              "Gatchaman Crowds insight: Inbound",
+              "GATCHAMAN CROWDS insight #0 inbound"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 20487,
+            "episodes": 12,
+            "titles": [
+              "Gatchaman Crowds insight"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "gatchaman-crowds-episodes.json",
+      "own": [
+        "UnHoly"
+      ],
       "now": "2026-12-24",
       "title": "Gatchaman Crowds"
     }

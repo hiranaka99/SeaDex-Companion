@@ -1,0 +1,18 @@
+## every season
+Season 1: missing · best none · 0 bytes
+  S01: Not listed on SeaDex
+Season 2: missing · best none · 0 bytes
+  S02: Not listed on SeaDex
+Season 3: missing · best none · 0 bytes
+  S03: Not listed on SeaDex
+Season 4: upgrade · best smol · 25989392331 bytes
+  Season · best smol (Nyaa) · 12 files, Eps 1–12 · 25989392331 bytes · 1 torrent
+      target
+  Season · alt MTBB (Nyaa) · 12 files, Eps 1–12 · 7409557678 bytes · 1 torrent
+Season 5: upgrade · best smol · 46131579037 bytes
+  Season · best smol (Nyaa) · never downloaded · 46131579037 bytes · 1 torrent
+      excluded (episode_order): Doesn't fit your episode order: smol numbers Season 5 as 20 episodes, but your series has 7. Sonarr would import its files onto the wrong episodes.
+  Season · alt MTBB (Nyaa) · 7 files, Eps 1–7 · 3758985741 bytes · 1 torrent
+Season 6: upgrade · best MTBB · 25237683408 bytes
+  Season · best MTBB (Nyaa) · 14 files, Eps 1–14 · 25237683408 bytes · 1 torrent
+      target

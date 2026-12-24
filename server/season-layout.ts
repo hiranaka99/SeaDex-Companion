@@ -123,6 +123,21 @@ function alignSeasons(
         : Math.abs(season - anilist) <= NEAR_EPISODES
           ? NEAR
           : FAR
+  const matchesExactly = ({ score, seasons, next }: Plan): boolean => {
+    if (!next) return false
+    return seasons === 0 ? matchesExactly(next) : score - next.score >= EXACT
+  }
+  const filedAsSpecials = (season: number, step: number, skipped: boolean): boolean => {
+    const count = counts[season]
+    const short = steps[step].count
+    if (season === 0 || short === null || short > SPECIALS_EPISODES) return false
+    if (short * 2 < count) return true
+    return (
+      count - short > NEAR_EPISODES &&
+      steps[step + 1]?.count === count &&
+      matchesExactly(plan(season + 1, step + 2, skipped))
+    )
+  }
   const plan = (season: number, step: number, skipped = false): Plan => {
     if (season >= counts.length) return skipped && step < steps.length ? refused : done
     const key = `${season}:${step}:${skipped}`
@@ -136,6 +151,7 @@ function alignSeasons(
     const current = steps[step]
     if (current) {
       const fit = closeness(count, current.count)
+      const maySkip = filedAsSpecials(season, step, skipped)
       const continuous =
         fit === FAR &&
         current.count !== null &&
@@ -153,11 +169,18 @@ function alignSeasons(
         const added = steps[step + length - 1]
         grouped &&= added.continues
         total = total === null || added.count === null ? null : total + added.count
+        const usesUpChain = step + length === steps.length
+        if (!grouped && usesUpChain && season + 1 < counts.length) break
         const over = total === null ? 0 : total - count
+        const onlySpecials = current.count !== null && current.count <= over && maySkip
         const score =
           total !== null && over === 0
             ? EXACT * length
-            : total !== null && over > 0 && over <= NEAR_EPISODES && leading(season + 1, total) === over
+            : total !== null &&
+                over > 0 &&
+                over <= NEAR_EPISODES &&
+                !onlySpecials &&
+                leading(season + 1, total) === over
               ? WITH_LEADING * length
               : grouped
                 ? closeness(count, total)
@@ -170,7 +193,8 @@ function alignSeasons(
             plan(season + 1, step + length, skipped),
           )
       }
-      if (current.count !== null) {
+      const nearlyFills = current.count !== null && current.count - count <= NEAR_EPISODES
+      if (current.count !== null && !(nearlyFills && step + 1 < steps.length)) {
         let total = count
         for (let length = 2; count > 0 && season + length <= counts.length; length++) {
           const further = counts[season + length - 1]
@@ -181,8 +205,7 @@ function alignSeasons(
           }
         }
       }
-      if (season > 0 && current.count !== null && current.count <= SPECIALS_EPISODES && current.count * 2 < count)
-        offer(0, undefined, 0, plan(season, step + 1, skipped))
+      if (maySkip) offer(0, undefined, 0, plan(season, step + 1, skipped))
     }
     if (season > 0) offer(0, undefined, 1, plan(season + 1, step, true))
     const best = options.reduce((chosen, option) => (option.score > chosen.score ? option : chosen), options[0] ?? done)
@@ -277,14 +300,15 @@ function leadingSpecials(
     : []
 }
 
-/** The last part takes what is left, correcting stale AniList totals. */
+/** The last part takes what is left, correcting stale AniList totals, and so does one AniList has no count for yet. */
 function partEpisodes(own: number[], parts: ChainPart[], leading: number): (number[] | undefined)[] {
   if (!own.length) return parts.map(() => undefined)
   if (parts.length === 1) return [own]
   let offset = 0
   return parts.map((part, index) => {
     const count = Math.max(0, Number(part.episodeCount || 0) - (index === 0 ? leading : 0))
-    const numbers = index === parts.length - 1 ? own.slice(offset) : own.slice(offset, offset + count)
+    const takesRest = index === parts.length - 1 || !part.episodeCount
+    const numbers = takesRest ? own.slice(offset) : own.slice(offset, offset + count)
     offset += numbers.length
     return numbers
   })
@@ -346,21 +370,27 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     const matched = match ? { match } : {}
     if (!entry) return { season, ...matched, entry: null, parts: [], otherSeasons: [] }
 
-    const anilistParts = entryParts(entry)
     const seasonEpisodes = ownEpisodes(season)
     const own = item.arr === 'Sonarr' && season > 0 ? seasonEpisodes : []
-    const leading = split
-      ? []
-      : leadingSpecials(
-          specialsByAbsolute,
-          own,
-          anilistParts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0),
-        )
-    const numbers = partEpisodes(
-      seasonEpisodes.map(episode => episode.episode),
-      anilistParts,
-      leading.length,
-    )
+    const divide = (anilistParts: ChainPart[]) => {
+      const leading = split
+        ? []
+        : leadingSpecials(
+            specialsByAbsolute,
+            own,
+            anilistParts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0),
+          )
+      const numbers = partEpisodes(
+        seasonEpisodes.map(episode => episode.episode),
+        anilistParts,
+        leading.length,
+      )
+      return { anilistParts, leading, numbers }
+    }
+    let division = divide(entryParts(entry))
+    while (!match && own.length && division.anilistParts.length > 1 && !division.numbers.at(-1)?.length)
+      division = divide(division.anilistParts.slice(0, -1))
+    const { anilistParts, leading, numbers } = division
     const counted = anilistParts.map((part, index) => ({
       episodeCount: numbers[index]?.length ?? Number(part.episodeCount || 0),
       ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),

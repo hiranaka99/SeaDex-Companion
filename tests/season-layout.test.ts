@@ -47,12 +47,12 @@ function title(
   }
 }
 
-function entry(season: number, id: number, ...counts: number[]): ChainEntry {
+function entry(season: number, id: number, ...counts: (number | null)[]): ChainEntry {
   return {
     season,
     id,
     ids: counts.map((_, index) => id + index),
-    episodeCount: counts.reduce((sum, count) => sum + count, 0),
+    episodeCount: counts.includes(null) ? null : counts.reduce<number>((sum, count) => sum + (count ?? 0), 0),
     parts: counts.map((count, index) => ({ id: id + index, episodeCount: count, title: `Part ${index + 1}` })),
   }
 }
@@ -275,6 +275,96 @@ test('a short entry TVDB files as specials takes no season, so the seasons after
   ])
 })
 
+test('a short entry of half a season or more takes no season when two seasons in a row then match exactly', () => {
+  const monogatari = alignedWith(
+    [15, 11, 23, 12, 7, 14],
+    entry(1, 100, 15),
+    entry(2, 200, 11),
+    entry(3, 300, 26),
+    entry(4, 400, 12),
+    entry(5, 500, 4),
+    entry(6, 600, 7),
+    entry(7, 700, 5),
+    entry(8, 800, 14),
+  )
+  assert.deepEqual(aligned(monogatari), [[100], [200], [300], [400], [600], [800]])
+  assert.deepEqual(aligned(alignedWith([12, 6, 6], entry(1, 100, 12), entry(2, 200, 5), entry(3, 300, 6))), [
+    [100],
+    [200],
+    [300],
+  ])
+  // Yuuki Yuuna is a Hero: TVDB's Season 2 of 12 holds AniList's six episodes and six it files elsewhere.
+  const yuuna = [entry(1, 100, 12), entry(2, 200, 6), entry(3, 300, 12)]
+  assert.deepEqual(aligned(alignedWith([12, 12], ...yuuna)), [[100], [200]])
+  assert.deepEqual(aligned(alignedWith([12, 12, 3], ...yuuna)), [[100], [200], [300]])
+  assert.deepEqual(aligned(alignedWith([12, 12, 12], ...yuuna, entry(4, 400, null))), [[100], [200], [300]])
+})
+
+test('separate entries that add up to a season leave the last of them to a later season', () => {
+  const [first, second] = [entry(1, 100, 13), entry(2, 200, 13)]
+  assert.deepEqual(aligned(alignedWith([26, 30], first, second)), [[100], [200]])
+  assert.deepEqual(aligned(alignedWith([26], first, second)), [[100, 200]])
+  assert.deepEqual(aligned(alignedWith([26, 30], first, second, entry(3, 300, 13))), [[100, 200], [300]])
+  assert.deepEqual(aligned(alignedWith([26, 30], entry(1, 100, 13, 13))), [[100, 101], []])
+})
+
+test('a one-episode entry Sonarr files as the special before a season is no part of that season', () => {
+  const dropkick = series(
+    { season: 1, episodes: 11 },
+    { special: 2, title: 'Episode 12' },
+    { season: 2, episodes: 11 },
+    { season: 3, episodes: 12 },
+  )
+  const { seasons } = layoutSeasons({
+    item: title(dropkick),
+    chain: [entry(1, 100, 11), entry(2, 200, 1), entry(3, 300, 11), entry(4, 400, 12)],
+  })
+  assert.deepEqual(aligned(seasons), [[100], [300], [400]])
+  assert.deepEqual(parts(season(seasons, 2)), [[null, 300, '1–11', []]])
+})
+
+test('a new season with one episode listed does not split the entry the season before it nearly fills', () => {
+  const [stampede, stargaze] = [entry(1, 100, 12), entry(2, 200, 12)]
+  const premiered = alignedWith([11, 1], stampede, stargaze)
+  assert.deepEqual(aligned(premiered), [[100], [200]])
+  assert.deepEqual(
+    premiered.map(laid => laid.split),
+    [undefined, undefined],
+  )
+  assert.deepEqual(season(alignedWith([11, 1], stampede), 2).split, { seasons: [1, 2], spanEpisodes: 12 })
+  assert.deepEqual(season(alignedWith([7, 5, 12], stampede, stargaze), 2).split, { seasons: [1, 2], spanEpisodes: 12 })
+})
+
+test('new episodes belong to the first part AniList gives no count for, not to a part announced after it', () => {
+  const slime = alignedWith([27], entry(1, 100, 24, null, null))
+  assert.deepEqual(parts(season(slime, 1)), [
+    ['Cour 1', 100, '1–24', []],
+    ['Cour 2', 101, '25–27', []],
+  ])
+  assert.deepEqual(parts(season(alignedWith([5], entry(1, 100, null, null)), 1)), [[null, 100, '1–5', []]])
+})
+
+test('an announced part is no part of the season until Sonarr lists episodes of it', () => {
+  const mushoku = (episodes: number, ...counts: (number | null)[]) => {
+    const listed = series({ season: 1, episodes: 23 }, { special: 2, title: 'Guardian Fitz' }, { season: 2, episodes })
+    return layoutSeasons({ item: title(listed), chain: [entry(1, 100, 11, 12), entry(2, 200, ...counts)] }).seasons
+  }
+  assert.deepEqual(parts(season(mushoku(12, 13, null), 2)), [[null, 200, '1–12', ['S00E2']]])
+  assert.deepEqual(parts(season(mushoku(12, 13, 12), 2)), [[null, 200, '1–12', ['S00E2']]])
+  assert.deepEqual(parts(season(mushoku(5, 13, 12), 2)), [[null, 200, '1–5', []]])
+  assert.deepEqual(parts(season(mushoku(14, 13, null), 2)), [
+    ['Cour 1', 200, '1–13', []],
+    ['Cour 2', 201, '14–14', []],
+  ])
+  const chosen = entry(1, 100, 12, 12)
+  const matched = layoutSeasons({
+    item: title(series({ season: 1, episodes: 12 })),
+    chain: [entry(1, 100, 12)],
+    matches: new Map([[1, { entry: chosen, ids: chosen.ids }]]),
+  })
+  assert.deepEqual(aligned(matched.seasons), [[100, 101]])
+})
+
 test('entries the chain groups as parts of one season are separate seasons where TVDB counts them so', () => {
   const revengers = alignedWith([24, 13, 13], entry(1, 100, 24), entry(2, 200, 13, 13))
   assert.deepEqual(aligned(revengers), [[100], [200], [201]])
@@ -283,15 +373,7 @@ test('entries the chain groups as parts of one season are separate seasons where
     [[null], [null], [null]],
   )
   assert.deepEqual(aligned(alignedWith([24, 26], entry(1, 100, 24), entry(2, 200, 13, 13))), [[100], [200, 201]])
-  const airing: ChainEntry = {
-    ...entry(1, 100, 293),
-    ids: [100, 101],
-    parts: [
-      { id: 100, episodeCount: 293 },
-      { id: 101, episodeCount: null },
-    ],
-  }
-  assert.deepEqual(aligned(alignedWith([293], { ...airing, episodeCount: null })), [[100]])
+  assert.deepEqual(aligned(alignedWith([293], entry(1, 100, 293, null))), [[100]])
 })
 
 test('a season the chain has no entry for is left without one, and the seasons after it keep theirs', () => {

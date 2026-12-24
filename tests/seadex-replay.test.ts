@@ -13,7 +13,14 @@ import { releaseOwnership } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
 import { WRONG_EPISODES_NOTE, wrongEpisodesNote } from '../shared/episode-order.js'
 import { listingViolations } from './support/listing-invariants.js'
-import { partListing, replayCase } from './support/seadex-replay.js'
+import {
+  fixtureItems,
+  partListing,
+  replayCase,
+  replayTitle,
+  seadexCases,
+  sonarrEpisodeList,
+} from './support/seadex-replay.js'
 import { seasonResult } from './support/results.js'
 
 async function replaySeason(file: string, name: string): Promise<{ result: ResultItem; violations: string[] }> {
@@ -385,11 +392,40 @@ test("replaying the real SAC_2045 catalog gives the second season Commie's 13–
   assert.equal(selectedNames(season, 'Commie').length, 12)
 })
 
-test("replaying the real Gatchaman Crowds insight catalog lists UnHoly's S00E02 as its episode 0", async () => {
-  const season = await replayedSeason('gatchaman-crowds.json', 2)
-  assert.deepEqual(selectedNames(season, 'UnHoly', 'Cour 1'), [
-    'Gatchaman Crowds - S00E02 - [Episode 0] Inbound (UnHoly).mkv',
-  ])
+test("replaying the real Gatchaman Crowds catalog, UnHoly's Season 2 is Best owned without the special before it", async () => {
+  const { results } = await replayCase('gatchaman-crowds.json', 'every season, holding UnHoly')
+  const season = results[1]
+  assert.deepEqual(seasonAnilistIds(season), [20487])
+  assert.equal(seasonStatus(season).label, 'Best owned')
+})
+
+test('replaying the real Monogatari catalog gives Seasons 5 and 6 the entries of exactly their episodes', async () => {
+  const taken = async (number: number) => {
+    const season = await replayedSeason('monogatari.json', number)
+    return [seasonAnilistIds(season), episodeRangeLabel(selectedNames(season, 'MTBB'))]
+  }
+  assert.deepEqual(await taken(5), [[21745], 'Eps 1–7'])
+  assert.deepEqual(await taken(6), [[173533], 'Eps 1–14'])
+  const fourth = releaseRow(await replayedSeason('monogatari.json', 4), 'smol')
+  assert.equal(fourth.excluded_by, undefined)
+  assert.equal(fourth.target, true)
+})
+
+test('replaying both Panty & Stocking entries in aired order keeps the 2025 series on Season 2', async () => {
+  const cases = seadexCases().filter(({ fixture }) => fixture.startsWith('panty-stocking-'))
+  const { results } = await replayTitle(cases.flatMap(fixtureItems), {
+    title: 'Panty & Stocking with Garterbelt',
+    chain: [
+      [{ alid: 8795, episodes: 13, titles: ['Panty & Stocking with Garterbelt'] }],
+      [{ alid: 151799, episodes: 13, titles: ['New PANTY & STOCKING with GARTERBELT'] }],
+    ],
+    sonarrEpisodes: sonarrEpisodeList('panty-stocking-episodes.json'),
+    episodeOrder: 'official',
+    now: '2026-12-24',
+  })
+  assert.deepEqual(results.map(seasonAnilistIds), [[8795], [151799]])
+  assert.equal(releaseRow(results[0], 'Underwater').excluded_kind, 'episode_order')
+  assert.equal(releaseRow(results[1], 'NAN0').target, true)
 })
 
 test('replaying the real One Piece catalog lists for Season 1 only the release that holds its episodes', async () => {

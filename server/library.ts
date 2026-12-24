@@ -328,10 +328,14 @@ export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
     return [{ season, episode: number, ...numbered, ...(title ? { title } : {}), ...aired }]
   })
   read.sort((left, right) => left.season - right.season || left.episode - right.episode)
-  // A series Sonarr does not number throughout, as under an episode order without absolute numbers, is counted in
-  // order. Its specials then keep no absolute number: Sonarr's would not be read against the regular episodes' places.
+  // Without absolute numbers before a numbered episode, as under an episode order Sonarr gives none for, the series is
+  // counted in order. Its specials then keep no absolute number: Sonarr's would not be read against those places.
   const regular = read.filter(episode => episode.season > 0)
-  if (regular.some(episode => !episode.absolute)) {
+  const numberedEnd = regular.findLastIndex(episode => episode.absolute) + 1
+  if (regular.slice(0, numberedEnd).every(episode => episode.absolute) && numberedEnd > 0) {
+    let last = Math.max(...read.map(episode => episode.absolute ?? 0))
+    for (const episode of regular.slice(numberedEnd)) episode.absolute = ++last
+  } else {
     regular.forEach((episode, index) => (episode.absolute = index + 1))
     for (const special of read) if (special.season === 0) delete special.absolute
   }

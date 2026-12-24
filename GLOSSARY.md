@@ -45,7 +45,7 @@ An episode AniList counts at the start of a season that Sonarr files as a specia
 _Avoid_: episode 0 (a release may file it as a special instead), special (it is one only in Sonarr), prologue
 
 **Split season**:
-One of several Sonarr seasons that hold a single AniList entry between them, because TVDB cuts one continuous series into seasons where AniList does not (Bleach: one entry of 366 episodes in 16 Sonarr seasons). Recognised when those seasons' episodes add up exactly to the entry's episode count. Each split season lists the entry's releases that cover at least one of its episodes, each with its own season scope.
+One of several Sonarr seasons that hold a single AniList entry between them, because TVDB cuts one continuous series into seasons where AniList does not (Bleach: one entry of 366 episodes in 16 Sonarr seasons). Recognised when those seasons' episodes add up exactly to the entry's episode count, unless the first nearly fills the entry alone and AniList has another entry for the next. Each split season lists the entry's releases that cover at least one of its episodes, each with its own season scope.
 _Avoid_: mismatched season (a mismatch is a release whose files differ from the library's), part or cour (the opposite case: one Sonarr season holding several AniList entries), sub-season
 
 **Whole release**:
