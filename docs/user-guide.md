@@ -123,7 +123,7 @@ The button then says which kind is set, such as **Season 1 ignored until SeaDex 
 
 Either kind of ignore:
 
-- leaves the season or cour out of **Upgrade plan**, Discord notifications and upgrade tags in Sonarr or Radarr, and it is never unmonitored in Sonarr or Radarr;
+- leaves the season or cour out of **Upgrade plan**, Discord notifications and upgrade tags in Sonarr or Radarr, and it is never unmonitored in Sonarr or Radarr. A season with an ignored cour stays monitored as a whole;
 - stops the upgrade from counting as one in the library. The sidebar's upgrade count, the upgrades listed under **History** and the card's **Review upgrade** leave it out. The **Details** headline counts it apart, for example **Best releases owned for 3 seasons** with **1 ignored**, or **Upgrade ignored** when it is the only season;
 - keeps showing that a better release exists. In release details the season reads **Upgrade available · ignored**, and **Download** still sends any of its releases;
 - keeps recording what SeaDex changes for it under **Unseen changes**.
@@ -368,7 +368,7 @@ Tag names you change are saved only while the setting is on. Turning the setting
 Sonarr keeps a season monitored after you have its best release, and Radarr a movie, and their RSS sync can grab a release their own quality profile scores higher and replace yours. **Unmonitor Best owned seasons and movies** under **Configuration → Automation** is off by default. When you enable it, every scan from then on unmonitors each Sonarr season it scanned that meets all of these:
 
 - the release details read the season **Best owned** (not **Ownership unconfirmed** or **Episodes missing**, and its match is confirmed);
-- you have not ignored it;
+- you have not ignored it or any of its cours, since Sonarr would stop grabbing releases for the ignored cour too;
 - it is not Sonarr's season of specials;
 - every episode Sonarr lists for it has a file, including episodes that have not aired yet, so a season still airing stays monitored.
 
@@ -376,7 +376,7 @@ It also unmonitors each Radarr movie it scanned that the release details read **
 
 Unmonitoring a season in Sonarr also unmonitors its episodes, so Sonarr stops grabbing releases for them. The series itself stays monitored, so new seasons are still picked up. Seasons and movies that are already unmonitored are left alone. Each season or movie unmonitored is named in the Server log with its instance, so you can monitor it again by hand.
 
-A season or movie you monitor again is unmonitored again at the next scan while it still qualifies. To keep a Best owned season or movie monitored, ignore it in SeaDex Companion. SeaDex Companion never monitors anything again: not when SeaDex lists a newer best release, and not when you turn the setting off. Releases you send from SeaDex Companion still import into unmonitored seasons and movies.
+A season or movie you monitor again is unmonitored again at the next scan while it still qualifies. To keep a Best owned season or movie monitored, ignore it in SeaDex Companion; ignoring one cour keeps its whole season monitored. SeaDex Companion never monitors anything again: not when SeaDex lists a newer best release, and not when you turn the setting off. Releases you send from SeaDex Companion still import into unmonitored seasons and movies.
 
 ## Reviewing release changes
 

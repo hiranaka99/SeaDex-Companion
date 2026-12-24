@@ -90,7 +90,7 @@ Enable **On Series Add** / **On Movie Added**, **On File Import**, and **On File
 Sonarr keeps a season monitored after you have its best release, and Radarr a movie, and their RSS sync can replace it with a release your quality profile scores higher. Turn on **Unmonitor Best owned seasons and movies** under **Configuration → Automation** (off by default) to stop this. From the next scan on, every scan unmonitors each Sonarr season it scanned, and its episodes, when:
 
 - the season reads **Best owned** in its release details;
-- you have not ignored it;
+- you have not ignored it or any of its cours;
 - it is not the season of specials;
 - every episode Sonarr lists for it has a file, including unaired ones.
 
