@@ -1,10 +1,10 @@
 import { isRecord } from '../shared/guards.js'
-import { writeJsonAtomic } from './persistence.js'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createFileOnce, writeJsonAtomic } from './persistence.js'
+import { existsSync, readFileSync } from 'node:fs'
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import argon2, { Algorithm } from '@node-rs/argon2'
 import type { IncomingMessage } from 'node:http'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileVersion, fileVersionAsync } from './file-version.js'
 import { DATA_DIR } from './paths.js'
 import { HttpError } from './http-error.js'
@@ -345,14 +345,8 @@ async function setupAccountLocked(
   recordSetupAttempt(address)
   const { username, password } = validateCredentials(usernameValue, passwordValue)
   const record = await createAuthRecord(username, password)
-  mkdirSync(dirname(AUTH_FILE), { recursive: true })
-  try {
-    writeFileSync(AUTH_FILE, JSON.stringify(record, null, 2), { encoding: 'utf8', flag: 'wx', mode: 0o600 })
-  } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')
-      throw new AuthError(409, 'An administrator account already exists')
-    throw error
-  }
+  if (!createFileOnce(AUTH_FILE, JSON.stringify(record, null, 2), 0o600))
+    throw new AuthError(409, 'An administrator account already exists')
   noteAuthFile(fileVersion(AUTH_FILE), record)
   setupLimits.delete(address)
   sessions.clear()

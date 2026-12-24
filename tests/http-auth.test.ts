@@ -7,6 +7,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
 import { closeServer, makeServer } from '../server/index.js'
+import { onFullDisk } from './support/full-disk.js'
 
 const PASSWORD = 'correct horse battery staple'
 
@@ -331,4 +332,14 @@ test('webhooks sign in to an account whose username or password holds a colon', 
   assert.equal((await webhook(baseUrl, 'home:admin', password)).status, 204)
   assert.equal((await webhook(baseUrl, 'home:admin', 'wrong:horse:battery')).status, 401)
   assert.equal((await webhook(baseUrl, 'home', `admin:${PASSWORD}`)).status, 401)
+})
+
+test('account setup that a full disk stopped can be repeated once space is freed', async t => {
+  const baseUrl = await serve(t)
+  const setup = () => post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })
+  assert.equal((await onFullDisk(setup)).status, 500)
+  const status = (await (await fetch(`${baseUrl}/api/auth/status`)).json()) as { setup_required: boolean }
+  assert.equal(status.setup_required, true)
+  assert.equal((await setup()).status, 201)
+  assert.equal((await setup()).status, 409, 'An existing account is never replaced')
 })

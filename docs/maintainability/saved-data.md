@@ -33,6 +33,8 @@ A write may pass a function instead of a value, called when its turn comes: the 
 
 The final rename is synchronous and is skipped when a `writeJsonAtomic` of the same file came after the write was asked for, so a shutdown flush is never overwritten by an older background write. A failed write rejects, leaves the previous file and no temporary file, and its caller reports the failure (the route answers an error, the scan fails). The list of anime IDs (`anime_ids.json`, [anilist.md](anilist.md#matching-a-series-by-its-tvdb-id)) goes through it too. Writes that must be on disk before the call returns keep the synchronous `writeJsonAtomic`: the shutdown flushes, configuration, authentication, the download ledger and download jobs, the schedule state, and clearing scanned data.
 
+The account file at setup and the credential encryption key are created by `createFileOnce`, which never touches a file that is already there, so two setups cannot both win and an existing key is never replaced. Their presence alone says that an account or key exists, so a failed write removes the file it created.
+
 Graceful shutdown (`shutDown` in `server/shutdown.ts`) waits for the background writes asked for before it (`settleJsonWrites`, which does not wait for writes asked for afterwards, so a scan or AniList saves that keep writing cannot hold it up) before its synchronous flushes, so a restart reads them. The flushes always run: when closing the server or the writes outlast the 10-second deadline, they run then, overtaking any background write still pending, and the process exits as failed. Both writers remember the parent directories they already created, and create one again when a write finds it removed.
 
 ## Settings and credentials
