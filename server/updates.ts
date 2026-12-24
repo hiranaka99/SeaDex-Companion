@@ -15,7 +15,6 @@ import {
   failureFile,
   linkPackages,
   packageVersion,
-  readActiveBundle,
   readJsonFile,
   updatesDir,
   writeJsonAtomic,
@@ -303,10 +302,10 @@ export async function installUpdate(): Promise<{ version: string }> {
     } catch (error) {
       throw new HttpError(502, `Could not install the update: ${errorMessage(error)}`)
     }
-    const running = readActiveBundle(DATA_DIR)
     writeJsonAtomic(activeFile(DATA_DIR), {
       version: manifest.version,
-      previous: running?.version === APP_VERSION ? APP_VERSION : null,
+      // Not read from active.json: it already names the new version when an install is repeated before the restart.
+      previous: APP_VERSION === imageVersion() ? null : APP_VERSION,
       pending: true,
       installed_at: new Date().toISOString(),
     } satisfies ActiveBundle)

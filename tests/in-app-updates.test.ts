@@ -264,6 +264,23 @@ describe('installing an update from a release', () => {
     assert.deepEqual(staged(), [])
   })
 
+  test('installing again before the restart keeps the running update as the version to return to', async () => {
+    const olderImage = mkdtempSync(join(tmpdir(), 'seadex-older-image-'))
+    try {
+      writeFileSync(join(olderImage, 'package.json'), JSON.stringify({ version: '0.0.1' }))
+      writeFileSync(join(olderImage, 'runtime.json'), JSON.stringify(runtime))
+      process.env.SEADEX_IMAGE_ROOT = olderImage
+      release()
+      writeJsonAtomic(activeFile(DATA_DIR), { version: APP_VERSION, previous: null, pending: false, installed_at: '' })
+      await installUpdate()
+      assert.equal(readActiveBundle(DATA_DIR)?.previous, APP_VERSION)
+      await installUpdate()
+      assert.equal(readActiveBundle(DATA_DIR)?.previous, APP_VERSION)
+    } finally {
+      rmSync(olderImage, { recursive: true, force: true })
+    }
+  })
+
   test('refuses a bundle whose checksum does not match, leaving nothing behind', async () => {
     release({ corrupt: true })
     await assert.rejects(installUpdate(), (error: unknown) => {
