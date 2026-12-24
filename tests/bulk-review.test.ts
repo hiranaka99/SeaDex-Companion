@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { afterEach, beforeEach, describe, test } from 'node:test'
 import { replayCase } from './support/seadex-replay.js'
 import type { LibraryResult, Release, ResultItem } from '../shared/contracts.js'
 import type {
@@ -21,13 +21,15 @@ import { browserSendRoutes, type BrowserSendRoutes } from '../frontend/src/send-
 import {
   changedPicks,
   defaultOption,
+  outdatedPicks,
   planPick,
   planRows,
   plannedUpgrades,
   type PlanChanges,
   type PlanPicks,
 } from '../frontend/src/upgrade-plan.js'
-import { libraryResult } from '../server/results-view.js'
+import { libraryResult, libraryResults } from '../server/results-view.js'
+import { isolateScans, scannedLibrary, seasonCandidate } from './support/scanned-library.js'
 import { librarySeason, seasonResult, type SeasonFields } from './support/results.js'
 import type { Config } from '../frontend/src/types.js'
 import type { AvailabilityRow, AvailabilitySnapshot } from '../frontend/src/usenet-observation.js'
@@ -434,6 +436,30 @@ test('a title counts its planned upgrades, leaving out outdated picks', () => {
   assert.equal(plannedUpgrades(seasons, everyUpgrade(seasons)), 2)
   const replaced = [season('one', [release({ releaseGroup: 'Replacement', url: 'https://nyaa.si/view/999' })])]
   assert.equal(plannedUpgrades(replaced, everyUpgrade([seasons[0]])), 0)
+})
+
+describe('a scan after a release was planned', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  test('the planned release stays planned while SeaDex lists it, whatever the season’s best group is', async () => {
+    const picked = seasonCandidate('SubsPlease', 1, 'a')
+    const library = scannedLibrary([{ title: 'Show', releases: [picked] }])
+    await library.scan()
+    const [before] = libraryResults([library.season('Show')])
+    const picks = everyUpgrade([before])
+
+    library.list('Show', [picked, seasonCandidate('LostYears', 2, 'b')])
+    await library.scan()
+    const [after] = libraryResults([library.season('Show')])
+    assert.notEqual(after.key, before.key)
+    assert.deepEqual(outdatedPicks(picks, [after]), [])
+    assert.equal(plannedUpgrades([after], picks), 1)
+
+    library.list('Show', [seasonCandidate('LostYears', 2, 'b')])
+    await library.scan()
+    const [replaced] = libraryResults([library.season('Show')])
+    assert.equal(outdatedPicks(picks, [replaced]).length, 1, 'A release SeaDex dropped is still reported')
+  })
 })
 
 test('a renewed plan is sent only when it still downloads the same', async () => {

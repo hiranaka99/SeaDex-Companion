@@ -1,5 +1,6 @@
 import { leadsSelection, targetKey, wantedParts } from '../../shared/download-plan.js'
 import type { DownloadProtocol } from '../../shared/download-contracts.js'
+import { lastingKey } from '../../shared/ids.js'
 import { cutsListed } from '../../shared/episode-cuts.js'
 import { episodeNumbersLabel, releaseIdentity } from '../../shared/releases.js'
 import type { BrowserSendRoutes } from './send-routes.js'
@@ -53,7 +54,7 @@ export function browserPlanStorage(
               !(Array.isArray(pick.cuts) && pick.cuts.every((file: unknown) => typeof file === 'string')))
           )
             return NO_PICKS
-          picks.set(id, pick)
+          picks.set(savedRowId(id), pick)
         }
         return picks
       } catch {
@@ -96,7 +97,13 @@ export function identityOf(release: Release): string {
   return identity
 }
 
-export const planRowId = (key: string, release: Release) => `${key}::${targetKey(release) || 'all'}`
+export const planRowId = (key: string, release: Release) => `${lastingKey(key)}::${targetKey(release) || 'all'}`
+
+/** A plan saved by 3.6.3 or earlier names its rows by the whole result key. */
+function savedRowId(id: string): string {
+  const cut = id.indexOf('::')
+  return cut < 0 ? id : lastingKey(id.slice(0, cut)) + id.slice(cut)
+}
 
 export interface PlanOption {
   index: number

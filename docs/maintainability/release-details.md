@@ -12,7 +12,7 @@ Whether a row can send a torrent, and whether it is a manual download, is read f
 
 A failed send keeps what it sent (the season's files, the whole release, or the chosen NZB), so Try again repeats exactly that, and only while it can still be sent.
 
-The store reaches the outside world through four ports: the single review and send (`api.ts`), Usenet availability (`usenet-observation.ts` and the availability revision), owned downloads (`download-store.ts`, whose progress rows the card reads by season key through `bySeason()`), and the card itself for notifications and the remove confirmation.
+The store reaches the outside world through four ports: the single review and send (`api.ts`), Usenet availability (`usenet-observation.ts` and the availability revision), owned downloads (`download-store.ts`, whose progress rows the card reads by each season's lasting key through `bySeason()`), and the card itself for notifications and the remove confirmation.
 
 ## Season and title summaries
 
@@ -76,7 +76,7 @@ The store reaches the outside world through four ports: the bulk preflight (`api
 
 The session reads the signed-in user’s plan from browser storage on mount. Every edit is a set of changed rows (`PlanChanges`), which the session applies to what storage holds at that moment, and the browser's `storage` event brings another tab's edits in; two open tabs therefore never overwrite each other's picks. If storage cannot be written, the tab keeps its own picks. Browse and Compare use the same session for direct release picks, and a Browse card only marks how many of its title's upgrades are planned (`plannedUpgrades` in `frontend/src/upgrade-plan.ts`). The plan stores no preflight, confirmation or job state.
 
-A pick is keyed by season and upgrade target, and identifies the release by its stable identity. **My picks** lists the saved picks and keeps a row that was just unchecked until the scope changes or the plan is opened again. The review matches them against the current wanted options before provider checks and preflight, so a reordered list cannot substitute another release.
+A pick is keyed by season and upgrade target (`planRowId`, on the result key's `lastingKey`, without the best group a scan can change), and identifies the release by its stable identity. Plans saved under the whole result key are converted as they are read. **My picks** lists the saved picks and keeps a row that was just unchecked until the scope changes or the plan is opened again. The review matches them against the current wanted options before provider checks and preflight, so a reordered list cannot substitute another release.
 
 Picks that no longer match an upgrade anywhere in the library (`outdatedPicks`) are listed under **Needs attention** in every scope, can be removed one by one, and are left out of the tab's count. An empty library, as when results failed to load, marks none of them outdated. An edit leaves other scopes’ picks intact, and a null release identity records an unresolved choice. Accepting a batch removes the submitted rows from storage. A submitted plan keeps its snapshot for the job review.
 

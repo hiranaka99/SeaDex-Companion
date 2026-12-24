@@ -221,6 +221,27 @@ test('two tabs add to one plan, and neither undoes what the other changed', () =
   assert.deepEqual([...first.view().saved.keys()], ['three::all', 'four::all'], 'A tab that heard nothing reads first')
 })
 
+test('a plan saved under a season’s best group is read under the season alone', () => {
+  const storage = browserStorage()
+  const plans = storage.forTab()
+  const pick = { identity: 'release', label: 'Show' }
+  const parts = '["Cour 2",[13,14]]'
+  const saved = [
+    'Sonarr:42:1:SubsPlease::all',
+    'Sonarr@uhd4k:42:1:Knights + iAHD::Cour 1',
+    `Sonarr:42:2:SubsPlease::${parts}`,
+    'Show::all',
+  ]
+  plans.write(new Map(saved.map(id => [id, pick])))
+  const read = plans.read()
+  assert.deepEqual(
+    [...read.keys()],
+    ['Sonarr:42:1::all', 'Sonarr@uhd4k:42:1::Cour 1', `Sonarr:42:2::${parts}`, 'Show::all'],
+  )
+  plans.write(read)
+  assert.deepEqual([...plans.read().keys()], [...read.keys()], 'A plan saved again reads the same')
+})
+
 test('storage is isolated by account, and an unreadable plan is empty', () => {
   const stored = new Map<string, string>()
   const storage = {

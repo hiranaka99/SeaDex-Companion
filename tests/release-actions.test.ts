@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { replayCase } from './support/seadex-replay.js'
-import { describe, mock, test } from 'node:test'
+import { afterEach, beforeEach, describe, mock, test } from 'node:test'
 import type { LibraryResult, PartOutcome, Release, ResultItem, TitleFiles } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetCandidate, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
@@ -19,6 +19,14 @@ import { seasonResult, type SeasonFields } from './support/results.js'
 import { titleFiles } from '../server/title-files.js'
 import type { TitleFilesState } from '../frontend/src/title-files.js'
 import { libraryResults } from '../server/results-view.js'
+import { currentResults } from '../server/current-results.js'
+import { downloadClients } from '../server/download-clients.js'
+import { consumePlan } from '../server/download-plans.js'
+import { buildDownloadPlan } from '../server/download-preflight.js'
+import { collectDownloadProgress } from '../server/download-progress.js'
+import { acceptDownloadPlan } from '../server/download-submit.js'
+import { baseConfig, installRouter } from './support/download-fixtures.js'
+import { isolateScans, scannedLibrary, seasonCandidate } from './support/scanned-library.js'
 
 const SAB = { sabnzbd_url: 'http://sab.test', sabnzbd_key: 'sab-key' }
 
@@ -2322,4 +2330,43 @@ test('a release already sent, or owned, offers no choice of cut', async () => {
   assert.equal(sent.row().cuts, null)
   const owned = await openCard(config('torrent_only'), [season([{ ...listed, ownership: 'verified' }])])
   assert.equal(owned.row().cuts, null)
+})
+
+describe('a scan while a download runs', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  test('the release being downloaded keeps its progress when SeaDex lists another best release', async () => {
+    const downloading = seasonCandidate('SubsPlease', 1, 'a')
+    const library = scannedLibrary([{ title: 'Show', releases: [downloading] }])
+    await library.scan()
+    const cleanup = installRouter({ calls: [] })
+    try {
+      const settings = baseConfig({ download_mode: 'torrent_only' })
+      const clients = downloadClients(settings)
+      const { results } = currentResults()
+      const { plan } = await buildDownloadPlan(settings, [{ key: results[0].key, release: 0, protocol: 'torrent' }], {
+        kind: 'single',
+        results,
+        clients,
+      })
+      await (
+        await acceptDownloadPlan(settings, consumePlan(plan.id)!, undefined, results, clients)
+      ).completion
+      const shown = async () => {
+        const { downloads } = await collectDownloadProgress(settings, clients)
+        const season = library.season('Show')
+        const world = memoryWorld({ downloads: Object.values(downloads) })
+        const { card, row } = await openCard(config('torrent_only'), [season], world)
+        const index = season.releases.findIndex(release => release.releaseGroup === 'SubsPlease')
+        return { onRow: row(index).transfers.length, onTitle: card.getSnapshot().downloads.active.length }
+      }
+      assert.deepEqual(await shown(), { onRow: 1, onTitle: 1 })
+
+      library.list('Show', [downloading, seasonCandidate('LostYears', 2, 'b')])
+      await library.scan()
+      assert.deepEqual(await shown(), { onRow: 1, onTitle: 1 }, 'SubsPlease is still listed and still downloading')
+    } finally {
+      cleanup()
+    }
+  })
 })

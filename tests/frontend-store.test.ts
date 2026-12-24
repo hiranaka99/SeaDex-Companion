@@ -572,6 +572,42 @@ test('shared records attach to all covered current releases without duplicate as
   )
 })
 
+test('a download stays on its release after a scan changes the season’s best group or the order of its releases', () => {
+  const source_hash = 'a'.repeat(40)
+  const release = (part: string, file: string, hash = source_hash) => ({
+    part,
+    info_hashes: [hash],
+    selected_files: [file],
+  })
+  const other = release('Cour 1', '01.mkv', 'b'.repeat(40))
+  const seasonNamed = (key: string, releases: unknown[]) => ({ key, releases }) as ResultItem
+  const cours = [release('Cour 1', '01.mkv'), release('Cour 2', '13.mkv')]
+  const attached = (scope: string[], refs: number[], seasons: ResultItem[]) =>
+    currentDownloadAssociations(
+      {
+        protocol: 'torrent',
+        source_hash,
+        scope,
+        associations: refs.map(index => ({ key: 'Sonarr:42:1:Old', release: index })),
+      } as unknown as DownloadProgress,
+      seasons,
+    )
+  const both = ['01.mkv', '13.mkv']
+  const renamed = seasonNamed('Sonarr:42:1:New', [other, ...cours])
+  assert.deepEqual(attached(['13.mkv'], [1], [renamed]), [{ key: renamed.key, release: 2 }])
+  assert.deepEqual(attached(both, [0, 1], [renamed]), [
+    { key: renamed.key, release: 1 },
+    { key: renamed.key, release: 2 },
+  ])
+  const reordered = seasonNamed('Sonarr:42:1:Old', [other, ...cours])
+  assert.deepEqual(attached(['13.mkv'], [1], [reordered]), [{ key: reordered.key, release: 2 }])
+  assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:1:Old', cours)]), [
+    { key: 'Sonarr:42:1:Old', release: 0 },
+  ])
+  assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:1:New', [other])]), [], 'The torrent was replaced')
+  assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:2:Old', cours)]), [], 'Another season')
+})
+
 const availabilitySelection = (key: string): SelectionInput => ({ key, release: 0, identity: `identity:${key}` })
 const availabilityRow = (key: string, changes: Partial<UsenetAvailabilityResult> = {}): UsenetAvailabilityResult => ({
   ...availabilitySelection(key),
@@ -1086,6 +1122,7 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
   const { store } = downloadTab(async () => progressOf(rows))
   const results = [
     { key: 'zeta-1', title: 'Zeta', season: 1 },
+    { key: 'Sonarr:42:2:New', title: 'Rescanned', season: 2 },
     { key: 'movie', title: 'Alpha movie', season: null },
   ] as ResultItem[]
   await store.reloadDownloads()
@@ -1099,6 +1136,10 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
     cancelRow('zeta', { title: 'Zeta', associations: [{ key: 'zeta-1', release: 0 }] }),
     cancelRow('alpha', { title: 'Alpha movie', season: null, phase: 'queued', labels: ['Alpha (label)'] }),
     cancelRow('done', { title: 'Beta', phase: 'complete', progress: 1 }),
+    cancelRow('moved', {
+      title: 'Omega',
+      associations: ['Old', 'New'].map(group => ({ key: `Sonarr:42:2:${group}`, release: 0 })),
+    }),
     cancelRow('fixed', {
       title: 'Gamma',
       capabilities: { pause: false, resume: false, remove: false, remove_files: false },
@@ -1111,11 +1152,12 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
     seeded.items.map(item => [item.record_id, item.associations, item.phase]),
     [
       ['alpha', ['Alpha (label)'], 'queued'],
+      ['moved', ['Rescanned S02'], 'downloading'],
       ['zeta', ['Zeta S01'], 'downloading'],
     ],
     'Only cancelable downloads are listed, by title, with their library titles or else their labels',
   )
-  assert.deepEqual(seeded.enabled, { alpha: true, zeta: true }, 'Every listed download starts checked')
+  assert.deepEqual(seeded.enabled, { alpha: true, moved: true, zeta: true }, 'Every listed download starts checked')
 })
 
 test('a background refresh updates the bulk-cancel list in place and keeps the selection of rows still listed', async () => {
