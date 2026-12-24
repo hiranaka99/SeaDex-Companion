@@ -1971,3 +1971,31 @@ test('a search someone waits for also asks the indexer that the background searc
   assert.equal(searches(fake, 2).length, 1)
   assert.equal(outcome.availability.state, 'available')
 })
+
+test('the held-back indexer is asked although the joined search found a poor post and then failed', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, { indexers: [{ ...GEEK, fields: [{ name: 'baseSettings.queryLimit', value: 2 }] }, SLUG] })
+  await searchSource(config(), SOURCE, TERMS)
+  now += 2 * DAY
+  fake.calls.length = 0
+  usenet.runtime.searchStore.countSearch(FINGERPRINT, 2)
+  const answered = gate()
+  fake.search = async indexerId => {
+    if (indexerId === 2) return feed(2, [{ title: '[Vault] Show', link: 'post', size: 1.08 }])
+    await answered.opened
+    return searches(fake, 5).length > 1
+      ? new Response('', { status: 500 })
+      : feed(5, [{ title: '[Vault] Show', link: 'poor' }])
+  }
+  fake.download = indexerId => new Response(indexerId === 2 ? EXACT_NZB : OTHER_NZB)
+  const background = searchSource(config(), SOURCE, TERMS, { background: true })
+  await until(() => searches(fake, 5).length === 1)
+  const waiting = resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  await nextTurn()
+  answered.open()
+  assert.equal((await background).availability.state, 'unverified')
+  const outcome = await waiting
+  assert.equal(searches(fake, 2).length, 1)
+  assert.equal(outcome.availability.state, 'available')
+})

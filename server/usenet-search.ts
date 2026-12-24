@@ -161,6 +161,7 @@ export interface UsenetSearchSnapshot {
 export interface UsenetSourceOutcome extends UsenetSearchSnapshot {
   queries: { indexer: string; count: number }[]
   deferred: boolean
+  deferredIndexers?: number[]
   deferredUntil?: number
   fetched: number
   reason?: string
@@ -176,6 +177,7 @@ interface LookupFailure {
 interface SearchResult {
   complete: boolean
   deferred: boolean
+  deferredIndexers?: number[]
   deferredUntil?: number
   queries: { indexer: string; count: number }[]
   cancelled?: true
@@ -214,6 +216,7 @@ interface SearchRequest {
   source: PrivateSource
   terms: UsenetSearchContext
   refresh: boolean
+  alsoAsk: readonly number[]
 }
 
 interface IndexerRun {
@@ -394,6 +397,7 @@ function outcomeOf(
   const done = {
     queries: [...(result.queries ?? [])],
     deferred: result.deferred ?? false,
+    ...(result.deferredIndexers ? { deferredIndexers: result.deferredIndexers } : {}),
     ...(result.deferredUntil ? { deferredUntil: result.deferredUntil } : {}),
     fetched: result.fetched ?? 0,
     ...(result.reason ? { reason: result.reason } : {}),
@@ -492,7 +496,7 @@ function storeSearch(
 }
 
 async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<SearchResult> {
-  const { config, settings, fingerprint, source, terms, refresh } = request
+  const { config, settings, fingerprint, source, terms, refresh, alsoAsk } = request
   const key = sourceKey(fingerprint, source.id)
   const { signal } = flight
   const cancelled = () => !flight.current
@@ -510,7 +514,9 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   const startedAt = parts().now()
   const before = parts().store.peek(fingerprint, source.id)
   const due =
-    refresh || !before ? indexers.map(indexer => indexer.id) : searchRecordState(before, startedAt, indexers).ask
+    refresh || !before
+      ? indexers.map(indexer => indexer.id)
+      : [...searchRecordState(before, startedAt, indexers).ask, ...alsoAsk]
   const runs = indexers
     .filter(indexer => due.includes(indexer.id))
     .map((indexer): IndexerRun => ({
@@ -624,13 +630,14 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
     return { complete: true, deferred: false, queries }
   }
   for (const run of runs) if (run.answered) parts().indexerFailures.delete(indexerKey(fingerprint, run.indexer.id))
-  const deferred = runs.some(run => run.deferred)
+  const deferredIndexers = runs.filter(run => run.deferred).map(run => run.indexer.id)
+  const deferred = deferredIndexers.length > 0
   if (runs.some(run => !run.deferred)) storeSearch(fingerprint, source.id, facts, indexers, runs, found)
   parts().failures.delete(key)
   return {
     complete: runs.length === indexers.length && !deferred,
     deferred,
-    ...(deferred ? { deferredUntil } : {}),
+    ...(deferred ? { deferredIndexers, deferredUntil } : {}),
     queries,
   }
 }
@@ -661,13 +668,14 @@ export async function searchSource(
     background = false,
     refresh = false,
     cancellable = false,
-  }: { background?: boolean; refresh?: boolean; cancellable?: boolean } = {},
+    alsoAsk = [],
+  }: { background?: boolean; refresh?: boolean; cancellable?: boolean; alsoAsk?: readonly number[] } = {},
 ): Promise<UsenetSourceOutcome> {
   const settings = connectionFor(config, source.id)
   if (!settings) return outcomeOf(config, '', source.id, { unconfigured: NOT_SET_UP })
   const fingerprint = prowlarrFingerprint(settings)
   noteSource(fingerprint, source)
-  const request: SearchRequest = { config, settings, fingerprint, source, terms: context, refresh }
+  const request: SearchRequest = { config, settings, fingerprint, source, terms: context, refresh, alsoAsk }
   return outcomeOf(config, fingerprint, source.id, await sharedSearch(request, background, cancellable))
 }
 
@@ -942,8 +950,8 @@ export async function resolveSource(
   try {
     let searched = await searchSource(config, source, context, { background, refresh, cancellable })
     // Only a background search that this call joined can have held an indexer back for its daily limit.
-    if (searched.deferred && !background && !call.withdrawn)
-      searched = await searchSource(config, source, context, { cancellable })
+    if (searched.deferredIndexers && !background && !call.withdrawn)
+      searched = await searchSource(config, source, context, { cancellable, alsoAsk: searched.deferredIndexers })
     const { state } = searched.availability
     const unproven = state === 'unverified' || (refresh && (state === 'no_match' || state === 'lookup_failed'))
     const failing = rememberedFailure(key) !== undefined

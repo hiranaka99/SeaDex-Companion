@@ -4,7 +4,7 @@
 
 The finder has two stages. The **search stage** (`searchSource`) sends one Newznab request per indexer and query (`searchIndexer` in `prowlarr.ts`: `GET /{id}/api?t=search&extended=1&limit=100`, key in `X-Api-Key`, 45-second timeout) and merges what it finds into the stored record; it costs no grab and may run in the background. The **verify stage** (`verifySource`) fetches candidates' NZBs through `prowlarrGrabNzb`, grades them with `gradeNzb` (`source-files.ts`), stores the bytes and writes each check at once.
 
-`resolveSource` runs both for one caller. A search or check already running for a source is shared, and a foreground caller promotes a background search. When that search had already held an indexer back for its daily limit, the foreground caller searches once more, which asks that indexer. Search terms and ranking (`usenet-search-terms.ts`) and the state of a record (`usenet-search-state.ts`) are pure; `usenet-search-store.ts` owns persistence. `private-sources.ts` keeps only the private torrent lookup, which is unchanged.
+`resolveSource` runs both for one caller. A search or check already running for a source is shared, and a foreground caller promotes a background search. When that search had already held an indexer back for its daily limit, the foreground caller searches once more and names that indexer (`alsoAsk`), so it is asked even when the record counts it as fresh. Search terms and ranking (`usenet-search-terms.ts`) and the state of a record (`usenet-search-state.ts`) are pure; `usenet-search-store.ts` owns persistence. `private-sources.ts` keeps only the private torrent lookup, which is unchanged.
 
 ## Private-tracker releases
 
