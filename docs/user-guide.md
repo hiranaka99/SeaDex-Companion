@@ -46,6 +46,8 @@ Use **Add Sonarr instance** or **Add Radarr instance** for a second library, suc
 
 The same anime in two instances appears as two cards, and the card of an additional instance shows that instance's name. The **source** filter in the library lists your instances by name. Matching corrections and ignored seasons or cours belong to one instance and do not affect the other. Removing an instance removes its titles from the library with the next scan.
 
+qBittorrent holds a torrent once, under one category. If you download the same torrent for two instances together, it goes to the category of the first one selected, and only that instance imports it. Both cards show its progress.
+
 ## Review your library
 
 Use the toggle beside **Anime library** to switch views. **Browse** shows a grid of cards. **Compare** shows release groups, sizes and coverage one season at a time. Use the up and down arrow keys in the list to move between titles. On narrow screens, choose a title from the dropdown above the comparison. Choose **[Upgrade plan](#upgrade-plan)** to review several upgrades and their combined download size. The title list stays in view while you scroll through a title's releases. A download you start keeps going when you move to another season or title, and a message tells you how it ended. Switching views keeps your filters, sort order and page. When you reload, the library returns to the view you were using.
@@ -233,7 +235,7 @@ A finished download is only an upgrade once Sonarr or Radarr has imported it. Se
 - **Waiting for Sonarr to import** while the download is finished and the library still holds the old files.
 - **Imported by Sonarr** once a rescan of that title finds the requested episodes in your library. A partial download is complete when all its requested episodes are present. The title is rescanned on its own, so the card updates without a full library scan.
 - **Sonarr has not imported this download**, with Sonarr's own reason, when its queue reports a problem such as a file that is not an upgrade under your quality profile or a name it cannot parse.
-- **Not imported** when the download left the queue and the library files did not change. Check that the instance watches the download category and can reach the download folder.
+- **Not imported** when the download left the queue and the library files did not change. Check that the instance watches the download category and can reach the download folder. A release made of several torrents is reported once the last of them has finished, or was removed, failed or did not finish within 30 days.
 - **Not the release SeaDex lists** when a Usenet download found through Prowlarr without an exact match brought files of the right group whose sizes differ from the listed release. See [Private-tracker releases through Prowlarr](#private-tracker-releases-through-prowlarr).
 
 SeaDex Companion only reads the queue; it never imports, retries, or removes anything in Sonarr or Radarr. Resolve the problem there, and the status updates on the next check. With several instances, the name shown is the instance the title belongs to.

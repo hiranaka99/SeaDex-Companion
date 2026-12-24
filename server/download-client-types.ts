@@ -43,7 +43,25 @@ export interface SubmissionUnit<Send = unknown> extends PlannedUnit {
   sourceAlias?: string
   whole_release?: true
   links?: DownloadSelectionRef[]
+  /** The files an NZB carries beyond the ones its selections take, or null when its file list is unknown. */
+  extraFiles?: readonly string[] | null
   send: Send
+}
+
+const EXTRA_FILE_LIMIT = 10
+
+export function extraFileFields(
+  extraFiles: readonly string[] | null,
+): Pick<SubmissionUnit, 'extraFiles' | 'scope_expanded' | 'known_extra_files' | 'extra_file_count' | 'requiresAck'> {
+  const expanded = !extraFiles || extraFiles.length > 0
+  return {
+    extraFiles,
+    scope_expanded: expanded,
+    ...(extraFiles?.length
+      ? { known_extra_files: extraFiles.slice(0, EXTRA_FILE_LIMIT), extra_file_count: extraFiles.length }
+      : {}),
+    requiresAck: expanded,
+  }
 }
 
 export interface TorrentSend {

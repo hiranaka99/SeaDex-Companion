@@ -21,6 +21,7 @@ import { PassThrough, Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { downloadRoutes } from '../server/download-routes.js'
 import type { ReviewKind } from '../shared/download-contracts.js'
+import { memoryDownloadClients } from './support/download-clients.js'
 
 import {
   HASH,
@@ -192,6 +193,50 @@ test('usenet whole-source scope is surfaced with known extra files and forces th
   }
 })
 
+test('a file one row of an upgrade plan asks for is not an extra file of the NZB another row shares with it', async () => {
+  const files = ['Show - 01.mkv', 'Show - 02.mkv', 'Show - 03.mkv'].map(name => ({ name, length: 1_000_000 }))
+  const cour = (number: 1 | 2 | 3) =>
+    releaseFixture({
+      part: `Cour ${number}`,
+      torrent_files: [{ hash: HASH, files }],
+      selected_files: [files[number - 1].name],
+    })
+  const cleanup = installRouter({
+    calls: [],
+    animetosho: () =>
+      Response.json({
+        id: 1234,
+        info_hash: HASH.toUpperCase(),
+        nzb_url: 'https://feed.animetosho.net/nzb/1234',
+        title: 'Show',
+        torrent_name: 'Show',
+        status: 'complete',
+        deleted: false,
+        num_files: 3,
+        total_size: 3_000_000,
+        files: files.map(({ name, length }) => ({ name, size: length, processed: true })),
+      }),
+  })
+  try {
+    const config = baseConfig()
+    const results = [resultFixture([cour(1), cour(2), cour(3)])] as unknown as ResultItem[]
+    const review = async (...releases: number[]) => {
+      const built = await buildDownloadPlan(
+        config,
+        releases.map(release => ({ key: 'show-1', release, protocol: 'usenet' as const })),
+        { kind: 'bulk', results, clients: downloadClients(config) },
+      )
+      const [unit, ...others] = built.review.units
+      assert.deepEqual([others, unit.selections.length], [[], releases.length])
+      return [unit.known_extra_files, unit.extra_file_count, unit.scope_expanded, built.review.requires_whole_ack]
+    }
+    assert.deepEqual(await review(0, 1), [['Show - 03.mkv'], 1, true, true])
+    assert.deepEqual(await review(0, 1, 2), [undefined, undefined, false, false])
+  } finally {
+    cleanup()
+  }
+})
+
 test('plans are single-use and stale generations or missing acknowledgements are refused at acceptance', async () => {
   const cleanup = installRouter({ calls: [], animetosho: animetoshoMatch })
   try {
@@ -229,6 +274,35 @@ test('plans are single-use and stale generations or missing acknowledgements are
       ),
       (error: PlanRejected) => error.status === 409 && error.message.includes('Settings changed'),
     )
+  } finally {
+    cleanup()
+  }
+})
+
+test('a review still being worked out when settings are saved is refused when it is confirmed', async () => {
+  const cleanup = installRouter({ calls: [] })
+  try {
+    const config = baseConfig()
+    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+    const { clients, torrent } = memoryDownloadClients({
+      config,
+      torrent: {
+        diskChecks: () => {
+          bumpGeneration()
+          return []
+        },
+      },
+    })
+    const { plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
+      results,
+      clients,
+    })
+    await assert.rejects(
+      acceptDownloadPlan(config, consumePlan(plan.id)!, undefined, results, clients),
+      (error: PlanRejected) => error.status === 409 && error.message.startsWith('Settings changed after this review'),
+    )
+    assert.deepEqual(torrent.submitted, [])
   } finally {
     cleanup()
   }
@@ -579,6 +653,45 @@ test('a rejected plan row still lets the other rows submit', async () => {
     )
     assert.equal(result.ok, true)
     assert.equal(result.count, 1)
+  } finally {
+    cleanup()
+  }
+})
+
+test('a row skipped in the review is reported by its title, and by its key only once the title is gone', async () => {
+  const cleanup = installRouter({ calls: [] })
+  try {
+    const config = baseConfig()
+    const second = { key: 'sonarr:21:2:SubsPlease', title: 'Second Show', season: 2 }
+    const sent = resultFixture([releaseFixture()])
+    const results = [
+      sent,
+      resultFixture([releaseFixture({ info_hashes: ['b'.repeat(40)] })], second),
+    ] as unknown as ResultItem[]
+    const send = async (current: ResultItem[]) => {
+      const { plan, review } = await buildDownloadPlan(
+        config,
+        [
+          { key: sent.key, release: 0, protocol: 'torrent' },
+          { key: second.key, release: 0, protocol: 'usenet' },
+        ],
+        { kind: 'bulk', results, clients: downloadClients(config) },
+      )
+      assert.deepEqual(
+        review.blocked.map(row => [row.key, row.code]),
+        [[second.key, 'no_match']],
+      )
+      const { completion } = await acceptDownloadPlan(
+        config,
+        consumePlan(plan.id)!,
+        undefined,
+        current,
+        downloadClients(config),
+      )
+      return (await completion).failures.map(failure => failure.label)
+    }
+    assert.deepEqual(await send(results), ['Second Show S02 · Cour 1 [Group]'])
+    assert.deepEqual(await send(results.slice(0, 1)), ['sonarr:21:2:SubsPlease#0'])
   } finally {
     cleanup()
   }

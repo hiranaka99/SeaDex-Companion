@@ -5,9 +5,11 @@ import { withArrApi } from './library.js'
 import { configuredArrInstances, parseLibraryKey, type ArrInstance } from '../shared/arr-instances.js'
 import { readOnlyConfig } from './config.js'
 import {
+  allDownloadRecords,
   beginLedgerBatch,
   downloadRecords,
   updateDownloadImport,
+  type ImportTracking,
   type LibraryTarget,
   type OwnedDownloadRecord,
 } from './download-store.js'
@@ -15,6 +17,7 @@ import { releaseOwnership, requestedEpisodesOwned } from '../shared/release-owne
 import { sameGroup, seasonPart } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
+import type { AllDownloadProgress, DownloadPhase, DownloadProgress } from '../shared/download-contracts.js'
 import { addToList } from '../shared/maps.js'
 
 const GRACE_MS = 2 * 60_000
@@ -71,6 +74,62 @@ function targetMismatched(results: SeasonResults, target: LibraryTarget): boolea
   return mismatched && targetOwned(results, target) !== true
 }
 
+const sharesTarget = (left: LibraryTarget, right: LibraryTarget): boolean =>
+  left.key === right.key &&
+  left.season === right.season &&
+  left.part === right.part &&
+  sameGroup(left.group, right.group) &&
+  (!left.episodes || !right.episodes || left.episodes.some(episode => right.episodes!.includes(episode)))
+
+const STOPPED_PHASES: Partial<Record<DownloadPhase, true>> = { missing: true, error: true, unavailable: true }
+
+/** When each download was first read as failed, gone from its client or saved under another address, by record ID. */
+let stoppedSince: ReadonlyMap<string, number> = new Map()
+
+function noteStopped({ downloads, unavailable_clients }: ProgressViews, now: number): void {
+  // A client that does not answer says nothing new: its downloads show their last known phase and no client state.
+  const unread = ({ record_id, client, state }: DownloadProgress) =>
+    !state && unavailable_clients?.includes(client) && stoppedSince.has(record_id)
+  stoppedSince = new Map(
+    Object.values(downloads)
+      .filter(view => STOPPED_PHASES[view.phase] || unread(view))
+      .map(({ record_id }) => [record_id, stoppedSince.get(record_id) ?? now]),
+  )
+}
+
+/**
+ * How long ago the last download of the same release finished or was given up, and 0 while one is unfinished or stuck.
+ * Each waits for every episode the release was sent for, so none can be judged before that one had its time.
+ */
+export function releaseAges(now: number): (record: OwnedDownloadRecord) => number {
+  const bySeason = new Map<string, OwnedDownloadRecord[]>()
+  // A removed download still tells when it stopped holding back the others.
+  for (const record of allDownloadRecords())
+    if (record.import && record.state === 'accepted')
+      for (const key of new Set(record.library?.map(target => seasonKey(target.key, target.season))))
+        addToList(bySeason, key, record)
+  const finished = ({ since, completed_at }: ImportTracking) => elapsed(now, completed_at || since)
+  return record => {
+    const own = record.import!
+    // Two stuck ones do not hold each other back, or neither would ever be judged once its queue entry is gone.
+    const heldFor = ({ state }: ImportTracking) =>
+      state === 'waiting' ? WAITING_WINDOW_MS : state === 'blocked' && own.state !== state ? QUEUE_WINDOW_MS : 0
+    const age = (other: OwnedDownloadRecord) =>
+      Math.max(
+        0,
+        finished(other.import!) - heldFor(other.import!),
+        other.removed_at ? elapsed(now, other.removed_at) : 0,
+        now - (stoppedSince.get(other.id) ?? now),
+      )
+    const others = record.library!.flatMap(target =>
+      (bySeason.get(seasonKey(target.key, target.season)) || []).filter(
+        other => other.id !== record.id && other.library!.some(each => sharesTarget(target, each)),
+      ),
+    )
+    return Math.min(finished(own), ...others.map(age))
+  }
+}
+
 const unprovenNzb = (record: OwnedDownloadRecord) =>
   record.provider === 'prowlarr' && record.proof !== undefined && record.proof !== 'exact'
 
@@ -94,11 +153,12 @@ export function settleImports(
   let settled = 0
   const bySeason = seasonResults(results)
   const batch = beginLedgerBatch()
+  const ageOf = releaseAges(now)
   for (const record of downloadRecords()) {
     const tracking = record.import
     if (!tracking || !record.library?.length) continue
     if (tracking.state === 'waiting' || tracking.state === 'imported' || tracking.state === 'mismatch') continue
-    if (elapsed(now, tracking.completed_at || tracking.since) > RECHECK_WINDOW_MS) continue
+    if (ageOf(record) > RECHECK_WINDOW_MS) continue
     if (unprovenNzb(record) && record.library.some(target => targetMismatched(bySeason, target))) {
       try {
         if (record.entry_id && !dependencies.rejectCandidate(record.source_hash, record.entry_id))
@@ -107,7 +167,7 @@ export function settleImports(
         log('WARNING', `Could not reject the search result of a mismatched download: ${errorMessage(error)}`)
         continue
       }
-      batch.updateImport(record.id, {
+      batch.updateImport(record, {
         state: 'mismatch',
         message: MISMATCH_MESSAGE,
         notified: undefined,
@@ -124,7 +184,7 @@ export function settleImports(
       .map(target => targetOwned(bySeason, target))
       .filter((owned): owned is boolean => owned !== null)
     if (!known.length || !known.every(Boolean)) continue
-    batch.updateImport(record.id, { state: 'imported', message: undefined })
+    batch.updateImport(record, { state: 'imported', message: undefined })
     settled += 1
     log(
       'INFO',
@@ -188,8 +248,10 @@ export interface ImportProblem {
   message: string
 }
 
+type ProgressViews = Pick<AllDownloadProgress, 'downloads' | 'unavailable_clients'>
+
 export interface FollowDependencies {
-  readProgress: (config: Config) => Promise<unknown>
+  readProgress: (config: Config) => Promise<ProgressViews>
   readQueue: (instance: ArrInstance) => Promise<ArrQueueItem[]>
   requestScan: (instance: ArrInstance, itemId: number) => void
   notify: (config: Config, problem: ImportProblem) => Promise<boolean>
@@ -200,6 +262,7 @@ export interface FollowDependencies {
 const queueRetryAt = new Map<string, number>()
 export function resetImportFollowRuntime(): void {
   queueRetryAt.clear()
+  stoppedSince = new Map()
 }
 
 function queueByDownload(queue: ArrQueueItem[]): Map<string, ArrQueueItem> {
@@ -217,12 +280,13 @@ function instanceOfRecord(instances: ArrInstance[], record: OwnedDownloadRecord)
 }
 
 export function importsToFollow(now = Date.now()): boolean {
+  const ageOf = releaseAges(now)
   return downloadRecords().some(record => {
     const tracking = record.import
     if (!tracking || record.state !== 'accepted') return false
     if (tracking.state === 'waiting') return elapsed(now, tracking.since) < WAITING_WINDOW_MS
     if (tracking.state === 'pending' || tracking.state === 'blocked')
-      return elapsed(now, tracking.completed_at || tracking.since) < QUEUE_WINDOW_MS + FOLLOW_SLACK_MS
+      return Boolean(record.library?.length) && ageOf(record) < QUEUE_WINDOW_MS + FOLLOW_SLACK_MS
     return (
       (tracking.state === 'not_imported' || tracking.state === 'mismatch') &&
       !tracking.notified &&
@@ -236,7 +300,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
   const now = (dependencies.now || Date.now)()
   if (!importsToFollow(now)) return
   try {
-    await dependencies.readProgress(config)
+    noteStopped(await dependencies.readProgress(config), now)
   } catch (error) {
     log('WARNING', `Import follow-up could not read the download clients: ${errorMessage(error)}`)
   }
@@ -250,6 +314,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
   )
   const batch = beginLedgerBatch()
   const scans: [ArrInstance, number][] = []
+  const ageOf = releaseAges(now)
   const byInstance = new Map<ArrInstance, OwnedDownloadRecord[]>()
   for (const record of open) {
     const instance = instanceOfRecord(instances, record)
@@ -260,9 +325,9 @@ export async function followImports(config: Config, dependencies: FollowDependen
   for (const [instance, records] of byInstance) {
     const watched: OwnedDownloadRecord[] = []
     for (const record of records) {
-      if (elapsed(now, record.import!.completed_at || record.import!.since) < QUEUE_WINDOW_MS) watched.push(record)
+      if (ageOf(record) < QUEUE_WINDOW_MS) watched.push(record)
       else if (record.import!.state === 'pending')
-        batch.updateImport(record.id, {
+        batch.updateImport(record, {
           state: 'not_imported',
           message: `${instance.name} did not import this download within a day.`,
         })
@@ -292,7 +357,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
       if (item) {
         const problem = queueProblem(item, instance.name)
         if (problem && (tracking.state !== 'blocked' || tracking.message !== problem)) {
-          batch.updateImport(record.id, {
+          batch.updateImport(record, {
             state: 'blocked',
             message: problem,
             rescans: undefined,
@@ -304,12 +369,12 @@ export async function followImports(config: Config, dependencies: FollowDependen
               `${instance.name} is not importing ${record.card?.title || record.source_hash.slice(0, 12)}: ${problem}`,
             )
         } else if (!problem && tracking.state === 'blocked') {
-          batch.updateImport(record.id, { state: 'pending', message: undefined })
+          batch.updateImport(record, { state: 'pending', message: undefined })
         }
         continue
       }
-      const age = elapsed(now, tracking.completed_at || tracking.since)
-      if (age < GRACE_MS) continue
+      if (elapsed(now, tracking.completed_at || tracking.since) < GRACE_MS) continue
+      const age = ageOf(record)
       const rescan = (count: number) => {
         for (const itemId of new Set(
           record
@@ -317,13 +382,13 @@ export async function followImports(config: Config, dependencies: FollowDependen
             .filter((id): id is number => id !== undefined),
         ))
           scans.push([instance, itemId])
-        batch.updateImport(record.id, { rescans: count, rescan_at: new Date(now).toISOString() })
+        batch.updateImport(record, { rescans: count, rescan_at: new Date(now).toISOString() })
       }
       if (!tracking.rescans) rescan(1)
       else if (age > GIVE_UP_MS && tracking.rescans < 2) rescan(2)
       else if (age > GIVE_UP_MS && elapsed(now, tracking.rescan_at) > RESCAN_SETTLE_MS && !dependencies.scanRunning()) {
         const message = `${instance.name} is not handling this download and the library files did not change. Check that ${instance.name} watches the "${record.category}" category and can reach the download folder.`
-        batch.updateImport(record.id, { state: 'not_imported', message })
+        batch.updateImport(record, { state: 'not_imported', message })
         log(
           'WARNING',
           `Download finished but was not imported: ${record.card?.title || record.source_hash.slice(0, 12)} (${instance.name})`,
