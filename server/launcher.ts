@@ -108,6 +108,20 @@ export function bundleProblem(imageRoot: string, dataDir: string, version: strin
   return null
 }
 
+/** Why a bundle cannot be given the image's packages, which it resolves through a link, or null when it has them. */
+export function linkPackages(imageRoot: string, root: string): string | null {
+  const modules = join(root, 'node_modules')
+  if (existsSync(modules)) return null
+  try {
+    symlinkSync(join(imageRoot, 'node_modules'), modules, 'junction')
+    return null
+  } catch (error) {
+    // CIFS mounts and FAT drives hold regular files but no symbolic links.
+    const code = (error as NodeJS.ErrnoException).code
+    return `the data folder cannot hold the symbolic link it needs (${code || String(error)})`
+  }
+}
+
 interface AppChoice {
   version: string
   root: string
@@ -123,7 +137,14 @@ function chooseApp(imageRoot: string, dataDir: string): AppChoice {
   const active = readActiveBundle(dataDir)
   let choice = image
   if (active) {
-    const problem = bundleProblem(imageRoot, dataDir, active.version)
+    let problem = bundleProblem(imageRoot, dataDir, active.version)
+    if (!problem) {
+      problem = linkPackages(imageRoot, bundleDir(dataDir, active.version))
+      if (problem && active.pending) {
+        rollBack(dataDir, imageRoot, active, `could not start because ${problem}`)
+        return chooseApp(imageRoot, dataDir)
+      }
+    }
     if (problem) {
       say(
         'INFO',
@@ -141,16 +162,16 @@ function chooseApp(imageRoot: string, dataDir: string): AppChoice {
   } catch {
     /* No updates have been installed. */
   }
-  if (choice.bundle) {
-    // Bundles carry no dependencies; they resolve the image's packages through this link.
-    const modules = join(choice.root, 'node_modules')
-    if (!existsSync(modules)) symlinkSync(join(imageRoot, 'node_modules'), modules, 'junction')
-  }
   return choice
 }
 
 function rollBack(dataDir: string, imageRoot: string, failed: ActiveBundle, reason: string): void {
-  const previous = failed.previous && !bundleProblem(imageRoot, dataDir, failed.previous) ? failed.previous : null
+  const previous =
+    failed.previous &&
+    !bundleProblem(imageRoot, dataDir, failed.previous) &&
+    !linkPackages(imageRoot, bundleDir(dataDir, failed.previous))
+      ? failed.previous
+      : null
   const restored = previous || packageVersion(imageRoot)
   if (previous)
     writeJsonAtomic(activeFile(dataDir), {
@@ -205,8 +226,12 @@ async function main(): Promise<void> {
       if ((message as { type?: unknown } | null)?.type !== READY_MESSAGE || ready) return
       ready = true
       const active = readActiveBundle(dataDir)
-      if (choice.bundle?.pending && active?.version === choice.version)
+      if (!choice.bundle?.pending || active?.version !== choice.version) return
+      try {
         writeJsonAtomic(activeFile(dataDir), { ...active, pending: false })
+      } catch (error) {
+        say('WARNING', `Could not record that update v${choice.version} started: ${String(error)}`)
+      }
     })
     const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(done => {
       started.once('error', error => {
