@@ -62,6 +62,7 @@ import {
   candidatesIntro,
   checkBlockedReason,
   describeUsenet,
+  usenetTotals,
   type CandidateFinding,
   type UsenetInfo,
 } from './usenet-review.js'
@@ -360,7 +361,7 @@ function wholeReleaseVerdict({
       ? `${seasonsLabel(held)} already hold${held.length === 1 ? 's' : ''} this release and will be downloaded again`
       : null
   const scope = wholeFileScopeOf(rel)
-  const usenetBytes = availability?.hashes.reduce((sum, hash) => sum + (hash.total_bytes || 0), 0) || 0
+  const usenetBytes = usenetTotals(availability).bytes
   const usenetNames = availability?.hashes.every(hash => hash.files_known && hash.file_names?.length)
     ? availability.hashes.flatMap(hash => hash.file_names || [])
     : []
@@ -1070,7 +1071,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         : null
 
     const sizeLabel = scopeSize(fileScope)
-    const usenetBytes = rowAvailability?.hashes[0]?.total_bytes || 0
+    const usenetBytes = usenetTotals(rowAvailability).bytes
     const selection = rel.episode_selection
     const localSize = selection ? selection.local_size : releasePart?.localSize
 
