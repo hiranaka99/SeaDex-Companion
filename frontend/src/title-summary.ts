@@ -1,5 +1,5 @@
 import { seasonStatus, upgradeWanted, type PreciseKind } from '../../shared/season-status.js'
-import { releaseOverview } from './release-status.js'
+import { onlyUpgradeIgnored, releaseOverview } from './release-status.js'
 import type { GroupedCard, ResultItem } from './types.js'
 import { cardSizeDelta, formatBytes } from './utils.js'
 
@@ -35,7 +35,9 @@ export function titleSummary(group: GroupedCard): TitleSummary {
   const upgradeTargets = indexesWhere(
     index => upgradeWanted(statuses[index]) && statuses[index].precise.kind !== 'review',
   )
-  const coverageTargets = indexesWhere(index => statuses[index].precise.kind === overview.kind)
+  const coverageTargets = indexesWhere(
+    index => statuses[index].precise.kind === overview.kind && !onlyUpgradeIgnored(statuses[index]),
+  )
   const single = seasons.length === 1
   const singleUpgrade = single && upgradeTargets.length === 1 && reviewTargets.length === 0
   const walk: Omit<TitleWalk, 'landing'> | null = reviewTargets.length
