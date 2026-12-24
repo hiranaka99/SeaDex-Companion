@@ -138,8 +138,8 @@ const mostAlike = (series: string, titles: Set<string>[]): number =>
 
 interface OtherSeasons {
   otherTitles?: string[]
-  /** Files whose own numbers say they are this season's, whatever their series is named. */
-  thisSeason?: ReadonlySet<ListedFile>
+  /** Series whose files' own labels or numbers say they are this season's, whatever they are named. */
+  thisSeason?: ReadonlySet<string>
 }
 
 export function seriesFiles<File extends EpisodeFile>(
@@ -157,9 +157,8 @@ export function seriesFiles<File extends EpisodeFile>(
   const words = titles.map(seriesWords)
   const othersWritten = new Set(otherTitles.map(writtenTitle))
   const otherWords = otherTitles.map(seriesWords)
-  const seriesOfSeason = new Set(files.flatMap(item => (thisSeason?.has(item.file) ? [seriesOf.get(item)] : [])))
   const isOthers = (series: string, likeness: number) =>
-    !seriesOfSeason.has(series) &&
+    !thisSeason?.has(series) &&
     (likeness < 1 ? mostAlike(series, otherWords) === 1 : !written.has(series) && othersWritten.has(series))
   const every = [...new Set(seriesOf.values())].map(series => ({
     series,
@@ -543,23 +542,40 @@ function numberings(
   let firstSeason = anchor.season - 1
   while (listed.has(firstSeason) && listed.has(firstSeason - 1)) firstSeason--
   const before = index.place.get(episodeKey({ season: firstSeason, episode: 1 }))
-  const onFromBefore: Numbering = ({ episode }) =>
-    episode.season === null && before !== undefined ? (index.regular[before + episode.episode - 1] ?? null) : null
+  const onFromBefore: Numbering = ({ episode }) => {
+    if (episode.season !== null || episode.episode < 1 || before === undefined) return null
+    const to = index.regular[before + episode.episode - 1]
+    return to && known(to.season) ? to : null
+  }
+  const batchWithBefore = anchor.entryStart === undefined && listed.has(anchor.season - 1)
+  const seasonLength = index.regular.filter(({ season }) => season === anchor.season).length
+  const runsThroughBefore =
+    batchWithBefore &&
+    bySeries(numbered).size === 1 &&
+    numbered.some(
+      item =>
+        item.episode.episode > seasonLength &&
+        [sonarr(item), onFromBefore(item)].some(to => to?.season === anchor.season),
+    )
   const ways: NumberingWay[] = [
     ...(countsPastSpecials ? [{ numbering: throughSeries }] : []),
     { numbering: sonarr },
     ...(countsSpecials && !countsPastSpecials ? [{ numbering: throughSeries, byCoverageAlone: true }] : []),
     // Counted from the entry's start, an upload of a later split season would read as the entry's first episodes.
-    ...(entryStart === undefined || labelsSplitSeasons || labelsLaterSeason
+    ...(entryStart === undefined || labelsSplitSeasons || labelsLaterSeason || runsThroughBefore
       ? []
       : [{ numbering: countedFrom(entryStart) }]),
     // A split season's share is no part with an upload of its own: a count from its start would read the start of a
     // whole-series encode as its episodes.
-    ...(partStart === undefined || partStart === entryStart || anchor.entryStart !== undefined || labelsLaterSeason
+    ...(partStart === undefined ||
+    partStart === entryStart ||
+    anchor.entryStart !== undefined ||
+    labelsLaterSeason ||
+    runsThroughBefore
       ? []
       : [{ numbering: countedFrom(partStart) }]),
     ...(runs ? [{ numbering: inRuns, byCoverageAlone: true }] : []),
-    ...(anchor.entryStart === undefined && fillsAnchor(numbered, onFromBefore, anchor, listed)
+    ...(batchWithBefore || (anchor.entryStart === undefined && fillsAnchor(numbered, onFromBefore, anchor, listed))
       ? [{ numbering: onFromBefore }]
       : []),
   ]
@@ -599,7 +615,7 @@ function starts(index: EpisodeIndex, anchor: EpisodeAnchor) {
 
 type OwnSeries = <File extends EpisodeFile>(
   files: File[],
-  thisSeason: ReadonlySet<ListedFile>,
+  thisSeason: ReadonlySet<string>,
   episodeOf?: (file: File) => number | string,
 ) => File[]
 
@@ -609,7 +625,7 @@ function leadingFiles(
   episodeFiles: EpisodeFile[],
   numbered: EpisodeFile[],
   primary: number | null,
-  { numbering, thisSeason }: { numbering: Numbering; thisSeason: ReadonlySet<ListedFile> },
+  { numbering, thisSeason }: { numbering: Numbering; thisSeason: ReadonlySet<string> },
   ownSeries: OwnSeries,
 ): Map<ListedFile, EpisodeRef> {
   const leading = anchor.leading || []
@@ -647,7 +663,7 @@ function primarySeason(
   if (frequency.has(season)) return { primary: season, ownLabel: season }
   const labels = [...frequency.keys()].filter(label => !listed.has(label)).sort((left, right) => left - right)
   const unlabelled = [season, ...listed].filter(other => !frequency.has(other)).sort((left, right) => left - right)
-  if (entryStart === undefined && labels.length > 1 && labels.length === unlabelled.length) {
+  if (entryStart === undefined && labels.length === unlabelled.length) {
     const ownLabel = labels[unlabelled.indexOf(season)]
     return { primary: ownLabel, ownLabel }
   }
@@ -680,9 +696,11 @@ export function mapEpisodes({
   const { primary, ownLabel } = primarySeason(numbered, anchor, listed)
   const ownSeries: OwnSeries = (from, thisSeason, episodeOf) =>
     seriesFiles(from, titles, episodeOf, { otherTitles, thisSeason })
-  // A number equal to its place in the season says nothing, as every series counted from 1 has it.
+  const labelledOwn = numbered.filter(({ episode }) => episode.season !== null && episode.season === ownLabel)
+  // An unlabelled number equal to its place in the season says nothing, as every series counted from 1 has it.
   const saysThisSeason = ({ episode, to }: EpisodeFile & { to: SonarrEpisode }): boolean =>
-    target.has(episodeKey(to)) && (episode.season === null ? episode.episode > to.episode : episode.season === ownLabel)
+    target.has(episodeKey(to)) &&
+    (episode.episode > to.episode || (episode.season !== null && !listed.has(episode.season)))
   const following = (item: EpisodeFile, to: SonarrEpisode): SonarrEpisode[] => {
     const place = index.place.get(episodeKey(to))
     const further = (item.episode.last ?? item.episode.episode) - item.episode.episode
@@ -698,7 +716,7 @@ export function mapEpisodes({
       const to = numbering(item)
       return to ? [{ ...item, to }] : []
     })
-    const thisSeason = new Set(landed.filter(saysThisSeason).map(item => item.file))
+    const thisSeason = new Set([...labelledOwn, ...landed.filter(saysThisSeason)].map(fileSeries))
     const inSeries = ownSeries(landed, thisSeason, item => episodeKey(item.to))
     const placed = new Map(
       oneFileEach(inSeries, item => episodeKey(item.to)).map(item => [item.file, item.to] as const),
