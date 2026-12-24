@@ -4,7 +4,7 @@ import type { ScanComparison, SeasonComparison } from './scan-comparison.js'
 import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-import { hasUnignoredUnavailablePart, partIgnored, wantedParts } from '../shared/download-plan.js'
+import { hasUnignoredUnavailablePart, releaseIgnored, wantedParts } from '../shared/download-plan.js'
 import { episodeNumbersLabel } from '../shared/releases.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
@@ -59,12 +59,8 @@ function describeTargets(targets: Release[]): { group: string; quality: string; 
   }
 }
 
-/** The releases of the parts the message is about, neither ignored nor settled by the library. */
 const openReleases = (result: ResultItem): Release[] =>
-  result.releases.filter(release => {
-    const part = seasonPart(result, release.part)
-    return !part?.settled && !partIgnored(result, part)
-  })
+  result.releases.filter(release => !releaseIgnored(result, release) && !seasonPart(result, release.part)?.settled)
 
 function alternativeSummary(releases: Release[]): string {
   const seen = new Set<string>()
