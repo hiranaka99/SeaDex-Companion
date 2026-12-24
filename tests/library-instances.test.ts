@@ -958,3 +958,28 @@ test('saved results are stale once scope, instances, or release preferences chan
     'Unrelated settings leave the results current',
   )
 })
+
+test('a title that leaves the library with its file loses its status tag', async () => {
+  resetRuntimeForTests()
+  await seedResults([])
+  // TMDB has no release date for many original videos, so only the file makes such a movie part of the library.
+  const undated = { inCinemas: undefined, tags: [3, 7] }
+  const held = movie(20, { ...undated, tags: [3], movieFile: { id: 1, size: 5, releaseGroup: 'Best' } })
+  const routes = (film: JsonObject) => ({
+    ...radarrRoutes('radarr', [film, movie(21, { tags: [7] })], [{ id: 7, label: 'seadex-review' }]),
+    'radarr/api/v3/movie/editor': {},
+  })
+  const config: Config = { ...DEFAULT_CONFIG, radarr_url: 'http://radarr', radarr_key: 'key', arr_tags_enabled: true }
+  const writes = (calls: string[]) => calls.filter(call => call.startsWith('PUT'))
+  try {
+    assert.deepEqual(writes(await scopedScan(routes(held), config, {})), [
+      'PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"add"}',
+    ])
+    const deleted = writes(await scopedScan(routes(movie(20, undated)), config, {}))
+    assert.deepEqual(loadedTitles(), ['Radarr:item21'], 'The movie is no longer in the library')
+    assert.deepEqual(deleted, ['PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"remove"}'])
+  } finally {
+    await seedResults([])
+    resetRuntimeForTests()
+  }
+})
