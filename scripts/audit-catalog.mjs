@@ -41,6 +41,7 @@ const { replayCatalogTitle } = await import('../dist/tests/support/seadex-replay
 const { isUnmatched, seasonAnilistIds } = await import('../dist/shared/season-parts.js')
 const { seadexBest } = await import('../dist/server/catalog.js')
 const { createAniList, pickAniListSearchResult } = await import('../dist/server/anilist.js')
+const { firstSeasonIds } = await import('../dist/server/anime-ids.js')
 const { numberedEpisodes } = await import('../dist/server/episode-map.js')
 const { episodeRangeLabel, CREDITLESS, VIDEO_FILE } = await import('../dist/shared/releases.js')
 
@@ -114,6 +115,7 @@ const regularVideos = release =>
         .some(folder => EXTRAS_FOLDER.test(folder.trim())),
   )
 
+const seriesIds = firstSeasonIds(fribb)
 const findings = Object.fromEntries(FINDINGS.map(kind => [kind, []]))
 const counts = { series: 0, seasons: 0, checkedSeasons: 0, agreeing: 0, listed: 0, complete: 0 }
 const listing = []
@@ -122,10 +124,13 @@ for (const tvdbId of series) {
   if (!show) continue
   const mapped = byTvdb.get(tvdbId)
   const seasonal = mapped.filter(entry => SEASONAL.has(media[entry.anilist_id].format))
-  const base = pickAniListSearchResult(
-    mapped.map(entry => media[entry.anilist_id]),
-    show.title,
-  )
+  const byId = media[seriesIds.get(tvdbId)]
+  const base = SEASONAL.has(byId?.format)
+    ? byId
+    : pickAniListSearchResult(
+        mapped.map(entry => media[entry.anilist_id]),
+        show.title,
+      )
   if (!base) continue
   const shown = [...new Set(show.episodes.map(episode => episode.seasonNumber))].filter(
     season =>

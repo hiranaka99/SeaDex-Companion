@@ -187,6 +187,7 @@ function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
   return {
     title: item.title,
     kind: item.arr === 'Radarr' ? 'movie' : 'series',
+    tvdbId: item.tvdb_id,
     mappingId: rules.mappings[libraryKey],
     manualSeasons,
     requiredSeasons,

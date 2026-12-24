@@ -893,6 +893,43 @@ test('Sonarr series are read eight at a time and keep the library order', async 
   }
 })
 
+test('a scan asks AniList for each Sonarr series with its TVDB ID', async () => {
+  createScanCoordinator()
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (input: string | URL | Request) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/api') return Response.json({ current: 'v3' })
+    if (url.pathname.endsWith('/series'))
+      return Response.json(
+        [76885, 0].map((tvdbId, index) => ({
+          id: index + 1,
+          tvdbId,
+          title: `Show ${index + 1}`,
+          seasons: [{ seasonNumber: 1, statistics: {} }],
+        })),
+      )
+    return Response.json([{ seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: '2024-01-05T09:00:00Z' }])
+  }
+  const asked: Array<[string, number | undefined]> = []
+  try {
+    const items = await localItems({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
+    await scanFixture({
+      localItems: async () => items,
+      anilist: stubAniList({
+        onWarm: requests => {
+          for (const { title, tvdbId } of requests) asked.push([title, tvdbId])
+        },
+      }),
+    }).run(DEFAULT_CONFIG)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+  assert.deepEqual(asked, [
+    ['Show 1', 76885],
+    ['Show 2', undefined],
+  ])
+})
+
 test('the configuration is read once per file version and every reader gets its own copy', () => {
   const files = [CONFIG_FILE, SECRETS_KEY_FILE]
   const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
