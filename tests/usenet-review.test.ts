@@ -23,6 +23,7 @@ import { filesSourceId, type SourceFile } from '../server/source-files.js'
 import type { Config, PrivateSource, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { resolveUsenetHash } from '../server/usenet.js'
 import { resolveUsenetCopies, usenetAvailability, type CopyIntent } from '../server/usenet-copies.js'
+import { awaitsCheck } from '../frontend/src/send-routes.js'
 import { chosenSearchCandidate, prowlarrIndexerUsage, searchSnapshot, searchSource } from '../server/usenet-search.js'
 import { candidateEntryId } from '../server/usenet-search-terms.js'
 import type { LookupPacing } from '../server/usenet-scheduler.js'
@@ -1588,4 +1589,26 @@ test('an NZB that brings one file of another size among the listed ones is rejec
   finish(0)
   settleImports(gammaSeason([GAMMA_FILES], { 1: GAMMA_FILES[0].length, 2: GAMMA_FILES[1].length + 4096 }))
   assert.deepEqual(outcomes(), [['mismatch', 'no_match']])
+})
+
+test('a release Prowlarr could not be asked about is checked by the next review once Prowlarr answers', async t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t)
+  const listed = fake.indexers
+  fake.indexers = 'starting' as unknown as typeof fake.indexers
+  const settings = config()
+  const results = [privateRow('Alpha')]
+  const [failed] = await observe(settings, [row('Alpha')], results, { verify: [row('Alpha')] })
+  assert.equal(failed.aggregate, 'lookup_failed')
+
+  for (let turn = 0; turn < 5; turn++) await nextTurn()
+  fake.indexers = listed
+  now += 60 * 60_000
+  await relist()
+  const [known] = await observe(settings, [row('Alpha')], results)
+  assert.equal(awaitsCheck(known), true, `the row is still ${known.aggregate}: ${known.hashes[0].error}`)
+  const [checked] = await observe(settings, [row('Alpha')], results, { verify: [row('Alpha')] })
+  assert.deepEqual(downloads(fake), ['Alpha'])
+  assert.equal(checked.aggregate, 'available')
 })
