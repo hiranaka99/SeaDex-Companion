@@ -178,7 +178,8 @@ function seed(): void {
 
 function linesOnDisk(end: number): string[] {
   const lines = readLogTail(SEED_BYTES, end)
-  if (lines.length >= LOG_LINES_KEPT) return lines
+  const size = Math.min(statSync(LOG_FILE, { throwIfNoEntry: false })?.size ?? 0, end)
+  if (lines.length >= LOG_LINES_KEPT || size > SEED_BYTES) return lines
   return [...readLogTail(SEED_BYTES, Number.POSITIVE_INFINITY, `${LOG_FILE}.1`), ...lines]
 }
 

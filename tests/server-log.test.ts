@@ -297,6 +297,30 @@ process.stdout.write('READ ' + JSON.stringify(recentLog().lines) + '\\n')`,
   }
 })
 
+test('the first log read of long lines after a rotation leaves no gap between the lines it returns', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'seadex-server-log-'))
+  try {
+    mkdirSync(join(dataDir, 'logs'))
+    const lines = upTo(6000).map(index => `2026-12-01 12:00:00 [ERROR] ${'x'.repeat(150)} line ${index}\n`)
+    writeFileSync(join(dataDir, 'logs', 'app.log.1'), lines.slice(0, 3000).join(''))
+    writeFileSync(join(dataDir, 'logs', 'app.log'), lines.slice(3000).join(''))
+    const { code, output } = await runScript(
+      dataDir,
+      `const { recentLog } = await import(${LOGGING_MODULE})
+process.stdout.write('READ ' + JSON.stringify(recentLog().lines) + '\\n')`,
+    )
+    assert.equal(code, 0)
+    const read = JSON.parse(/^READ (.*)$/m.exec(output)![1]) as string[]
+    assert.ok(read.length > 1000)
+    assert.deepEqual(
+      read,
+      lines.slice(-read.length).map(line => line.trimEnd()),
+    )
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
 test('a log read while the writer is idle makes no synchronous filesystem call', async () => {
   const marker = `Idle read ${Date.now()}`
   log('INFO', marker)

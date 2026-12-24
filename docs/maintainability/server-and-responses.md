@@ -42,7 +42,7 @@ The other file versions keep a tag from before a restart from matching a file th
 
 ## Server log
 
-`server/logging.ts` keeps the last 2,000 log lines in memory and serves the Server log from them, so a poll reads no file. They are seeded from the tail of `logs/app.log` on the first read, preceded by the tail of `app.log.1` when the log holds fewer lines than are kept (right after a rotation), and again only when the file's identity or size differs from what the app last saw (replaced, truncated, removed or appended to from outside). A read while the writer is idle touches no file: it starts an asynchronous `stat`, and a change it finds is read on the next poll.
+`server/logging.ts` keeps the last 2,000 log lines in memory and serves the Server log from them, so a poll reads no file. They are seeded from the last 256 KiB of `logs/app.log` on the first read, preceded by the tail of `app.log.1` when that is the whole log and holds fewer lines than are kept (right after a rotation), and again only when the file's identity or size differs from what the app last saw (replaced, truncated, removed or appended to from outside). A read while the writer is idle touches no file: it starts an asynchronous `stat`, and a change it finds is read on the next poll.
 
 Logging a line makes no synchronous filesystem call: the line goes to stdout and a queue, and one asynchronous writer writes queued lines in batches, making the log directory once. For each batch it opens the file, looks at its size through that handle, rotates the file when it has reached 5 MiB (`app.log` becomes `app.log.1`, keeping up to `app.log.3`), and writes the batch at the offset where the file ended rather than appending it.
 
