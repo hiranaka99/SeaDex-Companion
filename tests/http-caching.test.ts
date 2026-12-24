@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -206,6 +206,32 @@ test('configuration revalidates with 304, a save changes its tag, and secrets st
   for (const encoding of ['br', 'gzip', 'identity']) {
     const response = await get('/api/config', { 'Accept-Encoding': encoding })
     assert.ok(!(await response.text()).includes(secret), `The ${encoding} copy hides the secret`)
+  }
+})
+
+test('a restart keeps the tags of history and configuration, and an update to another version does not', async () => {
+  // Inside `dist`, so the copy finds the packages of the checkout.
+  const next = mkdtempSync(join('dist', 'next-version-'))
+  const restart = async (entry?: string) => {
+    await server.stop()
+    server = await startServer({ DATA_DIR: dataDir }, entry)
+  }
+  try {
+    for (const folder of ['server', 'shared'])
+      cpSync(join('dist', folder), join(next, 'dist', folder), { recursive: true })
+    writeFileSync(join(next, 'package.json'), JSON.stringify({ version: '99.0.0', type: 'module' }))
+    saveHistory(['one'])
+    await restart()
+    const paths = ['/api/history', '/api/config']
+    const tags = await Promise.all(paths.map(revalidates))
+    await restart()
+    for (const [index, path] of paths.entries())
+      assert.equal((await get(path, { 'If-None-Match': tags[index] })).status, 304, path)
+    await restart(join(next, 'dist', 'server', 'index.js'))
+    for (const [index, path] of paths.entries()) await changedSince(path, tags[index])
+  } finally {
+    await restart()
+    rmSync(next, { recursive: true, force: true })
   }
 })
 

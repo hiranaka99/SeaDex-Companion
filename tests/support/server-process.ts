@@ -19,9 +19,9 @@ async function availablePort(): Promise<number> {
   return address.port
 }
 
-export async function startServer(env: Record<string, string>): Promise<ServerProcess> {
+export async function startServer(env: Record<string, string>, entry = 'dist/server/index.js'): Promise<ServerProcess> {
   const port = await availablePort()
-  const child = spawn(process.execPath, ['dist/server/index.js'], {
+  const child = spawn(process.execPath, [entry], {
     env: { ...process.env, ...env, PORT: String(port) },
     stdio: 'pipe',
   })

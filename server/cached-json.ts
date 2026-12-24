@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { compress, type ContentEncoding } from './compression.js'
 import { sendJsonBody, sendNotModified, tagMatches } from './http-response.js'
+import { APP_VERSION } from './updates.js'
 
 export interface CachedJson {
   send(response: ServerResponse, revision: string, read: () => unknown): void
@@ -13,7 +14,7 @@ interface RevisionBody {
 }
 
 const weakTag = (revision: string): string =>
-  `W/"${createHash('sha256').update(revision).digest('base64url').slice(0, 27)}"`
+  `W/"${createHash('sha256').update(`${APP_VERSION}|${revision}`).digest('base64url').slice(0, 27)}"`
 
 export function cachedJson(capacity = 1): CachedJson {
   const recent = new Map<string, RevisionBody>()
