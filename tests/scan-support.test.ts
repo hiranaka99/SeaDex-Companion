@@ -81,7 +81,7 @@ describe('configuration secret security', () => {
     assert.deepEqual(decryptSecretValues(encrypted, key), secrets)
 
     const tampered = { ...encrypted, ciphertext: `${encrypted.ciphertext.slice(0, -2)}AA` }
-    assert.throws(() => decryptSecretValues(tampered, key), /Could not decrypt secrets/)
+    assert.throws(() => decryptSecretValues(tampered, key), /key does not match the saved credentials/)
   })
 
   test('redacts secrets from the public configuration response', () => {

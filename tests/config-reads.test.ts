@@ -5,22 +5,10 @@ import { syncBuiltinESMExports } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import { DEFAULT_CONFIG, loadConfig, publicConfig, readOnlyConfig, saveConfig } from '../server/config.js'
 import { encryptSecretValues } from '../server/config-secrets.js'
-import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { CONFIG_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import type { Config } from '../server/types.js'
+import { keepConfigFiles } from './support/config-files.js'
 import { onFullDisk } from './support/full-disk.js'
-
-function keepConfigFiles(t: TestContext): void {
-  const files = [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE]
-  const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
-  rmSync(ENCRYPTED_SECRETS_FILE, { force: true })
-  t.after(() =>
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) writeFileSync(file, data)
-      else rmSync(file, { force: true })
-    }),
-  )
-}
 
 function watchReads(t: TestContext) {
   const counts = { reads: new Map<string, number>(), failedStats: 0, copies: 0 }

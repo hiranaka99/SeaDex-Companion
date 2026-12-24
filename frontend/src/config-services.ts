@@ -110,6 +110,7 @@ export function serviceOfField(name: string): Service | undefined {
 export function withoutSavedFlags(form: ConfigDraft): ConfigDraft {
   const fields = { ...form }
   for (const key of SECRET_CONFIG_KEYS) delete fields[`${key}_configured`]
+  delete fields.credentials_problem
   return fields
 }
 

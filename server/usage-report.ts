@@ -11,7 +11,7 @@ import {
   usagePlatform,
   type UsageReport,
 } from '../shared/usage-report.js'
-import { readOnlyConfig } from './config.js'
+import { credentialsProblem, readOnlyConfig } from './config.js'
 import { committedTitleCount } from './current-results.js'
 import { log } from './logging.js'
 import { DATA_DIR } from './paths.js'
@@ -141,6 +141,7 @@ export async function reportUsage(options: UsageReportOptions = {}): Promise<Usa
       forgetInstall(off)
       return 'off'
     }
+    if (!options.config && credentialsProblem()) return 'not_due'
     let state = readState()
     if (!state) {
       state = { install_id: randomUUID(), last_report: null }

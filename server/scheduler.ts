@@ -1,5 +1,6 @@
 import { errorMessage } from '../shared/errors.js'
-import { readOnlyConfig } from './config.js'
+import { credentialsProblem, readOnlyConfig } from './config.js'
+import { requireReadableCredentials } from './config-service.js'
 import { scanCoordinator } from './scan-coordinator.js'
 import { runScan } from './scan.js'
 import { log } from './logging.js'
@@ -74,8 +75,13 @@ export function startScheduler(): NodeJS.Timeout {
   return setInterval(() => {
     void (async () => {
       try {
+        if (credentialsProblem()) return
         void importFollowTimer().run(readOnlyConfig())
-        await scanCoordinator().runDue(readOnlyConfig, runScan)
+        const readConfig = () => {
+          requireReadableCredentials()
+          return readOnlyConfig()
+        }
+        await scanCoordinator().runDue(readConfig, runScan)
       } catch (error) {
         log('ERROR', `Scheduler error: ${errorMessage(error)}`)
       }

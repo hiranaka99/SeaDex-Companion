@@ -429,6 +429,11 @@ If your data folder is on a network share or a FAT or exFAT drive that does not 
 
 The `seadex-data` volume stores your settings, account, integration credentials and their encryption key, matching corrections, scan history, cached Usenet availability, and Prowlarr search results with the NZBs SeaDex Companion checked (`usenet_search.json`, its journal `usenet_search.journal.jsonl`, and the `nzb_store/` folder).
 
-Back up the complete volume before upgrading or moving to another host. Keep the encryption key and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json`, its journal and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
+Back up the complete volume before upgrading or moving to another host. Keep the encryption key (the hidden file `.seadex-key`) and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json`, its journal and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
+
+If the key file is missing or does not match, the app still starts, and **Configuration** says that your saved credentials cannot be read. Scans wait until they can. You have two ways out:
+
+- **Put the right key file back** and reload the page. Every credential returns, and settings you saved in the meantime stay.
+- **Enter your passwords and API keys again.** The first one you save replaces all the unreadable ones, so the old key no longer brings them back.
 
 Keep the volume and its backups private. Besides credentials, `usenet_search.json`, its journal and `nzb_store/` hold download references for your Usenet indexers and the NZBs fetched from them.

@@ -28,6 +28,7 @@ export const LIBRARY_FIELDS = [
   'radarr_category',
   'radarr_scope',
   'arr_instances',
+  'credentials_problem',
 ] as const satisfies readonly (keyof ConfigDraft)[]
 
 interface Props {
@@ -247,7 +248,7 @@ function LibraryPanel({
                       type="password"
                       label="API key"
                       placeholder={`Enter the ${app} API key`}
-                      required={!instance.key_configured}
+                      required={!instance.key_configured && !draft.credentials_problem}
                       configured={instance.key_configured && !instance.key}
                       value={instance.key}
                       onChange={value => updateInstance(instance.id, { key: value })}

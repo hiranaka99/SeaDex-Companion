@@ -5193,20 +5193,19 @@ try {
         key: key.placeholder,
       }
     }
+    const storedInstance = {
+      id: 'aaaa1111',
+      kind: 'sonarr' as const,
+      name: 'Sonarr 4K',
+      url: 'http://sonarr-4k.local',
+      key: 'instance key',
+      category: 'sonarr-4k',
+      sabnzbd_category: 'sonarr-4k',
+      scope: EMPTY_LIBRARY_SCOPE,
+    }
     const removeTestedInstance = async () => {
       await openSavedConfig({
-        arr_instances: [
-          {
-            id: 'aaaa1111',
-            kind: 'sonarr',
-            name: 'Sonarr 4K',
-            url: 'http://sonarr-4k.local',
-            key: 'instance key',
-            category: 'sonarr-4k',
-            sabnzbd_category: 'sonarr-4k',
-            scope: EMPTY_LIBRARY_SCOPE,
-          },
-        ],
+        arr_instances: [storedInstance],
       })
       await evaluate(`document.querySelector('#instance-aaaa1111 header ~ div:last-of-type button').click()`)
       await wait(`document.querySelector('#instance-aaaa1111 header').textContent.includes('Connected')`)
@@ -5255,6 +5254,26 @@ try {
       { badge: 'Not configured', key: 'Enter the Sonarr API key' },
       'Undoing a removal while it is being saved brings the instance back once the save is through',
     )
+
+    await openSavedConfig()
+    config = {
+      ...config,
+      sonarr_key_configured: false,
+      arr_instances: [{ ...storedInstance, key: '', key_configured: false }],
+      credentials_problem: 'The encryption key file /app/data/.seadex-key is missing.',
+    }
+    await reload(`location.hash='config'`)
+    const notice = `document.body.textContent.includes('Your saved credentials cannot be read')`
+    await wait(`${notice} && document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    assert.equal(
+      await evaluate(`document.querySelector('section[aria-label="Connection checklist"]') === null`),
+      true,
+      'Credentials that cannot be read do not start the guided setup again',
+    )
+    await fill('input[name=sonarr_key]', 'entered again')
+    await saveChanges()
+    assert.equal(storedConfig.sonarr_key, 'entered again', 'One key can be saved while another instance has none')
+    await wait(`!${notice}`)
 
     const tagSwitch = `document.querySelector('[aria-labelledby="arr-status-tags-label"]')`
     const tagField = 'input[name=arr_tag_best]'

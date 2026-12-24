@@ -1,6 +1,7 @@
 import { authenticateBasic } from './auth-routes.js'
 import { findArrInstance, instanceSourceKey, parseLibraryKey } from '../shared/arr-instances.js'
-import { readOnlyConfig } from './config.js'
+import { credentialsProblem, readOnlyConfig } from './config.js'
+import { requireReadableCredentials } from './config-service.js'
 import { libraryKeyScope } from './library.js'
 import { currentGeneration } from './config-generation.js'
 import { HttpError } from './http-error.js'
@@ -31,6 +32,7 @@ function settingsChangedSinceScan(): boolean {
   if (settingsFlag?.key !== key) {
     let changed = false
     try {
+      if (credentialsProblem()) return false
       changed = resultSettingsChanged(readOnlyConfig(), loadResultSettings())
     } catch {
       /* an unreadable configuration is reported by its own endpoints */
@@ -117,6 +119,7 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
         log('ERROR', `Manual scan could not start: ${errorMessage(error)}`)
         throw new HttpError(500, errorMessage(error), { ok: false })
       }
+      requireReadableCredentials()
       const scope = libraryKey === undefined ? {} : titleScope(config, libraryKey)
       if (!scope) throw new HttpError(404, 'Unknown library key', { ok: false })
       if (!scans.startManual(config, scope, start)) throw alreadyRunning()

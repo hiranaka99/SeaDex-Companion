@@ -1,7 +1,14 @@
 import { removeArrTags } from './arr-tags.js'
 import { cachedJson } from './cached-json.js'
-import { configRevision, integrationConfig, loadConfig, publicConfig, readOnlyConfig } from './config.js'
-import { saveSettings, testSubmittedIntegration } from './config-service.js'
+import {
+  configRevision,
+  credentialsProblem,
+  integrationConfig,
+  loadConfig,
+  publicConfig,
+  readOnlyConfig,
+} from './config.js'
+import { requireReadableCredentials, saveSettings, testSubmittedIntegration } from './config-service.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { arrScopeOptions, isArrService } from './integration-tests.js'
@@ -21,10 +28,10 @@ const logTail = cachedJson()
 
 export const configRoutes: Route[] = [
   route('GET', '/api/config', ({ response }) =>
-    publicSettings.send(response, configRevision(), () => publicConfig(readOnlyConfig())),
+    publicSettings.send(response, configRevision(), () => publicConfig(readOnlyConfig(), credentialsProblem())),
   ),
   route('POST', '/api/config', async ({ request, response }) =>
-    sendJson(response, 200, publicConfig(saveSettings(await readJson(request)))),
+    sendJson(response, 200, publicConfig(saveSettings(await readJson(request)), credentialsProblem())),
   ),
   route('POST', '/api/config/test', async ({ request, response }) => {
     const data = await readJson(request)
@@ -46,6 +53,7 @@ export const configRoutes: Route[] = [
     sendJson(response, 200, { ok: true, ...options })
   }),
   route('POST', '/api/arr-tags/remove', async ({ response }) => {
+    requireReadableCredentials()
     if (!(await scanCoordinator().idle()))
       throw new HttpError(409, 'Wait for the current scan to finish before removing status tags', { ok: false })
     const result = await removeArrTags(readOnlyConfig())

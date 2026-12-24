@@ -336,6 +336,7 @@ export type SecretConfigKey = (typeof SECRET_CONFIG_KEYS)[number]
 
 export type PublicConfig = Omit<Config, 'arr_instances'> & {
   arr_instances: PublicArrInstance[]
+  credentials_problem: string | null
 } & { [Key in SecretConfigKey as `${Key}_configured`]: boolean }
 export type ConfigUpdate = Partial<Config> & { clear_secrets?: SecretConfigKey[] }
 
