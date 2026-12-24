@@ -552,4 +552,46 @@ syncBuiltinESMExports()
       cleanup()
     }
   })
+
+  test('starts the image app when the link to the image packages has become an ordinary file', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      writeFileSync(join(bundleDir(dataDir, '2.0.0'), 'node_modules'), 'XSym')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: false }))
+      assert.deepEqual(await run(), { code: 0, runs: ['1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('returns to the previous update on a full disk by removing the failed one first', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['ready', 'crash'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      const full = `to.endsWith('.json') && fs.existsSync(${JSON.stringify(bundleDir(dataDir, '2.0.0'))})`
+      const preload = failing(dataDir, 'renameSync', 'ENOSPC', full)
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0'] })
+      assert.equal(readActiveBundle(dataDir)?.pending, true)
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0', '2.0.0', '1.5.0'] })
+      assert.equal(readActiveBundle(dataDir)?.version, '1.5.0')
+      assert.equal(JSON.parse(readFileSync(failureFile(dataDir), 'utf8')).restored, '1.5.0')
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('returns to the image app when nothing can be saved after an update fails', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['crash'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      const preload = failing(dataDir, 'renameSync', 'ENOSPC', "to.endsWith('.json')")
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0', '1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
+    } finally {
+      cleanup()
+    }
+  })
 })

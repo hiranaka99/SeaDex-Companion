@@ -15,6 +15,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -111,8 +112,9 @@ export function bundleProblem(imageRoot: string, dataDir: string, version: strin
 /** Why a bundle cannot be given the image's packages, which it resolves through a link, or null when it has them. */
 export function linkPackages(imageRoot: string, root: string): string | null {
   const modules = join(root, 'node_modules')
-  if (existsSync(modules)) return null
   try {
+    // A share remounted without symbolic links can show the link as a small ordinary file.
+    if (statSync(modules, { throwIfNoEntry: false })?.isDirectory()) return null
     symlinkSync(join(imageRoot, 'node_modules'), modules, 'junction')
     return null
   } catch (error) {
@@ -166,28 +168,46 @@ function chooseApp(imageRoot: string, dataDir: string): AppChoice {
 }
 
 function rollBack(dataDir: string, imageRoot: string, failed: ActiveBundle, reason: string): void {
-  const previous =
+  const failedDir = bundleDir(dataDir, failed.version)
+  let previous =
     failed.previous &&
     !bundleProblem(imageRoot, dataDir, failed.previous) &&
     !linkPackages(imageRoot, bundleDir(dataDir, failed.previous))
       ? failed.previous
       : null
-  const restored = previous || packageVersion(imageRoot)
-  if (previous)
-    writeJsonAtomic(activeFile(dataDir), {
+  if (previous) {
+    const restoredBundle: ActiveBundle = {
       version: previous,
       previous: null,
       pending: false,
       installed_at: new Date().toISOString(),
-    } satisfies ActiveBundle)
-  else rmSync(activeFile(dataDir), { force: true })
-  rmSync(bundleDir(dataDir, failed.version), { recursive: true, force: true })
-  writeJsonAtomic(failureFile(dataDir), {
-    version: failed.version,
-    restored,
-    reason,
-    at: new Date().toISOString(),
-  } satisfies BundleFailure)
+    }
+    try {
+      writeJsonAtomic(activeFile(dataDir), restoredBundle)
+    } catch {
+      // Deleted only now: a crash before active.json is written would leave it naming a missing bundle, and lose `previous` too.
+      try {
+        rmSync(failedDir, { recursive: true, force: true })
+        writeJsonAtomic(activeFile(dataDir), restoredBundle)
+      } catch (error) {
+        say('WARNING', `Could not return to update v${previous}: ${String(error)}`)
+        previous = null
+      }
+    }
+  }
+  if (!previous) rmSync(activeFile(dataDir), { force: true })
+  rmSync(failedDir, { recursive: true, force: true })
+  const restored = previous || packageVersion(imageRoot)
+  try {
+    writeJsonAtomic(failureFile(dataDir), {
+      version: failed.version,
+      restored,
+      reason,
+      at: new Date().toISOString(),
+    } satisfies BundleFailure)
+  } catch (error) {
+    say('WARNING', `Could not record that update v${failed.version} failed: ${String(error)}`)
+  }
   say('ERROR', `Update v${failed.version} ${reason}. Returning to v${restored}.`)
 }
 
