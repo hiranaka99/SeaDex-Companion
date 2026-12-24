@@ -690,7 +690,7 @@ async function sendTorrentControl(
 }
 
 const QB_CONTROL_POLL_MS = 250
-const QB_CONTROL_POLLS = 20
+const QB_CONTROL_WAIT_MS = 5_000
 
 /**
  * qBittorrent answers a stop or start at once but keeps reporting the old state until its next refresh, 1.5 seconds
@@ -706,18 +706,17 @@ export async function qbControlUntil(
   if (!INFO_HASH_PATTERN.test(id)) throw new Error('No valid torrent hashes provided')
   return withTorrentLocks(config, [id], async () => {
     await sendTorrentControl(config, [id], action)
-    let torrent: JsonObject | undefined
+    const deadline = performance.now() + QB_CONTROL_WAIT_MS
     try {
-      for (let poll = 0; poll < QB_CONTROL_POLLS; poll++) {
-        if (poll) await sleep(QB_CONTROL_POLL_MS)
-        torrent = (await qbReadTorrents(config, [id]))[0]
-        if (!torrent || settled(torrent)) break
+      for (;;) {
+        const [torrent] = await qbReadTorrents(config, [id])
+        if (!torrent || settled(torrent) || performance.now() >= deadline) return torrent
+        await sleep(QB_CONTROL_POLL_MS)
       }
     } catch {
       // The control itself was accepted; the caller reads the torrent again and reports a client it cannot reach.
       return undefined
     }
-    return torrent
   })
 }
 

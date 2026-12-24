@@ -1288,6 +1288,37 @@ test('qBittorrent pause and resume answer with the state they lead to, not the o
   }
 })
 
+test('a pause that never shows is given up on by time, however slowly qBittorrent answers', async t => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    torrents: [{ hash: h1, state: 'downloading', progress: 0.5, size: 1000 }],
+    controls: [],
+    staleQbReads: Infinity,
+  }
+  const restore = installProgressRouter(state)
+  const routed = globalThis.fetch
+  const now = performance.now.bind(performance)
+  let answering = 0
+  let reads = 0
+  t.mock.method(performance, 'now', () => now() + answering)
+  globalThis.fetch = async (input, init) => {
+    if (state.controls.length && String(input).includes('/torrents/info')) {
+      answering += 3_000
+      reads++
+    }
+    return routed(input, init)
+  }
+  try {
+    const record = followedTorrent(config)
+    const { download } = await controlRecord(config, record.id, 'pause', false, downloadClients(config))
+    assert.equal(download?.phase, 'downloading')
+    assert.equal(reads, 2, 'The second answer comes after the time is up')
+  } finally {
+    restore()
+  }
+})
+
 test('a pause qBittorrent accepted stands when the torrent cannot be read back', async () => {
   cleanLedger()
   const config = progressConfig()
