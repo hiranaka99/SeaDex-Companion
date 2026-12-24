@@ -67,7 +67,10 @@ export const configRoutes: Route[] = [
     if (!(await scanCoordinator().idle()))
       throw new HttpError(409, 'Wait for the current scan to finish before updating')
     const { version } = await installUpdate()
-    response.once('finish', () => setTimeout(requestRestart, 250))
+    // Not 'finish', which never comes once the browser or a proxy has dropped the connection.
+    const restart = () => setTimeout(requestRestart, 250)
+    if (response.destroyed) restart()
+    else response.once('close', restart)
     sendJson(response, 202, { ok: true, version, restarting: true })
   }),
   route('GET', '/api/logs', ({ response, url }) => {

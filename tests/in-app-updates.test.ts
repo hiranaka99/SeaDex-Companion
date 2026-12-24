@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import {
   copyFileSync,
   existsSync,
@@ -11,11 +12,15 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import { createServer, request as httpRequest } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { afterEach, beforeEach, describe, test } from 'node:test'
+import { afterEach, beforeEach, describe, test, type TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { configRoutes } from '../server/config-routes.js'
 import { HttpError } from '../server/http-error.js'
 import {
   activeFile,
@@ -25,13 +30,16 @@ import {
   updatesDir,
   writeJsonAtomic,
 } from '../server/launcher.js'
+import { onRestartRequest } from '../server/lifecycle.js'
 import { DATA_DIR } from '../server/paths.js'
+import { routeTable } from '../server/router.js'
 import {
   UPDATE_MANIFEST_ASSET,
   bundleAssetName,
   runtimeDifferences,
   type RuntimeIdentity,
 } from '../server/runtime-identity.js'
+import { createScanCoordinator } from '../server/scan-coordinator.js'
 import { packTarGz, unpackTarGz } from '../server/tar.js'
 import {
   APP_VERSION,
@@ -157,6 +165,7 @@ describe('installing an update from a release', () => {
       withManifest?: boolean
       extra?: boolean
       packageVersion?: string
+      bundleArrives?: () => Promise<void>
     } = {},
   ) {
     const version = '9.9.9'
@@ -188,6 +197,7 @@ describe('installing an update from a release', () => {
       assets.push({ name: UPDATE_MANIFEST_ASSET, browser_download_url: 'https://github.com/download/manifest' })
     globalThis.fetch = async (input: string | URL | Request) => {
       const url = String(input instanceof Request ? input.url : input)
+      if (url.endsWith('/bundle')) await options.bundleArrives?.()
       const body = url.endsWith('/latest')
         ? JSON.stringify({ tag_name: `v${version}`, html_url: 'https://github.com/release', assets })
         : url.endsWith('/manifest')
@@ -308,6 +318,66 @@ describe('installing an update from a release', () => {
   test('requires a new image when a release has no update package', async () => {
     release({ withManifest: false })
     assert.equal((await checkForUpdates()).install?.mode, 'image_required')
+  })
+
+  async function installRequest(t: TestContext) {
+    let restarts = 0
+    onRestartRequest(() => void (restarts += 1))
+    createScanCoordinator()
+    const { route } = routeTable(configRoutes).match('POST', '/api/update/install')!
+    const server = createServer(
+      (request, response) =>
+        void route.handle({ request, response, url: new URL('http://companion.test/api/update/install'), params: [] }),
+    )
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(async () => {
+      onRestartRequest(null)
+      server.close()
+      server.closeAllConnections()
+      await once(server, 'close')
+    })
+    const { port } = server.address() as AddressInfo
+    const sent = httpRequest({ host: '127.0.0.1', port, method: 'POST' })
+    const restarted = async () => {
+      for (let attempt = 0; attempt < 500 && !restarts; attempt += 1) await delay(10)
+      await delay(300)
+      return restarts
+    }
+    return { server, sent, restarted }
+  }
+
+  test('restarts once into the update it installed, after answering the browser', async t => {
+    release()
+    const { sent, restarted } = await installRequest(t)
+    sent.end()
+    const [response] = await once(sent, 'response')
+    response.resume()
+    assert.equal(response.statusCode, 202)
+    assert.equal(await restarted(), 1)
+  })
+
+  test('restarts into the update it installed although the browser left during the download', async t => {
+    const downloading = Promise.withResolvers<void>()
+    const downloaded = Promise.withResolvers<void>()
+    release({
+      bundleArrives: () => {
+        downloading.resolve()
+        return downloaded.promise
+      },
+    })
+    const { server, sent, restarted } = await installRequest(t)
+    const connected = once(server, 'connection')
+    sent.on('error', () => undefined)
+    sent.end()
+    await downloading.promise
+    const [connection] = await connected
+    const left = once(connection, 'close')
+    sent.destroy()
+    await left
+    downloaded.resolve()
+    assert.equal(await restarted(), 1)
+    assert.equal(readActiveBundle(DATA_DIR)?.version, '9.9.9')
   })
 
   test('cannot install outside the Docker launcher', async () => {
