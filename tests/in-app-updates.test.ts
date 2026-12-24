@@ -302,6 +302,30 @@ describe('installing an update from a release', () => {
     assert.equal(readFileSync(join(bundleDir(DATA_DIR, '9.9.9'), 'static', 'index.html'), 'utf8'), '<!doctype html>')
   })
 
+  test('says GitHub could not be checked, not that the app is up to date, and keeps offering the release', async () => {
+    release()
+    assert.equal((await checkForUpdates()).latest, '9.9.9')
+    globalThis.fetch = async () => new Response('rate limited', { status: 403 })
+    await assert.rejects(installUpdate(), (error: unknown) => {
+      assert.ok(error instanceof HttpError)
+      assert.equal(error.status, 502)
+      assert.equal(error.message, 'Could not check GitHub for the latest release: HTTP 403')
+      return true
+    })
+    const info = await checkForUpdates()
+    assert.equal(info.latest, '9.9.9')
+    assert.deepEqual(info.install, { mode: 'in_app', reasons: [] })
+  })
+
+  test('reports no update while GitHub has never answered, and finds one five minutes later', async t => {
+    globalThis.fetch = async () => new Response('unavailable', { status: 503 })
+    assert.equal((await checkForUpdates()).latest, null)
+    release()
+    assert.equal((await checkForUpdates()).latest, null)
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 5 * 60_000 })
+    assert.equal((await checkForUpdates()).latest, '9.9.9')
+  })
+
   test('requires a new image when the release needs a different runtime', async () => {
     release({ runtime: { ...runtime, node: '26', image: 'c'.repeat(64) } })
     const info = await checkForUpdates()
