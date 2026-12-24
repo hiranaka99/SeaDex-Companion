@@ -9,6 +9,7 @@ import { episodeRangeLabel } from '../shared/releases.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { assessTitle, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
+import { replayTitle } from './support/seadex-replay.js'
 
 let created = 0
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
@@ -926,4 +927,53 @@ test('a release taken whole, whose episodes cannot be read, names the bundled sp
   assert.equal(takes(listed), 'whole torrent')
   assert.equal(listed.size, batch.size, 'the size is counted once')
   assert.deepEqual(listed.bundled_specials, [{ episode: 1, title: 'Extra Day', file: '[Whole] Anime - S00E01.mkv' }])
+})
+
+async function replayRelease(title: string, group: string, names: string[], episodes: number, own: string[] = []) {
+  const upload = {
+    releaseGroup: group,
+    tracker: 'Nyaa',
+    isBest: true,
+    dualAudio: false,
+    tags: [],
+    url: 'https://nyaa.si/view/1',
+    infoHash: nextHash(),
+    files: names.map(name => ({ name, length: 300 * 1024 ** 2 })),
+  }
+  const { results } = await replayTitle([{ alID: 100, notes: '', updated: '', expand: { trs: [upload] } }], {
+    chain: [[{ alid: 100, episodes, title }]],
+    sonarrEpisodes: range(1, episodes).map(episodeNumber => ({
+      seasonNumber: 1,
+      episodeNumber,
+      airDate: '2020-01-01',
+    })),
+    title,
+    own,
+  })
+  return results[0]
+}
+
+test('a season takes the one episode whose label lacks its E, as Twin Spica episode 7 labelled S0107', async () => {
+  const names = range(1, 20).map(
+    number => `[Crow] Futatsu no Spica - ${number === 7 ? 'S0107' : `S01E${pad(number)}`} [DVD 848x480 AC3].mkv`,
+  )
+  const season = await replayRelease('Twin Spica', 'Crow', names, 20)
+  assert.deepEqual(season.parts?.[0].uncovered_episodes ?? [], [])
+  assert.equal(season.status, 'upgrade')
+  assert.ok((season.releases[0].selected_files ?? names).includes(names[6]))
+})
+
+test('a release labelled S0101 to S0112 is cut to the episodes a library lacks', async () => {
+  const names = range(1, 12).map(number => `SANDA.S01${pad(number)}.1080p.Blu-ray.Opus.2.0.x265-Izumi067.mkv`)
+  const season = await replayRelease('SANDA', 'Izumi067', names, 12, ['Izumi067:1-6'])
+  assert.deepEqual(season.releases[0].selected_files, names.slice(6))
+})
+
+test('a release labelled 01E01 to 01E13 is cut to the episodes a library lacks, without its creditless videos', async () => {
+  const names = range(1, 13).map(
+    number => `[Starbez] Tomo-chan is a Girl - 01E${pad(number)} [BD 1080p x265 10bit FLAC].mkv`,
+  )
+  const extras = ['[Starbez] NCED01.mkv', '[Starbez] NCED02.mkv', '[Starbez] NCOP.mkv']
+  const season = await replayRelease('Tomo-chan Is a Girl!', 'Starbez', [...names, ...extras], 13, ['Starbez:1-6'])
+  assert.deepEqual(season.releases[0].selected_files, names.slice(6))
 })

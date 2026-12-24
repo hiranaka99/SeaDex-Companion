@@ -387,6 +387,51 @@ test('an episode takes one file: the latest version of it, and its plain cut bef
   assert.deepEqual(result.missing, [])
 })
 
+test('an episode takes its latest version however the names write the version', () => {
+  const episodes = series([3])
+  const anchor = { season: 1, episodes: range(1, 3) }
+  for (const [first, revised] of [
+    ['02 [1080p]', '02 [1080p] [v2]'],
+    ['02 [1080p]', '02 (v2) [1080p]'],
+    ['02 Extended [1080p]', '02 Extended [1080p] [v2]'],
+    ['02 (S01E02) [1080p]', '02v2 (S01E02) [1080p]'],
+    ['036 (S01E02) [1080p]', '036v2 (S01E02) [1080p]'],
+  ]) {
+    const named = (number: string) => first.replace(/0\d(?=\)| )/g, number)
+    const names = [named('01'), first, revised, named('03')].map(name => `[Group] Show - ${name}.mkv`)
+    const { taken } = map(names, episodes, anchor, { titles: ['Show'] })
+    assert.deepEqual(taken, [names[0], names[2], names[3]], revised)
+  }
+})
+
+test('a revised variant does not replace the plain cut of its episode', () => {
+  const plain = '[Group] Show - 02 [1080p].mkv'
+  const extended = '[Group] Show - 02 (Extended) [1080p] [v2].mkv'
+  const result = map([plain, extended], series([3]), { season: 1, episodes: range(1, 3) })
+  assert.deepEqual(result.taken, [plain])
+  assert.deepEqual(result.cuts, { [extended]: 'S01E02' })
+})
+
+test("an episode takes the file that sets its number apart, not one whose number belongs to another season's title", () => {
+  const first = [
+    '01 - My Classmates Are All Girls',
+    '02 - Class Representative Cup!',
+    '03 - The Transfer Student is the Second Childhood Friend',
+  ].map(name => `[KH] Infinite Stratos - ${name}.mkv`)
+  const others = [
+    '[KH] Infinite Stratos - OVA - A Sextet Yearns to Be in Love.mkv',
+    '[KH] Infinite Stratos 2 - OVA - World Purge Hen.mkv',
+    '[KH] Infinite Stratos 2 - Drama.mkv',
+  ]
+  const { taken } = map(
+    [...others, ...first],
+    series([3]),
+    { season: 1, episodes: range(1, 3) },
+    { titles: ['Infinite Stratos', 'IS: Infinite Stratos'] },
+  )
+  assert.deepEqual(taken, first)
+})
+
 const cutsOf = (...names: string[]) =>
   map([...unlabelled(range(1, 12)), ...names], series([13]), { season: 1, episodes: range(1, 13) }).cuts
 

@@ -62,6 +62,7 @@ const DASHED_EPISODES = /(?<![^\s_-])(\d{2,4})[\s_]+-[\s_]+(\d{2,4})[\s_]*$/
 
 const DASH_BEFORE = /[\s_]-[\s_]*$/
 const DASH_AFTER = /^[\s_]*-[\s_]/
+const JOINED_TO_BRACKET = /[\])]-$/
 const TWO_DIGITS = /^\d{2,}/
 const BRACKETED_EPISODE = /\[(\d{1,4})(?:v\d{1,2})?(?:-(\d{1,4}))?[\](]/
 
@@ -72,17 +73,20 @@ const SEASON_EPISODE =
 const FURTHER_EPISODES = /^(?:-?E\d{1,3})+(?!\d)/i
 const TRAILING_NUMBER = /(\d+)$/
 const CROSSED_EPISODE = /(?<![^\s._-])(\d{1,2})x(\d{2,3})(?![^\s._-])/
+const LABEL_WITHOUT_S = /(?<![^\s._-])(\d{1,2})E(\d{2,3})(?:v\d{1,2})?(?![^\s._-])/
+const LABEL_WITHOUT_E = /(?<![^\s._-])S(?!19|20)(\d{2})(\d{2})(?:v\d{1,2})?(?![^\s._-])/i
 const WORDED_EPISODE = /(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[ ._[\]()-]|$)/i
 const BARE_EPISODE = /(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?![^\s._'-])/
 
 const LEADING_TAGS = /^(?:\s*(?:\[[^\]]*\]|\([^)]*\)))+/
 const TRAILING_SEPARATORS = /[\s._-]+$/
+const TRAILING_VERSION = /(?<=\d)[ ._]?v\d{1,2}(?=[\s._[(-]*$)/i
 
 const isYear = (digits: string): boolean => digits.length === 4 && Number(digits) >= 1900 && Number(digits) <= 2099
 
 const blank = (text: string, pattern: RegExp): string => text.replace(pattern, match => ' '.repeat(match.length))
 
-function locateUnlabelled(stem: string): { index: number; digits: string; last?: number } | null {
+function locateUnlabelled(stem: string): { index: number; digits: string; last?: number; separated?: boolean } | null {
   // Each step blanks text to its own length, so a number keeps its place in the name.
   const tagged = blank(blank(blank(stem, AUDIO_CHANNELS), SEASON_NUMBER), ENCODE_NUMBERS)
   const untagged = blank(tagged, BRACKETED)
@@ -93,7 +97,8 @@ function locateUnlabelled(stem: string): { index: number; digits: string; last?:
       digits: match[1],
       dashed: DASH_BEFORE.test(untagged.slice(0, match.index)),
       leads: !untagged.slice(0, match.index).trim() && DASH_AFTER.test(untagged.slice(match.index + match[0].length)),
-      ends: !untagged.slice(match.index + match[0].length).trim(),
+      ends:
+        !untagged.slice(match.index + match[0].length).trim() && !JOINED_TO_BRACKET.test(tagged.slice(0, match.index)),
     }))
   const lastFirst = [...numbers].reverse()
   const chosen =
@@ -114,8 +119,14 @@ function locateUnlabelled(stem: string): { index: number; digits: string; last?:
         (chosen.index >= found.index && chosen.index < found.index + found.length) ||
         !(chosen.dashed || chosen.leads),
     )
-  if (pair) return { index: pair.index, digits: pair.digits, last: pair.last }
-  if (chosen) return chosen
+  if (pair)
+    return {
+      index: pair.index,
+      digits: pair.digits,
+      last: pair.last,
+      separated: DASH_BEFORE.test(untagged.slice(0, pair.index)),
+    }
+  if (chosen) return { ...chosen, separated: chosen.dashed || chosen.leads }
   const bracket = tagged.match(BRACKETED_EPISODE)
   if (!bracket || isYear(bracket[1])) return null
   const through = bracket[2] && consecutive(bracket[1], bracket[2]) ? { last: Number(bracket[2]) } : {}
@@ -124,7 +135,7 @@ function locateUnlabelled(stem: string): { index: number; digits: string; last?:
 
 function locateEpisode(
   name: string,
-): { episode: ParsedEpisode; filename: string; index: number; length: number } | null {
+): { episode: ParsedEpisode; filename: string; index: number; length: number; separated?: boolean } | null {
   const filename = name.split(PATH_SEPARATOR).pop() || ''
   if (!VIDEO_FILE.test(filename) || CREDITLESS.test(filename)) return null
   const standard = filename.match(SEASON_EPISODE)
@@ -145,7 +156,7 @@ function locateEpisode(
   }
   const stem = filename.replace(VIDEO_FILE, '')
   const untagged = blank(stem, BRACKETED)
-  const crossed = untagged.match(CROSSED_EPISODE)
+  const crossed = untagged.match(CROSSED_EPISODE) || untagged.match(LABEL_WITHOUT_S) || untagged.match(LABEL_WITHOUT_E)
   if (crossed)
     return {
       episode: { season: Number(crossed[1]), episode: Number(crossed[2]), explicit: true },
@@ -178,6 +189,7 @@ function locateEpisode(
     filename,
     index: tag ? tag.index! : unlabelled.index,
     length: unlabelled.digits.length,
+    separated: unlabelled.separated,
   }
 }
 
@@ -190,14 +202,21 @@ export const FILE_NAME_MEMO_LIMIT = 80_000
 interface FileNameReading {
   episode: Readonly<ParsedEpisode> | null
   title: string | null
+  separated: boolean
 }
 
 const readFileName = boundedMemo(FILE_NAME_MEMO_LIMIT, (name: string): FileNameReading => {
   const located = locateEpisode(name)
-  if (!located) return { episode: null, title: null }
+  if (!located) return { episode: null, title: null, separated: false }
   return {
     episode: Object.freeze(located.episode),
-    title: located.filename.slice(0, located.index).replace(LEADING_TAGS, '').replace(TRAILING_SEPARATORS, '').trim(),
+    title: located.filename
+      .slice(0, located.index)
+      .replace(LEADING_TAGS, '')
+      .replace(TRAILING_VERSION, '')
+      .replace(TRAILING_SEPARATORS, '')
+      .trim(),
+    separated: located.separated ?? false,
   }
 })
 
@@ -207,6 +226,10 @@ export function episodeFromFilename(name: string): Readonly<ParsedEpisode> | nul
 
 export function episodeTitle(name: string): string | null {
   return readFileName(name).title
+}
+
+export function separatesEpisode(name: string): boolean {
+  return readFileName(name).separated
 }
 
 export function episodeRangeLabel(names: string[]): string | null {

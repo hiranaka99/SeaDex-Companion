@@ -240,6 +240,21 @@ test('replaying the real D.Gray-man catalog reads episode numbers written betwee
   )
 })
 
+test('replaying the real MM! catalog reads the episode after the dash, not a number stuck to the checksum behind it', async () => {
+  const { result, violations } = await replaySeason('mm.json', 'every season')
+  assert.deepEqual(violations, [])
+  assert.deepEqual(result.parts?.[0].uncovered_episodes ?? [], [])
+  const listed = result.releases.filter(release => release.releaseGroup === 'AC')
+  assert.deepEqual(
+    listed.map(release => [release.tracker, release.selected_files]),
+    [
+      ['Nyaa', undefined],
+      ['AB', undefined],
+    ],
+    'both uploads hold the twelve episodes and nothing else',
+  )
+})
+
 test('replaying the real Mob Psycho 100 catalog reads the episode after the number in the title', async () => {
   const { result, violations } = await replaySeason('mob-psycho-100.json', 'season 1')
   assert.deepEqual(violations, [])

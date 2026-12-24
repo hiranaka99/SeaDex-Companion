@@ -272,6 +272,28 @@
     "cases": [{ "name": "TVDB's split seasons", "split": { "alid": 1482, "seasons": [51, 52] } }]
   },
   {
+    "fixture": "mm.json",
+    "fetched": "2026-12-24",
+    "about": "MM! (AniList 8424), 12 episodes: AC's best torrent on Nyaa names two files with a stray \"-012\" at the end, \"MM! - 07 […][84AD1FA0]-012.mkv\". The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 8424,
+              "episodes": 12,
+              "titles": ["MM!"]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "mm-episodes.json",
+        "now": "2026-12-24",
+        "title": "MM!"
+      }
+    ]
+  },
+  {
     "fixture": "mob-psycho-100.json",
     "fetched": "2026-11-29",
     "about": "Mob Psycho 100 (AniList 21507) and Mob Psycho 100 II (AniList 101338): MTBB's batches, named \"[MTBB] Mob Psycho 100 - 01\" and \"[MTBB] Mob Psycho 100 S2 - 01\", with the title's own number and no season labels. The second season's Nyaa torrent adds one special labelled \"S00E08\", which the AB copy leaves out.",

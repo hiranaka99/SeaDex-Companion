@@ -5,6 +5,7 @@ import {
   VIDEO_FILE,
   episodeFromFilename,
   episodeTitle,
+  separatesEpisode,
   type ParsedEpisode,
 } from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
@@ -117,21 +118,25 @@ const baseName = (name: string): string => name.split(PATH_SEPARATOR).pop() || '
 
 const fileVersion = (name: string): number => Number(baseName(name).match(FILE_VERSION)?.[1] ?? 1)
 
-function preferredFile(left: string, right: string, versionOf = fileVersion): boolean {
+function preferredFile(left: string, right: string, versionOf: (name: string) => number): boolean {
   const newer = versionOf(left) - versionOf(right)
   if (newer) return newer > 0
+  if (separatesEpisode(left) !== separatesEpisode(right)) return separatesEpisode(left)
   return left.length < right.length || (left.length === right.length && left < right)
 }
 
-function oneFileEach<File extends EpisodeFile>(files: File[], episodeOf: (file: File) => string): File[] {
+function preferredEach<File extends EpisodeFile>(
+  files: File[],
+  keyOf: (file: File) => string,
+  versionOf: (name: string) => number,
+): File[] {
   const chosen = new Map<string, File>()
   for (const item of files) {
-    const key = `${episodeOf(item)}\0${fileSeries(item)}`
+    const key = keyOf(item)
     const held = chosen.get(key)
-    if (!held || preferredFile(item.file.name, held.file.name)) chosen.set(key, item)
+    if (!held || preferredFile(item.file.name, held.file.name, versionOf)) chosen.set(key, item)
   }
-  const kept = new Set(chosen.values())
-  return files.filter(item => kept.has(item))
+  return [...chosen.values()]
 }
 
 const CUT_LABEL =
@@ -155,23 +160,27 @@ export function cutNames(names: string[]): string[] {
 const cutVersion = (name: string): number =>
   Math.max(fileVersion(name), Number(baseName(name).match(CUT_VERSION)?.[1] ?? 1))
 
+function oneFileEach<File extends EpisodeFile>(files: File[], episodeOf: (file: File) => string): File[] {
+  const keys = new Map(files.map(item => [item, `${episodeOf(item)}\0${fileSeries(item)}`]))
+  if (new Set(keys.values()).size === files.length) return files
+  const latestCuts = preferredEach(files, item => `${keys.get(item)}\0${cutLabel(item.file.name)}`, cutVersion)
+  const kept = new Set(preferredEach(latestCuts, item => keys.get(item)!, fileVersion))
+  return files.filter(item => kept.has(item))
+}
+
 function otherCuts<File extends EpisodeFile>(
   files: File[],
   taken: ReadonlyMap<ListedFile, unknown>,
   episodeOf: (file: File) => string,
 ): File[] {
   if (files.length === taken.size) return []
-  const takenCuts = new Set(
-    files.flatMap(item => (taken.has(item.file) ? [`${episodeOf(item)}\0${cutLabel(item.file.name)}`] : [])),
+  const cutOf = (item: File) => `${episodeOf(item)}\0${cutLabel(item.file.name)}`
+  const takenCuts = new Set(files.flatMap(item => (taken.has(item.file) ? [cutOf(item)] : [])))
+  return preferredEach(
+    files.filter(item => !takenCuts.has(cutOf(item))),
+    cutOf,
+    cutVersion,
   )
-  const latest = new Map<string, File>()
-  for (const item of files) {
-    const key = `${episodeOf(item)}\0${cutLabel(item.file.name)}`
-    const held = latest.get(key)
-    if (!takenCuts.has(key) && (!held || preferredFile(item.file.name, held.file.name, cutVersion)))
-      latest.set(key, item)
-  }
-  return [...latest.values()]
 }
 
 export interface EpisodeRef {
