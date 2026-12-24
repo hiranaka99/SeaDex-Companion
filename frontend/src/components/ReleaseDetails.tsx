@@ -956,7 +956,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                 overall.speed > 0 ? `${formatBytes(overall.speed)}/s` : '',
                 overall.speed > 0 ? formatEta(Math.max(0, overall.total - overall.downloaded), overall.speed) : '',
                 overall.unknown > 0
-                  ? `size not known yet for ${overall.unknown} torrent${overall.unknown === 1 ? '' : 's'}`
+                  ? `size not known yet for ${overall.unknown} download${overall.unknown === 1 ? '' : 's'}`
                   : '',
               ]
                 .filter(Boolean)
@@ -966,7 +966,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           <details className="mt-2 min-w-0" open={overall.attention > 0 || undefined}>
             <summary className="touch-target flex min-h-8 w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-semibold text-accent-bright [&::-webkit-details-marker]:hidden">
               <Icon name="chevron-right" size={14} className="disclosure-chevron" />
-              {transfers.length} torrents
+              {transfers.length} downloads
               {overall.attention > 0 && (
                 <span className="font-normal text-warn">· {overall.attention} need attention</span>
               )}

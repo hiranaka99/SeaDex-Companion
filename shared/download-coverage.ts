@@ -58,6 +58,6 @@ export function missingFiles(scope: readonly string[] | undefined, wanted: Wante
   return [...new Map(names.map(name => [normalizeTorrentPath(name), name])).values()].filter(name => !held(name))
 }
 
-/** Tells whether a download that fetches `scope`, or everything without one, covers a send (GLOSSARY.md). */
+/** Tells whether a download that fetches `scope`, or everything without one, fetches every file of a send. */
 export const downloadCovers = (scope: readonly string[] | undefined, wanted: WantedFiles): boolean =>
   missingFiles(scope, wanted)?.length === 0

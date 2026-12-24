@@ -81,6 +81,7 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
   other_address:
     'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest.',
+  torrent_failed: 'This torrent failed in qBittorrent. Recheck it there, or remove it and send this release again.',
   untracked_partial:
     'This torrent is already in qBittorrent, but SeaDex Companion did not add it and not all of these files are switched on there. Switch them on in qBittorrent.',
   untracked_unreadable:
@@ -91,6 +92,7 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'SABnzbd has no category with this name, so the download would never be imported. Create the category in SABnzbd or change it under Configuration → Downloads.',
 }
 
+const USENET_BESIDE: Partial<Record<PreflightBlocked['code'], true>> = { torrent_failed: true, untracked_partial: true }
 const USENET_INSTEAD = 'You can also download this release over Usenet.'
 
 class BlockedRows implements RowBlocks {
@@ -427,7 +429,7 @@ export async function planDownloads(
     for (const source of sources) {
       const held = downloads.check(protocol, source)
       if (held.kind !== 'blocked') continue
-      const suggestUsenet = held.code === 'untracked_partial' && usenetOpen(config, row)
+      const suggestUsenet = USENET_BESIDE[held.code] && usenetOpen(config, row)
       blocks.add(row, held.code, suggestUsenet ? USENET_INSTEAD : undefined)
     }
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))

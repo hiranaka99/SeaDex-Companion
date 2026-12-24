@@ -532,14 +532,27 @@ test('a release already in a client or already owned is not the next step', asyn
   assert.equal(owned.recommended, false)
 })
 
+const twoTorrents: Release = {
+  ...publicRelease,
+  info_hashes: ['a'.repeat(40), 'b'.repeat(40)],
+  torrent_files: ['a', 'b'].map(hash => ({ hash: hash.repeat(40), files: [{ name: 'Show - 01.mkv', length: 1000 }] })),
+}
+
 test('a row with several torrents sums their progress and names each one', async () => {
   const world = memoryWorld({
     downloads: [
       progress({ record_id: 'r1', downloaded: 250, total_size: 1000, speed: 10 }),
-      progress({ record_id: 'r2', phase: 'error', downloaded: 0, total_size: 0, title: 'Show - 01.mkv' }),
+      progress({
+        record_id: 'r2',
+        source_hash: 'b'.repeat(40),
+        phase: 'error',
+        downloaded: 0,
+        total_size: 0,
+        title: 'Show - 01.mkv',
+      }),
     ],
   })
-  const { row } = await openCard(config('torrent_only'), [season([publicRelease])], world)
+  const { row } = await openCard(config('torrent_only'), [season([twoTorrents])], world)
   assert.deepEqual(row().overall, {
     downloaded: 250,
     total: 2000,
@@ -554,6 +567,64 @@ test('a row with several torrents sums their progress and names each one', async
     row().transfers.map(transfer => transfer.name?.label ?? null),
     ['Show - 01.mkv', 'Show - 01.mkv'],
   )
+})
+
+const failedNzb = progress({
+  record_id: 'nzb',
+  protocol: 'usenet',
+  client: 'sabnzbd',
+  phase: 'error',
+  downloaded: 100,
+  error: 'Aborted, cannot be completed',
+})
+
+test('a release whose download failed can be sent again, and keeps the failed download until it is removed', async () => {
+  const world = memoryWorld({ downloads: [failedNzb] })
+  const { row, card } = await openCard(config('choose'), [season([publicRelease])], world)
+  assert.equal(row().send.enabled, true)
+  assert.equal(row().status, null)
+  assert.deepEqual(row().action, { kind: 'button' })
+  const shown = () => row().transfers.map(({ entry }) => [entry.client, entry.phase])
+  assert.deepEqual(shown(), [['sabnzbd', 'error']])
+
+  world.setDownloads([failedNzb, progress({ downloaded: 400 })])
+  assert.equal(row().send.enabled, false)
+  assert.equal(row().status, 'Downloading in qBittorrent')
+  assert.deepEqual(shown(), [
+    ['sabnzbd', 'error'],
+    ['qbittorrent', 'downloading'],
+  ])
+  const { downloaded, total, attention } = row().overall!
+  assert.deepEqual([downloaded, total, attention], [400, 1000, 1], 'The bytes of the failed download are not counted')
+
+  world.setDownloads([failedNzb, progress({ phase: 'complete' })])
+  assert.equal(row().status, 'Download completed in qBittorrent')
+  assert.equal(card.getSnapshot().downloads.active.length, 1, 'The card still lists the failed download')
+})
+
+test('a failed torrent can be sent again only over Usenet', async () => {
+  const failed = [progress({ phase: 'error' })]
+  const { row } = await openCard(config('torrent_only'), [season([publicRelease])], memoryWorld({ downloads: failed }))
+  assert.equal(row().send.enabled, false)
+  assert.equal(row().status, 'Error in qBittorrent')
+
+  const availability = everyRelease(usenetRow('available'))
+  const choice = await openCard(
+    config('choose'),
+    [season([publicRelease])],
+    memoryWorld({ downloads: failed, availability }),
+  )
+  assert.equal(choice.row().status, null)
+  assert.equal(choice.row().method?.usenet.usable, true)
+})
+
+test('a release of several torrents with a failed one can be sent again though the others go on', async () => {
+  const world = memoryWorld({
+    downloads: [progress(), { ...failedNzb, source_hash: 'b'.repeat(40) }],
+  })
+  const { row } = await openCard(config('choose'), [season([twoTorrents])], world)
+  assert.equal(row().send.enabled, true)
+  assert.equal(row().transfers.length, 2)
 })
 
 test('selected files and a preferred target shape the verdict', async () => {

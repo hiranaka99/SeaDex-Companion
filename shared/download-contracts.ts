@@ -106,6 +106,7 @@ export interface PreflightBlocked {
     | 'acceptance_unknown'
     | 'client_unreachable'
     | 'other_address'
+    | 'torrent_failed'
     | 'untracked_partial'
     | 'untracked_unreadable'
     | 'category_missing'

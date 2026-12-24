@@ -25,6 +25,7 @@ import { fetchUsenetNzb } from './usenet.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import {
+  failedJobs,
   OwnershipError,
   spaceVerdict,
   unitSizing,
@@ -267,10 +268,10 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
           record.endpoint === endpointId &&
           record.native_id,
       )
-      if (!sent.length) return { ids: new Set(), complete: true }
-      if (!settings) return { ids: new Set(), complete: false }
+      if (!sent.length) return { ids: new Set(), failed: new Set(), complete: true }
+      if (!settings) return { ids: new Set(), failed: new Set(), complete: false }
       const { jobs, complete, queue } = await readQueueAndHistory(settings, sent)
-      const answer: ClientPresence = { ids: new Set(jobs.keys()), complete }
+      const answer: ClientPresence = { ids: new Set(jobs.keys()), failed: failedJobs(jobs), complete }
       if (queue.incomplete_free_bytes !== null || queue.complete_free_bytes !== null)
         presenceSpace.set(answer, {
           incomplete_free_bytes: queue.incomplete_free_bytes,

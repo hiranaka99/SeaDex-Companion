@@ -238,7 +238,7 @@ test('a failed targeted read proves nothing about the wanted torrents', async ()
     String(input).includes('/torrents/info?hashes=') ? new Response('busy', { status: 503 }) : routed(input, init)
   try {
     const presence = await qbittorrentAdapter(baseConfig()).presence([], [HASH])
-    assert.deepEqual(presence, { ids: new Set(), complete: false })
+    assert.deepEqual(presence, { ids: new Set(), failed: new Set(), complete: false })
   } finally {
     globalThis.fetch = routed
     cleanup()

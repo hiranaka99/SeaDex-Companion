@@ -42,7 +42,7 @@ function unitRow(release: Record<string, unknown>, category: string, index = 0):
 }
 
 const nobody = (): SendCheck => ({ kind: 'none' })
-const empty: ClientPresence = { ids: new Set(), complete: true }
+const empty: ClientPresence = { ids: new Set(), failed: new Set(), complete: true }
 
 test('the qBittorrent adapter plans one torrent unit per hash with its files to request, and nothing Usenet-only', async () => {
   const restore = installRouter({ calls: [] })
@@ -74,7 +74,7 @@ test('the qBittorrent adapter plans one torrent unit per hash with its files to 
 
     const held = await adapter.planUnits([scoped], { blocks: new Blocks(), intent: 'single_review' })
     const [existing] = await held.units({
-      presence: { ids: new Set([HASH]), complete: true },
+      presence: { ids: new Set([HASH]), failed: new Set(), complete: true },
       check: () => ({
         kind: 'covered',
         download: { protocol: 'torrent', native_id: HASH, endpoint: adapter.endpointId },

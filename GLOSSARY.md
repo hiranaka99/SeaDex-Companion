@@ -144,11 +144,11 @@ The server's check of releases chosen for download before they are sent, which t
 _Avoid_: preflight (for the concept), batch
 
 **Tracked download**:
-A download the app asked a client for and still follows, whether or not the client confirmed it. It **covers** a new send when it fetches every file that send asks for.
+A download the app asked a client for and still follows, whether or not the client confirmed it. It **covers** a new send when it fetches every file that send asks for and its client does not report it as failed.
 _Avoid_: owned download (ownership is what the library holds), acquisition
 
 **Untracked torrent**:
-A torrent present in qBittorrent that is not a **tracked download**. The app never changes or starts it, and it **covers** a new send only when every file that send asks for is switched on in qBittorrent.
+A torrent present in qBittorrent that is not a **tracked download**. The app never changes or starts it, and it **covers** a new send only when every file that send asks for is switched on in qBittorrent and the torrent has not failed there.
 _Avoid_: external torrent, unowned torrent
 
 ## Usenet acquisition

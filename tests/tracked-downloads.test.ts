@@ -97,10 +97,11 @@ interface Situation {
   results?: ResultItem[]
   offline?: DownloadProtocol
   absent?: boolean
+  failed?: DownloadProtocol[]
 }
 
 async function situation<T>(
-  { tracked = [], inQbittorrent, config: settings, ask, results = publicSeason(), offline, absent }: Situation,
+  { tracked = [], inQbittorrent, config: settings, ask, results = publicSeason(), offline, absent, failed }: Situation,
   use: (world: {
     config: ReturnType<typeof baseConfig>
     results: ResultItem[]
@@ -117,16 +118,21 @@ async function situation<T>(
       ...settings,
     })
     for (const record of tracked) addDownloadRecord(record)
-    const jobs = (id: string) => (absent ? new Map<string, LiveJob>() : new Map([[id, running]]))
+    const jobs = (protocol: DownloadProtocol, id: string) => {
+      const job: LiveJob = failed?.includes(protocol) ? { ...running, phase: 'error' } : running
+      return new Map<string, LiveJob>(absent ? [] : [[id, job]])
+    }
     const memory = memoryDownloadClients({
       config,
       torrent: {
         jobs:
-          inQbittorrent !== undefined || tracked.some(record => record.protocol === 'torrent') ? jobs(HASH) : new Map(),
+          inQbittorrent !== undefined || tracked.some(record => record.protocol === 'torrent')
+            ? jobs('torrent', HASH)
+            : new Map(),
         ...(inQbittorrent === undefined ? {} : { files: new Map([[HASH, inQbittorrent]]) }),
         presenceComplete: offline !== 'torrent',
       },
-      usenet: { jobs: jobs('nzo-old'), presenceComplete: offline !== 'usenet' },
+      usenet: { jobs: jobs('usenet', 'nzo-old'), presenceComplete: offline !== 'usenet' },
     })
     const built = await buildDownloadPlan(config, [{ key: 'show-1', release: ask.cour - 1, protocol: ask.protocol }], {
       kind: 'single',
@@ -238,6 +244,45 @@ const cases: { name: string; given: Situation; expected: string[] }[] = [
     name: 'a torrent that left its client covers nothing',
     given: { tracked: [torrent()], ask: { cour: 1, protocol: 'usenet' }, absent: true },
     expected: ['new'],
+  },
+  {
+    name: 'a failed NZB does not cover its release for a torrent',
+    given: { tracked: [nzb()], ask: { cour: 1, protocol: 'torrent' }, failed: ['usenet'] },
+    expected: ['new'],
+  },
+  {
+    name: 'a failed NZB is sent again over Usenet',
+    given: { tracked: [nzb()], ask: { cour: 1, protocol: 'usenet' }, failed: ['usenet'] },
+    expected: ['new'],
+  },
+  {
+    name: 'a torrent of Cour 1 is widened for Cour 2 beside a failed NZB',
+    given: {
+      tracked: [torrent({ scope: [COUR_1] }), nzb()],
+      ask: { cour: 2, protocol: 'torrent' },
+      failed: ['usenet'],
+    },
+    expected: ['widens'],
+  },
+  {
+    name: 'a failed torrent does not cover its release over Usenet',
+    given: { tracked: [torrent()], ask: { cour: 1, protocol: 'usenet' }, failed: ['torrent'] },
+    expected: ['new'],
+  },
+  {
+    name: 'a failed torrent blocks its release as a torrent',
+    given: { tracked: [torrent()], ask: { cour: 1, protocol: 'torrent' }, failed: ['torrent'] },
+    expected: ['torrent_failed'],
+  },
+  {
+    name: 'a failed torrent leaves its release to the NZB that has it',
+    given: { tracked: [torrent(), nzb()], ask: { cour: 1, protocol: 'torrent' }, failed: ['torrent'] },
+    expected: ['existing'],
+  },
+  {
+    name: 'a failed torrent of Cour 1 is widened, and so started again, for Cour 2',
+    given: { tracked: [torrent({ scope: [COUR_1] })], ask: { cour: 2, protocol: 'torrent' }, failed: ['torrent'] },
+    expected: ['widens'],
   },
   {
     name: 'a private torrent covers the same release over Usenet',
@@ -386,6 +431,13 @@ const untracked: typeof cases = [
     'untracked_partial',
     'new',
   ),
+  ...eitherWay(
+    'an untracked torrent that failed covers nothing',
+    { inQbittorrent: ALL_ON, failed: ['torrent'] },
+    1,
+    'torrent_failed',
+    'new',
+  ),
   {
     name: 'an NZB beside a partial untracked torrent covers Cour 2 for a torrent',
     given: { tracked: [nzb()], inQbittorrent: COUR_1_ON, ask: { cour: 2, protocol: 'torrent' } },
@@ -481,12 +533,18 @@ test('files switched off in an untracked torrent after the review are noticed wh
   })
 })
 
-test('the block on a partial untracked torrent suggests Usenet only when the release can go over it', async () => {
-  const reason = (config: Partial<Config>) =>
+test('the block on a torrent already in qBittorrent suggests Usenet only when the release can go over it', async () => {
+  const reason = (config: Partial<Config>, given: Partial<Situation> = { inQbittorrent: COUR_1_ON }) =>
     situation(
-      { inQbittorrent: COUR_1_ON, config, ask: { cour: 2, protocol: 'torrent' } },
+      { ...given, config, ask: { cour: 2, protocol: 'torrent' } },
       ({ built }) => built.review.blocked[0].reason,
     )
+  const failed: Partial<Situation> = { tracked: [torrent()], failed: ['torrent'] }
+  assert.match(
+    await reason({}, failed),
+    /failed in qBittorrent.*send this release again\. You can also .* over Usenet\.$/,
+  )
+  assert.match(await reason({ download_mode: 'torrent_only' }, failed), /send this release again\.$/)
   assert.match(
     await reason({}),
     /did not add it.*Switch them on in qBittorrent\. You can also download .* over Usenet\.$/,

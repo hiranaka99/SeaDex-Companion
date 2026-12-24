@@ -28,7 +28,7 @@ export interface HeldDownloads {
   check: (protocol: DownloadProtocol, source: SendSource) => SendCheck
 }
 
-const NOT_READ: ClientPresence = { ids: new Set(), complete: false }
+const NOT_READ: ClientPresence = { ids: new Set(), failed: new Set(), complete: false }
 
 const FILE_READS_AT_ONCE = 4
 
@@ -100,22 +100,28 @@ export async function readHeldDownloads(
   const present = (record: OwnedDownloadRecord) =>
     !atOtherAddress(record) && !unread(record) && presence(record.protocol).ids.has(record.native_id)
 
+  const failed = (record: OwnedDownloadRecord) =>
+    present(record) && presence(record.protocol).failed.has(record.native_id)
+
   const checkTracked = (protocol: DownloadProtocol, source: SendSource): SendCheck => {
     const downloads = downloadsOf(protocol, source)
     if (downloads.some(record => record.state === 'acceptance_unknown' || !record.native_id))
       return { kind: 'blocked', code: 'acceptance_unknown' }
     const covering = downloads.filter(record => downloadCovers(record.scope, source))
-    const download = covering.find(present) ?? covering.find(atOtherAddress)
+    const download = covering.find(record => present(record) && !failed(record)) ?? covering.find(atOtherAddress)
     if (download) return { kind: 'covered', download }
     if (downloads.some(unread)) return { kind: 'blocked', code: 'client_unreachable' }
     const partial = downloads.filter(record => !covering.includes(record))
     if (partial.some(atOtherAddress)) return { kind: 'blocked', code: 'other_address' }
+    if (covering.some(record => protocol === 'torrent' && record.native_id === source.id && failed(record)))
+      return { kind: 'blocked', code: 'torrent_failed' }
     const widened = partial.find(present)
     return widened
       ? { kind: 'widen', download: widened, files: missingFiles(widened.scope, source) ?? [] }
       : { kind: 'none' }
   }
 
+  const untrackedFailed = (source: SendSource) => mayBeUntracked(source) && presence('torrent').failed.has(source.id)
   const untracked = new Map<string, SelectableFile[] | null>()
   const untrackedIds = new Set(
     wanted
@@ -124,6 +130,7 @@ export async function readHeldDownloads(
           mayBeUntracked(source) &&
           presence('torrent').complete &&
           presence('torrent').ids.has(source.id) &&
+          !untrackedFailed(source) &&
           checkTracked(protocol, source).kind === 'none',
       )
       .map(({ source }) => source.id),
@@ -134,6 +141,7 @@ export async function readHeldDownloads(
   })
 
   const checkUntracked = (protocol: DownloadProtocol, source: SendSource): SendCheck => {
+    if (protocol === 'torrent' && untrackedFailed(source)) return { kind: 'blocked', code: 'torrent_failed' }
     if (!untracked.has(source.id)) return { kind: 'none' }
     const files = untracked.get(source.id)
     const coverage = files && untrackedCoverage(files, source)
