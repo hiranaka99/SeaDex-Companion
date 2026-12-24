@@ -194,11 +194,13 @@ See the [maintainability notes](maintainability/) for how each subsystem is buil
 
 ## Continuous integration
 
-The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and every push to `main`, except when only Markdown files, `docs/` or `LICENSE` change. Its jobs run side by side:
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request, and on every push to `main` unless only Markdown files, `docs/` or `LICENSE` change. Its jobs run side by side:
 
 - **Format, lint, typecheck and test** runs `format:check`, `lint`, `typecheck` and `npm test`.
 - **Browser smoke test** runs `npm run test:browser` in the runner's Google Chrome, as four jobs that each run one part of the checks on a runner of their own.
 - **Workflow security** audits the workflows and the Dependabot configuration with [zizmor](https://docs.zizmor.sh), configured in `.github/zizmor.yml`.
+
+A last job, **check**, passes only when all of them did. The "Require CI" ruleset requires it before a pull request merges into `main`, so renaming the job means changing the ruleset too. Repository admins can bypass the ruleset, which lets a release commit be pushed straight to `main`.
 
 The [Docker image workflow](../.github/workflows/docker.yml) builds the production image for amd64 and runs `tests/docker-smoke.mjs` against it. Pull requests run it when they change the image's packaging (`Dockerfile`, `.dockerignore`, `docker-entrypoint.sh`, the package and lock files, `tsconfig.json`, `scripts/`) or any server or shared code (`server/`, `shared/`), since the container checks cover startup, shutdown and updates, which code anywhere in the server can reach. Every push to `main` runs it, which also keeps the build cache warm for releases. It is the only run of these checks for a change made on a machine without Docker.
 
