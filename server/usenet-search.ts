@@ -940,7 +940,10 @@ export async function resolveSource(
   const calls = parts().resolving.get(key) ?? new Set<ResolveCall>()
   parts().resolving.set(key, calls.add(call))
   try {
-    const searched = await searchSource(config, source, context, { background, refresh, cancellable })
+    let searched = await searchSource(config, source, context, { background, refresh, cancellable })
+    // Only a background search that this call joined can have held an indexer back for its daily limit.
+    if (searched.deferred && !background && !call.withdrawn)
+      searched = await searchSource(config, source, context, { cancellable })
     const { state } = searched.availability
     const unproven = state === 'unverified' || (refresh && (state === 'no_match' || state === 'lookup_failed'))
     const failing = rememberedFailure(key) !== undefined

@@ -1931,3 +1931,43 @@ test('a post found after twenty others were checked is still kept and checked', 
   assert.deepEqual(downloads(fake).slice(20), ['right'])
   assert.equal(found.availability.state, 'available')
 })
+
+test('an indexer switched off in Prowlarr ends the check and leaves its posts to be checked later', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, {
+    search: indexerId => feed(indexerId, TWO_POSTS),
+    download: () => newznabError(410, { status: 410 }),
+  })
+  const refused = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.deepEqual(downloads(fake), ['first'], 'the second post of the same indexer is not fetched')
+  assert.equal(refused.availability.state, 'lookup_failed', 'nothing is concluded about the release')
+  assert.equal(refused.availability.error, 'Geek is turned off in Prowlarr.')
+
+  fake.download = () => new Response(EXACT_NZB)
+  now += HOUR
+  const enabled = await verifySource(config(), SOURCE, { limit: 3 })
+  assert.equal(enabled.availability.state, 'available', 'its posts are checked once it is switched on again')
+})
+
+test('a search someone waits for also asks the indexer that the background search it joined had held back', async t => {
+  const answered = gate()
+  const fake = setup(t, {
+    indexers: [{ ...GEEK, fields: [{ name: 'baseSettings.queryLimit', value: 2 }] }, SLUG],
+    search: async indexerId => {
+      if (indexerId === 5) await answered.opened
+      return feed(indexerId, indexerId === 2 ? [{ title: '[Vault] Show', link: 'post', size: 1.08 }] : [])
+    },
+    download: () => new Response(EXACT_NZB),
+  })
+  usenet.runtime.searchStore.countSearch(FINGERPRINT, 2)
+  const background = searchSource(config(), SOURCE, TERMS, { background: true })
+  await until(() => searches(fake, 5).length === 1)
+  const waiting = resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  await nextTurn()
+  answered.open()
+  await background
+  const outcome = await waiting
+  assert.equal(searches(fake, 2).length, 1)
+  assert.equal(outcome.availability.state, 'available')
+})
