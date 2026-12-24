@@ -370,7 +370,7 @@ function buildScanCoordinator(): ScanCoordinator {
       persistSchedule()
     },
     clearProgress() {
-      report({ progress: 0, total: 0, message: 'Idle', error: null })
+      report({ ...IDLE })
     },
   }
 }
