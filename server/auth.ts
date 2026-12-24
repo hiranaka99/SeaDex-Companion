@@ -378,17 +378,19 @@ function basicFingerprint(username: string, password: string, record: StoredAuth
     .digest('base64url')
 }
 
+/** A username may hold a colon, so the account's own says where the password starts. */
+function splitBasicCredentials(credentials: string, accountUsername: string): { username: string; password: string } {
+  const separator = credentials.startsWith(`${accountUsername}:`) ? accountUsername.length : credentials.indexOf(':')
+  return credentialsOf(credentials.slice(0, separator), credentials.slice(separator + 1))
+}
+
 /**
  * Only a keyed fingerprint of accepted credentials is kept, never the password. Refused ones are verified and counted
  * every time.
  */
-export async function verifyBasicCredentials(
-  request: IncomingMessage,
-  usernameValue: unknown,
-  passwordValue: unknown,
-): Promise<string> {
-  const { username, password } = credentialsOf(usernameValue, passwordValue)
+export async function verifyBasicCredentials(request: IncomingMessage, credentials: string): Promise<string> {
   const record = accountRecord()
+  const { username, password } = splitBasicCredentials(credentials, record.username)
   const fingerprint = basicFingerprint(username, password, record)
   const trustedUntil = basicVerified.get(fingerprint)
   if (trustedUntil !== undefined && trustedUntil > Date.now()) {
@@ -400,7 +402,7 @@ export async function verifyBasicCredentials(
   basicVerified.delete(fingerprint)
   const verifying = basicVerifying.get(fingerprint)
   if (verifying) {
-    if (await verifying) return verifyBasicCredentials(request, usernameValue, passwordValue)
+    if (await verifying) return verifyBasicCredentials(request, credentials)
     return (await verifyAccount(request, username, password)).username
   }
   const accepted = Promise.withResolvers<boolean>()

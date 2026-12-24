@@ -208,11 +208,16 @@ async function watchingArgon2<T>(
   }
 }
 
-function webhook(baseUrl: string, username: string, password: string): Promise<Response> {
+function webhook(
+  baseUrl: string,
+  username: string,
+  password: string,
+  encoding: BufferEncoding = 'utf8',
+): Promise<Response> {
   return post(
     `${baseUrl}/api/webhooks/sonarr`,
     { eventType: 'Download', series: { id: 42 } },
-    { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` },
+    { Authorization: `Basic ${Buffer.from(`${username}:${password}`, encoding).toString('base64')}` },
   )
 }
 
@@ -307,4 +312,23 @@ test('webhook credentials are trusted for five minutes', async t => {
     assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
     assert.equal(runs.total(), 1, 'Verified again once five minutes have passed')
   })
+})
+
+test('webhooks sign in with letters outside ASCII, whether sent as UTF-8 or ISO-8859-1', async t => {
+  const baseUrl = await serve(t)
+  const [username, password] = ['jörg', 'Köln Straße 1999']
+  assert.equal((await post(`${baseUrl}/api/auth/setup`, { username, password })).status, 201)
+  for (const encoding of ['utf8', 'latin1'] as const) {
+    assert.equal((await webhook(baseUrl, username, 'Köln Straße 2000', encoding)).status, 401, `Wrong, as ${encoding}`)
+    assert.equal((await webhook(baseUrl, username, password, encoding)).status, 204, `Right, as ${encoding}`)
+  }
+})
+
+test('webhooks sign in to an account whose username or password holds a colon', async t => {
+  const baseUrl = await serve(t)
+  const password = 'correct:horse:battery'
+  assert.equal((await post(`${baseUrl}/api/auth/setup`, { username: 'home:admin', password })).status, 201)
+  assert.equal((await webhook(baseUrl, 'home:admin', password)).status, 204)
+  assert.equal((await webhook(baseUrl, 'home:admin', 'wrong:horse:battery')).status, 401)
+  assert.equal((await webhook(baseUrl, 'home', `admin:${PASSWORD}`)).status, 401)
 })

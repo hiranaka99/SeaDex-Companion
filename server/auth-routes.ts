@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer'
 import type { IncomingMessage } from 'node:http'
 import { resolve } from 'node:path'
 import {
@@ -21,12 +22,11 @@ const authArtwork = createAuthArtworkCache(resolve(DATA_DIR, 'auth-artwork.json'
 
 export async function authenticateBasic(request: IncomingMessage): Promise<void> {
   const authorization = String(request.headers.authorization || '')
-  const decoded = authorization.startsWith('Basic ')
-    ? Buffer.from(authorization.slice(6), 'base64').toString('utf8')
-    : ''
-  const separator = decoded.indexOf(':')
-  if (separator < 0) throw new AuthError(401, 'SeaDex login credentials required')
-  await verifyBasicCredentials(request, decoded.slice(0, separator), decoded.slice(separator + 1))
+  const bytes = Buffer.from(authorization.startsWith('Basic ') ? authorization.slice(6) : '', 'base64')
+  // Radarr and Sonarr 4 encode Basic credentials as ISO-8859-1, later Sonarr versions as UTF-8.
+  const credentials = bytes.toString(isUtf8(bytes) ? 'utf8' : 'latin1')
+  if (!credentials.includes(':')) throw new AuthError(401, 'SeaDex login credentials required')
+  await verifyBasicCredentials(request, credentials)
 }
 
 function sendSession(
