@@ -541,14 +541,14 @@ export function progressSnapshot(config: Config, clients: DownloadClients): Prom
   const key = snapshotKey(clients)
   if (
     sharedProgress?.key === key &&
-    (sharedProgress.settledAt === undefined || Date.now() - sharedProgress.settledAt < PROGRESS_SNAPSHOT_TTL_MS)
+    (sharedProgress.settledAt === undefined || performance.now() - sharedProgress.settledAt < PROGRESS_SNAPSHOT_TTL_MS)
   )
     return sharedProgress.read
   const entry: ProgressSnapshot = { key, read: collectDownloadProgress(config, clients) }
   sharedProgress = entry
   entry.read.then(
     () => {
-      if (sharedProgress === entry) entry.settledAt = Date.now()
+      if (sharedProgress === entry) entry.settledAt = performance.now()
     },
     () => {
       if (sharedProgress === entry) sharedProgress = undefined
