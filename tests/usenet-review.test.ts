@@ -1444,3 +1444,51 @@ for (const kind of ['single', 'bulk'] as const)
     assert.equal(planned.flatMap(review => review.units.flatMap(unit => unit.selections)).length, 2)
     assert.equal(fake.hashLookups.length, 2)
   })
+
+test('an NZB chosen for one source of a release leaves the proven copy of its other source in the plan', async t => {
+  const fake = setup(t)
+  const [first, second] = [show('Show S1'), show('Show S2')]
+  const results = [privateRow('Show', { private_sources: [first, second] })]
+  fake.posts.Show = [
+    { title: '[Vault] Show Part 1 (BD 1080p)', link: 'packed', size: 1.08 },
+    { title: '[Vault] Show Part 2 (BD 1080p)', link: 'Show S2', size: 1.1 },
+  ]
+  fake.bodies.packed = SIZE_ONLY_NZB
+  const settings = config()
+  const [searched] = await observe(settings, [row('Show')], results, { search: [row('Show')] })
+  assert.deepEqual(
+    searched.hashes.map(copy => [copy.hash, copy.state, copy.entry_id]),
+    [
+      [first.id, 'no_match', undefined],
+      [second.id, 'available', entryOf('Show S2')],
+    ],
+  )
+
+  const review = (link: string) =>
+    buildDownloadPlan(settings, [{ ...row('Show'), protocol: 'usenet' as const, nzb: entryOf(link) }], {
+      kind: 'single',
+      results,
+      clients: downloadClients(settings),
+    })
+  const unknown = await review('elsewhere')
+  assert.deepEqual(unknown.review.units, [])
+  assert.match(unknown.review.blocked[0].reason, /The chosen NZB is no longer known/)
+
+  const built = await review('packed')
+  assert.deepEqual(built.review.blocked, [])
+  assert.deepEqual(
+    built.review.units.map(unit => [unit.source_hash, unit.proof]),
+    [
+      [first.id, 'size_only'],
+      [second.id, 'exact'],
+    ],
+  )
+  await accept(settings, built.plan, results)
+  assert.deepEqual(
+    downloadRecords().map(record => [record.source_hash, record.entry_id, record.proof]),
+    [
+      [first.id, entryOf('packed'), 'size_only'],
+      [second.id, entryOf('Show S2'), 'exact'],
+    ],
+  )
+})

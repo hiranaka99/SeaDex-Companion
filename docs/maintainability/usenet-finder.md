@@ -58,7 +58,7 @@ A subject gives a file name in Nyuu's form, `"name" yEnc (n/m) size`, bare witho
 
 Every check records the `NZB_GRADER_VERSION` that graded it (`grader`; absent means 1). Raise the version with any change that can grade a stored NZB differently: when the copy resolver or a search next handles the source, with its file list in hand, each check of an older version whose NZB is still kept is graded again from those bytes, keeping its time and spending no grab. A check whose NZB was evicted keeps its grade until a fetch replaces it.
 
-A row names a chosen candidate by its entry ID (`nzb`); only a candidate that was fetched, graded and not rejected can be chosen, and only for the Usenet protocol. Every graded NZB is logged at INFO with its indexer, proof and lowest and highest ratio, so the ratios of exact matches can confirm the accepted range on the installation's own indexers.
+A row names a chosen candidate by its entry ID (`nzb`); only a candidate that was fetched, graded and not rejected can be chosen, and only for the Usenet protocol. A release can have several sources (uploads or torrents), and the choice is for those that know the candidate and have no proven copy; a source with a proven copy keeps it, in the review and at acceptance alike. The row is blocked when none of its sources knows the candidate (`nzbUnknown`). Every graded NZB is logged at INFO with its indexer, proof and lowest and highest ratio, so the ratios of exact matches can confirm the accepted range on the installation's own indexers.
 
 ## The Usenet copy resolver
 
