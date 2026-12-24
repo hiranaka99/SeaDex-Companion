@@ -190,6 +190,11 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
     latest = next
     adopt(saved)
   }
+  const showLatest = () => {
+    if (!latest || reviewing !== 'start' || covered === latest || scopeLocked()) return false
+    covered = latest
+    return true
+  }
   /** `results` are those whose rows the change names. */
   const remember = (change: (current: PlanPicks) => PlanPicks, results = library()) => {
     // Another tab may have changed the plan since this one last read it.
@@ -251,6 +256,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
     } finally {
       busy = null
       adopt(saved)
+      showLatest()
       submit()
       changed()
     }
@@ -314,9 +320,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
     refresh(next) {
       const before = saved
       take(next)
-      const follows = reviewing === 'start' && covered !== next && !scopeLocked()
-      if (follows) covered = next
-      if (follows || saved !== before) changed()
+      if (showLatest() || saved !== before) changed()
     },
     close() {
       if (reviewing === null) return
