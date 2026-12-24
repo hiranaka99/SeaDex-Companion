@@ -233,6 +233,20 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
   }
 }
 
+/** A result's key is its source, AniList ID and season, then the group it would upgrade to. */
+const keyedSeason = (key: string): string => key.split(':', 3).join(':')
+
+export function forgetEndedIgnores(
+  comparison: ScanComparison,
+  dependencies: Pick<NotificationDependencies, 'load' | 'save'> = {},
+): void {
+  const ended = comparison.seasons.filter(season => season.endedIgnores.length)
+  if (!ended.length) return
+  const notified = (dependencies.load || loadNotified)()
+  const forgotten = ended.filter(({ current }) => notified.delete(current.key))
+  if (forgotten.length) (dependencies.save || saveNotified)(notified)
+}
+
 export async function autoNotifyNew(
   config: Config,
   results: ResultItem[],
@@ -242,14 +256,12 @@ export async function autoNotifyNew(
   const notified = (dependencies.load || loadNotified)()
   const save = dependencies.save || saveNotified
   const currentByKey = new Map(results.filter(result => result.key).map(result => [result.key, result]))
+  const currentSeasons = new Set([...currentByKey.keys()].map(keyedSeason))
   let notificationStateChanged = false
-  for (const { current, endedIgnores } of comparison.seasons) {
-    if (endedIgnores.length && current.key && notified.delete(current.key)) notificationStateChanged = true
-  }
   for (const key of [...notified]) {
     const current = currentByKey.get(key)
     // Forgotten only once the upgrade is gone, so ignoring a part and restoring it announces nothing new.
-    if (current && !upgradeAvailable(current)) {
+    if (current ? !upgradeAvailable(current) : currentSeasons.has(keyedSeason(key))) {
       notified.delete(key)
       notificationStateChanged = true
     }

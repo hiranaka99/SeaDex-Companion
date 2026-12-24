@@ -205,6 +205,37 @@ test('a partial scan writes status tags but sends no notifications, and the earl
     assert.ok(recentLog().lines.some(line => line.includes('Notifications skipped after partial scan')))
   }))
 
+test('a cancelled notification still forgets the ended ignores, once the earlier notifications are done', () =>
+  withScanState(async () => {
+    const earlier = deferred<number>()
+    const calls: string[] = []
+    let scans = 0
+    const service = scanFixture({
+      forgetEndedIgnores: () => {
+        calls.push(`forgotten ${++scans}`)
+      },
+      autoNotifyNew: async () => {
+        calls.push(`notifications ${scans}`)
+        return earlier.promise
+      },
+    })
+    await service.run(DEFAULT_CONFIG)
+    await service.run(DEFAULT_CONFIG)
+    assert.equal(scanCoordinator().cancel(), true)
+    let settled = false
+    const postScan = scanCoordinator()
+      .postScanSettled()
+      .then(() => {
+        settled = true
+      })
+    await idle()
+    assert.deepEqual(calls, ['forgotten 1', 'notifications 1'], 'The earlier notifications would overwrite the list')
+    assert.equal(settled, false, 'The next scan waits for the list')
+    earlier.resolve(0)
+    await postScan
+    assert.deepEqual(calls, ['forgotten 1', 'notifications 1', 'forgotten 2'])
+  }))
+
 test('a scan cancelled while the last one writes its status tags writes and sends nothing', () =>
   withScanState(async () => {
     const firstTags = deferred()

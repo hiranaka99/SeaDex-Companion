@@ -3,10 +3,10 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { DEFAULT_CONFIG } from '../../server/config.js'
 import { currentResults } from '../../server/current-results.js'
 import { buildScanHistoryEntry } from '../../server/history.js'
-import { autoNotifyNew, type NotifiedResult } from '../../server/notifications.js'
+import { autoNotifyNew, forgetEndedIgnores, type NotifiedResult } from '../../server/notifications.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../../server/paths.js'
 import type { ScanComparison } from '../../server/scan-comparison.js'
-import { createScanService } from '../../server/scan.js'
+import { createScanService, type ScanDependencies } from '../../server/scan.js'
 import { scanCoordinator } from '../../server/scan-coordinator.js'
 import { saveUserRules } from '../../server/user-rules.js'
 import type { ReleaseChangeDetail, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
@@ -95,17 +95,56 @@ export interface ScannedTitle {
   notes?: string
 }
 
+function sonarrAlone(titles: { id: number; title: string; held?: HeldEpisodes }[]): typeof fetch {
+  const series = titles.map(({ id, title }) => ({
+    id,
+    title,
+    titleSlug: title.toLowerCase(),
+    tags: [],
+    seasons: [{ seasonNumber: 1, statistics: { sizeOnDisk: 12 * GB } }],
+  }))
+  const episodes = (seriesId: number) => {
+    const { held = { Old: EPISODES } } = titles.find(({ id }) => id === seriesId)!
+    return EPISODES.map(episodeNumber => {
+      const releaseGroup = Object.keys(held).find(group => held[group].includes(episodeNumber))
+      return {
+        seasonNumber: 1,
+        episodeNumber,
+        airDateUtc: '2020-01-05T09:00:00Z',
+        ...(releaseGroup
+          ? { episodeFileId: episodeNumber, episodeFile: { id: episodeNumber, size: GB, releaseGroup } }
+          : { episodeFileId: 0 }),
+      }
+    })
+  }
+  return async input => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.host !== 'sonarr') return new Response('unavailable', { status: 400 })
+    if (url.pathname === '/api') return Response.json({ current: 'v3' })
+    if (url.pathname === '/api/v3/series') return Response.json(series)
+    if (url.pathname === '/api/v3/episode') return Response.json(episodes(Number(url.searchParams.get('seriesId'))))
+    return new Response('not found', { status: 404 })
+  }
+}
+
 export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config> = {}) {
   const shown = new Map(titles.map((title, index) => [title.title, { id: index + 1, ...title }]))
   let clock = 0
   let failSaving = false
   const notified = new Set<string>()
+  const notifiedList = {
+    load: () => new Set(notified),
+    save: (keys: Set<string>) => {
+      notified.clear()
+      for (const key of keys) notified.add(key)
+    },
+  }
   const announced: NotifiedResult[][] = []
   const history: ScanHistoryEntry[] = []
   const comparisons: ScanComparison[] = []
   const unmatched = new Set<string>()
   const entryId = (title: string) => 41 + shown.get(title)!.id
-  const service = createScanService({
+  const dependencies: ScanDependencies = {
     seadexBest: async () =>
       new Map(
         [...shown.values()].flatMap(({ title, releases, notes }) =>
@@ -142,18 +181,16 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
     },
     autoNotifyNew: (config, results, comparison) =>
       autoNotifyNew(config, results, comparison, {
-        load: () => new Set(notified),
-        save: keys => {
-          notified.clear()
-          for (const key of keys) notified.add(key)
-        },
+        ...notifiedList,
         send: async (_webhook, results, onSent) => {
           announced.push(results)
           for (const result of results) onSent?.(result)
           return results.length
         },
       }),
-  })
+    forgetEndedIgnores: comparison => forgetEndedIgnores(comparison, notifiedList),
+  }
+  const service = createScanService(dependencies)
   const config: Config = {
     ...DEFAULT_CONFIG,
     sonarr_url: 'http://sonarr/api/v3',
@@ -177,11 +214,32 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
     unmatch(title: string) {
       unmatched.add(title)
     },
+    match(title: string) {
+      unmatched.delete(title)
+    },
     async scan(changes: Partial<Config> = {}, scope: ScanScope = {}) {
       announced.length = 0
       await service.run({ ...config, ...changes }, 'manual', scope)
       await scanCoordinator().postScanSettled()
       assert.equal(scanCoordinator().statusFields().error, null, 'The scan finished')
+    },
+    async scanWithRadarrDown() {
+      announced.length = 0
+      const original = globalThis.fetch
+      globalThis.fetch = sonarrAlone([...shown.values()].filter(({ movie }) => !movie))
+      try {
+        await createScanService({ ...dependencies, localItems: undefined }).run({
+          ...config,
+          sonarr_key: 'key',
+          radarr_url: 'http://radarr',
+          radarr_key: 'key',
+        })
+        await scanCoordinator().postScanSettled()
+      } finally {
+        globalThis.fetch = original
+      }
+      const { error, source_errors } = scanCoordinator().statusFields()
+      assert.deepEqual([error, Object.keys(source_errors)], [null, ['Radarr']], 'The scan is partial')
     },
     async failedScan() {
       announced.length = 0

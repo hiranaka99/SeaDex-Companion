@@ -8,7 +8,9 @@ The title assessment receives the release preferences and the file-check switch.
 
 Bulk review uses `unwantedReason` to validate each option. Single review allows ignored seasons and parts. The shared predicate `releaseForbidden` blocks incompatible episode numbering on every route, and `requiresWholeRelease` blocks any attempt to send an inseparable selection without an explicit whole-release request.
 
-A notification is sent for a season with wanted parts, or for a regression that leaves nothing to offer (see [Regressions](scans.md#regressions)). It is forgotten only once no upgrade is available, so ignoring a part and restoring it announces nothing again. A season whose ignore a scan ended is forgotten at once, so it is announced again, with the comparison's change details, when it has wanted parts.
+A notification is sent for a season with wanted parts, or for a regression that leaves nothing to offer (see [Regressions](scans.md#regressions)). It is remembered by the result's key (source, AniList ID, season and the group to upgrade to), and forgotten only once no upgrade is available or the season's upgrade is to another group, so ignoring a part and restoring it announces nothing again. A key whose season is not in the results, such as one that lost its AniList match, is kept.
+
+A season whose ignore a scan ended is forgotten too (`forgetEndedIgnores`), so it is announced again when it has wanted parts. That is a step of its own, which also runs when the scan is partial or its notifications are cancelled, since no later scan finds the ignore ended. The announcement then comes with the next complete scan, without the change details, which only the comparison that ended the ignore has.
 
 A part whose releases are all excluded and which the library does not already settle has the outcome `outside_preferences` (a season of such parts alone reports `uncovered`), while its releases stay listed for an explicit single download. The exception is a part where SeaDex's own pick is excluded for its episode order: that better release still exists, so the part keeps its upgrade and is simply not wanted, since nothing is offered.
 

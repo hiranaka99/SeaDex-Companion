@@ -261,6 +261,23 @@ describe('an ignore until SeaDex changes', () => {
     )
   })
 
+  test('an ignore that ended while Radarr could not be read is announced by the next complete scan', async () => {
+    const show = library()
+    await show.scan()
+    await show.ignoreUntilChanged('Show')
+    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    await show.scanWithRadarrDown()
+    assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
+    assert.deepEqual(show.announced(), [], 'A partial scan sends no notifications')
+    await show.scan()
+    assert.deepEqual(
+      show.announced().map(result => result.title),
+      ['Show'],
+    )
+    await show.scan()
+    assert.deepEqual(show.announced(), [])
+  })
+
   test('an ended ignore with no upgrade left announces nothing', async () => {
     const show = library()
     await show.scan()
