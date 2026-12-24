@@ -352,15 +352,17 @@ export function limitValue(text: string, max: number): number {
 }
 
 export function expectedSearchesText(status: ProwlarrSearchStatus): string {
-  if (!status.usenet_indexers) return 'Prowlarr reports no Usenet indexer, so there is nothing to search.'
+  if (status.usenet_indexers === 0) return 'Prowlarr reports no Usenet indexer, so there is nothing to search.'
   if (!status.eligible_sources) return 'No release in the current library needs a Prowlarr search.'
   if (!status.pending_sources)
     return `All ${count(status.eligible_sources, 'release')} of the current library that Prowlarr can look for have recent search results.`
   const searches = count(status.pending_sources, 'search', 'searches')
   const where =
-    status.usenet_indexers > 1
-      ? `on each of your ${status.usenet_indexers} Usenet indexers, about ${status.pending_sources * status.usenet_indexers} in total`
-      : 'on your Usenet indexer'
+    status.usenet_indexers === null
+      ? 'on each Usenet indexer in Prowlarr'
+      : status.usenet_indexers > 1
+        ? `on each of your ${status.usenet_indexers} Usenet indexers, about ${status.pending_sources * status.usenet_indexers} in total`
+        : 'on your Usenet indexer'
   return `For the current library: about ${searches} ${where}. ${count(status.pending_sources, 'release')} of ${status.eligible_sources} still ${status.pending_sources === 1 ? 'needs' : 'need'} a search.`
 }
 

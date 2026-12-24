@@ -300,13 +300,16 @@ function noteIndexers(fingerprint: string, indexers: ProwlarrIndexer[]): void {
   }
 }
 
-async function usenetIndexers(
-  settings: ProwlarrSettings,
-  fingerprint: string,
-  current: () => boolean,
-): Promise<ProwlarrIndexer[]> {
+export async function usenetIndexers(settings: ProwlarrSettings): Promise<ProwlarrIndexer[]> {
+  const current = parts().epoch.stamp()
   const indexers = (await prowlarrIndexers(settings)).filter(indexer => indexer.protocol === 'usenet')
-  if (current()) noteIndexers(fingerprint, indexers)
+  if (current()) noteIndexers(prowlarrFingerprint(settings), indexers)
+  return indexers
+}
+
+export function knownUsenetIndexers(settings: ProwlarrSettings): ProwlarrIndexer[] | undefined {
+  const indexers = knownProwlarrIndexers(settings)?.filter(indexer => indexer.protocol === 'usenet')
+  if (indexers) noteIndexers(prowlarrFingerprint(settings), indexers)
   return indexers
 }
 
@@ -493,7 +496,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   const cancelled = () => !flight.current
   let indexers: ProwlarrIndexer[]
   try {
-    indexers = await usenetIndexers(settings, fingerprint, parts().epoch.stamp())
+    indexers = await usenetIndexers(settings)
   } catch (error) {
     if (cancelled()) return SEARCH_CANCELLED
     rememberFailure(key, requestFailure(error, 'search', 'prowlarr'))
@@ -794,7 +797,7 @@ async function runVerify(
   const cancelled = () => !flight.current
   let indexers: ProwlarrIndexer[]
   try {
-    indexers = await usenetIndexers(settings, fingerprint, parts().epoch.stamp())
+    indexers = await usenetIndexers(settings)
   } catch (error) {
     if (cancelled()) return VERIFY_CANCELLED
     rememberFailure(key, requestFailure(error, 'NZB check', 'prowlarr'))
@@ -1052,8 +1055,7 @@ export function prowlarrIndexerUsage(config: Config): ProwlarrIndexerUsage[] {
   const settings = prowlarrSettings(config)
   if (!settings) return []
   const fingerprint = prowlarrFingerprint(settings)
-  const listed = knownProwlarrIndexers(settings)?.filter(indexer => indexer.protocol === 'usenet')
-  if (listed) noteIndexers(fingerprint, listed)
+  const listed = knownUsenetIndexers(settings)
   const now = parts().now()
   const limit = config.prowlarr_fetch_limit
   return (listed ?? knownIndexers(fingerprint) ?? []).map(indexer => {

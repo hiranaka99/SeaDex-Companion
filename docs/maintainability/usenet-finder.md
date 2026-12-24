@@ -115,11 +115,11 @@ Prowlarr's limits are read from `baseSettings.queryLimit`, `grabLimit` and `limi
 
 ## Background search sweep
 
-`usenet-prefetch.ts` runs the search stage after the hash sweep, when `prowlarr_background_search` is on, SABnzbd is configured, the download mode is not **Torrents only**, Prowlarr is enabled, and its indexer list, read once per sweep, has a Usenet indexer. It needs no hash indexer.
+`usenet-prefetch.ts` runs the search stage after the hash sweep, when `prowlarr_background_search` is on, SABnzbd is configured, the download mode is not **Torrents only**, Prowlarr is enabled, and its indexer list, read once per sweep, has a Usenet indexer. It needs no hash indexer. The list it read is noted (`usenetIndexers`) before freshness is judged, so an indexer added in Prowlarr is asked by the next sweep.
 
 The sweep walks the sources of the `prefetchPlan` order that qualify (`fileListSources`: private-tracker sources where the send routes' `lookupBlocked.file_list` allows them, and hashes the sweep found `no_match`), skips fresh or running ones, searches them at background priority, three at a time in that order, and starts no further source once every indexer has spent its searches; the sources left unstarted count as deferred. Sources searched at once never overspend an indexer, because each search is counted with the indexer's slot in hand.
 
-The sweep never fetches. Progress is `usenet_prefetch.search` in `/api/status`. A finished stage stores and logs a summary (searched, with candidates, without, failed, deferred, queries per indexer), which `GET /api/prowlarr/search-status` returns with the expected searches for the current results; a superseded sweep stores nothing.
+The sweep never fetches. Progress is `usenet_prefetch.search` in `/api/status`. A finished stage stores and logs a summary (searched, with candidates, without, failed, deferred, queries per indexer), which `GET /api/prowlarr/search-status` returns with the expected searches for the current results; its `usenet_indexers` is null until the list has been read, because the route waits for nobody, and the page then names no number of indexers. A superseded sweep stores nothing.
 
 ## Outcome feedback
 

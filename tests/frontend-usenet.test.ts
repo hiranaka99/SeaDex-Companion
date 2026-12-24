@@ -346,6 +346,11 @@ test('the Prowlarr settings say what a background search costs and what the late
     'Prowlarr reports no Usenet indexer, so there is nothing to search.',
   )
   assert.equal(
+    expectedSearchesText(status({ usenet_indexers: null })),
+    'For the current library: about 40 searches on each Usenet indexer in Prowlarr. 40 releases of 123 still need a search.',
+    'a list that was not read yet is not a Prowlarr without indexers',
+  )
+  assert.equal(
     expectedSearchesText(status({ eligible_sources: 0, pending_sources: 0 })),
     'No release in the current library needs a Prowlarr search.',
   )

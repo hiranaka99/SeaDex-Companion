@@ -441,7 +441,8 @@ export interface UsenetSearchSummary {
 export interface ProwlarrSearchStatus {
   eligible_sources: number
   pending_sources: number
-  usenet_indexers: number
+  /** Null until Prowlarr's indexer list has been read. */
+  usenet_indexers: number | null
   summary?: UsenetSearchSummary
 }
 

@@ -10,7 +10,7 @@ import { downloadRoutes } from '../server/download-routes.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { addDownloadRecord, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
-import { prowlarrFingerprint } from '../server/prowlarr.js'
+import { prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
 import { routeTable } from '../server/router.js'
 import { createScanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
@@ -22,6 +22,7 @@ import { SEARCH_PACING, searchSnapshot, searchSource } from '../server/usenet-se
 import type { UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { settleOnFakeClock } from './support/fake-clock.js'
 import type { ProwlarrSearchStatus } from '../shared/contracts.js'
+import { expectedSearchesText } from '../frontend/src/usenet-review.js'
 import { testAniListRuntime } from './support/anilist.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 
@@ -179,6 +180,10 @@ const searchedTags = (fake: Fake, tags: string[]) => [
 ]
 const downloads = (fake: Fake) => fake.calls.filter(url => url.pathname.endsWith('/download'))
 const hashLookups = (fake: Fake) => fake.calls.filter(url => url.origin === 'https://feed.animetosho.net')
+
+async function relist(): Promise<void> {
+  await prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY }, undefined, true)
+}
 
 async function until(condition: () => boolean, rounds = 500): Promise<void> {
   for (let round = 0; round < rounds && !condition(); round++) await new Promise(resolve => setTimeout(resolve, 5))
@@ -757,7 +762,7 @@ test('the search status reports eligible and pending sources and the latest summ
     usenet_indexers: 0,
   })
   usenet.restart()
-  assert.equal(usenetSearchStatus(config(), results).usenet_indexers, 0)
+  assert.equal(usenetSearchStatus(config(), results).usenet_indexers, null, 'the list has not been read yet')
 })
 
 test('pruning drops search records no result references and keeps those an active download still needs', async t => {
@@ -824,4 +829,45 @@ test('switching the background search on and off through the settings starts and
   saveSettings({ prowlarr_background_search: true })
   await until(() => usenet.runtime.searchStore.summary() !== undefined)
   assert.deepEqual(searchedTags(fake, TAGS), TAGS)
+})
+
+test('the sweep asks a Usenet indexer newly added in Prowlarr while the other answers are still fresh', async t => {
+  let now = FIRST_DAY
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, { indexers: [GEEK] })
+  sweepResults(config(), [privateRow('Alpha')], 'test')
+  await until(() => usenet.runtime.searchStore.summary() !== undefined)
+  assert.deepEqual(askedTags(fake), ['Alpha 2'])
+
+  fake.indexers = [GEEK, SLUG]
+  fake.asked.length = 0
+  now += 6 * HOUR
+  sweepResults(config(), [privateRow('Alpha')], 'test')
+  await idle()
+  assert.deepEqual(askedTags(fake), ['Alpha 5'])
+
+  fake.indexers = [GEEK, SLUG, { ...GEEK, id: 6, name: 'Third' }]
+  await relist()
+  assert.equal(usenetSearchStatus(config(), [privateRow('Alpha')]).pending_sources, 1, 'the settings count it as well')
+})
+
+test('the settings do not say that Prowlarr has no Usenet indexer before its list was read', async t => {
+  const fake = setup(t, { indexers: [GEEK] })
+  storeConfig(t, config({ prowlarr_background_search: false, prowlarr_enabled: false }))
+  await seedResults([privateRow('Alpha')])
+  t.after(() => seedResults([]))
+  const shown = async () =>
+    expectedSearchesText((JSON.parse((await searchStatusRoute()).text) as { status: ProwlarrSearchStatus }).status)
+
+  saveSettings({ prowlarr_enabled: true })
+  assert.equal(
+    await shown(),
+    'For the current library: about 1 search on each Usenet indexer in Prowlarr. 1 release of 1 still needs a search.',
+  )
+  await until(() => fake.calls.length > 0)
+  await idle()
+  assert.equal(
+    await shown(),
+    'For the current library: about 1 search on your Usenet indexer. 1 release of 1 still needs a search.',
+  )
 })

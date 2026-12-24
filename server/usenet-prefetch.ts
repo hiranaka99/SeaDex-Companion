@@ -1,21 +1,20 @@
 import { forEachBounded } from './concurrency.js'
 import { log } from './logging.js'
 import { liveChanged } from './live-changes.js'
-import {
-  ProwlarrError,
-  knownProwlarrIndexers,
-  prowlarrFingerprint,
-  prowlarrIndexers,
-  prowlarrSettings,
-  type ProwlarrIndexer,
-} from './prowlarr.js'
+import { ProwlarrError, prowlarrFingerprint, prowlarrSettings, type ProwlarrIndexer } from './prowlarr.js'
 import { releaseForbidden, releaseIgnored } from '../shared/download-plan.js'
 import { seasonStatus, type StatusKind } from '../shared/season-status.js'
 import { cachedHashState, usenetProviderPauses } from './usenet.js'
 import { sendRoutes } from '../shared/send-routes.js'
 import { fileListSources, resolveUsenetCopies, searchInBackground, sourceLookups } from './usenet-copies.js'
 import { usenetParts } from './usenet-runtime.js'
-import { backgroundSearchesSpent, searchSnapshot, type UsenetSourceOutcome } from './usenet-search.js'
+import {
+  backgroundSearchesSpent,
+  knownUsenetIndexers,
+  searchSnapshot,
+  usenetIndexers,
+  type UsenetSourceOutcome,
+} from './usenet-search.js'
 import type { ProwlarrSearchStatus, UsenetPrefetchProgress, UsenetSearchSummary } from '../shared/contracts.js'
 import type { UsenetUnitState } from '../shared/usenet-contracts.js'
 import type { Config, PrivateSource, Release, ResultItem } from './types.js'
@@ -145,7 +144,7 @@ async function sweepIndexers(config: Config): Promise<ProwlarrIndexer[] | { erro
   const settings = prowlarrSettings(config)
   if (!settings) return { error: 'Prowlarr is not set up' }
   try {
-    return (await prowlarrIndexers(settings)).filter(indexer => indexer.protocol === 'usenet')
+    return await usenetIndexers(settings)
   } catch (error) {
     return { error: error instanceof ProwlarrError ? error.message : 'the indexer list could not be read' }
   }
@@ -305,7 +304,7 @@ async function searchStage(
 export function usenetSearchStatus(config: Config, results: ResultItem[]): ProwlarrSearchStatus {
   const settings = prowlarrSettings(config)
   if (!settings) return { eligible_sources: 0, pending_sources: 0, usenet_indexers: 0 }
-  const indexers = knownProwlarrIndexers(settings)?.filter(indexer => indexer.protocol === 'usenet') ?? []
+  const indexers = knownUsenetIndexers(settings)
   const sources = results.length
     ? searchItems(config, prefetchPlan(results), results, hash => cachedHashState(config, hash))
     : []
@@ -313,7 +312,7 @@ export function usenetSearchStatus(config: Config, results: ResultItem[]): Prowl
   return {
     eligible_sources: sources.length,
     pending_sources: sources.filter(item => searchSnapshot(config, item.source.id).stale).length,
-    usenet_indexers: indexers.length,
+    usenet_indexers: indexers?.length ?? null,
     ...(summary ? { summary } : {}),
   }
 }
