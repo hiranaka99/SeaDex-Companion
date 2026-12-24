@@ -21,14 +21,15 @@ import { currentGeneration } from './config-generation.js'
 import { putPlan, type StoredPlan, type StoredPlanSelection } from './download-plans.js'
 import { readHeldDownloads } from './tracked-downloads.js'
 import { prowlarrHasUsenet } from './usenet-copies.js'
-import type {
-  ClientPresence,
-  DownloadClients,
-  PlanIntent,
-  RowBlocks,
-  SubmissionUnit,
-  UnitPlan,
-  UnitRow,
+import {
+  extraFileFields,
+  type ClientPresence,
+  type DownloadClients,
+  type PlanIntent,
+  type RowBlocks,
+  type SubmissionUnit,
+  type UnitPlan,
+  type UnitRow,
 } from './download-client-types.js'
 import { HttpError } from './http-error.js'
 import { searchContext } from './private-sources.js'
@@ -150,34 +151,39 @@ interface ResolvedRow extends UnitRow {
   links?: DownloadSelectionRef[]
 }
 
-class PlannedUnits {
-  private readonly units = new Map<string, SubmissionUnit>()
-
-  add(unit: SubmissionUnit): void {
-    const existing = this.units.get(unit.unit_id)
-    if (!existing) {
-      this.units.set(unit.unit_id, unit)
-      return
-    }
-    existing.selections = [
-      ...new Map([...existing.selections, ...unit.selections].map(row => [rowKey(row), row])).values(),
-    ]
-    for (const label of unit.labels) if (!existing.labels.includes(label)) existing.labels.push(label)
-    existing.requiresAck ||= unit.requiresAck
-  }
-
-  remove(matches: (unit: SubmissionUnit) => boolean): SubmissionUnit[] {
-    const removed = [...this.units.values()].filter(matches)
-    for (const unit of removed) this.units.delete(unit.unit_id)
-    return removed
-  }
-
-  all(): SubmissionUnit[] {
-    return [...this.units.values()]
-  }
+/** A file is extra to a shared NZB only when none of its selections takes it. */
+function sharedExtraFiles({ extraFiles: first }: SubmissionUnit, { extraFiles: second }: SubmissionUnit) {
+  if (first === undefined || second === undefined) return {}
+  return extraFileFields(first && second ? first.filter(name => second.includes(name)) : (first ?? second))
 }
 
-function selectionLabel(result: ResultItem, release: Release, chosen: readonly string[] = []): string {
+function mergeUnits(units: readonly SubmissionUnit[]): SubmissionUnit[] {
+  const merged = new Map<string, SubmissionUnit>()
+  for (const unit of units) {
+    const existing = merged.get(unit.unit_id)
+    if (!existing) {
+      merged.set(unit.unit_id, unit)
+      continue
+    }
+    const { known_extra_files: _files, extra_file_count: _count, ...first } = existing
+    merged.set(unit.unit_id, {
+      ...first,
+      selections: [...new Map([...existing.selections, ...unit.selections].map(row => [rowKey(row), row])).values()],
+      labels: [...new Set([...existing.labels, ...unit.labels])],
+      requiresAck: existing.requiresAck || unit.requiresAck,
+      scope_unknown: existing.scope_unknown && unit.scope_unknown,
+      ...sharedExtraFiles(existing, unit),
+    })
+  }
+  return [...merged.values()]
+}
+
+export function selectionLabel(
+  result: ResultItem,
+  listed: Release,
+  { whole_release: whole, cuts: chosen = [] }: Pick<DownloadSelection, 'whole_release' | 'cuts'>,
+): string {
+  const release = whole ? { ...listed, episode_selection: undefined } : listed
   const episodes = episodeNumbersLabel(release.episode_selection?.wanted ?? [])
   const cuts = (release.cuts || [])
     .flatMap(each => each.cuts.filter(cut => chosen.includes(cut.file)))
@@ -329,11 +335,7 @@ function resolveRows(
       ...(selection.whole_release ? { whole_release: true as const, links: siblingsOf(result, release) } : {}),
       result,
       category: instanceCategoryOf(instanceFor(result), protocol),
-      label: selectionLabel(
-        result,
-        selection.whole_release ? { ...release, episode_selection: undefined } : release,
-        cuts,
-      ),
+      label: selectionLabel(result, release, selection),
       ...(cuts ? { cuts } : {}),
       search: searchContext(result, release),
       ...(selection.nzb ? { nzb: selection.nzb } : {}),
@@ -365,16 +367,16 @@ function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
   }
 }
 
-function blockContestedSources(units: PlannedUnits, blocks: BlockedRows): void {
+function blockContestedSources(units: readonly SubmissionUnit[], blocks: BlockedRows): void {
   const protocolsByHash = new Map<string, Set<DownloadProtocol>>()
   const sourceOf = (unit: SubmissionUnit) => unit.sourceAlias ?? unit.source_hash
-  for (const unit of units.all()) {
+  for (const unit of units) {
     if (unit.status === 'new')
       protocolsByHash.set(sourceOf(unit), (protocolsByHash.get(sourceOf(unit)) || new Set()).add(unit.protocol))
   }
   const contested = (unit: SubmissionUnit) =>
     unit.status === 'new' && (protocolsByHash.get(sourceOf(unit))?.size || 0) > 1
-  for (const unit of units.remove(contested)) {
+  for (const unit of units.filter(contested)) {
     for (const selection of unit.selections)
       blocks.add(selection, 'conflict', `(${unit.source_hash.slice(0, 12)}… via ${unit.protocol})`)
   }
@@ -442,7 +444,6 @@ export async function planDownloads(
         blocks.add(row, 'category_missing', `(category: ${row.category})`)
   })
 
-  const units = new PlannedUnits()
   const clientUnits = await everyClient(adapters, (client, index) =>
     planned[index].units({
       presence: downloads.presence(client.protocol),
@@ -450,13 +451,16 @@ export async function planDownloads(
     }),
   )
   flushBlocks()
-  for (const unit of clientUnits.flat()) units.add(unit)
+  const units = clientUnits.flat()
   blockContestedSources(units, blocks)
-  for (const unit of units.all()) unit.selections = unit.selections.filter(selection => !blocks.has(selection))
-  units.remove(unit => !unit.selections.length)
-  linkWholeReleases(units.all(), rows)
+  const all = mergeUnits(
+    units.flatMap(unit => {
+      const selections = unit.selections.filter(selection => !blocks.has(selection))
+      return selections.length ? [{ ...unit, selections }] : []
+    }),
+  )
+  linkWholeReleases(all, rows)
 
-  const all = units.all()
   const newUnits = all.filter(unit => unit.status === 'new')
   const disk_space = await collectDiskChecks(clients, newUnits, downloads.presence)
   return {
@@ -480,6 +484,7 @@ export async function planDownloads(
           sourceAlias: _sourceAlias,
           whole_release: _whole,
           links: _links,
+          extraFiles: _extraFiles,
           send: _send,
           ...unit
         }) => unit,
@@ -503,9 +508,11 @@ export async function buildDownloadPlan(
   selections: DownloadSelection[],
   options: { results: ResultItem[]; clients: DownloadClients; refresh?: boolean; kind: ReviewKind },
 ): Promise<{ review: DownloadPreflight; plan: StoredPlan }> {
+  // Settings saved while the review is worked out must make its plan invalid too.
+  const generation = currentGeneration()
   const planned = await planDownloads(config, selections, { ...options, stage: 'review' })
   const plan = putPlan({
-    config_generation: currentGeneration(),
+    config_generation: generation,
     kind: options.kind,
     selections: planned.selections,
     requires_whole_ack: planned.review.requires_whole_ack,

@@ -11,7 +11,7 @@ import type {
 import { jobResult } from '../shared/download-contracts.js'
 import { currentGeneration } from './config-generation.js'
 import type { StoredPlan, StoredPlanSelection } from './download-plans.js'
-import { planDownloads } from './download-preflight.js'
+import { planDownloads, selectionLabel } from './download-preflight.js'
 import { downloadJobs } from './download-jobs.js'
 import { invalidateProgressSnapshot } from './download-progress.js'
 import {
@@ -179,13 +179,16 @@ export async function acceptDownloadPlan(
   const sendable = (selections: DownloadSelectionRef[]) =>
     selections.filter(selection => !blockedRows.has(rowKey(selection)) && targetByRow.has(rowKey(selection)))
 
+  const resultsByKey = new Map(results.map(result => [result.key, result]))
   const failures: DownloadUnitFailure[] = review.blocked.flatMap(blocked => {
     const pinned = targetByRow.get(rowKey(blocked))
+    const result = resultsByKey.get(blocked.key)
+    const release = result?.releases[blocked.release]
     return pinned
       ? [
           {
             protocol: pinned.protocol,
-            label: `${blocked.key}#${blocked.release}`,
+            label: result && release ? selectionLabel(result, release, pinned) : `${blocked.key}#${blocked.release}`,
             code: blocked.code,
             error: blocked.reason,
             selections: [{ key: blocked.key, release: blocked.release }],
@@ -224,7 +227,6 @@ export async function acceptDownloadPlan(
     { existing, failures },
   )
 
-  const resultsByKey = new Map(results.map(result => [result.key, result]))
   const completion = serialized(async () => {
     try {
       for (const unit of covered) linkCovered(unit, clients, resultsByKey)

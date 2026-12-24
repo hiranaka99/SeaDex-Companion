@@ -399,7 +399,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
       await completion
       assert.deepEqual(
         job.failures.map(failure => [failure.label, failure.code]),
-        [['show-1#1', 'owned']],
+        [['Show S01 · Cour 2 [Two]', 'owned']],
       )
       assert.ok(!state.calls.some(call => call.includes('/torrents/add')), 'nothing was sent to qBittorrent')
     } finally {

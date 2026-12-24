@@ -36,7 +36,9 @@ Both send routes call `acceptReview` in `server/download-routes.ts`. It checks f
 
 Bulk review retains its selected result snapshot. Acceptance checks current identities, client presence, and acknowledgements again before writing intents. Provider-backed reviews are cancellable and rely on bounded provider requests rather than a fixed aggregate frontend deadline. Expired or consumed single plans require an explicit fresh review with acknowledgements reset.
 
-A plan is kept in memory for 15 minutes (`server/download-plans.ts`), so a restart expires it, and saving settings makes it invalid. The browser sends row and release identities and never an NZB address, a client job ID or a category: the server works those out from the results and the ledger.
+A plan is kept in memory for 15 minutes (`server/download-plans.ts`), so a restart expires it, and saving settings makes it invalid, also when the review was still being worked out at that moment: a plan carries the settings generation read before planning starts. The browser sends row and release identities and never an NZB address, a client job ID or a category: the server works those out from the results and the ledger.
+
+The units the clients plan are merged by `unit_id` once every blocked row is known (`mergeUnits` in `download-preflight.ts`). A new NZB has one ID per source and category, so the rows sharing it are one send, and its extra files are the ones none of those rows takes. A source a download covers has one ID per covering download, so a cour one download covers never answers for another cour of the same source.
 
 When the rows of one review ask for the same source over both protocols, neither is sent (`conflict`) until the person picks one.
 
