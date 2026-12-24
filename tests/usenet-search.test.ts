@@ -1875,3 +1875,59 @@ test('a stored result stops saying that Prowlarr failed once the retry time has 
   assert.equal(online.availability.state, 'available')
   assert.equal(online.availability.refresh_error, undefined)
 })
+
+test('the next search drops a post still waiting for its check once its indexer left Prowlarr, and keeps an unusable one', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, {
+    indexers: [GEEK, SLUG],
+    search: indexerId =>
+      feed(
+        indexerId,
+        indexerId === 5
+          ? [
+              { title: '[Vault] Show', link: 'unusable', size: 1.08 },
+              { title: '[Vault] Show', link: 'refused', size: 1.12 },
+            ]
+          : [],
+      ),
+    download: (_indexerId, link) =>
+      link === 'unusable'
+        ? new Response('<html><body>login</body></html>')
+        : new Response('slow down', { status: 429, headers: { 'retry-after': '120' } }),
+  })
+  const first = await resolveSource(config(), SOURCE, TERMS, { limit: 3, refresh: true })
+  assert.equal(first.availability.state, 'lookup_failed')
+
+  fake.indexers = [GEEK]
+  now += HOUR
+  await relist()
+  const again = await resolveSource(config(), SOURCE, TERMS, { limit: 3, refresh: true })
+  assert.deepEqual(downloads(fake), ['unusable', 'refused'], 'nothing is left to check')
+  assert.equal(again.availability.state, 'no_match')
+  assert.deepEqual(
+    record()?.candidates.map(candidate => candidate.entry_id),
+    [entryOf('unusable', 5)],
+  )
+})
+
+test('a post found after twenty others were checked is still kept and checked', async t => {
+  const posts = Array.from({ length: 20 }, (_, index) => ({
+    title: `[Vault] Show ${index + 1}`,
+    link: `other${index + 1}`,
+    size: 1.1,
+  }))
+  const fake = setup(t, {
+    search: indexerId => feed(indexerId, posts),
+    download: (_indexerId, link) => new Response(link === 'right' ? EXACT_NZB : OTHER_NZB),
+  })
+  const settings = config({ prowlarr_fetch_limit: 0 })
+  const searchAgain = () => resolveSource(settings, SOURCE, TERMS, { limit: 3, refresh: true })
+  while (downloads(fake).length < 20) await searchAgain()
+  assert.equal(searchSnapshot(settings, SOURCE.id).availability.state, 'no_match')
+
+  posts.unshift({ title: '[Vault] Show (BD 1080p)', link: 'right', size: 1.08 })
+  const found = await searchAgain()
+  assert.deepEqual(downloads(fake).slice(20), ['right'])
+  assert.equal(found.availability.state, 'available')
+})

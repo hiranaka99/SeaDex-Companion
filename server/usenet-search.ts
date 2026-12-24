@@ -41,6 +41,7 @@ import {
   searchRecordState,
   standing,
   type IndexerOutcome,
+  type Standing,
 } from './usenet-search-state.js'
 import {
   UsenetSearchStore,
@@ -451,8 +452,9 @@ function storeSearch(
   const current = parts().store.get(fingerprint, sourceId)
   const enabled = new Set(indexers.map(indexer => indexer.id))
   const merged = new Map<string, StoredCandidate>()
+  const checkable = new Set<Standing>(['unchecked', 'blocked'])
   for (const candidate of current?.candidates ?? [])
-    if (enabled.has(candidate.indexer_id) || candidate.check || candidate.rejected)
+    if (enabled.has(candidate.indexer_id) || !checkable.has(standing(candidate, at)))
       merged.set(candidate.entry_id, candidate)
   for (const [entry, candidate] of found) {
     const old = merged.get(entry)
@@ -468,7 +470,7 @@ function storeSearch(
     facts,
   )
   const kept = [...ranked, ...everything.filter(candidate => candidate.rejected)]
-  let room = CANDIDATE_LIMIT - kept.filter(candidate => candidate.check || candidate.rejected).length
+  let room = CANDIDATE_LIMIT
   const candidates = kept.filter(candidate => Boolean(candidate.check || candidate.rejected) || room-- > 0)
 
   const ran = new Map(runs.map(run => [run.indexer.id, run]))

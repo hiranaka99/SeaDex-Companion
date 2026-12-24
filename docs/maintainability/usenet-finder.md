@@ -40,7 +40,7 @@ Each indexer gets at most four queries per source: A, the group and the first ti
 
 A result is plausible when its size is unknown or 0.97 to 1.35 times the listed total, and its title names the group as whole tokens (the group's tokens in a row, or the group without punctuation equal to one token or up to three adjacent tokens joined) or carries at least 60% of the common tokens. A strong candidate is plausible with a known size of 1.0 to 1.25 times the total.
 
-Candidates rank by group match, name coverage, closeness to 1.08 times the total, then a reported file count that can hold every listed file, then a non-zero grab count; the file count never rejects. A record keeps 20 unchecked candidates at most and never drops a checked or rejected one.
+Candidates rank by group match, name coverage, closeness to 1.08 times the total, then a reported file count that can hold every listed file, then a non-zero grab count; the file count never rejects. A record keeps 20 unchecked candidates at most, beside the checked and rejected ones, which it never drops. A candidate whose fetch failed still waits for its check, so when its indexer has left Prowlarr's list, the next search drops it with the unchecked ones.
 
 ## Proof levels
 
