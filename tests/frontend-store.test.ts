@@ -1123,6 +1123,7 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
   const results = [
     { key: 'zeta-1', title: 'Zeta', season: 1 },
     { key: 'Sonarr:42:2:New', title: 'Rescanned', season: 2 },
+    { key: 'Sonarr:43:1:New', title: 'Renamed', season: 1 },
     { key: 'movie', title: 'Alpha movie', season: null },
   ] as ResultItem[]
   await store.reloadDownloads()
@@ -1140,6 +1141,11 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
       title: 'Omega',
       associations: ['Old', 'New'].map(group => ({ key: `Sonarr:42:2:${group}`, release: 0 })),
     }),
+    cancelRow('renamed', {
+      title: 'Sigma',
+      associations: [{ key: 'Sonarr:43:1:Old', release: 0 }],
+      labels: ['Sigma (label)'],
+    }),
     cancelRow('fixed', {
       title: 'Gamma',
       capabilities: { pause: false, resume: false, remove: false, remove_files: false },
@@ -1153,11 +1159,16 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
     [
       ['alpha', ['Alpha (label)'], 'queued'],
       ['moved', ['Rescanned S02'], 'downloading'],
+      ['renamed', ['Renamed S01'], 'downloading'],
       ['zeta', ['Zeta S01'], 'downloading'],
     ],
     'Only cancelable downloads are listed, by title, with their library titles or else their labels',
   )
-  assert.deepEqual(seeded.enabled, { alpha: true, moved: true, zeta: true }, 'Every listed download starts checked')
+  assert.deepEqual(
+    seeded.enabled,
+    { alpha: true, moved: true, renamed: true, zeta: true },
+    'Every listed download starts checked',
+  )
 })
 
 test('a background refresh updates the bulk-cancel list in place and keeps the selection of rows still listed', async () => {
