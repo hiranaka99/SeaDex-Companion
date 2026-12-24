@@ -7,9 +7,11 @@ import type { IncomingMessage } from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileVersion, fileVersionAsync } from './file-version.js'
 import { DATA_DIR } from './paths.js'
+import { log } from './logging.js'
 import { HttpError } from './http-error.js'
 import { clientAddress } from './http-response.js'
 import type { AuthState } from '../shared/contracts.js'
+import { errorMessage } from '../shared/errors.js'
 
 export const AUTH_FILE = join(DATA_DIR, 'auth.json')
 export const AUTH_SESSIONS_FILE = join(DATA_DIR, 'auth_sessions.json')
@@ -240,7 +242,11 @@ function sessionUsername(request: IncomingMessage): string | null {
   if (!session) return null
   if (session.expiresAt <= Date.now()) {
     sessions.delete(token)
-    saveSessions()
+    try {
+      saveSessions()
+    } catch (error) {
+      log('WARNING', `An expired session could not be removed from the session file: ${errorMessage(error)}`)
+    }
     return null
   }
   return session.username
