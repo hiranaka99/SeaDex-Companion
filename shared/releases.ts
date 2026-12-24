@@ -232,28 +232,52 @@ export function separatesEpisode(name: string): boolean {
 export const episodeNumbers = ({ episode, last = episode }: Readonly<ParsedEpisode>): number[] =>
   Array.from({ length: Math.max(1, last - episode + 1) }, (_, index) => episode + index)
 
-export interface NamedEpisode {
+interface NamedEpisode {
   name: string
   episode: Readonly<ParsedEpisode>
 }
 
-export function gapFillers(common: NamedEpisode[], others: NamedEpisode[]): Set<string> {
+const NAMINGS = ['labelled', 'named', 'numbered'] as const
+
+const naming = ({ episode }: NamedEpisode): (typeof NAMINGS)[number] =>
+  !episode.explicit ? 'numbered' : episode.season === null ? 'named' : 'labelled'
+
+/** The episode each file counts as: null for one named another way than most, unless it fills a gap they leave. */
+export function commonlyNamed(files: NamedEpisode[]): (Readonly<ParsedEpisode> | null)[] {
+  const count = { labelled: 0, named: 0, numbered: 0 }
+  for (const file of files) count[naming(file)]++
+  const way = NAMINGS.reduce((most, next) => (count[next] > count[most] ? next : most))
+  if (count[way] === files.length) return files.map(({ episode }) => episode)
+  const common = files.filter(file => naming(file) === way)
+  const fillers = gapFillers(
+    common,
+    files.filter(file => naming(file) !== way),
+  )
+  const { season } = common[0].episode
+  return files.map(file =>
+    naming(file) === way ? file.episode : fillers.has(file.name) ? { ...file.episode, season } : null,
+  )
+}
+
+function gapFillers(common: NamedEpisode[], others: NamedEpisode[]): Set<string> {
   const seasons = new Set(common.map(({ episode }) => episode.season))
-  if (!others.length || seasons.size !== 1) return new Set()
+  if (seasons.size !== 1) return new Set()
   const [season] = seasons
   const held = new Set(common.flatMap(({ episode }) => episodeNumbers(episode)))
   const highest = Math.max(...held)
   const titles = new Set(common.map(({ name }) => episodeTitle(name)))
+  const alike = others.filter(({ name }) => titles.has(episodeTitle(name)))
+  const labels = new Set(alike.flatMap(({ episode }) => episode.season ?? []))
   const filesOf = new Map<number, number>()
   for (const { episode } of others) filesOf.set(episode.episode, (filesOf.get(episode.episode) || 0) + 1)
   return new Set(
-    others.flatMap(({ name, episode }) =>
+    alike.flatMap(({ name, episode }) =>
+      Number.isInteger(episode.episode) &&
       episode.episode >= 1 &&
       episode.episode < highest &&
       filesOf.get(episode.episode) === 1 &&
       !episodeNumbers(episode).some(number => held.has(number)) &&
-      (episode.season === null || episode.season === season) &&
-      titles.has(episodeTitle(name))
+      (episode.season === null || (season === null ? labels.size === 1 : episode.season === season))
         ? [name]
         : [],
     ),
@@ -268,18 +292,7 @@ export function episodeRangeLabel(names: string[]): string | null {
   if (!parsed.length || read.length < parsed.length) return null
   const regular = read.filter(({ episode }) => episode.season !== 0)
   const counted = regular.length ? regular : read
-  const explicit = counted.filter(({ episode }) => episode.explicit)
-  const fillers = gapFillers(
-    explicit,
-    counted.filter(({ episode }) => !episode.explicit),
-  )
-  const numbers = [
-    ...new Set(
-      counted
-        .filter(({ name, episode }) => !explicit.length || episode.explicit || fillers.has(name))
-        .flatMap(({ episode }) => episodeNumbers(episode)),
-    ),
-  ]
+  const numbers = [...new Set(commonlyNamed(counted).flatMap(episode => (episode ? episodeNumbers(episode) : [])))]
   if (!numbers.length || numbers.some(number => !Number.isInteger(number))) return null
   numbers.sort((a, b) => a - b)
   return episodeNumbersLabel(numbers, 3)

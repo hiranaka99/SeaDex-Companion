@@ -53,7 +53,7 @@ Every file of a release, including files outside the selected episodes or split 
 _Avoid_: full release, complete series, batch
 
 **Multi-series release**:
-A release whose files hold several series of one franchise, each numbered from 1, so one episode number names a file of each (Holomux's To LOVE-Ru release holds To LOVE-Ru, Motto To LOVE-Ru, To LOVE-Ru Darkness and Darkness 2nd). A season takes the files of the series named like its own, never those of a series named as another season that lists the release.
+A release whose files hold several series of one franchise, each numbered from 1, so one episode number names a file of each (Holomux's To LOVE-Ru release holds To LOVE-Ru, Motto To LOVE-Ru, To LOVE-Ru Darkness and Darkness 2nd). A season takes the files of the series named like its own, and leaves those of a series named as another season that lists the release to that season, unless their labels or numbers show that the one name covers this season too.
 _Avoid_: batch, franchise batch
 
 **Multi-season batch**:

@@ -345,6 +345,10 @@ test('replaying the real Jormungand catalog gives its second half the Perfect Or
     assert.deepEqual([first.length, second.length], [12, 12])
     assert.ok(first.every(name => name.includes('Jormungand - ')))
     assert.ok(second.every(name => name.includes('Jormungand Perfect Order - ')))
+    const trackers = jormungand.releases.flatMap(row =>
+      row.releaseGroup === group ? [`${row.part} ${row.tracker}`] : [],
+    )
+    assert.deepEqual(trackers, ['Cour 1 Nyaa', 'Cour 2 Nyaa'])
   }
 })
 
