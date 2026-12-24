@@ -73,7 +73,8 @@ function liveQueueJob(job: SabQueueJob): LiveJob {
     downloaded: job.downloaded_bytes,
     progress:
       job.total_bytes > 0 ? ratio(job.downloaded_bytes, job.total_bytes) : Math.floor(job.percentage * 100) / 10_000,
-    speed: job.speed_bytes_per_sec,
+    // SABnzbd reports one speed for its whole queue, and calls waiting jobs downloading too.
+    speed: 0,
     active: true,
     capabilities: { pause: phase !== 'paused', resume: phase === 'paused', remove: true, remove_files: true },
     ...(job.name ? { name: job.name } : {}),

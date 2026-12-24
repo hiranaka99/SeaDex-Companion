@@ -1053,10 +1053,8 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           <span className="text-xs text-muted wrap-anywhere">
             {transfer.phase === 'downloading'
               ? [
-                  transfer.speed > 0 && transfer.client === 'qbittorrent' ? `${formatBytes(transfer.speed)}/s` : '',
-                  transfer.client === 'qbittorrent'
-                    ? formatEta(Math.max(0, transfer.total_size - transfer.downloaded), transfer.speed)
-                    : '',
+                  transfer.speed > 0 ? `${formatBytes(transfer.speed)}/s` : '',
+                  formatEta(Math.max(0, transfer.total_size - transfer.downloaded), transfer.speed),
                 ]
                   .filter(Boolean)
                   .join(' · ')

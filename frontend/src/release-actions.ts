@@ -733,7 +733,7 @@ function multiTransferProgress(
       total += bytes
       downloaded += transfer.phase === 'complete' ? bytes : Math.min(transfer.downloaded, bytes)
     } else unknown++
-    if (transfer.phase === 'downloading' && transfer.client === 'qbittorrent') speed += transfer.speed
+    if (transfer.phase === 'downloading') speed += transfer.speed
   }
   for (const transfer of transfers) {
     if (ATTENTION_PHASES.has(transfer.phase) || transfer.unbound) attention++
