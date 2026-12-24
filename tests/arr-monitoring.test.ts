@@ -617,3 +617,31 @@ test('a Radarr instance that failed its scan is skipped, and one that rejects a 
     'A rejected write is not logged as a change',
   )
 })
+
+test('a movie deleted from Radarr during the scan does not keep the others from being unmonitored', async () => {
+  const known = [3, 4]
+  const unmonitored: number[] = []
+  // Radarr answers HTTP 500 and changes nothing when the movie editor is given an ID it does not know.
+  const radarr = (async (request: RequestInfo | URL, init?: RequestInit) => {
+    if (new URL(String(request)).pathname === '/api/v3/movie') return Response.json(known.map(id => ({ id })))
+    assert.equal(new URL(String(request)).pathname, '/api/v3/movie/editor')
+    const { movieIds } = JSON.parse(String(init?.body)) as { movieIds: number[] }
+    if (!movieIds.every(id => known.includes(id)))
+      return new Response('Expected query to return 3 rows', { status: 500 })
+    unmonitored.push(...movieIds)
+    return Response.json([], { status: 202 })
+  }) as typeof fetch
+  const ids = [3, 4, 5]
+  const loaded = input(
+    ids.map(id => movie(id)),
+    ids.map(id => movieResult(id)),
+  )
+  const before = recentLog().lines.length
+  await withFetch(radarr, () => unmonitorBestOwned(radarrConfig(), loaded))
+  assert.deepEqual(unmonitored, [3, 4])
+  assert.deepEqual(
+    logSince(before).map(line => line.replace(/^.*\] /, '')),
+    ['Unmonitored Movie 3 in Radarr', 'Unmonitored Movie 4 in Radarr'],
+    'The deleted movie is not logged as a change',
+  )
+})

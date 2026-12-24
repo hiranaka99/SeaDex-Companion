@@ -1,4 +1,4 @@
-import { ApiStatusError, fetchWithTimeout, httpStatus } from './http.js'
+import { api, ApiStatusError, fetchWithTimeout, httpStatus } from './http.js'
 import { log } from './logging.js'
 import { forEachBounded } from './concurrency.js'
 import { errorMessage } from '../shared/errors.js'
@@ -9,8 +9,39 @@ import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
 const ARR_EDIT_BATCH = 500
 
-export async function inEditBatches<T>(ids: readonly T[], write: (batch: T[]) => Promise<void>): Promise<void> {
-  for (let start = 0; start < ids.length; start += ARR_EDIT_BATCH) await write(ids.slice(start, start + ARR_EDIT_BATCH))
+export async function editTitles(
+  instance: ArrInstance,
+  base: string,
+  ids: readonly number[],
+  change: JsonObject,
+  written: (ids: number[]) => void,
+): Promise<void> {
+  const [path, field] = instance.kind === 'sonarr' ? ['series', 'seriesIds'] : ['movie', 'movieIds']
+  const write = (batch: number[]) => arrWrite(instance, `${base}/${path}/editor`, 'PUT', { [field]: batch, ...change })
+  for (let start = 0; start < ids.length; start += ARR_EDIT_BATCH) {
+    const batch = ids.slice(start, start + ARR_EDIT_BATCH)
+    try {
+      await write(batch)
+      written(batch)
+    } catch (error) {
+      // Sonarr and Radarr answer 500 and change nothing when a single title of the batch is gone.
+      if (!(error instanceof ApiStatusError) || !error.serverError) throw error
+      const known = await knownTitles(instance, `${base}/${path}`, error)
+      const left = batch.filter(id => known.has(id))
+      if (left.length === batch.length) throw error
+      if (left.length) await write(left)
+      written(left)
+    }
+  }
+}
+
+async function knownTitles(instance: ArrInstance, url: string, rejection: ApiStatusError): Promise<Set<number>> {
+  try {
+    const titles = (await api(url, instance.key, {}, instance.kind === 'sonarr')) as JsonObject[]
+    return new Set(titles.map(title => Number(title.id)))
+  } catch (error) {
+    throw isAbort(error) ? error : rejection
+  }
 }
 
 export async function arrWrite(

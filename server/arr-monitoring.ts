@@ -1,6 +1,6 @@
 import { apiResource } from './http.js'
 import { forEachBounded } from './concurrency.js'
-import { arrWrite, forEachArrInstance, inEditBatches, isAbort, type ArrWriteInput } from './arr-writes.js'
+import { arrWrite, editTitles, forEachArrInstance, isAbort, type ArrWriteInput } from './arr-writes.js'
 import { log } from './logging.js'
 import { withArrApi } from './library.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
@@ -84,13 +84,10 @@ async function unmonitorRadarr(instance: ArrInstance, items: LocalItem[], season
     (seasonsByTitle.get(libraryItemKey(item)) || []).some(result => monitoredBestOwned(result, item.seasons[0])),
   )
   if (!movies.length) return
+  const titles = new Map(movies.map(movie => [Number(movie.id), movie.title]))
   await withArrApi(instance, base =>
-    inEditBatches(movies, async batch => {
-      await arrWrite(instance, `${base}/movie/editor`, 'PUT', {
-        movieIds: batch.map(movie => movie.id),
-        monitored: false,
-      })
-      for (const movie of batch) log('INFO', `Unmonitored ${movie.title} in ${instance.name}`)
+    editTitles(instance, base, [...titles.keys()], { monitored: false }, written => {
+      for (const id of written) log('INFO', `Unmonitored ${titles.get(id)} in ${instance.name}`)
     }),
   )
 }
