@@ -121,6 +121,7 @@ export interface PartOwnership {
 
 export interface PartOwnershipReader {
   covered: (candidate: HeldCandidate) => ReadonlySet<number>
+  held: (candidate: HeldCandidate) => ReadonlySet<number>
   sameListing: (left: HeldCandidate, right: HeldCandidate) => boolean
   listedInPublicMode: <Candidate extends HeldCandidate>(candidates: readonly Candidate[]) => Candidate[]
   settle: (listing: PartListing, rule: SettlementRule) => PartOwnership
@@ -189,6 +190,10 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
     return sameEpisodes(covered(left), covered(right))
   }
   const byEpisode = holdings.episodesByGroup && episodes.length ? episodeChecker(holdings, verify) : undefined
+  const held = (candidate: HeldCandidate): ReadonlySet<number> => {
+    const expected = covered(candidate)
+    return byEpisode ? byEpisode(candidate, expected).held : expected
+  }
   const readWhole = (candidates: readonly HeldCandidate[]) => wholePartReading(holdings, candidates, verify, compare)
 
   const listedInPublicMode = <Candidate extends HeldCandidate>(candidates: readonly Candidate[]): Candidate[] => {
@@ -203,9 +208,8 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
     const hasPublic = candidates.some(candidate => isDownloadable(candidate.release))
     return candidates.filter(candidate => {
       if (isDownloadable(candidate.release)) return true
-      const expected = covered(candidate)
-      const { held } = byEpisode(candidate, expected)
-      return held.size > 0 && (held.size === expected.size || hasPublic)
+      const heldCount = held(candidate).size
+      return heldCount > 0 && (heldCount === covered(candidate).size || hasPublic)
     })
   }
 
@@ -253,13 +257,14 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
     }
     const ownership = (candidate: HeldCandidate): Ownership => reasons.get(candidate) ?? 'none'
     const stretches = listing.stretches ?? [{ ...lead, episodes, dormant: false }]
+    const allDormant = stretches.every(stretch => stretch.dormant)
     let anySettled = false
     const unsettled = new Set<number>()
     for (const stretch of stretches) {
       const accepted = readings.filter(({ candidate }) => settles(candidate, stretch))
       for (const episode of stretch.episodes) {
         if (accepted.some(({ held }) => held.has(episode))) anySettled = true
-        else if (!stretch.dormant) unsettled.add(episode)
+        else if (allDormant || !stretch.dormant) unsettled.add(episode)
       }
     }
     return {
@@ -273,7 +278,7 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
     }
   }
 
-  return { covered, sameListing, listedInPublicMode, settle }
+  return { covered, held, sameListing, listedInPublicMode, settle }
 }
 
 function wholePartReading(

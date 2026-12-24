@@ -499,6 +499,13 @@ test('episodes no allowed release covers are not held against the part, unless n
   assert.equal(mixedOwnership({}, { stretches: dormant }).settled, false)
 })
 
+test('a part no allowed release covers is settled only when every covered episode is held', () => {
+  const dormant = STRETCHES.map(stretch => ({ ...stretch, target: undefined, dormant: true }))
+  assert.equal(mixedOwnership({ Knights: [1], Old: [2, 3, 4] }, { stretches: dormant }).settled, false)
+  assert.equal(mixedOwnership({ Knights: [1, 2], Old: [3, 4] }, { stretches: dormant }).settled, false)
+  assert.equal(mixedOwnership({ Knights: [1, 2], Whole: [3, 4] }, { stretches: dormant }).settled, true)
+})
+
 test('files matching a stretch release byte for byte verify it, though other files fill the rest of the part', () => {
   const files: LocalFile[] = [
     ...FIRST.map((size, index) => ({ size, episodes: [index + 1], group: 'Knights' })),

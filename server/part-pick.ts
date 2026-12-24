@@ -103,11 +103,22 @@ export function pickPart(
   }
 
   const episodesByCandidate = new Map(scoped.map(candidate => [candidate, ownership.covered(candidate)]))
+  const heldPrivate = new Map(
+    scoped
+      .filter(candidate => publicOnly && !isDownloadable(candidate.release))
+      .map(candidate => [candidate, ownership.held(candidate)]),
+  )
+  const poolOf = (episode: number) => {
+    const covering = scoped.filter(candidate => episodesByCandidate.get(candidate)!.has(episode))
+    return covering.every(candidate => heldPrivate.has(candidate))
+      ? covering.filter(candidate => heldPrivate.get(candidate)!.has(episode))
+      : covering
+  }
   const uncoveredEpisodes: number[] = []
   const stretches: { episodes: number[]; pool: ScopedCandidate[]; choice: ReturnType<typeof choose> }[] = []
   if ([...episodesByCandidate.values()].some(covered => covered.size < episodes.length)) {
     for (const episode of episodes) {
-      const pool = scoped.filter(candidate => episodesByCandidate.get(candidate)!.has(episode))
+      const pool = poolOf(episode)
       if (!pool.length) {
         uncoveredEpisodes.push(episode)
         continue
@@ -235,12 +246,15 @@ export function pickPart(
   }
 }
 
+type CopyExclusion = Pick<ReleaseCandidate, 'excluded_by' | 'excluded_kind'>
+
 export function replacesCopy(
-  copy: { excluded_kind?: ReleaseCandidate['excluded_kind'] },
-  listed: { excluded_kind?: ReleaseCandidate['excluded_kind'] },
+  copy: CopyExclusion,
+  listed: CopyExclusion,
   hasTorrent: { copy: boolean; listed: boolean },
 ): boolean {
   if (releaseForbidden(copy) !== releaseForbidden(listed)) return releaseForbidden(listed)
+  if (Boolean(copy.excluded_by) !== Boolean(listed.excluded_by)) return Boolean(listed.excluded_by)
   return hasTorrent.copy && !hasTorrent.listed
 }
 

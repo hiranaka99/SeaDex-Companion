@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { assessTitle, assessedSeason } from './support/assessment.js'
 import { withoutSeaDexListing } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
+import { seasonToUnmonitor } from '../server/arr-monitoring.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { applyConfigUpdate, DEFAULT_CONFIG, publicConfig } from '../server/config.js'
@@ -20,7 +21,7 @@ import { scanCoordinator } from '../server/scan-coordinator.js'
 import { filesSourceId } from '../server/source-files.js'
 import { releaseOffered, wantedParts } from '../shared/download-plan.js'
 import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
-import { upgradeAvailable } from '../shared/season-status.js'
+import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
 import { preferencesBlockAPart, privateOnly, sameGroup, seasonPart, unnamedPartName } from '../shared/season-parts.js'
 import { libraryResult } from '../server/results-view.js'
 import { seasonGrowth } from '../frontend/src/utils.js'
@@ -123,6 +124,21 @@ function assess(
   )
 }
 const targetOf = (result: ReturnType<typeof assess>) => result.releases.find(release => release.target)?.releaseGroup
+
+function coveringOnly(release: ReleaseCandidate, from: number, to: number): ReleaseCandidate {
+  const files = release.source_files!.slice(from - 1, to)
+  return {
+    ...release,
+    source_files: files,
+    file_count: files.length,
+    size: files.reduce((sum, file) => sum + file.length, 0),
+  }
+}
+
+const offers = (result: ReturnType<typeof assess>) =>
+  wantedParts(result).map(part =>
+    part.options.map(({ release }) => [release.releaseGroup, release.episode_selection?.wanted]),
+  )
 
 function mixedReleases(first = 'First', second = 'Whole') {
   const short = candidate(first, 3)
@@ -408,6 +424,19 @@ test('when the preferences exclude every release the season offers nothing, but 
     [['', 'listed', true]],
     'A part the library settles is never outside the preferences',
   )
+})
+
+test('a season outside the preferences is not Best owned for one held episode of an excluded release', () => {
+  const alternative = candidate('Mini', 2, { is_best: false })
+  const shorter = coveringOnly(alternative, 1, 11)
+  const local = season(['Remux', 'Old'])
+  local.groups_by_episode = { Remux: [1], Old: local.episode_numbers!.slice(1) }
+  Object.assign(local, { monitored: true, every_episode_has_file: true })
+  for (const listed of [alternative, shorter]) {
+    const result = assess([remux, listed], prefs({ max_episode_gb: 1 }), local)
+    assert.equal(seasonStatus(result).precise.label, 'Outside your preferences')
+    assert.equal(seasonToUnmonitor(result, local), false)
+  }
 })
 
 test("a single-part season records its one part: the season's link, size and groups, and no notes when SeaDex gives none", () => {
@@ -1255,6 +1284,61 @@ test('public mode keeps the held episodes of a partial private best without offe
   )
   local.groups_by_episode!.Whole.push(6)
   assert.equal(upgradeAvailable(assess([vault, whole], prefs(), local)), false)
+})
+
+test('public mode claims no upgrade for an episode that only a private copy of the owned release has', () => {
+  const episodes = season().episode_numbers!
+  const others = episodes.filter(episode => episode !== 7)
+  const vault = candidate('Crow', 1, { tracker: 'AB', info_hashes: ['<redacted>'], is_best: false })
+  vault.source_files = vault.source_files!.map((file, index) => ({ ...file, length: GB + index }))
+  const files = vault.source_files.filter((_, index) => index !== 6)
+  const onNyaa = candidate('Crow', 1, { source_files: files, file_count: 11 })
+  const heldBy = (groupOf7: string) => {
+    const local = season(['Crow'])
+    local.groups_by_episode = groupOf7 === 'Crow' ? { Crow: episodes } : { Crow: others, [groupOf7]: [7] }
+    local.files = episodes.map(episode => ({
+      episodes: [episode],
+      group: episode === 7 ? groupOf7 : 'Crow',
+      size: episode === 7 && groupOf7 !== 'Crow' ? 5 : GB + episode - 1,
+    }))
+    return assess([onNyaa, vault], prefs(), local)
+  }
+  const missing = heldBy('Old')
+  assert.equal(upgradeAvailable(missing), false)
+  assert.deepEqual(offers(missing), [])
+  assert.deepEqual(seasonPart(missing, '')?.uncoveredEpisodes, [7])
+  assert.equal(seasonStatus(missing).label, 'Partially on SeaDex')
+  assert.equal(heldBy('Crow').status, 'best', 'The private copy still settles the episode once it is held')
+})
+
+test('when only the target counts, a release is not offered for episodes the library already holds from it', () => {
+  const target = candidate('Holomux', 3)
+  const other = candidate('UDF', 1)
+  const local = season(['Holomux', 'UDF'])
+  const episodes = local.episode_numbers!
+  const strict = prefs({ strict: true })
+  local.groups_by_episode = { Holomux: episodes.slice(0, 6), UDF: episodes.slice(6) }
+  assert.deepEqual(offers(assess([target, other], strict, local)), [[['Holomux', episodes.slice(6)]]])
+
+  local.groups_by_episode = { Holomux: episodes.slice(0, 6), UDF: episodes.slice(7) }
+  assert.deepEqual(
+    offers(assess([target, other], strict, local)),
+    [
+      [
+        ['Holomux', episodes.slice(6)],
+        ['UDF', episodes.slice(6)],
+      ],
+    ],
+    'A release holding only some of them can still fetch the rest',
+  )
+
+  const onAB = { ...target, tracker: 'AB', info_hashes: ['<redacted>'] }
+  local.groups_by_episode = { Holomux: episodes.slice(0, 11), UDF: [12] }
+  assert.deepEqual(
+    offers(assess([onAB, coveringOnly(other, 7, 12)], strict, local, 'private')),
+    [[['Holomux', [12]]]],
+    'A private target is not dropped for a public release the library holds',
+  )
 })
 
 test('two best releases remain choices for the same missing episodes when one already settles its own stretch', () => {
