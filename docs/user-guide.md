@@ -46,6 +46,8 @@ Use **Add Sonarr instance** or **Add Radarr instance** for a second library, suc
 
 The same anime in two instances appears as two cards, and the card of an additional instance shows that instance's name. The **source** filter in the library lists your instances by name. Matching corrections and ignored seasons or cours belong to one instance and do not affect the other. Removing an instance removes its titles from the library with the next scan.
 
+Within one instance, or between your first Sonarr and your first Radarr, titles matched to the same AniList entry share a card: for example an anime you have both as a series and as a movie. The **source** filter shows such a card under each of its sources, and its details list every title with its own match control.
+
 qBittorrent holds a torrent once, under one category. If you download the same torrent for two instances together, it goes to the category of the first one selected, and only that instance imports it. Both cards show its progress.
 
 ## Review your library
@@ -110,7 +112,7 @@ If Sonarr groups seasons differently from AniList, open the anime's details and 
 
 Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library, also while downloads are being sent. If a scan is already running, the new match shows after the next scan. Your matching corrections and exclusions survive clearing scanned data.
 
-A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it the same way.
+A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it with the match control at the top of its details. When several titles share a card because they are matched to the same AniList entry, each has its own match control there, beside its name. Once a title has another match, it gets a card of its own.
 
 ### Ignore an upgrade
 

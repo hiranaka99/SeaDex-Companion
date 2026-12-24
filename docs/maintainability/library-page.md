@@ -28,6 +28,8 @@ The callers of `changeResults` are one store, the library's **results edits** (`
 
 A title rescan waits only for a running scan, never for a batch of downloads, which holds back whole-library scans alone. The notice for a match is given once the rescan is settled: the title is being rescanned, the new match shows after the next scan because one is running, or the server refused the scan, with its reason. The match stays saved in all three.
 
+Titles matched to one AniList entry share a card, which lists them as `titles` in `groupResults`: one per library key, or per source for results saved without one. The card's own title, source and library link are those of its first title, so whatever is decided for a single title reads `titles` instead: the source filter and its choices, and the library link and match control that `TitleLinks` gives each title. A match correction names the result it was opened from, and is saved under that result's library key.
+
 When an edit preserves all the seasons of a card in the same order and the same first input season, `groupResults` reuses the card and `libraryTitles` reuses its totals. A closed card takes new settings without republishing its unchanged summary. The library page creates it (`useLibraryResultsEdits` in `frontend/src/useResultsEdits.ts`) and hands it to its cards through `ResultsEditsContext`; the card, Release details and each season in them send it commands and read the part of its snapshot they show (`useResultsEdits`), so no callback or busy flag is passed down for these edits, and a season re-renders only when an ignore rule starts or stops being on its way. `tests/results-edits.test.ts` covers it over fakes of the ports.
 
 ## Free space

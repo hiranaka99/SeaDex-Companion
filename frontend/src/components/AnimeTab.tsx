@@ -303,7 +303,9 @@ function AnimeTab({
   }, [openResultKey])
 
   const sources = useMemo(() => {
-    const named = [...new Set(allGroups.map(group => group.source))].sort((left, right) => left.localeCompare(right))
+    const named = [...new Set(allGroups.flatMap(group => group.titles.map(title => title.source)))].sort(
+      (left, right) => left.localeCompare(right),
+    )
     return named.some(name => name !== 'Sonarr' && name !== 'Radarr') ? named : ['Sonarr', 'Radarr']
   }, [allGroups])
   useEffect(() => {

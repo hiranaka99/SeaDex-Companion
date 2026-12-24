@@ -230,7 +230,14 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
               'mt-3 min-h-11 border-transparent bg-accent px-3 text-xs text-on-accent enabled:hover:bg-accent-bright',
             )}
             disabled={Boolean(match.blocked) || ruleBusy}
-            onClick={() => void sendEdit({ type: 'correct-match', card: cardKey(r), season: match.season ? r : null })}
+            onClick={() =>
+              void sendEdit({
+                type: 'correct-match',
+                card: cardKey(r),
+                result: r,
+                season: match.season ? r.season : null,
+              })
+            }
             aria-label={match.review.label}
           >
             <Icon name="search" size={15} />
@@ -328,7 +335,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
               'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted hover:bg-panel-raised hover:text-ink',
             )}
             disabled={Boolean(match.blocked) || ruleBusy}
-            onClick={() => void sendEdit({ type: 'correct-match', card: cardKey(r), season: r })}
+            onClick={() => void sendEdit({ type: 'correct-match', card: cardKey(r), result: r, season: r.season })}
             aria-label={match.correct.label}
           >
             <Icon name="refresh" size={15} />

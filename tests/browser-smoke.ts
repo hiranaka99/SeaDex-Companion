@@ -7875,6 +7875,48 @@ try {
       'PASS season-specific selection, cour ordering, save/rescan, reset, and responsive dialogs at 320/1440px',
     )
     {
+      const resultsBefore = fixtureResults
+      fixtureResults = [
+        { ...example, title: 'Example anime', arr_url: 'http://sonarr.local/series/example' },
+        {
+          ...example,
+          key: 'Radarr:1:0:Example',
+          library_key: 'Radarr:item7',
+          arr: 'Radarr',
+          season: 0,
+          title: 'Example film',
+          mapping_override: true,
+          arr_url: 'http://radarr.local/movie/7',
+        },
+      ]
+      await reload(`location.hash = 'anime?source=Radarr'`)
+      await wait(`document.querySelectorAll('article').length === 1`)
+      await click('Details')
+      const film = `document.querySelector('[aria-label="Anime links"] [aria-label="Example film · Radarr"]')`
+      await wait(film)
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('[aria-label="Anime links"] [role="group"]')].map(group => [group.getAttribute('aria-label'), group.querySelector('a').getAttribute('href'), group.querySelector('button').textContent])`,
+        ),
+        [
+          ['Example anime · Sonarr', 'http://sonarr.local/series/example', 'Correct match'],
+          ['Example film · Radarr', 'http://radarr.local/movie/7', 'Change manual match'],
+        ],
+        'Each title of a shared card has its own library link and match control',
+      )
+      await capture('shared-card-details')
+      await evaluate(`${film}.querySelector('button').click()`)
+      await wait(`document.querySelector('input[placeholder="Anime title"]')?.value === 'Example film'`)
+      await click('Use automatic match')
+      await wait(`document.querySelectorAll('dialog[open]').length === 1`)
+      assert.deepEqual(mappingRequests.at(-1), { library_key: 'Radarr:item7', anilist_id: null })
+      assert.deepEqual(scanRequests.at(-1), { library_key: 'Radarr:item7' })
+      await key('Escape')
+      await evaluate(`location.hash = 'anime'`)
+      fixtureResults = resultsBefore
+      console.log('PASS each title of a shared card is found by its source and corrected on its own')
+    }
+    {
       const bulkBefore = bulkState
       bulkState = {
         id: 'job-during-correction',

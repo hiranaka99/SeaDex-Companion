@@ -90,6 +90,7 @@ const cardShowing = (seasons: LibraryResult[]): GroupedCard => ({
   anilist_id: 1,
   arr_url: null,
   seasons,
+  titles: [{ title: 'Show', source: 'Sonarr', arr_url: null, seasons }],
   titleStatus: titleStatus(seasons),
 })
 
