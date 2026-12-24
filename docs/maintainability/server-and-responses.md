@@ -10,6 +10,10 @@ The rules behind a request live with the data they change (`user-rules.ts`, `con
 
 Identities and guards used on both sides of the API are defined once under `shared/`: `ids.ts` (info hashes, review-row keys, season tags, card keys), `guards.ts`, and `errors.ts`.
 
+## Request bodies
+
+`readJson` (`server/http-response.ts`) reads a JSON request body and refuses one above 1 MiB. Two session routes accept 16 MiB (`LIBRARY_BODY_BYTES`), because their requests grow with the library: the plan's preflight, which names every selected file of each planned release, and the undo of reviewed release changes, which sends the changes whole. Public routes keep the small limit, since anyone who can reach the server can call them.
+
 ## JSON responses
 
 `sendJson` compresses bodies of 1 KiB or more with Brotli or gzip, whichever the request's `Accept-Encoding` prefers, off the main thread; smaller bodies, and requests that accept neither, are sent as they are. A response built for one request uses fast settings, Brotli quality 2 and gzip level 2, which keep most of the saving on repetitive JSON for a fraction of the time. Its headers are written only once compression has finished, so every JSON response carries an exact `Content-Length` instead of chunked framing. While the body is compressed, the response counts as answered: a failure in the same request does not start a second response, and if compression fails the body is sent uncompressed.
