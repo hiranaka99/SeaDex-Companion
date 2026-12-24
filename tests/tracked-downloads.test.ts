@@ -732,7 +732,7 @@ test('linking a part keeps the finding that the files are not the listed release
 test('a season of another library instance is not linked, since only the first one imports the download', async () => {
   const { rows, record } = await sendCovered({
     tracked: [sentForCour1({ library: [target('Cour 1', 'Sonarr@uhd4k:item1')] })],
-    ask: { cour: 2, protocol: 'torrent' },
+    ask: { cour: 2, protocol: 'usenet' },
     results: season(),
   })
   assert.deepEqual(rows, [0])
@@ -887,27 +887,90 @@ test('files added to a torrent are followed only in the library instance it is f
   })
 })
 
-test('one torrent sent for two library instances is imported once the instance it is filed under holds it', async () => {
-  const uhd = {
-    id: 'uhd4k',
-    kind: 'sonarr' as const,
-    name: 'Sonarr 4K',
-    url: 'http://sonarr4k.test',
-    key: 'key',
-    category: 'sonarr-4k',
-    sabnzbd_category: 'sonarr-4k',
-    scope: { anime_only: false, include_tags: [], exclude_tags: [], root_folders: [] },
+const uhd = {
+  id: 'uhd4k',
+  kind: 'sonarr' as const,
+  name: 'Sonarr 4K',
+  url: 'http://sonarr4k.test',
+  key: 'key',
+  category: 'sonarr-4k',
+  sabnzbd_category: 'sonarr-4k',
+  scope: { anime_only: false, include_tags: [], exclude_tags: [], root_folders: [] },
+}
+
+async function reviewOfBoth(
+  ask: { key: string; release: number; protocol: DownloadProtocol }[],
+  { tracked = [], instance = {} }: { tracked?: NewDownloadRecord[]; instance?: Partial<typeof uhd> } = {},
+) {
+  const restore = installRouter({ calls: [], animetosho: () => animetoshoMatch() })
+  try {
+    const config = baseConfig({ arr_instances: [{ ...uhd, ...instance }] })
+    for (const record of tracked) addDownloadRecord(record)
+    const { clients } = memoryDownloadClients({
+      config,
+      torrent: { jobs: new Map(tracked.length ? [[HASH, running]] : []) },
+    })
+    const { review } = await buildDownloadPlan(config, ask, { kind: 'bulk', results: inBothInstances(), clients })
+    return {
+      units: review.units.map(unit => [unit.protocol, unit.category, unit.selections.map(row => row.key)]),
+      blocked: review.blocked.map(row => [row.key, row.code, row.reason]),
+    }
+  } finally {
+    restore()
   }
+}
+
+const goesTo = (one: string, other: string) =>
+  `qBittorrent holds a torrent once, under one category, so only one Sonarr or Radarr instance imports it. This one goes to ${one}, not to ${other}.`
+
+test('a torrent asked for in two library instances is blocked for the second, which would not import it', async () => {
+  assert.deepEqual(await reviewOfBoth(cour2OfBoth), {
+    units: [['torrent', 'sonarr-anime', ['show-1']]],
+    blocked: [['show-4k', 'other_instance', goesTo('Sonarr', 'Sonarr 4K')]],
+  })
+  assert.deepEqual(await reviewOfBoth([...cour2OfBoth].reverse()), {
+    units: [['torrent', 'sonarr-4k', ['show-4k']]],
+    blocked: [['show-1', 'other_instance', goesTo('Sonarr 4K', 'Sonarr')]],
+  })
+})
+
+test('a torrent already sent for one library instance is blocked for another, with or without the files it asks for', async () => {
+  for (const scope of [undefined, [COUR_1]])
+    assert.deepEqual(await reviewOfBoth([cour2OfBoth[1]], { tracked: [sentForCour1({ scope })] }), {
+      units: [],
+      blocked: [['show-4k', 'other_instance', goesTo('Sonarr', 'Sonarr 4K')]],
+    })
+})
+
+test('two library instances that watch one category share a torrent', async () => {
+  const { units, blocked } = await reviewOfBoth(cour2OfBoth, { instance: { category: 'sonarr-anime' } })
+  assert.deepEqual(units, [['torrent', 'sonarr-anime', ['show-1', 'show-4k']]])
+  assert.deepEqual(blocked, [])
+})
+
+test('two library instances each get their own NZB of one release', async () => {
+  const { units, blocked } = await reviewOfBoth(cour2OfBoth.map(row => ({ ...row, protocol: 'usenet' as const })))
+  assert.deepEqual(units, [
+    ['usenet', 'sonarr-anime', ['show-1']],
+    ['usenet', 'sonarr-4k', ['show-4k']],
+  ])
+  assert.deepEqual(blocked, [])
+})
+
+test('a torrent asked for in two library instances is sent, shown and followed only for the one it is filed under', async () => {
   const results = inBothInstances()
-  await sendTogether({ results, ask: cour2OfBoth, config: { arr_instances: [uhd] } }, ({ memory }) => {
+  await sendTogether({ results, ask: cour2OfBoth, config: { arr_instances: [uhd] } }, ({ rows, memory }) => {
     assert.equal(memory.torrent.submitted.length, 1)
+    assert.deepEqual(rows, [
+      ['show-1', 1, 'added', ['torrent']],
+      ['show-4k', 1, 'failed', ['torrent']],
+    ])
     const [record] = downloadRecords()
     assert.equal(record.category, 'sonarr-anime')
     assert.deepEqual(followed(), [[LIBRARY_KEY, 'Cour 2']])
     assert.deepEqual(
       downloadRows(record.id).map(row => row.key),
-      ['show-1', 'show-4k'],
-      'Both cards show the progress of the download',
+      ['show-1'],
     )
 
     setDownloadPhase(record.id, 'complete')

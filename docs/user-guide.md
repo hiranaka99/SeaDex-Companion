@@ -46,7 +46,7 @@ Use **Add Sonarr instance** or **Add Radarr instance** for a second library, suc
 
 The same anime in two instances appears as two cards, and the card of an additional instance shows that instance's name. The **source** filter in the library lists your instances by name. Matching corrections and ignored seasons or cours belong to one instance and do not affect the other. Removing an instance removes its titles from the library with the next scan.
 
-qBittorrent holds a torrent once, under one category. If you download the same torrent for two instances together, it goes to the category of the first one selected, and only that instance imports it. Both cards show its progress.
+qBittorrent holds a torrent once, under one category. A torrent therefore goes to the first instance you download it for, and only that instance imports it. Downloading the same torrent for another instance is blocked, and the review says which instance has it. Over Usenet you can download a release for both together, as each instance gets its own copy.
 
 ## Review your library
 

@@ -16,10 +16,17 @@ import type {
   ReviewKind,
 } from '../shared/download-contracts.js'
 import type { Config, Release, ResultItem } from './types.js'
-import { instanceCategoryOf, instanceFinder } from '../shared/arr-instances.js'
+import {
+  findArrInstance,
+  instanceCategoryOf,
+  instanceFinder,
+  parseLibraryKey,
+  sourceNameOf,
+} from '../shared/arr-instances.js'
 import { currentGeneration } from './config-generation.js'
 import { putPlan, type StoredPlan, type StoredPlanSelection } from './download-plans.js'
-import { readHeldDownloads } from './tracked-downloads.js'
+import { findDownloadRecord } from './download-store.js'
+import { readHeldDownloads, type HeldDownloads, type SendSource } from './tracked-downloads.js'
 import { prowlarrHasUsenet } from './usenet-copies.js'
 import {
   extraFileFields,
@@ -81,6 +88,8 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
   other_address:
     'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest.',
+  other_instance:
+    'qBittorrent holds a torrent once, under one category, so only one Sonarr or Radarr instance imports it.',
   torrent_failed: 'This torrent failed in qBittorrent. Recheck it there, or remove it and send this release again.',
   untracked_partial:
     'This torrent is already in qBittorrent, but SeaDex Companion did not add it and not all of these files are switched on there. Switch them on in qBittorrent.',
@@ -352,6 +361,47 @@ function usenetOpen(config: Config, { result, release, whole_release: whole }: R
   return Boolean((whole ? routes.sendWhole(result, listed) : routes.send(result, listed))?.usenet.open)
 }
 
+interface Filing {
+  instanceId: string
+  name: string
+  category: string
+}
+
+function recordFiling(config: Config, recordId: string): Filing | undefined {
+  const record = findDownloadRecord(recordId)
+  const library = parseLibraryKey(record?.library?.[0]?.key || '')
+  if (!record || !library) return undefined
+  const name = findArrInstance(config, library.instanceId)?.name || library.arr
+  return { instanceId: library.instanceId, name, category: record.category }
+}
+
+function blockOtherInstances(
+  config: Config,
+  sends: readonly { row: ResolvedRow; protocol: DownloadProtocol; sources: readonly SendSource[] }[],
+  downloads: HeldDownloads,
+  blocks: BlockedRows,
+): void {
+  const filings = new Map<string, Filing>()
+  for (const { row, protocol, sources } of sends) {
+    const instanceId = parseLibraryKey(row.result.library_key || '')?.instanceId
+    if (protocol !== 'torrent' || !instanceId || blocks.has(row)) continue
+    const own: Filing = { instanceId, name: sourceNameOf(row.result), category: row.category }
+    const filed = new Map<string, Filing>()
+    for (const source of sources) {
+      const held = downloads.check(protocol, source)
+      const download = held.kind === 'covered' || held.kind === 'widen' ? held.download : undefined
+      if (download && (download.protocol !== 'torrent' || !download.id)) continue
+      const filing = download?.id ? recordFiling(config, download.id) : (filings.get(source.id) ?? own)
+      if (filing) filed.set(source.id, filing)
+    }
+    const other = [...filed.values()].find(
+      filing => filing.instanceId !== own.instanceId && filing.category !== own.category,
+    )
+    if (other) blocks.add(row, 'other_instance', `This one goes to ${other.name}, not to ${own.name}.`)
+    else for (const [id, filing] of filed) filings.set(id, filing)
+  }
+}
+
 function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
   const byRow = new Map(rows.map(row => [rowKey(row), row]))
   for (const unit of units) {
@@ -432,6 +482,7 @@ export async function planDownloads(
       const suggestUsenet = USENET_BESIDE[held.code] && usenetOpen(config, row)
       blocks.add(row, held.code, suggestUsenet ? USENET_INSTEAD : undefined)
     }
+  blockOtherInstances(config, sends, downloads, blocks)
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
 
   // A client files a download with an unknown category under its default one, where Sonarr and Radarr never import it.
