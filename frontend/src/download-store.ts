@@ -165,7 +165,7 @@ export function createDownloadStore({
 
   function observeActiveDownloads(active: ActiveDownloads | undefined): void {
     if (!active) return
-    const changed = reported !== undefined && reported.revision !== active.revision && active.revision !== readRevision
+    const changed = reported?.revision !== active.revision && active.revision !== readRevision
     const quickening = active.count > 0 && !anythingMoving() && !pending
     reported = active
     const wake = events.connected() ? changed : changed || quickening
@@ -252,6 +252,7 @@ export function createDownloadStore({
       result = await sendControl(recordId, action, deleteFiles)
     } catch (error) {
       settleControl(recordId, control, undefined)
+      follower?.readNow()
       throw error
     }
     settleControl(recordId, control, { download: result.download ?? undefined })

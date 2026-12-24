@@ -132,26 +132,6 @@ test('on a connected stream a follower reads once to start, takes each event, an
   follower.stop()
 })
 
-test('an opt-in topic reads nothing to start on a connected stream, which sends its own opening', async () => {
-  const page = fakePage()
-  const topic = (reads: ReturnType<typeof fakeReads<string>>): LiveTopicSource<string, 'log' | 'log_reset'> => ({
-    events: ['log', 'log_reset'],
-    read: reads.read,
-    takeRead: () => 3000,
-    takeEvent: () => undefined,
-    failed: () => 3000,
-  })
-  const connectedReads = fakeReads<string>()
-  const connected = followLiveTopic(topic(connectedReads), fakeEvents(true).events, page.page)
-  assert.equal(connectedReads.asked(), 0)
-  connected.stop()
-
-  const downReads = fakeReads<string>()
-  const down = followLiveTopic(topic(downReads), fakeEvents().events, page.page)
-  assert.equal(downReads.asked(), 1, 'with the stream down it is read at once, as any topic is')
-  down.stop()
-})
-
 test('a connecting stream ends polling, and one that drops is read at once and polled on', async () => {
   const stream = fakeEvents()
   const page = fakePage()
@@ -298,6 +278,22 @@ test('on a connected stream a failed read is tried again while the page is shown
   follower.stop()
 })
 
+test('a read that failed while the stream was down is still tried again once it connects, and then no more', async () => {
+  const stream = fakeEvents()
+  const page = fakePage()
+  const reads = fakeReads<string>()
+  const { topic, taken } = statusTopic(reads)
+  const follower = followLiveTopic(topic, stream.events, page.page)
+  await reads.fail()
+  stream.connect()
+  assert.deepEqual(page.delays(), [3000], 'the stream may have nothing to send, so the failed read is still owed')
+  page.runAll()
+  await reads.answer('tried again')
+  assert.deepEqual(taken, ['read:tried again'])
+  assert.deepEqual(page.delays(), [])
+  follower.stop()
+})
+
 test('a whole-state event outdates a read asked before it, and is the answer a failed read was due again for', async () => {
   const stream = fakeEvents(true)
   const page = fakePage()
@@ -388,21 +384,20 @@ test('events that add to a read wait while it is on its way or due again, and fo
   const reads = fakeReads<string[]>()
   const { topic, taken } = logTopic(reads)
   const follower = followLiveTopic(topic, stream.events, page.page)
-  stream.send('log_reset', { id: 'e.2' })
-  follower.readNow()
+  assert.equal(reads.asked(), 1, 'the stream may have opened for another tab, so its opening may never come')
   stream.send('log', line('e.3', 'c'))
   stream.send('log', line('e.4', 'd'))
-  assert.deepEqual(taken, ['reset:e.2'])
+  assert.deepEqual(taken, [])
   await reads.answer(['a', 'b'])
-  assert.deepEqual(taken, ['reset:e.2', 'read:a,b', 'line:c', 'line:d'])
+  assert.deepEqual(taken, ['read:a,b', 'line:c', 'line:d'])
 
   follower.readNow()
   await reads.fail()
   stream.send('log', line('e.5', 'e'))
-  assert.deepEqual(taken.slice(4), [], 'a line waits for a failed read due again')
+  assert.deepEqual(taken.slice(3), [], 'a line waits for a failed read due again')
   page.runAll()
   await reads.answer(['a', 'b', 'c', 'd', 'e'])
-  assert.deepEqual(taken.slice(4), ['read:a,b,c,d,e', 'line:e'])
+  assert.deepEqual(taken.slice(3), ['read:a,b,c,d,e', 'line:e'])
   follower.stop()
 })
 
@@ -422,7 +417,6 @@ test('an event that asks for a read holds back the events after it until that re
     stream.events,
     page.page,
   )
-  follower.readNow()
   stream.send('log_reset', { id: 'e.9' })
   stream.send('log', line('e.10', 'j'))
   await reads.answer(['old'])
