@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, test } from 'node:test'
+import { historyDetails } from '../frontend/src/history.js'
 import { reviewIgnores } from '../server/ended-ignores.js'
 import { loadUserRules, setExclusion } from '../server/user-rules.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
@@ -90,6 +91,23 @@ describe('an ignore until SeaDex changes', () => {
     await show.scan()
     assert.equal(show.ignored('Show'), null)
     assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
+  })
+
+  test('is shown as ended in History beside what SeaDex changed, each once', async () => {
+    const show = library()
+    await show.scan()
+    await show.ignoreUntilChanged('Show')
+    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    await show.scan()
+    assert.deepEqual(
+      show.historyChanges().map(change => historyDetails(change).map(({ summary, release }) => [summary, release])),
+      [
+        [
+          ["S01 no longer ignored: SeaDex's target changed", undefined],
+          ['Torrent updated', 'Remux (Nyaa)'],
+        ],
+      ],
+    )
   })
 
   test('ends when SeaDex leaves the season no target', async () => {

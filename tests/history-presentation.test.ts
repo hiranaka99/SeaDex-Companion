@@ -19,7 +19,7 @@ import {
   visitDigest,
 } from '../frontend/src/history.js'
 import { releaseChangeDetail } from '../frontend/src/release-changes.js'
-import type { ScanHistoryChange, ScanHistoryEntry } from '../shared/contracts.js'
+import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../shared/contracts.js'
 import { libraryItem } from './support/results.js'
 
 const change = (overrides: Partial<ScanHistoryChange> = {}): ScanHistoryChange => ({
@@ -229,6 +229,17 @@ test('a change finds its current library result by key, library item, then sourc
   assert.equal(lookup(change({ key: 'gone', season: 3 })), byTitle)
   assert.equal(lookup(change({ key: 'gone', arr: 'Sonarr:', title: 'anime', season: 3 })), undefined)
   assert.equal(lookup(change({ key: 'gone', arr: 'Radarr', season: 0 })), undefined, 'A movie result has no season')
+})
+
+test('a change finds a title by name within its own library instance only', () => {
+  const uhd = { instance: 'uhd', instance_name: 'Sonarr 4K' }
+  const held = (fields: Partial<ResultItem>) =>
+    libraryItem({ key: 'current', arr: 'Sonarr', title: 'Example anime', season: 2, ...fields })
+  const inUhd = held({ library_key: 'Sonarr@uhd:item9', ...uhd })
+  const removed = change({ library_key: 'Sonarr@uhd:item5', arr: 'Sonarr 4K' })
+  assert.equal(currentResultLookup([inUhd])(removed), inUhd, 'A title added again has a new item ID')
+  assert.equal(currentResultLookup([inUhd])(change({ library_key: 'Sonarr:item5' })), undefined)
+  assert.equal(currentResultLookup([held({ library_key: 'Sonarr:item9' })])(removed), undefined)
 })
 
 test('scan times name the day and the recent age', () => {

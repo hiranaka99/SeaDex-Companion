@@ -1,5 +1,6 @@
 import type { ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
 import type { ResultItem } from './types.js'
+import { sourceNameOf } from '../../shared/arr-instances.js'
 import { formatLocaleDateTime, parseTimestamp } from '../../shared/datetime-format.js'
 import {
   savedHistoryStatus,
@@ -119,7 +120,7 @@ export function currentResultLookup(results: ResultItem[]): (change: ScanHistory
   const byTitle = new Map<string, ResultItem>()
   const byLibrary = new Map<string, ResultItem>()
   for (const result of results) {
-    const identity = lookupKey(result.arr, result.title, result.season)
+    const identity = lookupKey(sourceNameOf(result), result.title, result.season)
     if (result.library_key) byLibrary.set(lookupKey(result.library_key, result.season), result)
     if (!byKey.has(result.key)) byKey.set(result.key, result)
     if (!byTitle.has(identity)) byTitle.set(identity, result)
@@ -216,9 +217,11 @@ export function historyStatusText(change: ScanHistoryChange): string | null {
 }
 
 export function historyDetails(change: ScanHistoryChange): ChangePresentation[] {
-  if (change.release_changes?.length) return change.release_changes.map(presentReleaseChange)
-  const details = change.details?.filter(detail => detail.trim()) || []
-  if (details.length) return details.map(releaseChangeDetail)
+  const releaseChanges = change.release_changes || []
+  const described = new Set(releaseChanges.map(({ description }) => description))
+  const details = change.details?.filter(detail => detail.trim() && !described.has(detail)) || []
+  const shown = [...details.map(releaseChangeDetail), ...releaseChanges.map(presentReleaseChange)]
+  if (shown.length) return shown
   if ((change.type === 'upgrade' || change.type === 'regression') && change.best_group)
     return [{ summary: 'Upgrade to', release: change.best_group }]
   if (change.type === 'changed' && change.from === change.to)
