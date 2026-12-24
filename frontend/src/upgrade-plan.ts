@@ -1,5 +1,7 @@
 import { leadsSelection, targetKey, wantedParts } from '../../shared/download-plan.js'
 import type { DownloadProtocol } from '../../shared/download-contracts.js'
+import { lastingKey } from '../../shared/ids.js'
+import { addToList } from '../../shared/maps.js'
 import { cutsListed } from '../../shared/episode-cuts.js'
 import { episodeNumbersLabel, releaseIdentity } from '../../shared/releases.js'
 import type { BrowserSendRoutes } from './send-routes.js'
@@ -53,7 +55,7 @@ export function browserPlanStorage(
               !(Array.isArray(pick.cuts) && pick.cuts.every((file: unknown) => typeof file === 'string')))
           )
             return NO_PICKS
-          picks.set(id, pick)
+          picks.set(savedRowId(id), pick)
         }
         return picks
       } catch {
@@ -96,7 +98,15 @@ export function identityOf(release: Release): string {
   return identity
 }
 
-export const planRowId = (key: string, release: Release) => `${key}::${targetKey(release) || 'all'}`
+export const planRowId = (key: string, release: Release) => `${lastingKey(key)}::${targetKey(release) || 'all'}`
+
+const seasonOfRow = (id: string) => id.slice(0, Math.max(0, id.indexOf('::')))
+
+/** A plan saved by 3.6.3 or earlier names its rows by the whole result key. */
+function savedRowId(id: string): string {
+  const cut = id.indexOf('::')
+  return cut < 0 ? id : lastingKey(id.slice(0, cut)) + id.slice(cut)
+}
 
 export interface PlanOption {
   index: number
@@ -144,10 +154,36 @@ export const samePickedFiles = (left: PlanPick | undefined, right: PlanPick) =>
 export const samePick = (left: PlanPick | undefined, right: PlanPick) =>
   samePickedFiles(left, right) && left?.protocol === right.protocol
 
+/**
+ * A row is named by the episodes it wants once a listed release lacks some of the season, and by the part alone before
+ * that. A pick whose row was renamed moves to the row that offers its release now.
+ */
+export function currentPicks(picks: PlanPicks, library: readonly ResultItem[]): PlanPicks {
+  if (!picks.size || !library.length) return picks
+  const bySeason = new Map<string, [string, PlanPick][]>()
+  for (const saved of picks) addToList(bySeason, seasonOfRow(saved[0]), saved)
+  const moved = new Map<string, string>()
+  for (const result of library) {
+    const planned = bySeason.get(lastingKey(result.key))
+    if (!planned) continue
+    const rows = planRows(result)
+    const offers = (row: PlanRow, pick: PlanPick | undefined) => pick !== undefined && matchesPick(row.options, pick)
+    for (const [id, pick] of planned) {
+      if (pick.identity === null || rows.some(row => row.id === id && offers(row, pick))) continue
+      const home = rows.find(row => offers(row, pick))
+      if (home && !offers(home, picks.get(home.id))) moved.set(id, home.id)
+    }
+  }
+  if (!moved.size) return picks
+  const next = new Map([...picks].filter(([id]) => !moved.has(id)))
+  for (const [id, home] of moved) next.set(home, picks.get(id)!)
+  return next
+}
+
 /** Picks whose release changed or is no longer an upgrade. An empty library says nothing about them. */
 export function outdatedPicks(picks: PlanPicks, library: readonly ResultItem[]): { id: string; label: string }[] {
   if (!picks.size || !library.length) return []
-  const left = new Map(picks)
+  const left = new Map(currentPicks(picks, library))
   for (const result of library)
     for (const row of planRows(result)) {
       const pick = left.get(row.id)

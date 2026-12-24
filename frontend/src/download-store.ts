@@ -1,4 +1,4 @@
-import { rowKey } from '../../shared/ids.js'
+import { lastingKey, resultFinder, rowKey } from '../../shared/ids.js'
 import * as api from './api.js'
 import { isCancelable, movingPhase, revisionBefore, type DownloadProgress } from '../../shared/download-contracts.js'
 import type { ActiveDownloads } from '../../shared/contracts.js'
@@ -7,37 +7,48 @@ import { liveEvents } from './live-events.js'
 import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
 import { browserPage } from './page-environment.js'
 import { statusStore, type StatusFeed } from './status-store.js'
-import type { ResultItem } from './types.js'
+import type { Release, ResultItem } from './types.js'
+
+function isDownloadOf(progress: DownloadProgress, release: Release | undefined): boolean {
+  if (!release) return false
+  if (progress.protocol === 'usenet')
+    return (
+      release.info_hashes.some(hash => hash.toLowerCase() === progress.source_hash.toLowerCase()) ||
+      Boolean(release.private_sources?.some(source => source.id === progress.source_hash))
+    )
+  const wanted =
+    (progress.source_alias && wantedFiles(release, progress.source_alias)) || wantedFiles(release, progress.source_hash)
+  return wanted !== null && downloadCovers(progress.scope, wanted)
+}
 
 export function currentDownloadAssociations(
   progress: DownloadProgress,
   seasons: ResultItem[],
 ): DownloadProgress['associations'] {
-  const seen = new Set<string>()
-  return progress.associations.filter(ref => {
-    const id = rowKey(ref)
-    if (seen.has(id)) return false
-    seen.add(id)
-    const release = seasons.find(season => season.key === ref.key)?.releases[ref.release]
-    if (!release) return false
-    if (progress.protocol === 'usenet')
-      return (
-        release.info_hashes.some(hash => hash.toLowerCase() === progress.source_hash.toLowerCase()) ||
-        Boolean(release.private_sources?.some(source => source.id === progress.source_hash))
-      )
-    const wanted =
-      (progress.source_alias && wantedFiles(release, progress.source_alias)) ||
-      wantedFiles(release, progress.source_hash)
-    return wanted !== null && downloadCovers(progress.scope, wanted)
-  })
+  const resultOf = resultFinder(seasons)
+  const current = new Map<string, DownloadProgress['associations'][number]>()
+  for (const { key, release } of progress.associations) {
+    const season = resultOf(key)
+    if (!season) continue
+    const rows =
+      season.key === key && isDownloadOf(progress, season.releases[release])
+        ? [release]
+        : season.releases.flatMap((listed, index) => (isDownloadOf(progress, listed) ? [index] : []))
+    for (const index of rows) {
+      const ref = { key: season.key, release: index }
+      current.set(rowKey(ref), ref)
+    }
+  }
+  return [...current.values()]
 }
 
+/** Keyed by `lastingKey`: a download keeps the result key it was sent under. */
 export type DownloadsBySeason = ReadonlyMap<string, readonly DownloadProgress[]>
 
 export function indexDownloadsBySeason(records: Record<string, DownloadProgress>): DownloadsBySeason {
   const index = new Map<string, DownloadProgress[]>()
   for (const item of Object.values(records))
-    for (const key of new Set(item.associations.map(ref => ref.key))) {
+    for (const key of new Set(item.associations.map(ref => lastingKey(ref.key)))) {
       const list = index.get(key)
       if (list) list.push(item)
       else index.set(key, [item])

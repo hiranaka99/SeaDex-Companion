@@ -8,7 +8,6 @@ import { DEFAULT_CONFIG } from '../server/config.js'
 import { cardSizeDelta, groupResults } from '../frontend/src/utils.js'
 import { libraryTitles, libraryUpgradeSummary } from '../frontend/src/library-view.js'
 import { libraryResult, libraryResults } from '../server/results-view.js'
-import type { ReleaseCandidate } from '../server/types.js'
 import { applyUserRulesToResults, exclusionRuleKey } from '../server/user-rules.js'
 import { assessTitle } from './support/assessment.js'
 import { GB, heldTitle, seasonCandidate, type HeldEpisodes } from './support/scanned-library.js'
@@ -26,7 +25,7 @@ import { downloadClients } from '../server/download-clients.js'
 import { consumePlan } from '../server/download-plans.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
-import type { JsonObject } from '../server/types.js'
+import type { JsonObject, ReleaseCandidate } from '../server/types.js'
 
 const release = (fields: Partial<Release> = {}): Release => ({
   kind: 'best',

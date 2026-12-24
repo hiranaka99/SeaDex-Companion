@@ -5,7 +5,7 @@ A part is settled episode by episode, and it can have several targets, each for 
 ## Ownership and settlement
 
 - **An episode's target** is chosen among releases covering that episode. Under the default preferences, a marked best release makes alternatives ineligible for the episodes it covers. Black Clover's targets are CloverKnights for 1–51 and iAHD for 52–170. When alternatives are accepted, a complete release takes priority over an incomplete one among otherwise eligible releases, so iAHD leads for all 170.
-- **An episode is settled** by the releases that would settle a part today, judged among the releases covering it. In strict mode only the episode's own target settles it. Episodes no listed release covers are not judged, and they make the season Partially on SeaDex. Episodes whose covering releases are all excluded are judged as a part outside preferences is.
+- **An episode is settled** by the releases that would settle a part today, judged among the releases covering it. In strict mode only the episode's own target settles it. Episodes no listed release covers are not judged, and they make the season Partially on SeaDex. Episodes whose covering releases are all excluded are judged as a part outside preferences is: they do not hold back a part other episodes settle, and a part with only such episodes is settled when all of them are held.
 - **Ignored** stays per season and per part. To skip a stretch, ignore its group in the release preferences.
 - **Where Sonarr names no release group per episode**, ownership is judged on the whole part, as before.
 
