@@ -502,10 +502,11 @@ const finishesDownload = (before: OwnedDownloadRecord, after: OwnedDownloadRecor
   (!before.removed_at && Boolean(after.removed_at)) || (!donePhase(before.last_phase) && donePhase(after.last_phase))
 
 const importChange =
-  (change: Partial<ImportTracking>): RecordChange =>
+  (change: Partial<ImportTracking>, judged?: ImportTracking): RecordChange =>
   (record, at) => {
     const previous = record.import
     if (!previous) return null
+    if (judged && (previous.state !== judged.state || previous.since !== judged.since)) return null
     const next: ImportTracking = { ...previous, ...change }
     if (change.state && change.state !== previous.state) next.since = at
     for (const key of Object.keys(next) as (keyof ImportTracking)[]) if (next[key] === undefined) delete next[key]
@@ -514,12 +515,12 @@ const importChange =
 
 /**
  * Each change is applied at commit to the record as the ledger then holds it, so a batch can stay open while other
- * writes land.
+ * writes land. An import change decided from `judged` is dropped when the import has moved on since.
  */
 export interface LedgerBatch {
   setPhase(id: string, phase: DownloadPhase): void
   markRemoved(id: string): void
-  updateImport(id: string, change: Partial<ImportTracking>): void
+  updateImport(id: string, change: Partial<ImportTracking>, judged?: ImportTracking): void
   commit(): readonly OwnedDownloadRecord[]
 }
 
@@ -528,7 +529,7 @@ export function beginLedgerBatch(): LedgerBatch {
   return {
     setPhase: (id, phase) => void staged.push([id, phaseChange(phase)]),
     markRemoved: id => void staged.push([id, removalChange]),
-    updateImport: (id, change) => void staged.push([id, importChange(change)]),
+    updateImport: (id, change, judged) => void staged.push([id, importChange(change, judged)]),
     commit() {
       const changes = staged
       staged = []
@@ -750,9 +751,13 @@ export function setDownloadPhase(id: string, phase: DownloadPhase): void {
   changeRecord(id, batch => batch.setPhase(id, phase))
 }
 
-export function updateDownloadImport(id: string, change: Partial<ImportTracking>): OwnedDownloadRecord | null {
+export function updateDownloadImport(
+  id: string,
+  change: Partial<ImportTracking>,
+  judged?: ImportTracking,
+): OwnedDownloadRecord | null {
   if (!current().byId.get(id)?.import) return null
-  return changeRecord(id, batch => batch.updateImport(id, change))
+  return changeRecord(id, batch => batch.updateImport(id, change, judged))
 }
 
 const NO_ROWS: readonly AssociationRow[] = Object.freeze([])

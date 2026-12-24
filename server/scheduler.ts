@@ -26,7 +26,7 @@ function buildImportFollowTimer(): ImportFollowTimer {
     async run(config, now = Date.now()) {
       if (running || now < next) return
       next = now + IMPORT_FOLLOW_INTERVAL_MS
-      if (!importsToFollow(now)) return
+      if (!importsToFollow(config, now)) return
       running = true
       try {
         await followImports(config, {
