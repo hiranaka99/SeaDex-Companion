@@ -44,9 +44,11 @@ export function seasonHoldings(
     const count = part.episodeCount
     const expected = part.episodeNumbers || Array.from({ length: count }, (_, index) => offset + index + 1)
     offset += count
+    const sizes = episodeSizes.size ? { sizesByEpisode: episodeSizes } : {}
+    const size = expected.reduce((total, episode) => total + (episodeSizes.get(episode) || 0), 0)
     if (!precise) {
       const sorted = [...groups].sort()
-      return { episodes: expected, named: [...sorted], partial: sorted, size: 0 }
+      return { episodes: expected, ...sizes, named: [...sorted], partial: sorted, size }
     }
     const inPart = new Set(expected)
     const episodesByGroup = new Map<string, Set<number>>()
@@ -58,7 +60,7 @@ export function seasonHoldings(
     return {
       episodes: expected,
       episodesByGroup,
-      ...(episodeSizes.size ? { sizesByEpisode: episodeSizes } : {}),
+      ...sizes,
       named: episodeEntries
         .filter(([, episodes]) => expected.length > 0 && expected.every(episode => episodes.has(episode)))
         .map(([group]) => group)
@@ -67,7 +69,7 @@ export function seasonHoldings(
         .filter(([, episodes]) => expected.some(episode => episodes.has(episode)))
         .map(([group]) => group)
         .sort(),
-      size: expected.reduce((total, episode) => total + (episodeSizes.get(episode) || 0), 0),
+      size,
     }
   })
   const totalEpisodes = parts.reduce((total, part) => total + part.episodeCount, 0)

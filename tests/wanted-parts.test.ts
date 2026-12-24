@@ -336,6 +336,26 @@ describe('the size change of a split season follows its wanted parts', () => {
     assert.deepEqual(sizes([[large, small], [second]], { held: { Small: FIRST, Old: SECOND } }), onlySecond)
   })
 
+  test('a season whose files name no release group is sized by the files of its wanted cours', () => {
+    const held = {}
+    assert.deepEqual(sizes([[large], [second]], { held }), {
+      offered: ['Cour 1', 'Cour 2'],
+      card: 54 + 18 - 24,
+      growth: 54 + 18 - 24,
+      download: 54 + 18,
+    })
+    assert.deepEqual(sizes([[], [second]], { held }), onlySecond)
+    assert.deepEqual(sizes([[large], [second]], { held, ignored: ['Cour 1'] }), onlySecond)
+  })
+
+  test('a cour with a target for each stretch of its episodes is sized by the files each would replace', () => {
+    const start = listed('Start', 3, 'd', [1, 2, 3])
+    const rest = { ...listed('Rest', 2.5, 'e', [4, 5, 6]), is_best: false }
+    const upgrade = { offered: ['Cour 1', 'Cour 1', 'Cour 2'], card: 10.5, growth: 10.5, download: 34.5 }
+    assert.deepEqual(sizes([[start, rest], [second]]), upgrade)
+    assert.deepEqual(sizes([[start, rest], [second]], { held: {} }), upgrade)
+  })
+
   test('a wanted cour whose files have no known size leaves the change unknown', () => {
     const [card] = groupResults([libraryResult(split({ group_id: 1, local_size: 500, best_size: 2000 }))])
     assert.equal(cardSizeDelta(card), null)

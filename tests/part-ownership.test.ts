@@ -394,6 +394,18 @@ test("without groups or sizes per episode, every part is held by the season's gr
   )
 })
 
+test('without groups per episode, every part is still sized by its own files', () => {
+  const { holdings, precise } = seasonHoldings({ groups: [], size: 60, sizes_by_episode: { 1: 10, 2: 20, 3: 30 } }, [
+    { episodeCount: 2 },
+    { episodeCount: 2 },
+  ])
+  assert.equal(precise, false)
+  assert.deepEqual(
+    holdings.map(({ size }) => size),
+    [30, 30],
+  )
+})
+
 test("a season's only part is the whole season, and takes the season's files and size", () => {
   const files = filesOf('Best', BD)
   const { holdings } = seasonHoldings(
