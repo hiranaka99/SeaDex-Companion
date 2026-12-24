@@ -460,10 +460,10 @@ test('the queue of Sonarr explains a stuck import in its own words', async () =>
   state.queue = [{ downloadId: hash, state: 'importing', status: 'ok', messages: [] }]
   await tick()
   assert.deepEqual([tracking(download.id).state, tracking(download.id).message], ['pending', undefined])
-  assert.equal(state.scans.length, 1, 'One rescan while the queue holds the download, whatever its reasons')
+  assert.equal(state.scans.length, 2, 'One rescan for each reason the queue gives')
   state.queue = []
   await tick()
-  assert.equal(state.scans.length, 2, 'The library is checked again as soon as the download leaves the queue')
+  assert.equal(state.scans.length, 3, 'The library is checked again as soon as the download leaves the queue')
 })
 
 test('a finished download is found in a Sonarr queue of more than 1000 rows', async t => {
@@ -1085,48 +1085,87 @@ test("a part whose library size is unknown cannot tell new files from old ones, 
   assert.deepEqual(rejections, [])
 })
 
-test('requested episodes Sonarr imported from a season pack are confirmed though it misses the others', async t => {
-  // Sonarr reads all 12 episodes from the name of the pack, imports the 4 files there are and then blocks it.
-  servesQueue(t, [
+// Sonarr reads all 12 episodes from the name of the pack, imports the 4 files there are and then blocks it.
+const PACK_MISSES_EPISODES: JsonObject = {
+  downloadId: hash.toUpperCase(),
+  status: 'completed',
+  trackedDownloadState: 'importBlocked',
+  trackedDownloadStatus: 'warning',
+  statusMessages: [
     {
-      downloadId: hash.toUpperCase(),
-      status: 'completed',
-      trackedDownloadState: 'importBlocked',
-      trackedDownloadStatus: 'warning',
-      statusMessages: [
-        {
-          title: 'One or more episodes expected in this release were not imported or missing from the release',
-          messages: [],
-        },
-      ],
+      title: 'One or more episodes expected in this release were not imported or missing from the release',
+      messages: [],
     },
-  ])
-  const requested = [1, 2, 3, 4]
-  const covered = Array.from({ length: 12 }, (_, index) => index + 1)
-  const imported = result({
-    releases: [
-      {
-        ...result().releases[0],
-        ownership: 'partial',
-        episode_selection: { covered, held: requested, target: covered, wanted: covered.slice(4) },
-      },
-    ],
-  })
+  ],
+}
+const REQUESTED = [1, 2, 3, 4]
+const COVERED = Array.from({ length: 12 }, (_, index) => index + 1)
+const REQUESTED_TARGET = { key: 'Sonarr:item10', season: 1, part: '', group: 'Best', episodes: REQUESTED }
+const REQUESTED_IMPORTED = result({
+  releases: [
+    {
+      ...result().releases[0],
+      ownership: 'partial',
+      episode_selection: { covered: COVERED, held: REQUESTED, target: COVERED, wanted: COVERED.slice(4) },
+    },
+  ],
+})
+
+test('requested episodes Sonarr imported from a season pack are confirmed though it misses the others', async t => {
+  servesQueue(t, [PACK_MISSES_EPISODES])
   const { state, dependencies } = harness(Date.now())
-  const download = record({
-    library: [{ key: 'Sonarr:item10', season: 1, part: '', group: 'Best', episodes: requested }],
-  })
+  const download = record({ library: [REQUESTED_TARGET] })
   setDownloadPhase(download.id, 'complete')
   for (let minute = 0; minute < 30; minute++) {
     state.now += MINUTE
     await followImports(config, {
       ...dependencies,
       readQueue: readArrQueue,
-      requestScan: () => void settleImports([imported], state.now),
+      requestScan: () => void settleImports([REQUESTED_IMPORTED], state.now),
     })
   }
   assert.equal(tracking(download.id).state, 'imported', 'The title is rescanned on its own')
   assert.deepEqual(state.problems, [])
+})
+
+test('requested episodes Sonarr imports from a pack that was blocked for another reason are confirmed', async t => {
+  const unreachable = {
+    downloadId: hash,
+    status: 'completed',
+    trackedDownloadState: 'importPending',
+    trackedDownloadStatus: 'warning',
+    statusMessages: [{ title: 'Show S01 [Best]', messages: ['No files found are eligible for import'] }],
+  }
+  const rows: JsonObject[] = [unreachable]
+  servesQueue(t, rows)
+  const { state, dependencies } = harness(Date.now())
+  const download = record({ library: [REQUESTED_TARGET] })
+  setDownloadPhase(download.id, 'complete')
+  let library = result()
+  const minutes = async (count: number) => {
+    for (let minute = 0; minute < count; minute++) {
+      state.now += MINUTE
+      await followImports(config, {
+        ...dependencies,
+        readQueue: readArrQueue,
+        requestScan: (instance, itemId) => {
+          dependencies.requestScan(instance, itemId)
+          settleImports([library], state.now)
+        },
+      })
+    }
+  }
+  await minutes(10)
+  assert.equal(tracking(download.id).state, 'blocked')
+  assert.equal(state.problems.length, 1)
+  assert.equal(state.scans.length, 1)
+
+  library = REQUESTED_IMPORTED
+  rows[0] = PACK_MISSES_EPISODES
+  await minutes(10)
+  assert.equal(tracking(download.id).state, 'imported')
+  assert.equal(state.scans.length, 2)
+  assert.equal(state.problems.length, 1)
 })
 
 test('a blocked download is not reported while the scan that checks the library is running', async () => {

@@ -363,8 +363,9 @@ export async function followImports(config: Config, dependencies: FollowDependen
       if (item) {
         const problem = queueProblem(item, instance.name)
         const newlyBlocked = tracking.state !== 'blocked'
-        if (problem && (newlyBlocked || !tracking.rescan_at)) {
-          // Sonarr also blocks a season pack for the episodes that were not requested, once it has imported the others.
+        if (problem && (newlyBlocked || !tracking.rescan_at || tracking.message !== problem)) {
+          // Sonarr also blocks a season pack for the episodes that were not requested, once it has imported the others,
+          // and the pack can have been blocked for another reason until then.
           decide(record, { state: 'blocked', message: problem, rescans: undefined, ...rescanned }, () => {
             requestRescan(instance, record)
             if (newlyBlocked)
@@ -373,8 +374,6 @@ export async function followImports(config: Config, dependencies: FollowDependen
                 `${instance.name} is not importing ${record.card?.title || record.source_hash.slice(0, 12)}: ${problem}`,
               )
           })
-        } else if (problem && tracking.message !== problem) {
-          decide(record, { message: problem })
         } else if (!problem && !newlyBlocked) {
           decide(record, { state: 'pending', message: undefined })
         }
