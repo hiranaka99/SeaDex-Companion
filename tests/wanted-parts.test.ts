@@ -5,9 +5,14 @@ import { upgradeAvailable } from '../shared/season-status.js'
 import { autoNotifyNew, type NotifiedResult } from '../server/notifications.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { groupResults } from '../frontend/src/utils.js'
+import { cardSizeDelta, groupResults } from '../frontend/src/utils.js'
 import { libraryTitles, libraryUpgradeSummary } from '../frontend/src/library-view.js'
-import { libraryResult } from '../server/results-view.js'
+import { libraryResult, libraryResults } from '../server/results-view.js'
+import type { ReleaseCandidate } from '../server/types.js'
+import { applyUserRulesToResults, exclusionRuleKey } from '../server/user-rules.js'
+import { assessTitle } from './support/assessment.js'
+import { GB, heldTitle, seasonCandidate, type HeldEpisodes } from './support/scanned-library.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { seasonResult, type PartFixture, type SeasonFields } from './support/results.js'
 import {
   baseConfig,
@@ -245,6 +250,7 @@ describe('the library summary line follows wanted parts', () => {
         season: 1,
         local_size: 500,
         best_size: 2000,
+        parts: cours().map(part => ({ ...part, localSize: 250 })),
         ...fields,
       }),
     )
@@ -261,6 +267,78 @@ describe('the library summary line follows wanted parts', () => {
     assert.equal(summary.titles, 1)
     assert.equal(summary.download.bytes, 2000)
     assert.equal(summary.growth, 1500)
+  })
+})
+
+describe('the size change of a split season follows its wanted parts', () => {
+  const FIRST = [1, 2, 3, 4, 5, 6]
+  const SECOND = [7, 8, 9, 10, 11, 12]
+  const listed = (group: string, episodeGb: number, hash: string, episodes: number[]): ReleaseCandidate => {
+    const whole = seasonCandidate(group, episodeGb, hash)
+    return {
+      ...whole,
+      size: episodeGb * episodes.length * GB,
+      file_count: episodes.length,
+      source_files: episodes.map(episode => whole.source_files![episode - 1]),
+    }
+  }
+  const large = listed('Large', 9, 'a', FIRST)
+  const second = listed('Second', 3, 'b', SECOND)
+
+  function sizes(
+    releases: [ReleaseCandidate[], ReleaseCandidate[]],
+    { held = { Old: [...FIRST, ...SECOND] }, ignored = [] }: { held?: HeldEpisodes; ignored?: string[] } = {},
+  ) {
+    const item = heldTitle(1, 'Show', held)
+    item.seasons[1].sizes_by_episode = Object.fromEntries([...FIRST, ...SECOND].map(episode => [episode, 2 * GB]))
+    item.seasons[1].size = 24 * GB
+    const results = assessTitle({
+      item,
+      chain: [
+        { season: 1, id: 42, ids: [42, 43], parts: [42, 43].map(id => ({ id, episodeCount: 6 })), episodeCount: 12 },
+      ],
+      catalog: new Map(releases.flatMap((cour, index) => (cour.length ? [[42 + index, seadexEntry(cour)]] : []))),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    })
+    const exclusions = ignored.map(part => exclusionRuleKey('Sonarr:item1', 1, part))
+    const groups = groupResults(libraryResults(applyUserRulesToResults(results, { mappings: {}, exclusions })))
+    const summary = libraryUpgradeSummary(libraryTitles(groups))
+    return {
+      offered: groups[0].seasons.flatMap(season => wantedParts(season).map(({ part }) => part)),
+      card: cardSizeDelta(groups[0])! / GB,
+      growth: summary.growth! / GB,
+      download: summary.download.bytes / GB,
+    }
+  }
+
+  test('every cour counts when each has an upgrade', () => {
+    assert.deepEqual(sizes([[large], [second]]), {
+      offered: ['Cour 1', 'Cour 2'],
+      card: 54 + 18 - 24,
+      growth: 54 + 18 - 24,
+      download: 54 + 18,
+    })
+  })
+
+  const onlySecond = { offered: ['Cour 2'], card: 18 - 12, growth: 18 - 12, download: 18 }
+
+  test('an ignored cour is left out', () => {
+    assert.deepEqual(sizes([[large], [second]], { ignored: ['Cour 1'] }), onlySecond)
+  })
+
+  test('a cour SeaDex lists nothing for is left out', () => {
+    assert.deepEqual(sizes([[], [second]]), onlySecond)
+  })
+
+  test('a cour settled by a best release other than its target is left out', () => {
+    const small = listed('Small', 2, 'c', FIRST)
+    assert.deepEqual(sizes([[large, small], [second]], { held: { Small: FIRST, Old: SECOND } }), onlySecond)
+  })
+
+  test('a wanted cour whose files have no known size leaves the change unknown', () => {
+    const [card] = groupResults([libraryResult(split({ group_id: 1, local_size: 500, best_size: 2000 }))])
+    assert.equal(cardSizeDelta(card), null)
   })
 })
 
