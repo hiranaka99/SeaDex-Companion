@@ -8,7 +8,7 @@ import { hasUnignoredUnavailablePart, releaseIgnored, wantedParts } from '../sha
 import { episodeNumbersLabel } from '../shared/releases.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
-import { seasonTag } from '../shared/ids.js'
+import { lastingKey, seasonTag } from '../shared/ids.js'
 import { groupKey, seasonPart } from '../shared/season-parts.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import type { ImportProblem } from './import-follow.js'
@@ -228,9 +228,6 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
   }
 }
 
-/** A result's key is its source, AniList ID and season, then the group it would upgrade to. */
-const keyedSeason = (key: string): string => key.split(':', 3).join(':')
-
 export function forgetEndedIgnores(
   comparison: ScanComparison,
   dependencies: Pick<NotificationDependencies, 'load' | 'save'> = {},
@@ -251,12 +248,12 @@ export async function autoNotifyNew(
   const notified = (dependencies.load || loadNotified)()
   const save = dependencies.save || saveNotified
   const currentByKey = new Map(results.filter(result => result.key).map(result => [result.key, result]))
-  const currentSeasons = new Set([...currentByKey.keys()].map(keyedSeason))
+  const currentSeasons = new Set([...currentByKey.keys()].map(lastingKey))
   let notificationStateChanged = false
   for (const key of [...notified]) {
     const current = currentByKey.get(key)
     // Forgotten only once the upgrade is gone, so ignoring a part and restoring it announces nothing new.
-    if (current ? !upgradeAvailable(current) : currentSeasons.has(keyedSeason(key))) {
+    if (current ? !upgradeAvailable(current) : currentSeasons.has(lastingKey(key))) {
       notified.delete(key)
       notificationStateChanged = true
     }

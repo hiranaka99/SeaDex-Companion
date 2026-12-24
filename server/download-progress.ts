@@ -201,7 +201,7 @@ function isStaleUnobserved(record: OwnedDownloadRecord): boolean {
 
 function onItsWay(record: OwnedDownloadRecord): boolean {
   if (!record.last_phase) return record.state === 'accepted' && !isStaleUnobserved(record)
-  // SABnzbd can show a job in neither its queue nor its history while it moves from one to the other.
+  // Only a later read tells whether the download came back, and no read happens without one on its way.
   if (record.last_phase === 'missing') return Date.now() - Date.parse(record.updated_at) < UNOBSERVED_GRACE_MS
   return movingPhase(record.last_phase)
 }
