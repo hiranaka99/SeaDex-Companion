@@ -8,9 +8,11 @@ import {
   addDownloadRecord,
   downloadRecords,
   downloadRows,
+  setDownloadPhase,
   updateDownloadImport,
   type NewDownloadRecord,
 } from '../server/download-store.js'
+import { settleImports } from '../server/import-follow.js'
 import type { LiveJob, SelectableFile } from '../server/download-client-types.js'
 import type { Config, ResultItem } from '../server/types.js'
 import type { DownloadProtocol } from '../shared/download-contracts.js'
@@ -690,4 +692,169 @@ test('a download at another address shows on the new part, but no import is foll
     record.library?.map(({ part }) => part),
     ['Cour 1'],
   )
+})
+
+async function sendTogether(
+  given: {
+    results: ResultItem[]
+    ask: { key: string; release: number; protocol: DownloadProtocol }[]
+    tracked?: NewDownloadRecord[]
+    config?: Partial<Config>
+  },
+  use: (world: {
+    rows: (string | number | DownloadProtocol[])[][]
+    memory: ReturnType<typeof memoryDownloadClients>
+  }) => void,
+): Promise<void> {
+  const restore = installRouter({ calls: [], animetosho: () => animetoshoMatch() })
+  try {
+    const config = baseConfig(given.config)
+    const tracked = given.tracked ?? []
+    for (const record of tracked) addDownloadRecord(record)
+    const inClient = (protocol: DownloadProtocol, id: string) =>
+      new Map(tracked.some(record => record.protocol === protocol) ? [[id, running]] : [])
+    const memory = memoryDownloadClients({
+      config,
+      torrent: { jobs: inClient('torrent', HASH) },
+      usenet: { jobs: inClient('usenet', 'nzo-old') },
+    })
+    const { plan } = await buildDownloadPlan(config, given.ask, {
+      kind: 'bulk',
+      results: given.results,
+      clients: memory.clients,
+    })
+    const { completion } = await acceptDownloadPlan(
+      config,
+      consumePlan(plan.id)!,
+      { whole_source: true, disk_space: true },
+      given.results,
+      memory.clients,
+    )
+    const { rows } = await completion
+    use({ rows: rows.map(row => [row.key, row.release, row.status, row.protocols]), memory })
+  } finally {
+    restore()
+  }
+}
+
+const bothCours = (order: (0 | 1)[], protocol: DownloadProtocol) =>
+  order.map(release => ({ key: 'show-1', release, protocol }))
+
+for (const order of [
+  [0, 1],
+  [1, 0],
+] as (0 | 1)[][])
+  test(`both cours asked over Usenet, Cour ${order[0] + 1} first, fetch only the one the torrent lacks`, async () => {
+    await sendTogether(
+      { tracked: [sentForCour1({ scope: [COUR_1] })], results: season(), ask: bothCours(order, 'usenet') },
+      ({ rows, memory }) => {
+        assert.deepEqual(rows.sort(), [
+          ['show-1', 0, 'existing', ['torrent']],
+          ['show-1', 1, 'added', ['usenet']],
+        ])
+        assert.equal(memory.usenet.submitted.length, 1)
+        const [sent, added] = downloadRecords()
+        assert.deepEqual(
+          sent.library?.map(({ part }) => part),
+          ['Cour 1'],
+          'The torrent is not followed for files it never fetches',
+        )
+        assert.deepEqual(
+          downloadRows(added.id).map(row => row.release),
+          [1],
+        )
+      },
+    )
+  })
+
+test('parts covered by different downloads are each linked to their own', async () => {
+  await sendTogether(
+    {
+      tracked: [torrent({ scope: [COUR_1] }), nzb({ category: 'sonarr-anime' })],
+      results: season(),
+      ask: bothCours([0, 1], 'usenet'),
+    },
+    ({ rows }) => {
+      assert.deepEqual(rows, [
+        ['show-1', 0, 'existing', ['torrent']],
+        ['show-1', 1, 'existing', ['usenet']],
+      ])
+      assert.deepEqual(
+        downloadRecords().map(record => downloadRows(record.id).map(row => row.release)),
+        [[0], [1]],
+      )
+    },
+  )
+})
+
+const FOUR_K_KEY = 'Sonarr@uhd4k:item9'
+const inBothInstances = () =>
+  [
+    ...season(),
+    resultFixture([cour(1), cour(2)], {
+      key: 'show-4k',
+      library_key: FOUR_K_KEY,
+      instance: 'uhd4k',
+      instance_name: 'Sonarr 4K',
+    }),
+  ] as unknown as ResultItem[]
+const cour2OfBoth = ['show-1', 'show-4k'].map(key => ({ key, release: 1, protocol: 'torrent' as const }))
+const followed = () => downloadRecords()[0].library?.map(({ key, part }) => [key, part])
+
+test('a covered part is linked though the same part of another library instance is in the plan', async () => {
+  await sendTogether({ tracked: [sentForCour1()], results: inBothInstances(), ask: cour2OfBoth }, () => {
+    const [{ id }] = downloadRecords()
+    assert.deepEqual(
+      downloadRows(id).map(row => [row.key, row.release]),
+      [
+        ['show-1', 0],
+        ['show-1', 1],
+      ],
+    )
+    assert.deepEqual(followed(), [
+      [LIBRARY_KEY, 'Cour 1'],
+      [LIBRARY_KEY, 'Cour 2'],
+    ])
+  })
+})
+
+test('files added to a torrent are followed only in the library instance it is filed under', async () => {
+  const tracked = [sentForCour1({ scope: [COUR_1] })]
+  await sendTogether({ tracked, results: inBothInstances(), ask: cour2OfBoth }, ({ memory }) => {
+    assert.equal(memory.torrent.submitted.length, 1)
+    assert.deepEqual(followed(), [
+      [LIBRARY_KEY, 'Cour 1'],
+      [LIBRARY_KEY, 'Cour 2'],
+    ])
+  })
+})
+
+test('one torrent sent for two library instances is imported once the instance it is filed under holds it', async () => {
+  const uhd = {
+    id: 'uhd4k',
+    kind: 'sonarr' as const,
+    name: 'Sonarr 4K',
+    url: 'http://sonarr4k.test',
+    key: 'key',
+    category: 'sonarr-4k',
+    sabnzbd_category: 'sonarr-4k',
+    scope: { anime_only: false, include_tags: [], exclude_tags: [], root_folders: [] },
+  }
+  const results = inBothInstances()
+  await sendTogether({ results, ask: cour2OfBoth, config: { arr_instances: [uhd] } }, ({ memory }) => {
+    assert.equal(memory.torrent.submitted.length, 1)
+    const [record] = downloadRecords()
+    assert.equal(record.category, 'sonarr-anime')
+    assert.deepEqual(followed(), [[LIBRARY_KEY, 'Cour 2']])
+    assert.deepEqual(
+      downloadRows(record.id).map(row => row.key),
+      ['show-1', 'show-4k'],
+      'Both cards show the progress of the download',
+    )
+
+    setDownloadPhase(record.id, 'complete')
+    const imported = resultFixture([cour(1), cour(2, { ownership: 'named' })], { library_key: LIBRARY_KEY })
+    settleImports([imported, results[1]] as unknown as ResultItem[])
+    assert.equal(downloadRecords()[0].import?.state, 'imported')
+  })
 })

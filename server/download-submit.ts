@@ -116,18 +116,30 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
   return [...targets.values()]
 }
 
-/** One instance imports a download, so a season of another is not linked to it: that import would never be confirmed. */
+/** One instance imports a download, so a season of another is not followed: that import would never be confirmed. */
+const sameInstance = (home: string, libraryKey: string): boolean =>
+  parseLibraryKey(home)?.instanceId === parseLibraryKey(libraryKey)?.instanceId
+
+function followedTargets(unit: SubmissionUnit, resultsById: Map<string, ResultItem>): LibraryTarget[] {
+  const library = libraryTargets(unit, resultsById)
+  const held = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id)?.library : undefined
+  const home = (held?.[0] ?? library[0])?.key
+  return home ? library.filter(target => sameInstance(home, target.key)) : library
+}
+
 function linkCovered(unit: SubmissionUnit, clients: DownloadClients, resultsById: Map<string, ResultItem>): void {
   const download = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id) : null
   if (!download || !unit.selections.length) return
-  const home = download.library?.[0]
-  const library = libraryTargets(unit, resultsById)
-  const instanceOf = (target: LibraryTarget) => parseLibraryKey(target.key)?.instanceId
-  if (home && library.some(target => instanceOf(target) !== instanceOf(home))) return
+  const home = download.library?.[0]?.key
+  const rows = [...unit.selections, ...(unit.links || [])].filter(row => {
+    const libraryKey = resultsById.get(row.key)?.library_key
+    return !home || !libraryKey || sameInstance(home, libraryKey)
+  })
+  if (!rows.length) return
   const followed = home && download.endpoint === clients[download.protocol].endpointId
   linkDownloadRecord(download.id, {
-    rows: [...unit.selections, ...(unit.links || [])],
-    library: followed ? library : [],
+    rows,
+    library: followed ? followedTargets(unit, resultsById) : [],
     labels: unit.labels,
   })
 }
@@ -232,7 +244,7 @@ export async function acceptDownloadPlan(
       for (const unit of covered) linkCovered(unit, clients, resultsByKey)
       if (covered.length) invalidateProgressSnapshot()
       await sendConcurrently(newUnits, unit => {
-        const library = libraryTargets(unit, resultsByKey)
+        const library = followedTargets(unit, resultsByKey)
         return unit.widens && unit.existing_record_id
           ? widenUnit(clients[unit.protocol], job.id, unit, library)
           : submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey, targetByRow), library)

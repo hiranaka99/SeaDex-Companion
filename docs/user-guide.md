@@ -46,6 +46,8 @@ Use **Add Sonarr instance** or **Add Radarr instance** for a second library, suc
 
 The same anime in two instances appears as two cards, and the card of an additional instance shows that instance's name. The **source** filter in the library lists your instances by name. Matching corrections and ignored seasons or cours belong to one instance and do not affect the other. Removing an instance removes its titles from the library with the next scan.
 
+qBittorrent holds a torrent once, under one category. If you download the same torrent for two instances together, it goes to the category of the first one selected, and only that instance imports it. Both cards show its progress.
+
 ## Review your library
 
 Use the toggle beside **Anime library** to switch views. **Browse** shows a grid of cards. **Compare** shows release groups, sizes and coverage one season at a time. Use the up and down arrow keys in the list to move between titles. On narrow screens, choose a title from the dropdown above the comparison. Choose **[Upgrade plan](#upgrade-plan)** to review several upgrades and their combined download size. The title list stays in view while you scroll through a title's releases. A download you start keeps going when you move to another season or title, and a message tells you how it ended. Switching views keeps your filters, sort order and page. When you reload, the library returns to the view you were using.
