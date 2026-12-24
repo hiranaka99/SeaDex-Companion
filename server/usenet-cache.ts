@@ -222,7 +222,7 @@ export class PersistentUsenetCache {
       }
       for (const line of lines) {
         if (!line.trim()) continue
-        // A torn final line from an abrupt exit is expected and skipped.
+        // A line torn by an abrupt exit is expected and skipped.
         let value: unknown
         try {
           value = JSON.parse(line)
