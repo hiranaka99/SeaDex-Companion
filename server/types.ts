@@ -132,6 +132,7 @@ export interface LocalItem {
   instance?: string
   instance_name?: string
   id: number
+  tvdb_id?: number
   title: string
   slug?: string
   tags?: number[]

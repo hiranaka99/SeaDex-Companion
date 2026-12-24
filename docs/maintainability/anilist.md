@@ -12,6 +12,20 @@ The walk is `resolveChain`'s own (`sequelWalk`, at most 50 entries per chain), s
 
 `warm` also reads from the requests the Sonarr seasons each title or override must reach (their `requiredSeasons`): a fresh chain that reaches them is not walked and is reused, and a fresh chain that misses one has its root and known IDs refreshed with every other such chain's in the shared batches, then is walked with the rest; `resolveChain` takes those IDs as refreshed once instead of refreshing them title by title. On a scan that searches titles, `onLookup` also gives how many of the searches are done and how many there are, which the scan shows as its progress.
 
+## Matching a series by its TVDB ID
+
+AniList charges one quota unit per search, also when several searches share one request, so a library searched title by title takes 2.1 seconds each. A Sonarr series therefore brings its TVDB ID (`tvdb_id` on the library item, `tvdbId` on the request), and `warm` first looks the series that have no saved match up in [Fribb's anime-lists](https://github.com/Fribb/anime-lists), whose AniList IDs load 50 to a quota unit with the scan's other metadata.
+
+`server/anime-ids.ts` owns that list. `firstSeasonIds` keeps, for each TVDB ID, the one AniList entry the list gives for the start of season 1: a `TV` entry, or an `ONA` one where there is no `TV` entry, without an episode offset. A series with several such entries is left out, as the list does not say which one the chain starts from.
+
+The match is saved under the title's lookup key like a search's answer, so it is made once and a title already matched never moves. A series is searched by title as before when the list does not hold it, when AniList has no entry under the ID or gives it a format no season has, or when two series of one title have different IDs. A movie is always searched.
+
+`createSeriesIds` downloads the list only when a scan has a series to match, and keeps what `firstSeasonIds` made of it for seven days in `anime_ids.json`. A failed download uses the saved list however old it is, or else leaves the titles to the search, and never fails the scan. `npm run audit:catalog` starts each chain from the same IDs.
+
+## Titles without a match
+
+A title AniList answers every search for with an empty page is remembered under `no-match:v1:<kind>:<title>` and neither searched nor looked up in the ID list again for three days, so such titles do not hold up every daily scan. A 404 is not remembered, as AniList answers a search without matches with an empty page. Clearing the scanned data forgets them.
+
 ## Matching a title
 
 A title lookup has a **kind** (`TitleKind`): `movie` for a Radarr title, `series` for a Sonarr one. A movie and a series in one library can share a title, so the lookups made while warming and the cached answers are both kept per kind. A series' answer stays under `lookup:v3:<title>`, the key from before lookups had a kind, and a movie's is under `movie-lookup:v1:<title>`, so a movie an earlier version matched to a series is looked up again.

@@ -16,6 +16,7 @@ download_records.json
 download_jobs.json
 download_records.json.tmp
 anilist_cache.json
+anime_ids.json
 auth-artwork.json
 last_results.json
 release_changes.json

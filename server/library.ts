@@ -289,10 +289,12 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
     if (!Object.keys(seasons).length) return null
     const alternates = alternateTitles(show)
     const order = episodeOrder(base, show)
+    const tvdbId = count(show.tvdbId)
     return {
       arr: 'Sonarr',
       ...instanceFields(instance),
       id: show.id,
+      ...(tvdbId ? { tvdb_id: tvdbId } : {}),
       title: show.title,
       slug: show.titleSlug,
       ...(Array.isArray(show.tags) ? { tags: tagIds(show) } : {}),

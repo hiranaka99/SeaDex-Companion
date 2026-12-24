@@ -52,6 +52,7 @@ owned_downloads.json.tmp
 # ---------------------------------------------------------------------------
 config.json
 anilist_cache.json
+anime_ids.json
 usenet_cache.json
 usenet_cache.journal.jsonl
 auth-artwork.json
