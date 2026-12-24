@@ -1557,6 +1557,25 @@ test('each upload of a release sent as two is judged by the episodes it brings',
   ])
 })
 
+test('an upload still being imported is not rejected for the wrong file of the other upload, also after a restart', async t => {
+  const parts = [GAMMA_FILES.slice(0, 2), GAMMA_FILES.slice(2)]
+  const wrong = { 1: GAMMA_FILES[0].length, 3: GAMMA_FILES[2].length + 4096 }
+  const { finish, outcomes } = await sendGamma(t, parts)
+  finish(0)
+  finish(1)
+  resetOwnedRuntime()
+  settleImports(gammaSeason(parts, wrong))
+  assert.deepEqual(outcomes(), [
+    ['pending', 'available'],
+    ['mismatch', 'no_match'],
+  ])
+  settleImports(gammaSeason(parts, { ...wrong, 2: GAMMA_FILES[1].length }))
+  assert.deepEqual(outcomes(), [
+    ['imported', 'available'],
+    ['mismatch', 'no_match'],
+  ])
+})
+
 test('an NZB is not rejected for the older files of episodes that are still to be imported', async t => {
   const { finish, outcomes } = await sendGamma(t, [GAMMA_FILES])
   finish(0)
