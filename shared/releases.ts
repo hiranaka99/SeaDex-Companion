@@ -229,22 +229,55 @@ export function separatesEpisode(name: string): boolean {
   return readFileName(name).separated
 }
 
+export const episodeNumbers = ({ episode, last = episode }: Readonly<ParsedEpisode>): number[] =>
+  Array.from({ length: Math.max(1, last - episode + 1) }, (_, index) => episode + index)
+
+export interface NamedEpisode {
+  name: string
+  episode: Readonly<ParsedEpisode>
+}
+
+export function gapFillers(common: NamedEpisode[], others: NamedEpisode[]): Set<string> {
+  const seasons = new Set(common.map(({ episode }) => episode.season))
+  if (!others.length || seasons.size !== 1) return new Set()
+  const [season] = seasons
+  const held = new Set(common.flatMap(({ episode }) => episodeNumbers(episode)))
+  const highest = Math.max(...held)
+  const titles = new Set(common.map(({ name }) => episodeTitle(name)))
+  const filesOf = new Map<number, number>()
+  for (const { episode } of others) filesOf.set(episode.episode, (filesOf.get(episode.episode) || 0) + 1)
+  return new Set(
+    others.flatMap(({ name, episode }) =>
+      episode.episode >= 1 &&
+      episode.episode < highest &&
+      filesOf.get(episode.episode) === 1 &&
+      !episodeNumbers(episode).some(number => held.has(number)) &&
+      (episode.season === null || episode.season === season) &&
+      titles.has(episodeTitle(name))
+        ? [name]
+        : [],
+    ),
+  )
+}
+
 export function episodeRangeLabel(names: string[]): string | null {
-  const parsed = names.filter(name => VIDEO_FILE.test(name) && !CREDITLESS.test(name)).map(episodeFromFilename)
-  if (!parsed.length || parsed.some(episode => !episode)) return null
-  const regular = parsed.filter(episode => episode!.season !== 0)
-  const counted = regular.length ? regular : parsed
-  const explicit = counted.some(episode => episode!.explicit)
+  const parsed = names
+    .filter(name => VIDEO_FILE.test(name) && !CREDITLESS.test(name))
+    .map(name => ({ name, episode: episodeFromFilename(name) }))
+  const read = parsed.filter((item): item is NamedEpisode => item.episode !== null)
+  if (!parsed.length || read.length < parsed.length) return null
+  const regular = read.filter(({ episode }) => episode.season !== 0)
+  const counted = regular.length ? regular : read
+  const explicit = counted.filter(({ episode }) => episode.explicit)
+  const fillers = gapFillers(
+    explicit,
+    counted.filter(({ episode }) => !episode.explicit),
+  )
   const numbers = [
     ...new Set(
       counted
-        .filter(episode => !explicit || episode!.explicit)
-        .flatMap(episode =>
-          Array.from(
-            { length: Math.max(1, (episode!.last ?? episode!.episode) - episode!.episode + 1) },
-            (_, index) => episode!.episode + index,
-          ),
-        ),
+        .filter(({ name, episode }) => !explicit.length || episode.explicit || fillers.has(name))
+        .flatMap(({ episode }) => episodeNumbers(episode)),
     ),
   ]
   if (!numbers.length || numbers.some(number => !Number.isInteger(number))) return null

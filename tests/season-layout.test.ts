@@ -166,8 +166,12 @@ test("Bleach's 16 split seasons share one entry before its sequel's four entries
     season(seasons, 17).otherSeasons.map(other => [other.season, other.ids]),
     range(1, 16).map(number => [number, [269]]),
   )
-  assert.deepEqual(second.otherSeasons.at(-1), { season: 17, ids: [116674, 159322, 1, 2] })
-  assert.deepEqual(second.otherSeasons.at(0), { season: 1, ids: [] })
+  assert.deepEqual(second.otherSeasons.at(-1), {
+    season: 17,
+    ids: [116674, 159322, 1, 2],
+    titles: ['Part 1'],
+  })
+  assert.deepEqual(second.otherSeasons.at(0), { season: 1, ids: [], titles: [] })
 })
 
 test('several AniList entries share a Sonarr season only when their episodes add up to it', () => {

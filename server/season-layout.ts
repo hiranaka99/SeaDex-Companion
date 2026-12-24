@@ -35,7 +35,7 @@ export interface SeasonLayout {
   entry: ChainEntry | null
   parts: LayoutPart[]
   split?: SeasonSplit
-  otherSeasons: { season: number; ids: number[] }[]
+  otherSeasons: { season: number; ids: number[]; titles: string[] }[]
 }
 
 export interface TitleLayout {
@@ -326,6 +326,13 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     return entry ? [{ season: other, entry }] : []
   })
 
+  const titlesOf = (season: number, parts: ChainPart[]): string[] => [
+    ...new Set([
+      ...parts.flatMap(part => part.titles ?? (part.title ? [part.title] : [])),
+      ...(item.alternate_titles || []).flatMap(alternate => (alternate.season === season ? [alternate.title] : [])),
+    ]),
+  ]
+
   const layOut = (season: number): SeasonLayout => {
     const match = matches.get(season)
     const resolved = resolve(season, automatic)
@@ -359,9 +366,6 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),
     }))
     const absoluteOf = new Map(seasonEpisodes.map(episode => [episode.episode, episode.absolute]))
-    const seasonTitles = (item.alternate_titles || [])
-      .filter(alternate => alternate.season === season)
-      .map(alternate => alternate.title)
     const entryStart = split ? regular.findIndex(episode => episode.season === split.seasons[0]) + 1 : 0
     const parts = anilistParts.map((part, index): LayoutPart => {
       const partLeading = index === 0 ? leading : []
@@ -385,7 +389,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
           ...(entryStart > 0 ? { entryStart } : {}),
           ...(partLeading.length ? { leading: partLeading } : {}),
         },
-        titles: [...new Set([...(part.titles ?? (part.title ? [part.title] : [])), ...seasonTitles])],
+        titles: titlesOf(season, [part]),
       }
     })
     const ownIds = new Set(anilistParts.map(part => part.id))
@@ -395,16 +399,17 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       entry,
       parts,
       ...(split ? { split } : {}),
-      otherSeasons: otherSeasons.flatMap(other =>
-        other.season === season
-          ? []
-          : [
-              {
-                season: other.season,
-                ids: entryParts(other.entry).flatMap(part => (ownIds.has(part.id) ? [] : [part.id])),
-              },
-            ],
-      ),
+      otherSeasons: otherSeasons.flatMap(other => {
+        if (other.season === season) return []
+        const parts = entryParts(other.entry).filter(part => !ownIds.has(part.id))
+        return [
+          {
+            season: other.season,
+            ids: parts.map(part => part.id),
+            titles: parts.length ? titlesOf(other.season, parts) : [],
+          },
+        ]
+      }),
     }
   }
   return { episodes, seasons: shownSeasons.map(layOut) }

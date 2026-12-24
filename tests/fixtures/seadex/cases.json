@@ -773,5 +773,549 @@
         "trackers": "public"
       }
     ]
-  }
+  },
+{
+  "fixture": "bakuman.json",
+  "fetched": "2026-12-24",
+  "about": "Bakuman. (AniList 7674, 10030 and 12365), three TVDB seasons of 25: Pog42's one torrent on Nyaa, listed on all three, holds \"Bakuman\", \"Bakuman II\" and \"Bakuman III\", each numbered 01–25. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 7674,
+            "episodes": 25,
+            "titles": [
+              "Bakuman."
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 10030,
+            "episodes": 25,
+            "titles": [
+              "Bakuman. 2"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 12365,
+            "episodes": 25,
+            "titles": [
+              "Bakuman. 3"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "bakuman-episodes.json",
+      "now": "2026-12-24",
+      "title": "Bakuman"
+    }
+  ]
+},
+{
+  "fixture": "gintama.json",
+  "fetched": "2026-12-24",
+  "about": "Gintama. Porori-hen (AniList 99714, TVDB season 9) and Shirogane no Tamashii-hen (AniList 100784, the first half of TVDB season 10): CBT labels the first S06E01–S06E13 and the second S07E01–S07E12. On AB both list one source that holds the two together; on Nyaa each has its own torrent. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 918,
+            "episodes": 201,
+            "titles": [
+              "Gintama"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 9969,
+            "episodes": 51,
+            "titles": [
+              "Gintama Season 2",
+              "Gintama'"
+            ]
+          },
+          {
+            "alid": 15417,
+            "episodes": 13,
+            "titles": [
+              "Gintama Season 2 Part 2",
+              "Gintama': Enchousen"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 20996,
+            "episodes": 51,
+            "titles": [
+              "Gintama Season 3",
+              "Gintama°"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 97889,
+            "episodes": 12,
+            "titles": [
+              "Gintama Season 4",
+              "Gintama."
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 99714,
+            "episodes": 13,
+            "titles": [
+              "Gintama.: Slip Arc",
+              "Gintama.: Porori-hen"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 100784,
+            "episodes": 12,
+            "titles": [
+              "Gintama.: Silver Soul Arc",
+              "Gintama.: Shirogane no Tamashii-hen"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 101925,
+            "episodes": 14,
+            "titles": [
+              "Gintama.: Silver Soul Arc - Second Half War",
+              "Gintama.: Shirogane no Tamashii-hen - Kouhan-sen"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "gintama-episodes.json",
+      "now": "2026-12-24",
+      "title": "Gintama",
+      "trackers": "private"
+    }
+  ]
+},
+{
+  "fixture": "jormungand.json",
+  "fetched": "2026-12-24",
+  "about": "Jormungand (AniList 12413) and Perfect Order (AniList 13331), which TVDB keeps as one season of 24: Lulu's best torrent on Nyaa, listed on both, holds \"Jormungand - 01\" to \"12\" and \"Jormungand Perfect Order - 01\" to \"12\". The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 12413,
+            "episodes": 12,
+            "titles": [
+              "Jormungand"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 13331,
+            "episodes": 12,
+            "titles": [
+              "Jormungand: Perfect Order",
+              "Jormungand: PERFECT ORDER"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "jormungand-episodes.json",
+      "now": "2026-12-24",
+      "title": "Jormungand"
+    }
+  ]
+},
+{
+  "fixture": "baki.json",
+  "fetched": "2026-12-24",
+  "about": "Baki (AniList 97888), one entry of 26 episodes and one TVDB season of 26: DragsterPS labels its halves S01E01–S01E13 and S02E01–S02E13. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 97888,
+            "episodes": 26,
+            "titles": [
+              "BAKI",
+              "Baki"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 108522,
+            "episodes": 13,
+            "titles": [
+              "Baki: The Great Raitai Tournament Saga",
+              "Baki: Dai Raitaisai-hen"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 124195,
+            "episodes": 12,
+            "titles": [
+              "Baki Hanma",
+              "Hanma Baki"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 146646,
+            "episodes": 27,
+            "titles": [
+              "Baki Hanma Season 2",
+              "Hanma Baki Season 2"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 176509,
+            "episodes": 13,
+            "titles": [
+              "BAKI-DOU: The Invincible Samurai",
+              "BAKI-DOU"
+            ]
+          },
+          {
+            "alid": 210032,
+            "episodes": 12,
+            "titles": [
+              "BAKI-DOU: The Invincible Samurai Part 2",
+              "BAKI-DOU Part 2"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "baki-episodes.json",
+      "now": "2026-12-24",
+      "title": "Baki (2018)"
+    }
+  ]
+},
+{
+  "fixture": "youre-under-arrest.json",
+  "fetched": "2026-12-24",
+  "about": "You're Under Arrest! (AniList 1372, 47 episodes), whose TVDB season 1 of 51 starts with the four OVAs: sxales's torrent on Nyaa holds the TV episodes, numbered 05–51 as TVDB numbers them. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 1372,
+            "episodes": 47,
+            "titles": [
+              "You're Under Arrest! (TV)",
+              "Taiho Shichauzo (TV)"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 2011,
+            "episodes": 20,
+            "titles": [
+              "You’re Under Arrest! Mini Specials",
+              "Taiho Shichauzo: Special"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 2014,
+            "episodes": 26,
+            "titles": [
+              "You're Under Arrest: Fast & Furious",
+              "Taiho Shichauzo: SECOND SEASON"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 3000,
+            "episodes": 23,
+            "titles": [
+              "You're Under Arrest: Full Throttle",
+              "Taiho Shichauzo: Full Throttle"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "youre-under-arrest-episodes.json",
+      "now": "2026-12-24",
+      "title": "You're Under Arrest!"
+    }
+  ]
+},
+{
+  "fixture": "mushishi.json",
+  "fetched": "2026-12-24",
+  "about": "Mushishi Zoku Shou (AniList 20595 and 20751), one TVDB season of 20: ARC numbers its specials among the episodes, so its second half is S02E13–S02E22 where TVDB has S02E11–S02E20. On Nyaa ARC lists the whole run S02E00–S02E24, on AB one copy per half. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 457,
+            "episodes": 26,
+            "titles": [
+              "MUSHI-SHI",
+              "Mushishi"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 20595,
+            "episodes": 10,
+            "titles": [
+              "MUSHI-SHI The Next Passage",
+              "Mushishi Zoku Shou"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 20751,
+            "episodes": 10,
+            "titles": [
+              "MUSHI-SHI The Next Passage 2",
+              "Mushishi Zoku Shou 2"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "mushishi-episodes.json",
+      "now": "2026-12-24",
+      "title": "Mushi-Shi",
+      "trackers": "private"
+    }
+  ]
+},
+{
+  "fixture": "daily-lives.json",
+  "fetched": "2026-12-24",
+  "about": "Daily Lives of High School Boys (AniList 11843), 12 episodes: Animorphs's best release names the first \"- 01\" and the others S01E02–S01E12. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 11843,
+            "episodes": 12,
+            "titles": [
+              "Daily Lives of High School Boys",
+              "Danshi Koukousei no Nichijou"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "daily-lives-episodes.json",
+      "now": "2026-12-24",
+      "title": "Daily Lives of High School Boys"
+    }
+  ]
+},
+{
+  "fixture": "sac-2045.json",
+  "fetched": "2026-12-24",
+  "about": "Ghost in the Shell: SAC_2045 (AniList 106154 and 117756), TVDB seasons 3 and 4 of Stand Alone Complex: Commie numbers the second season 13–24, on from the first. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 467,
+            "episodes": 26,
+            "titles": [
+              "Ghost in the Shell: Stand Alone Complex",
+              "Koukaku Kidoutai: STAND ALONE COMPLEX"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 801,
+            "episodes": 26,
+            "titles": [
+              "Ghost in the Shell: Stand Alone Complex 2nd GIG",
+              "Koukaku Kidoutai S.A.C. 2nd GIG"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 106154,
+            "episodes": 12,
+            "titles": [
+              "Ghost in the Shell: SAC_2045",
+              "Koukaku Kidoutai: SAC_2045"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 117756,
+            "episodes": 12,
+            "titles": [
+              "Ghost in the Shell: SAC_2045 Season 2",
+              "Koukaku Kidoutai: SAC_2045 Season 2"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "sac-2045-episodes.json",
+      "now": "2026-12-24",
+      "title": "Ghost in the Shell: Stand Alone Complex"
+    }
+  ]
+},
+{
+  "fixture": "gatchaman-crowds.json",
+  "fetched": "2026-12-24",
+  "about": "Gatchaman Crowds insight and its episode 0 (AniList 20487 and 21252), one TVDB season of 12 with \"Inbound\" as the special S00E02, directly before it: UnHoly's best release of the episode 0 is one file labelled S00E02, Drag numbers it 00 in its season torrent. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 18229,
+            "episodes": 12,
+            "titles": [
+              "Gatchaman Crowds"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 21252,
+            "episodes": 1,
+            "titles": [
+              "Gatchaman Crowds insight: Inbound",
+              "GATCHAMAN CROWDS insight #0 inbound"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 20487,
+            "episodes": 12,
+            "titles": [
+              "Gatchaman Crowds insight"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "gatchaman-crowds-episodes.json",
+      "now": "2026-12-24",
+      "title": "Gatchaman Crowds"
+    }
+  ]
+},
+{
+  "fixture": "one-piece.json",
+  "fetched": "2026-12-24",
+  "about": "One Piece (AniList 21), one endless entry whose first TVDB season has 8 episodes: A&C's torrents, saved without the entry's other groups, hold episodes 0001–0458, and those from 0207 on carry TVDB's labels (S07E12 to S13E37). -ZR-'s torrent on AB holds the season TVDB numbers 16. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 21,
+            "episodes": null,
+            "titles": [
+              "ONE PIECE"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "one-piece-episodes.json",
+      "now": "2026-12-24",
+      "title": "One Piece"
+    }
+  ]
+},
+{
+  "fixture": "durarara.json",
+  "fetched": "2026-12-24",
+  "about": "Durarara!! (AniList 6746), a TVDB season of 24 whose specials take absolute numbers 13 and 26: Drag's torrent on Nyaa files the first special as 12.5 and counts on past it, 01–25, and its copy on AB holds 01–24. The Sonarr episodes are TVDB's, saved on the same day.",
+  "cases": [
+    {
+      "name": "every season",
+      "chain": [
+        [
+          {
+            "alid": 6746,
+            "episodes": 24,
+            "titles": [
+              "Durarara!!"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 20652,
+            "episodes": 12,
+            "titles": [
+              "Durarara!! X2",
+              "Durarara!!×2 Shou"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 20879,
+            "episodes": 12,
+            "titles": [
+              "Durarara!! X2 The Second Arc",
+              "Durarara!!×2 Ten"
+            ]
+          }
+        ],
+        [
+          {
+            "alid": 20880,
+            "episodes": 12,
+            "titles": [
+              "Durarara!! X2 The Third Arc",
+              "Durarara!!×2 Ketsu"
+            ]
+          }
+        ]
+      ],
+      "sonarrEpisodes": "durarara-episodes.json",
+      "now": "2026-12-24",
+      "title": "Durarara!!"
+    }
+  ]
+}
 ]

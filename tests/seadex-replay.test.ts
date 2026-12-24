@@ -302,6 +302,101 @@ test("replaying the real Fairy gone catalog cuts a batch labelled S01E01–S01E2
   )
 })
 
+const replayedSeason = async (file: string, season: number) => {
+  const { results, violations } = await replayCase(file, 'every season')
+  assert.deepEqual(violations, [], file)
+  const result = results.find(found => found.season === season)
+  assert.ok(result, `Season ${season} is assessed`)
+  return result
+}
+
+const selectedNames = (result: ResultItem, group: string, part?: string) => {
+  const rows = result.releases.filter(release => release.releaseGroup === group && release.part === part)
+  assert.equal(rows.length, 1, `${group} is listed once`)
+  return rows[0].selected_files || rows[0].torrent_files?.flatMap(torrent => torrent.files.map(file => file.name)) || []
+}
+
+test("replaying the real Bakuman catalog gives each season its own series of Pog42's three", async () => {
+  for (const [season, series] of [
+    [1, 'Bakuman'],
+    [2, 'Bakuman II'],
+    [3, 'Bakuman III'],
+  ] as const) {
+    const files = selectedNames(await replayedSeason('bakuman.json', season), 'Pog42')
+    assert.equal(files.length, 25)
+    assert.deepEqual(
+      files.filter(name => !name.includes(`[Pog42] ${series} - `)),
+      [],
+    )
+  }
+})
+
+test("replaying the real Gintama catalog gives Season 10 CBT's S07 files, not Season 9's S06", async () => {
+  const labels = (files: string[]) => [...new Set(files.map(name => /S\d\d(?=E)/.exec(name)?.[0]))]
+  assert.deepEqual(labels(selectedNames(await replayedSeason('gintama.json', 9), 'CBT')), ['S06'])
+  assert.deepEqual(labels(selectedNames(await replayedSeason('gintama.json', 10), 'CBT', 'Cour 1')), ['S07'])
+})
+
+test('replaying the real Jormungand catalog gives its second half the Perfect Order files of one torrent', async () => {
+  const jormungand = await replayedSeason('jormungand.json', 1)
+  for (const group of ['Lulu', 'MK-SCY']) {
+    const first = selectedNames(jormungand, group, 'Cour 1')
+    const second = selectedNames(jormungand, group, 'Cour 2')
+    assert.deepEqual([first.length, second.length], [12, 12])
+    assert.ok(first.every(name => name.includes('Jormungand - ')))
+    assert.ok(second.every(name => name.includes('Jormungand Perfect Order - ')))
+  }
+})
+
+test('replaying the real Baki catalog takes both halves of a season of 26 that DragsterPS numbers from 1 each', async () => {
+  assert.equal(selectedNames(await replayedSeason('baki.json', 1), 'DragsterPS').length, 26)
+})
+
+test("replaying the real You're Under Arrest catalog offers the episodes 05–51 of a season of 51", async () => {
+  const season = await replayedSeason('youre-under-arrest.json', 1)
+  const release = season.releases.find(row => row.releaseGroup === 'sxales' && row.tracker === 'Nyaa')
+  assert.equal(release?.excluded_by, undefined)
+  assert.equal(release?.selected_files?.length, 47)
+})
+
+test("replaying the real Mushishi catalog never places ARC's S02E13–S02E22 on episodes 13–20", async () => {
+  const rows = (await replayedSeason('mushishi.json', 2)).releases.filter(row => row.releaseGroup === 'ARC')
+  assert.deepEqual(
+    rows.flatMap(row => (row.part === 'Cour 2' ? [row.excluded_kind] : [])),
+    ['episode_order'],
+  )
+})
+
+test('replaying the real Daily Lives of High School Boys catalog takes "- 01" beside S01E02–S01E12', async () => {
+  const season = await replayedSeason('daily-lives.json', 1)
+  assert.equal(season.status, 'upgrade')
+  const files = selectedNames(season, 'Animorphs')
+  assert.equal(files.length, 12)
+  assert.equal(episodeRangeLabel(files), 'Eps 1–12')
+})
+
+test("replaying the real SAC_2045 catalog gives the second season Commie's 13–24, numbered on from the first", async () => {
+  const season = await replayedSeason('sac-2045.json', 4)
+  assert.equal(releaseRow(season, 'Commie').target, true)
+  assert.equal(selectedNames(season, 'Commie').length, 12)
+})
+
+test("replaying the real Gatchaman Crowds insight catalog lists UnHoly's S00E02 as its episode 0", async () => {
+  const season = await replayedSeason('gatchaman-crowds.json', 2)
+  assert.deepEqual(selectedNames(season, 'UnHoly', 'Cour 1'), [
+    'Gatchaman Crowds - S00E02 - [Episode 0] Inbound (UnHoly).mkv',
+  ])
+})
+
+test('replaying the real One Piece catalog lists for Season 1 only the release that holds its episodes', async () => {
+  assert.deepEqual(listedReleases(await replayedSeason('one-piece.json', 1)), [[undefined, 'A&C (Nyaa)', 'Eps 1–8']])
+})
+
+test("replaying the real Durarara!! catalog takes Drag's 01–24, counted past the special it files as 12.5", async () => {
+  const files = selectedNames(await replayedSeason('durarara.json', 1), 'Drag')
+  assert.equal(episodeRangeLabel(files), 'Eps 1–24')
+})
+
 test('replaying a whole title aligns each of its TVDB seasons with its own AniList entries', async () => {
   const seasons = async (file: string) => {
     const { results, violations } = await replayCase(file, 'every season')

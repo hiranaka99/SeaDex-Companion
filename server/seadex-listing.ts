@@ -7,7 +7,7 @@ import type {
   SeaDexRelease,
 } from '../shared/contracts.js'
 import { listedHashes } from '../shared/download-plan.js'
-import { VIDEO_FILE } from '../shared/releases.js'
+import { VIDEO_FILE, episodeNumbers } from '../shared/releases.js'
 import { isUnmatched, sameGroup, seasonParts } from '../shared/season-parts.js'
 import { trackerKey } from '../shared/send-routes.js'
 import { episodeKey, listedFiles, numberedEpisodes, type EpisodeFile } from './episode-map.js'
@@ -92,8 +92,8 @@ function isCopy(left: ReleaseCandidate, right: ReleaseCandidate): boolean {
   return shared.size > 0 && judged.flatMap(episodeKeys).every(key => shared.has(key))
 }
 
-const episodeKeys = ({ episode: { season, episode, last = episode } }: EpisodeFile): string[] =>
-  Array.from({ length: last - episode + 1 }, (_, index) => episodeKey({ season, episode: episode + index }))
+const episodeKeys = ({ episode }: EpisodeFile): string[] =>
+  episodeNumbers(episode).map(number => episodeKey({ season: episode.season, episode: number }))
 
 const seadexRelease = (release: ReleaseCandidate): SeaDexRelease => ({
   group: release.releaseGroup,
