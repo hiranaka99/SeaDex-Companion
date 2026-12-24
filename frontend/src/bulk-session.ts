@@ -127,6 +127,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
   let listed = saved
   let unsaved = false
   let covered: BulkReviewSnapshot | null = null
+  let latest: BulkReviewSnapshot | null = null
   let jobStarted = false
   let job: DownloadJobStatus | null = null
   let submission: Submission = { job: null, busy: false }
@@ -205,11 +206,19 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
     submit()
   }
 
+  const startOver = (next: BulkReviewSnapshot | null, opening: BulkScope) => {
+    picks = saved
+    listed = saved
+    scope = opening
+    covered = next
+  }
+
   const onOperation = () => {
     const request = operation.reviewRequest()
     if (request !== seenRequest) {
       seenRequest = request
       reviewing = 'start'
+      if (latest && covered !== latest && !scopeLocked()) startOver(latest, saved.size ? 'saved' : 'filtered')
       return changed()
     }
     if (view && !current(view)) changed()
@@ -273,6 +282,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
       changed()
     },
     open(action, next, planned = saved.size) {
+      latest = next
       const resumeDraft = reviewing === null && covered === next && !jobStarted && (scope !== 'saved' || planned > 0)
       if (action === 'start' && (busy === 'start' || resumeDraft)) {
         reviewing = 'start'
@@ -280,10 +290,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
         return
       }
       if (!locked()) operation.resetReview()
-      picks = saved
-      listed = saved
-      scope = action === 'start' && planned ? 'saved' : 'filtered'
-      covered = action === 'start' ? next : null
+      startOver(action === 'start' ? next : null, action === 'start' && planned ? 'saved' : 'filtered')
       job = null
       jobStarted = false
       reviewing = action
@@ -291,6 +298,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
       changed()
     },
     refresh(next) {
+      latest = next
       if (reviewing !== 'start' || covered === next || scopeLocked()) return
       covered = next
       changed()
