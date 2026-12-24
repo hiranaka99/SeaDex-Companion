@@ -14,7 +14,7 @@ import { collectDownloadProgress, cancelRecords, controlRecord, OwnershipError }
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { historyPhase, queuePhase } from '../server/sabnzbd-adapter.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
-import { type ResultItem } from '../server/types.js'
+import type { Config, ResultItem } from '../server/types.js'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { PassThrough, Readable } from 'node:stream'
@@ -26,6 +26,7 @@ import { memoryDownloadClients } from './support/download-clients.js'
 import {
   HASH,
   QB,
+  SAB,
   baseConfig,
   releaseFixture,
   resultFixture,
@@ -418,6 +419,86 @@ test('an ambiguous SABnzbd outcome keeps the record, never retries the add, and 
     assert.match(result.failures[0].error, /Check SABnzbd before retrying/)
     const record = downloadRecords().find(entry => entry.protocol === 'usenet')!
     assert.equal(record.state, 'acceptance_unknown')
+  } finally {
+    cleanup()
+  }
+})
+
+function sabTitled(title: string, answer: (form: FormData, state: RouterState) => Response) {
+  const state: RouterState = {
+    calls: [],
+    animetosho: () =>
+      Response.json({
+        id: 1234,
+        info_hash: HASH,
+        nzb_url: 'https://feed.animetosho.net/nzb/1234',
+        title,
+        status: 'complete',
+        num_files: 1,
+        total_size: 1000,
+        files: [{ name: 'Show - 01.mkv', size: 1000, processed: true }],
+      }),
+  }
+  const cleanup = installRouter(state)
+  const routed = globalThis.fetch
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).startsWith(SAB) && init?.body instanceof FormData ? answer(init.body, state) : routed(input, init)
+  return cleanup
+}
+
+async function sendUsenet(config: Config): Promise<void> {
+  const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+  const clients = downloadClients(config)
+  const { plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+    kind: 'single',
+    results,
+    clients,
+  })
+  const accepted = await acceptDownloadPlan(config, consumePlan(plan.id)!, { disk_space: true }, results, clients)
+  await accepted.completion
+}
+
+test('a release whose title holds a slash keeps its whole name in SABnzbd', async () => {
+  const names: string[] = []
+  const cleanup = sabTitled(
+    "[smol] Mamahaha no Tsurego ga Motokano datta v2 / My Stepmom's Daughter is My Ex (Season 1) (BD 1080p HEVC Opus)",
+    form => {
+      names.push(String(form.get('nzbname')))
+      return Response.json({ status: true, nzo_ids: ['nzo1'] })
+    },
+  )
+  try {
+    await sendUsenet(baseConfig())
+    assert.deepEqual(names, [
+      "[smol] Mamahaha no Tsurego ga Motokano datta v2 - My Stepmom's Daughter is My Ex (Season 1) (BD 1080p HEVC Opus)",
+    ])
+  } finally {
+    cleanup()
+  }
+})
+
+test('an unconfirmed send is picked up once SABnzbd lists the job under the name it gave it', async () => {
+  const cleanup = sabTitled(
+    '[LostYears] NieR:Automata Ver1.1a - S01E20 (WEB 1080p HEVC E-AC-3) [Dual-Audio]',
+    (form, state) => {
+      state.sabQueue = [
+        {
+          nzo_id: 'nzo1',
+          filename: String(form.get('nzbname')).replaceAll(':', '-'),
+          cat: String(form.get('cat')),
+          status: 'Downloading',
+        },
+      ]
+      throw new TypeError('the connection dropped before SABnzbd answered')
+    },
+  )
+  try {
+    const config = baseConfig()
+    await sendUsenet(config)
+    assert.equal(downloadRecords()[0].state, 'acceptance_unknown')
+    await collectDownloadProgress(config, downloadClients(config))
+    const [record] = downloadRecords()
+    assert.deepEqual([record.state, record.native_id], ['accepted', 'nzo1'])
   } finally {
     cleanup()
   }

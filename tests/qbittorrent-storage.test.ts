@@ -16,10 +16,25 @@ interface FakeQb {
   events: string[]
   freeSpaceStatus: number
   busy: Set<string>
+  preferences: Record<string, unknown>
+  categories: Record<string, unknown>
 }
 
 function fakeQb(t: TestContext): FakeQb {
-  const fake: FakeQb = { requests: [], peak: new Map(), events: [], freeSpaceStatus: 200, busy: new Set() }
+  const fake: FakeQb = {
+    requests: [],
+    peak: new Map(),
+    events: [],
+    freeSpaceStatus: 200,
+    busy: new Set(),
+    preferences: {
+      auto_tmm_enabled: true,
+      save_path: '/downloads',
+      temp_path_enabled: true,
+      temp_path: '/incomplete',
+    },
+    categories: { anime: { savePath: '/media/anime' }, movies: { savePath: '/media/movies' } },
+  }
   const inFlight = new Map<string, number>()
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
     const url = new URL(String(input))
@@ -33,15 +48,8 @@ function fakeQb(t: TestContext): FakeQb {
     inFlight.set(kind, inFlight.get(kind)! - 1)
     fake.events.push(`end:${kind}`)
     if (fake.busy.has(kind)) return new Response('busy', { status: 503 })
-    if (kind === 'preferences')
-      return Response.json({
-        auto_tmm_enabled: true,
-        save_path: '/downloads',
-        temp_path_enabled: true,
-        temp_path: '/incomplete',
-      })
-    if (kind === 'categories')
-      return Response.json({ anime: { savePath: '/media/anime' }, movies: { savePath: '/media/movies' } })
+    if (kind === 'preferences') return Response.json(fake.preferences)
+    if (kind === 'categories') return Response.json(fake.categories)
     if (kind === 'getFreeSpaceAtPath') {
       if (fake.freeSpaceStatus !== 200) return new Response('Not Found', { status: fake.freeSpaceStatus })
       return new Response(String(url.searchParams.get('path')!.length * 1_000))
@@ -72,6 +80,65 @@ describe('qBittorrent storage reads', () => {
     assert.equal(kinds(fake, 'maindata'), 0, 'Per-path free space makes the state dump unnecessary')
     assert.equal(kinds(fake, 'getFreeSpaceAtPath'), 4, 'Each unique path is checked once')
     assert.equal(fake.peak.get('getFreeSpaceAtPath'), 4, 'Unique paths are checked concurrently')
+  })
+
+  test('checks the incomplete folder a category sets for itself instead of the usual one', async t => {
+    const fake = fakeQb(t)
+    fake.categories = {
+      own: { savePath: '/media/anime', download_path: '/ssd/own' },
+      none: { savePath: '/media/anime', download_path: false },
+      usual: { savePath: '/media/anime', download_path: null },
+      relative: { savePath: '/media/anime', download_path: 'ssd' },
+      switched: { savePath: '/media/anime', download_path: '' },
+    }
+    const shown = async () => {
+      invalidateQbSnapshots()
+      const checked: Record<string, unknown[]> = {}
+      for (const { category, path, reason } of await qbGetDownloadStorage(config, Object.keys(fake.categories)))
+        (checked[category] ||= []).push(path ?? reason)
+      return checked
+    }
+    assert.deepEqual(await shown(), {
+      own: ['/media/anime', '/ssd/own'],
+      none: ['/media/anime'],
+      usual: ['/media/anime', '/incomplete'],
+      relative: ['Relative category paths cannot be checked reliably.'],
+      switched: ['/media/anime', '/incomplete'],
+    })
+    fake.preferences.temp_path_enabled = false
+    const off = await shown()
+    assert.deepEqual([off.usual, off.switched], [['/media/anime'], ['/media/anime', '/incomplete']])
+  })
+
+  test('checks a subcategory without folders of its own against those of its parents', async t => {
+    const fake = fakeQb(t)
+    fake.categories = {
+      anime: { savePath: '/media/anime', download_path: '/ssd/anime' },
+      'anime/sonarr': { savePath: '', download_path: null },
+      'anime/sonarr/tv': { savePath: '', download_path: false },
+    }
+    const read = async (category: string) => {
+      invalidateQbSnapshots()
+      return (await qbGetDownloadStorage(config, [category])).map(location => location.path)
+    }
+    for (const setting of [true, undefined]) {
+      fake.preferences.use_subcategories = setting
+      assert.deepEqual(await read('anime/sonarr'), ['/media/anime', '/ssd/anime'])
+      assert.deepEqual(await read('anime/sonarr/tv'), ['/media/anime'])
+    }
+    fake.preferences.use_subcategories = false
+    assert.deepEqual(await read('anime/sonarr'), ['/downloads', '/incomplete'], 'Its name alone makes no subcategory')
+  })
+
+  test('says why the folders of a category cannot be told', async t => {
+    fakeQb(t)
+    const [location] = await qbGetDownloadStorage(config, ['unknown'])
+    assert.deepEqual(location, {
+      category: 'unknown',
+      path: null,
+      free_bytes: null,
+      reason: 'The category download path could not be determined.',
+    })
   })
 
   test('reads preferences and categories concurrently', async t => {

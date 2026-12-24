@@ -539,6 +539,38 @@ export async function qbGetDownloadStorage(config: Config, categories: string[])
   return structuredClone(reading.locations)
 }
 
+const isAbsolutePath = (path: string) => /^(?:\/|\\\\|[a-z]:[\\/])/i.test(path)
+
+/** The folders qBittorrent writes a category's torrents to: where they are saved, then where incomplete ones are kept. */
+function downloadFolders(
+  category: string,
+  preferences: JsonObject,
+  categoryPaths: JsonObject | null,
+): { paths: string[] } | { reason: string } {
+  const savePath = String(preferences.save_path || '')
+  const incompletePath = String(preferences.temp_path || '')
+  const usual = preferences.temp_path_enabled ? [incompletePath] : []
+  if (!categoryPaths || !category) return { paths: [savePath, ...usual] }
+  if (!categoryPaths[category]) return { reason: 'The category download path could not be determined.' }
+
+  // A subcategory takes from its parents what it does not set itself. qBittorrent 5.2 and later always do so and no
+  // longer report the setting.
+  const lineage = [category]
+  if (preferences.use_subcategories !== false)
+    for (let end = category.lastIndexOf('/'); end > 0; end = category.lastIndexOf('/', end - 1))
+      lineage.push(category.slice(0, end))
+  const settings = lineage.map(name => (categoryPaths[name] ?? {}) as JsonObject)
+  const ownSavePath = settings.map(options => String(options.savePath || '')).find(Boolean) || savePath
+  // `download_path` is a path, empty for the usual folder, false for no such folder, and null or absent when not set.
+  const downloadPaths = settings.map(options => options.download_path as unknown)
+  const chosen = downloadPaths.find(path => typeof path === 'string' || path === false)
+  const ownIncompletePath = String(downloadPaths.find(Boolean) || incompletePath)
+  const paths = [ownSavePath, ...(chosen === undefined ? usual : chosen === false ? [] : [ownIncompletePath])]
+  return paths.every(path => !path || isAbsolutePath(path))
+    ? { paths }
+    : { reason: 'Relative category paths cannot be checked reliably.' }
+}
+
 async function readDownloadStorage(
   config: Config,
   connection: QbConnection,
@@ -580,40 +612,11 @@ async function readDownloadStorage(
     } catch {
       return unavailable('Could not read qBittorrent category paths.')
     }
-  const locations: QbStorageLocation[] = []
-  for (const category of categories) {
-    let savePath = String(preferences.save_path || '')
-    if (usesCategoryPaths && category) {
-      const settings = categoryPaths[category]
-      // Subcategories and custom category download directories need settings
-      // unavailable on some clients. Do not claim the default disk is theirs.
-      if (!settings || settings.downloadPath?.enabled) {
-        locations.push({
-          category,
-          path: null,
-          free_bytes: null,
-          reason: 'The category download path could not be determined.',
-        })
-        continue
-      }
-      const categoryPath = String(settings.savePath || '')
-      if (categoryPath) {
-        if (categoryPath.startsWith('/') || /^[a-z]:[\\/]/i.test(categoryPath) || categoryPath.startsWith('\\\\'))
-          savePath = categoryPath
-        else {
-          locations.push({
-            category,
-            path: null,
-            free_bytes: null,
-            reason: 'Relative category paths cannot be checked reliably.',
-          })
-          continue
-        }
-      }
-    }
-    const paths = [savePath, ...(preferences.temp_path_enabled ? [String(preferences.temp_path || '')] : [])]
-    for (const path of new Set(paths)) locations.push({ category, path: path || null, free_bytes: null })
-  }
+  const locations = categories.flatMap((category): QbStorageLocation[] => {
+    const folders = downloadFolders(category, preferences, usesCategoryPaths ? categoryPaths : null)
+    if ('reason' in folders) return [{ category, path: null, free_bytes: null, reason: folders.reason }]
+    return [...new Set(folders.paths)].map(path => ({ category, path: path || null, free_bytes: null }))
+  })
 
   const freeAtPath = async (path: string): Promise<number | null> => {
     if (connection.pathApiUnsupported) return null
@@ -647,7 +650,7 @@ async function readDownloadStorage(
   }
   for (const location of locations) {
     if (!location.path) {
-      location.reason = 'qBittorrent did not report a download path.'
+      location.reason ??= 'qBittorrent did not report a download path.'
       continue
     }
     location.free_bytes = freeByPath.get(location.path) ?? null
@@ -667,16 +670,53 @@ export async function qbControlTorrents(
 ): Promise<void> {
   const validHashes = [...new Set(hashes.map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash)))]
   if (!validHashes.length) throw new Error('No valid torrent hashes provided')
+  return withTorrentLocks(config, validHashes, () => sendTorrentControl(config, validHashes, action, deleteFiles))
+}
 
-  return withTorrentLocks(config, validHashes, async () => {
-    const body = new URLSearchParams({ hashes: validHashes.join('|') })
-    if (action === 'pause') await qbSetTorrentState(config, 'stop', body)
-    else if (action === 'resume') await qbSetTorrentState(config, 'start', body)
-    else {
-      body.set('deleteFiles', String(deleteFiles))
-      await qbPostWithFallback(config, ['/api/v2/torrents/delete'], body)
+async function sendTorrentControl(
+  config: Config,
+  hashes: string[],
+  action: QbTorrentAction,
+  deleteFiles = false,
+): Promise<void> {
+  const body = new URLSearchParams({ hashes: hashes.join('|') })
+  if (action === 'pause') await qbSetTorrentState(config, 'stop', body)
+  else if (action === 'resume') await qbSetTorrentState(config, 'start', body)
+  else {
+    body.set('deleteFiles', String(deleteFiles))
+    await qbPostWithFallback(config, ['/api/v2/torrents/delete'], body)
+  }
+  invalidateQbCache(config)
+}
+
+const QB_CONTROL_POLL_MS = 250
+const QB_CONTROL_WAIT_MS = 5_000
+
+/**
+ * qBittorrent answers a stop or start at once but keeps reporting the old state until its next refresh, 1.5 seconds
+ * apart by default. The torrent stays locked meanwhile, so a control that follows cannot be mistaken for this one.
+ */
+export async function qbControlUntil(
+  config: Config,
+  hash: string,
+  action: 'pause' | 'resume',
+  settled: (torrent: JsonObject) => boolean,
+): Promise<JsonObject | undefined> {
+  const id = hash.toLowerCase()
+  if (!INFO_HASH_PATTERN.test(id)) throw new Error('No valid torrent hashes provided')
+  return withTorrentLocks(config, [id], async () => {
+    await sendTorrentControl(config, [id], action)
+    const deadline = performance.now() + QB_CONTROL_WAIT_MS
+    try {
+      for (;;) {
+        const [torrent] = await qbReadTorrents(config, [id])
+        if (!torrent || settled(torrent) || performance.now() >= deadline) return torrent
+        await sleep(QB_CONTROL_POLL_MS)
+      }
+    } catch {
+      // The control itself was accepted; the caller reads the torrent again and reports a client it cannot reach.
+      return undefined
     }
-    invalidateQbCache(config)
   })
 }
 
