@@ -79,7 +79,7 @@ Results saved by 3.6.3 or earlier have no `seadex_listing`. When either season o
 
 ## What changed in the library
 
-What changed on the library's side (`libraryChanges`: files that stopped matching a listed release, or no listed release fitting the preferences any more) is described by `server/scan-comparison.ts` from the results themselves, as are statuses, groups and sizes. History records it only where no release change says more; a notification adds it after the release changes, each named after its part, up to six lines. A notification says "new best release" only for a wanted target whose group is in `newBest`, and "upgrade available" otherwise. Ignores that last until SeaDex changes compare targets, not listings (ADR 0005).
+What changed on the library's side (`libraryChanges`: files that stopped matching a listed release, or no listed release fitting the preferences any more) is described by `server/scan-comparison.ts` from the results themselves, as are statuses, groups and sizes. History records it only where no release change says more; a notification adds it after the release changes, each named after its part, up to six lines. A notification names the lead option of each wanted part, as the upgrade plan does (ADR 0002). It says "new best release" only where that option's group is in `newBest` and the library holds no other files of that group; otherwise it says which held files differ from their listed release, or "upgrade available". Neither that wording nor the alternatives it lists come from an ignored or settled part. Ignores that last until SeaDex changes compare targets, not listings (ADR 0005).
 
 ## The scan comparison
 

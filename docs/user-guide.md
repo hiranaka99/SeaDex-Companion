@@ -344,7 +344,7 @@ Keep a scheduled scan enabled as well to check existing titles for changed SeaDe
 
 ### Discord
 
-Add a Discord webhook under **Configuration** to receive upgrade notifications. A message says **new best release** when SeaDex has newly marked the release you would upgrade to as best, and **upgrade available** otherwise. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
+Add a Discord webhook under **Configuration** to receive upgrade notifications. A message says **new best release** when SeaDex has newly marked the release you would upgrade to as best. Otherwise it says when your files of a listed group differ from the listed release, and **upgrade available** when they don't. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
 
 ### Status tags in Sonarr and Radarr
 
