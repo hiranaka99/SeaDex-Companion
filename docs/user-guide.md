@@ -233,7 +233,7 @@ A finished download is only an upgrade once Sonarr or Radarr has imported it. Se
 - **Waiting for Sonarr to import** while the download is finished and the library still holds the old files.
 - **Imported by Sonarr** once a rescan of that title finds the requested episodes in your library. A partial download is complete when all its requested episodes are present. The title is rescanned on its own, so the card updates without a full library scan.
 - **Sonarr has not imported this download**, with Sonarr's own reason, when its queue reports a problem such as a file that is not an upgrade under your quality profile or a name it cannot parse.
-- **Not imported** when the download left the queue and the library files did not change. Check that the instance watches the download category and can reach the download folder.
+- **Not imported** when the download left the queue and the library files did not change. Check that the instance watches the download category and can reach the download folder. A release made of several torrents is reported only after the last of them has finished.
 - **Not the release SeaDex lists** when a Usenet download found through Prowlarr without an exact match brought files of the right group whose sizes differ from the listed release. See [Private-tracker releases through Prowlarr](#private-tracker-releases-through-prowlarr).
 
 SeaDex Companion only reads the queue; it never imports, retries, or removes anything in Sonarr or Radarr. Resolve the problem there, and the status updates on the next check. With several instances, the name shown is the instance the title belongs to.

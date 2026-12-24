@@ -8,6 +8,7 @@ import {
   beginLedgerBatch,
   downloadRecords,
   updateDownloadImport,
+  type ImportTracking,
   type LibraryTarget,
   type OwnedDownloadRecord,
 } from './download-store.js'
@@ -71,6 +72,42 @@ function targetMismatched(results: SeasonResults, target: LibraryTarget): boolea
   return mismatched && targetOwned(results, target) !== true
 }
 
+const sharesTarget = (left: LibraryTarget, right: LibraryTarget): boolean =>
+  left.key === right.key &&
+  left.season === right.season &&
+  left.part === right.part &&
+  sameGroup(left.group, right.group) &&
+  (!left.episodes || !right.episodes || left.episodes.some(episode => right.episodes!.includes(episode)))
+
+/**
+ * How long ago the last download of the same release finished, and 0 while one is unfinished or stuck. Each waits for
+ * every episode the release was sent for, so none can be judged before that one had its time.
+ */
+function releaseAges(now: number): (record: OwnedDownloadRecord) => number {
+  const bySeason = new Map<string, OwnedDownloadRecord[]>()
+  for (const record of downloadRecords())
+    if (record.import && record.state === 'accepted')
+      for (const key of new Set(record.library?.map(target => seasonKey(target.key, target.season))))
+        addToList(bySeason, key, record)
+  const finished = ({ since, completed_at }: ImportTracking) => elapsed(now, completed_at || since)
+  return record => {
+    // Two stuck ones do not hold each other back, or neither would ever be judged once its queue entry is gone.
+    const holds = ({ state, since }: ImportTracking) =>
+      state === 'waiting'
+        ? elapsed(now, since) < WAITING_WINDOW_MS
+        : state === 'blocked' && record.import!.state !== state
+    const others = record.library!.flatMap(target =>
+      (bySeason.get(seasonKey(target.key, target.season)) || []).filter(
+        other => other.id !== record.id && other.library!.some(each => sharesTarget(target, each)),
+      ),
+    )
+    return Math.min(
+      finished(record.import!),
+      ...others.map(other => (holds(other.import!) ? 0 : finished(other.import!))),
+    )
+  }
+}
+
 const unprovenNzb = (record: OwnedDownloadRecord) =>
   record.provider === 'prowlarr' && record.proof !== undefined && record.proof !== 'exact'
 
@@ -94,11 +131,12 @@ export function settleImports(
   let settled = 0
   const bySeason = seasonResults(results)
   const batch = beginLedgerBatch()
+  const ageOf = releaseAges(now)
   for (const record of downloadRecords()) {
     const tracking = record.import
     if (!tracking || !record.library?.length) continue
     if (tracking.state === 'waiting' || tracking.state === 'imported' || tracking.state === 'mismatch') continue
-    if (elapsed(now, tracking.completed_at || tracking.since) > RECHECK_WINDOW_MS) continue
+    if (ageOf(record) > RECHECK_WINDOW_MS) continue
     if (unprovenNzb(record) && record.library.some(target => targetMismatched(bySeason, target))) {
       try {
         if (record.entry_id && !dependencies.rejectCandidate(record.source_hash, record.entry_id))
@@ -250,6 +288,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
   )
   const batch = beginLedgerBatch()
   const scans: [ArrInstance, number][] = []
+  const ageOf = releaseAges(now)
   const byInstance = new Map<ArrInstance, OwnedDownloadRecord[]>()
   for (const record of open) {
     const instance = instanceOfRecord(instances, record)
@@ -260,7 +299,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
   for (const [instance, records] of byInstance) {
     const watched: OwnedDownloadRecord[] = []
     for (const record of records) {
-      if (elapsed(now, record.import!.completed_at || record.import!.since) < QUEUE_WINDOW_MS) watched.push(record)
+      if (ageOf(record) < QUEUE_WINDOW_MS) watched.push(record)
       else if (record.import!.state === 'pending')
         batch.updateImport(record, {
           state: 'not_imported',
@@ -308,8 +347,8 @@ export async function followImports(config: Config, dependencies: FollowDependen
         }
         continue
       }
-      const age = elapsed(now, tracking.completed_at || tracking.since)
-      if (age < GRACE_MS) continue
+      if (elapsed(now, tracking.completed_at || tracking.since) < GRACE_MS) continue
+      const age = ageOf(record)
       const rescan = (count: number) => {
         for (const itemId of new Set(
           record
