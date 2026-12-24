@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { unwantedReason, wantedParts, type UnwantedReason } from '../shared/download-plan.js'
 import { upgradeAvailable } from '../shared/season-status.js'
-import { autoNotifyNew, type NotifiedResult } from '../server/notifications.js'
+import { autoNotifyNew, discordMessageBody, type NotifiedResult } from '../server/notifications.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { groupResults } from '../frontend/src/utils.js'
@@ -21,6 +21,7 @@ import { downloadClients } from '../server/download-clients.js'
 import { consumePlan } from '../server/download-plans.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
+import type { JsonObject } from '../server/types.js'
 
 const release = (fields: Partial<Release> = {}): Release => ({
   kind: 'best',
@@ -223,6 +224,42 @@ describe('notifications announce wanted parts', () => {
     await notify([split({ parts: cours({ ignored: ['Cour 2'] }) })])
     await notify([split({ parts: cours({ ignored: ['Cour 2'] }) })])
     assert.deepEqual(sent, ['split'])
+  })
+
+  describe('and name only their releases', () => {
+    const message = (fields: SeasonFields) => {
+      const { content, embeds } = discordMessageBody(split(fields))
+      const values = Object.fromEntries(embeds[0].fields.map((field: JsonObject) => [field.name, field.value]))
+      return [String(content).split(' — ')[1], values['Upgrade to'], values.Alternatives]
+    }
+    const listed = (part: string, releaseGroup: string, fields: Partial<Release> = { target: true }) =>
+      release({ part, releaseGroup, quality: '1080p', ...fields })
+    const second = [listed('Cour 2', 'Second'), listed('Cour 2', 'Second Alt', { kind: 'alt' })]
+
+    test('not those of an ignored cour or of one the library settles', () => {
+      const season = {
+        best_group: 'First + Second',
+        releases: [
+          listed('Cour 1', 'First', { target: true, ownership: 'mismatched' }),
+          listed('Cour 1', 'First Alt', { kind: 'alt' }),
+          ...second,
+        ],
+      }
+      const expected = ['upgrade available: Second', 'Second · 1080p · Nyaa', 'Second Alt (1080p)']
+      assert.deepEqual(message({ ...season, parts: cours({ ignored: ['Cour 1'] }) }), expected)
+      assert.deepEqual(message({ ...season, parts: cours({ settled: ['Cour 1'] }) }), expected)
+    })
+
+    test('with the quality and tracker only where every cour shares it', () => {
+      const first = listed('Cour 1', 'First', { target: true, quality: '2160p' })
+      assert.deepEqual(message({ releases: [first, ...second] }), [
+        'upgrade available: First + Second',
+        'First + Second · Nyaa',
+        'Second Alt (1080p)',
+      ])
+      const both = ['Cour 1', 'Cour 2'].map(part => listed(part, 'Batch'))
+      assert.deepEqual(message({ releases: both }), ['upgrade available: Batch', 'Batch · 1080p · Nyaa', undefined])
+    })
   })
 
   test('ignoring a part and restoring it does not announce the same upgrade again', async () => {

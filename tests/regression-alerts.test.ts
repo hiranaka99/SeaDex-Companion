@@ -294,6 +294,29 @@ test('the notification for a regression says what happened instead of announcing
     'Show (S01) — upgrade available: Encode',
     'A new best release the preferences do not pick is not the one announced',
   )
+  const besideAlternative = (changes: Partial<Release>) =>
+    offered({
+      have: ['Old'],
+      best_group: 'Remux',
+      releases: [
+        release('Remux', { target: true, ...changes }),
+        release('Old', { kind: 'alt', ownership: 'mismatched' }),
+      ],
+    })
+  assert.equal(
+    discordMessageBody({ ...besideAlternative({}), new_best: ['Remux'] }).content,
+    'Show (S01) — new best release Remux',
+    'Files that never matched their own listing are not the news',
+  )
+  assert.equal(
+    discordMessageBody(besideAlternative({})).content,
+    'Show (S01) — your Old files differ from the listed release',
+  )
+  assert.equal(
+    discordMessageBody({ ...offered({ releases: mismatchedBest() }), new_best: ['Best'] }).content,
+    'Show (S01) — your Best files differ from the listed release',
+    'A new best release you already hold in other files',
+  )
   assert.equal(
     discordMessageBody({ ...replaced(), instance: 'uhd4k', instance_name: 'Sonarr 4K' }).embeds[0].author.name,
     'SeaDex · Sonarr 4K',

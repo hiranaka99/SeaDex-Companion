@@ -22,7 +22,7 @@ import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
 
-import { autoNotifyNew } from './notifications.js'
+import { autoNotifyNew, forgetEndedIgnores } from './notifications.js'
 import { sweepCommittedResults } from './usenet-runtime.js'
 import { syncArrTags } from './arr-tags.js'
 import { unmonitorBestOwned } from './arr-monitoring.js'
@@ -261,6 +261,7 @@ export interface ScanDependencies {
   anilist?: AniListScanner
   recordReleaseChanges?: typeof recordReleaseChanges
   autoNotifyNew?: typeof autoNotifyNew
+  forgetEndedIgnores?: typeof forgetEndedIgnores
   loadUserRules?: typeof loadUserRules
   onScanFinished?: () => void
   syncArrTags?: typeof syncArrTags
@@ -277,6 +278,7 @@ export function createScanService(overrides: ScanDependencies = {}) {
     now: Date.now,
     recordReleaseChanges,
     autoNotifyNew,
+    forgetEndedIgnores,
     loadUserRules,
     recordScanHistory,
     prowlarrIndexers,
@@ -518,11 +520,20 @@ async function performScan(
     )
     const partial = Object.keys(sourceErrors)
     if (partial.length) log('WARNING', `Notifications skipped after partial scan: ${partial.join(', ')} unavailable`)
+    // No later scan finds these ignores ended, so they are forgotten also when this scan sends nothing or is cancelled,
+    // but only after the last scan's notifications, which would save an older notified list over this one.
+    const forgotten = previousPostScan.notifications.then(() => {
+      try {
+        dependencies.forgetEndedIgnores(comparison)
+      } catch (error) {
+        log('WARNING', `Upgrades whose ignore ended may not be announced again: ${errorMessage(error)}`)
+      }
+    })
     const notified = partial.length
-      ? previousPostScan.notifications
+      ? forgotten
       : (async () => {
           try {
-            await waitFor(previousPostScan.notifications, signal)
+            await waitFor(forgotten, signal)
             await dependencies.autoNotifyNew(config, committed, comparison)
           } catch (error) {
             log(
@@ -530,9 +541,10 @@ async function performScan(
               `Scan results were saved, but notifications ${signal.aborted ? 'were cancelled' : `failed: ${errorMessage(error)}`}`,
             )
           }
+          await forgotten
         })()
     scan.afterScan({ arrWrites: arrWritten, notifications: notified })
-    const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
+    const statusCounts = committed.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
       const { kind } = seasonStatus(result)
       counts[kind] = (counts[kind] || 0) + 1
       return counts
@@ -543,7 +555,7 @@ async function performScan(
       .join(', ')
     log(
       'INFO',
-      `Scan finished in ${((Date.now() - started) / 1000).toFixed(1)}s — ${finalResults.length} result${finalResults.length === 1 ? '' : 's'}${statusDetails ? ` (${statusDetails})` : ''}`,
+      `Scan finished in ${((Date.now() - started) / 1000).toFixed(1)}s — ${committed.length} result${committed.length === 1 ? '' : 's'}${statusDetails ? ` (${statusDetails})` : ''}`,
     )
   } catch (error) {
     const cancelled = signal.aborted || (error instanceof DOMException && error.name === 'AbortError')

@@ -4,14 +4,15 @@ import type { ScanComparison, SeasonComparison } from './scan-comparison.js'
 import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-import { hasUnignoredUnavailablePart, wantedParts } from '../shared/download-plan.js'
+import { hasUnignoredUnavailablePart, releaseIgnored, wantedParts } from '../shared/download-plan.js'
 import { episodeNumbersLabel } from '../shared/releases.js'
-import { mismatchedGroups, releaseOwned } from '../shared/release-ownership.js'
+import { mismatchedGroups } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
 import { seasonTag } from '../shared/ids.js'
-import { groupKey } from '../shared/season-parts.js'
+import { groupKey, seasonPart } from '../shared/season-parts.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import type { ImportProblem } from './import-follow.js'
+import type { Release } from '../shared/contracts.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
 
 export type NotifiedResult = ResultItem & {
@@ -40,35 +41,31 @@ function truncateText(value: string, limit: number): string {
   return value.length > limit ? `${value.slice(0, limit - 1).trimEnd()}…` : value
 }
 
-function bestReleaseInfo(result: ResultItem): { group: string; quality: string; tracker: string; tags: string[] } {
-  if (result.releases.some(row => row.episode_selection)) {
-    const targets = wantedParts(result).map(part => part.options[0].release)
-    const group = targets
-      .map(row =>
-        [row.releaseGroup, episodeNumbersLabel(row.episode_selection?.wanted ?? [])].filter(Boolean).join(' '),
-      )
-      .join(', ')
-    const [only] = targets.length === 1 ? targets : []
-    return { group, quality: only?.quality ?? '', tracker: only?.tracker ?? '', tags: only?.tags ?? [] }
+const upgradeTargets = (result: ResultItem): Release[] => wantedParts(result).map(part => part.options[0].release)
+
+function describeTargets(targets: Release[]): { group: string; quality: string; tracker: string; tags: string } {
+  const shared = (read: (release: Release) => string): string => {
+    const [value = '', ...others] = new Set(targets.map(read))
+    return others.length ? '' : value
   }
-  const group = (result.best_group || '').trim()
-  if (!group) return { group, quality: '', tracker: '', tags: [] }
-  const release =
-    result.releases.find(candidate => candidate.target) ||
-    result.releases.find(candidate => candidate.kind === 'best') ||
-    result.releases[0]
+  const names = targets.map(row =>
+    [row.releaseGroup.trim(), episodeNumbersLabel(row.episode_selection?.wanted ?? [])].filter(Boolean).join(' '),
+  )
   return {
-    group,
-    quality: (release?.quality || '').trim(),
-    tracker: (release?.tracker || '').trim(),
-    tags: (release?.tags || []).map(tag => tag.trim()).filter(Boolean),
+    group: [...new Set(names)].join(targets.some(row => row.episode_selection) ? ', ' : ' + '),
+    quality: shared(row => row.quality.trim()),
+    tracker: shared(row => row.tracker.trim()),
+    tags: shared(row => row.tags.join(', ')),
   }
 }
 
-function alternativeSummary(result: ResultItem): string {
+const openReleases = (result: ResultItem): Release[] =>
+  result.releases.filter(release => !releaseIgnored(result, release) && !seasonPart(result, release.part)?.settled)
+
+function alternativeSummary(releases: Release[]): string {
   const seen = new Set<string>()
   const parts: string[] = []
-  for (const release of result.releases) {
+  for (const release of releases) {
     if (release.kind !== 'alt' || release.target || release.episode_selection) continue
     const group = release.releaseGroup.trim()
     if (!group || seen.has(groupKey(group))) continue
@@ -80,16 +77,12 @@ function alternativeSummary(result: ResultItem): string {
   return parts.join(', ')
 }
 
-function newBestTargets(result: NotifiedResult): string[] {
-  const marked = new Set((result.new_best || []).map(groupKey))
-  const wanted = new Set(wantedParts(result).map(({ part }) => part))
-  const groups = new Map<string, string>()
-  for (const release of result.releases) {
-    const key = groupKey(release.releaseGroup)
-    if (!release.target || releaseOwned(release) || !wanted.has(release.part || '') || !marked.has(key)) continue
-    groups.set(key, release.releaseGroup)
-  }
-  return [...groups.values()]
+/** Files of a group that differ from its newly marked release are the news, and the mismatch wording tells it. */
+function newBestGroups(targets: Release[], newlyBest: string[], mismatched: string[]): string[] {
+  const marked = new Set(newlyBest.map(groupKey))
+  for (const group of mismatched) marked.delete(groupKey(group))
+  const groups = new Map(targets.map(({ releaseGroup }) => [groupKey(releaseGroup), releaseGroup]))
+  return [...groups].filter(([key]) => marked.has(key)).map(([, group]) => group)
 }
 
 const CHANGE_LINES = 6
@@ -106,19 +99,21 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
     `${result.title || 'Unknown title'}${result.season ? ` (${seasonTag(result.season)})` : ''}`,
     256,
   )
-  const info = bestReleaseInfo(result)
+  const targets = upgradeTargets(result)
+  const info = describeTargets(targets)
+  const open = openReleases(result)
   const regression = result.regression || ''
-  const mismatched = mismatchedGroups(result)
-  const newBest = newBestTargets(result)
+  const mismatched = mismatchedGroups({ releases: open })
+  const newBest = newBestGroups(targets, result.new_best || [], mismatched)
   const details = regression ? [regression] : (result.change_details || []).filter(Boolean)
   const fields: Array<{ name: string; value: string; inline?: boolean }> = []
   if (details.length) fields.push({ name: 'What changed', value: truncateText(details.join('\n'), 1024) })
   fields.push({ name: 'Have', value: truncateText(result.have.join(', ') || '—', 300), inline: true })
   const upgrade = [info.group, info.quality, info.tracker].filter(Boolean).join(' · ')
   if (upgrade) fields.push({ name: 'Upgrade to', value: truncateText(upgrade, 300), inline: true })
-  const alternatives = alternativeSummary(result)
+  const alternatives = alternativeSummary(open)
   if (alternatives) fields.push({ name: 'Alternatives', value: truncateText(alternatives, 512) })
-  if (info.tags.length) fields.push({ name: 'Tags', value: truncateText(info.tags.join(', '), 300), inline: true })
+  if (info.tags) fields.push({ name: 'Tags', value: truncateText(info.tags, 300), inline: true })
   const notes = (result.notes || '').trim()
   if (notes && notes !== '-') fields.push({ name: 'Notes', value: truncateText(notes, 1024) })
   const embed: JsonObject = {
@@ -133,10 +128,10 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
   if (result.image) embed.thumbnail = { url: result.image }
   const content = regression
     ? `${title} — no longer on its best release`
-    : mismatched.length
-      ? `${title} — your ${mismatched.join(', ')} files differ from the listed release`
-      : newBest.length
-        ? `${title} — new best release ${newBest.join(' + ')}`
+    : newBest.length
+      ? `${title} — new best release ${newBest.join(' + ')}`
+      : mismatched.length
+        ? `${title} — your ${mismatched.join(', ')} files differ from the listed release`
         : `${title} — upgrade available${info.group ? `: ${info.group}` : ''}`
   return { content: truncateText(content, 1900), embeds: [embed] }
 }
@@ -233,6 +228,20 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
   }
 }
 
+/** A result's key is its source, AniList ID and season, then the group it would upgrade to. */
+const keyedSeason = (key: string): string => key.split(':', 3).join(':')
+
+export function forgetEndedIgnores(
+  comparison: ScanComparison,
+  dependencies: Pick<NotificationDependencies, 'load' | 'save'> = {},
+): void {
+  const ended = comparison.seasons.filter(season => season.endedIgnores.length)
+  if (!ended.length) return
+  const notified = (dependencies.load || loadNotified)()
+  const forgotten = ended.filter(({ current }) => notified.delete(current.key))
+  if (forgotten.length) (dependencies.save || saveNotified)(notified)
+}
+
 export async function autoNotifyNew(
   config: Config,
   results: ResultItem[],
@@ -242,14 +251,12 @@ export async function autoNotifyNew(
   const notified = (dependencies.load || loadNotified)()
   const save = dependencies.save || saveNotified
   const currentByKey = new Map(results.filter(result => result.key).map(result => [result.key, result]))
+  const currentSeasons = new Set([...currentByKey.keys()].map(keyedSeason))
   let notificationStateChanged = false
-  for (const { current, endedIgnores } of comparison.seasons) {
-    if (endedIgnores.length && current.key && notified.delete(current.key)) notificationStateChanged = true
-  }
   for (const key of [...notified]) {
     const current = currentByKey.get(key)
     // Forgotten only once the upgrade is gone, so ignoring a part and restoring it announces nothing new.
-    if (current && !upgradeAvailable(current)) {
+    if (current ? !upgradeAvailable(current) : currentSeasons.has(keyedSeason(key))) {
       notified.delete(key)
       notificationStateChanged = true
     }

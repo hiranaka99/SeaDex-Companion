@@ -130,7 +130,7 @@ Either kind of ignore:
 
 A season whose upgrade you ignored reads **Ignored**, and its badge on the card shows the ignored mark in place of the upgrade arrow. A season with an ignore but no upgrade, such as one you already hold the best release of, reads as it otherwise would. A season whose only upgrades are in ignored cours reads as its other cours do, and **Ignored** when it has none. A title reads as its other seasons do: with Season 1 ignored and Seasons 2–4 **Best owned**, it reads **Best owned**. A title whose every season is ignored reads **Ignored** and sits in the **Ignored** section, which has its own entry in the status filter.
 
-When an ignore until SeaDex changes ends, the season or cour comes back as an upgrade. Discord announces it again with what changed, even if it was announced before you ignored it, and [scan history](#scan-history) records why, for example **S01 no longer ignored: SeaDex's target changed** or **S01 no longer ignored: your preferences now pick another release**. When SeaDex leaves it with no upgrade at all, nothing is announced.
+When an ignore until SeaDex changes ends, the season or cour comes back as an upgrade. Discord announces it again with what changed, even if it was announced before you ignored it, and [scan history](#scan-history) records why, for example **S01 no longer ignored: SeaDex's target changed** or **S01 no longer ignored: your preferences now pick another release**. When Sonarr or Radarr could not be reached during that scan, the next complete scan announces it, without what changed. When SeaDex leaves it with no upgrade at all, nothing is announced.
 
 ### Releases that don't fit your episode order
 
@@ -346,7 +346,7 @@ Keep a scheduled scan enabled as well to check existing titles for changed SeaDe
 
 ### Discord
 
-Add a Discord webhook under **Configuration** to receive upgrade notifications. A message says **new best release** when SeaDex has newly marked the release you would upgrade to as best, and **upgrade available** otherwise. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
+Add a Discord webhook under **Configuration** to receive upgrade notifications. A message says **new best release** when SeaDex has newly marked the release you would upgrade to as best, unless you already hold other files of that group. Otherwise it says when your files of a listed group differ from the listed release, and **upgrade available** when they don't. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
 
 ### Status tags in Sonarr and Radarr
 

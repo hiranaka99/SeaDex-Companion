@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, test } from 'node:test'
+import { historyDetails } from '../frontend/src/history.js'
 import { reviewIgnores } from '../server/ended-ignores.js'
 import { loadUserRules, setExclusion } from '../server/user-rules.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
@@ -90,6 +91,23 @@ describe('an ignore until SeaDex changes', () => {
     await show.scan()
     assert.equal(show.ignored('Show'), null)
     assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
+  })
+
+  test('is shown as ended in History beside what SeaDex changed, each once', async () => {
+    const show = library()
+    await show.scan()
+    await show.ignoreUntilChanged('Show')
+    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    await show.scan()
+    assert.deepEqual(
+      show.historyChanges().map(change => historyDetails(change).map(({ summary, release }) => [summary, release])),
+      [
+        [
+          ["S01 no longer ignored: SeaDex's target changed", undefined],
+          ['Torrent updated', 'Remux (Nyaa)'],
+        ],
+      ],
+    )
   })
 
   test('ends when SeaDex leaves the season no target', async () => {
@@ -259,6 +277,23 @@ describe('an ignore until SeaDex changes', () => {
       show.announced().map(result => [result.title, result.change_details]),
       [['Show', ['Remux (Nyaa) · Torrent changed']]],
     )
+  })
+
+  test('an ignore that ended while Radarr could not be read is announced by the next complete scan', async () => {
+    const show = library()
+    await show.scan()
+    await show.ignoreUntilChanged('Show')
+    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    await show.scanWithRadarrDown()
+    assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
+    assert.deepEqual(show.announced(), [], 'A partial scan sends no notifications')
+    await show.scan()
+    assert.deepEqual(
+      show.announced().map(result => result.title),
+      ['Show'],
+    )
+    await show.scan()
+    assert.deepEqual(show.announced(), [])
   })
 
   test('an ended ignore with no upgrade left announces nothing', async () => {
