@@ -3,7 +3,7 @@ import { addToList } from '../../shared/maps.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
 import { wantedParts } from '../../shared/download-plan.js'
-import { seasonPart } from '../../shared/season-parts.js'
+import { seasonPart, seasonParts } from '../../shared/season-parts.js'
 import { seasonStatus, titleStatus, upgradeWanted } from '../../shared/season-status.js'
 import type { GroupedCard, Release, ResultItem } from './types.js'
 
@@ -37,7 +37,7 @@ export function addGrowth(total: number | null, change: number | null): number |
 }
 
 export function seasonGrowth(season: ResultItem): number | null {
-  if (!season.releases.some(release => release.episode_selection))
+  if (seasonParts(season).length < 2 && !season.releases.some(release => release.episode_selection))
     return (season.best_size || 0) - (season.local_size || 0)
   let growth = 0
   for (const part of wantedParts(season)) {

@@ -393,6 +393,41 @@ test('a batch the server refuses to start says so, and the banner shows the erro
   }
 })
 
+test('Review batch opens the plan of a batch that did not start on the library as it is now', async () => {
+  const t = tab()
+  t.answerStart(async () => {
+    throw new Error('Settings changed after this review')
+  })
+  try {
+    await settle()
+    t.session.save(planOf('one'))
+    t.session.open('start', SNAPSHOT)
+    await t.session.start('plan-1', {}, ['one::all'])
+    t.session.setScope('all')
+    t.session.close()
+    t.operation.requestReview()
+    assert.equal(t.view().scope, 'all', 'Nothing changed, so the plan opens as it was left')
+
+    t.session.close()
+    t.session.save(planOf('two'))
+    assert.equal(t.operation.getSnapshot().reviewAvailable, true, 'The banner still offers Review batch')
+    t.operation.requestReview()
+    const { reviewing, scope, results, library, picks, listed } = t.view()
+    assert.deepEqual([reviewing, scope], ['start', 'saved'])
+    assert.deepEqual([results, library], [SNAPSHOT.all, SNAPSHOT.all])
+    assert.deepEqual([...picks.keys()], ['one::all', 'two::all'])
+    assert.deepEqual([...listed!.keys()], ['one::all', 'two::all'])
+
+    t.session.close()
+    const rescanned = { ...SNAPSHOT, all: [result('one'), result('two')] }
+    t.session.refresh(rescanned)
+    t.operation.requestReview()
+    assert.equal(t.view().library, rescanned.all, 'Results that arrived while the plan was closed are the ones shown')
+  } finally {
+    t.stop()
+  }
+})
+
 test('a batch whose review expired is checked again and sent, unless what it downloads changed', async () => {
   const t = tab()
   const answers: (() => Promise<{ job_id: string }>)[] = []

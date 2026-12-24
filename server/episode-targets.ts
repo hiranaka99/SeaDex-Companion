@@ -68,7 +68,7 @@ export function applyEpisodeTargets(
 }
 
 function replacedBytes(holdings: PartHoldings, episodes: number[]): number | undefined {
-  if (!holdings.episodesByGroup && holdings.size > 0) return undefined
+  if (!holdings.episodesByGroup && !holdings.sizesByEpisode && holdings.size > 0) return undefined
   const byGroup = [...(holdings.episodesByGroup?.values() ?? [])]
   let total = 0
   for (const episode of episodes) {

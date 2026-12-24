@@ -2,7 +2,7 @@ import { anilistRuntime } from './anilist.js'
 import { readOnlyConfig } from './config.js'
 import { loadScanHistory, scanHistoryRevision } from './history.js'
 import { HttpError } from './http-error.js'
-import { readJson, sendJson } from './http-response.js'
+import { LIBRARY_BODY_BYTES, readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
 import { cachedJson } from './cached-json.js'
 import { clearResults, currentResults, resultsRevision, savedResultsInfo } from './current-results.js'
@@ -157,7 +157,7 @@ export const libraryRoutes: Route[] = [
     )
   }),
   route('POST', '/api/release-changes/restore', async ({ request, response }) => {
-    const { changes } = await readJson(request)
+    const { changes } = await readJson(request, LIBRARY_BODY_BYTES)
     if (
       !Array.isArray(changes) ||
       changes.length > 10_000 ||

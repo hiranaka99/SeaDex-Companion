@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { replayCase } from './support/seadex-replay.js'
 import type { LibraryResult, Release, ResultItem } from '../shared/contracts.js'
 import type {
+  DiskSpaceCheck,
   DownloadJobStatus,
   DownloadPreflight,
   DownloadSelection,
@@ -450,6 +451,42 @@ test('a renewed plan is sent only when it still downloads the same', async () =>
   const full = w.review.renew()
   w.preflights.at(-1)!.resolve(reviewOf(w.preflights.at(-1)!.selections, { requires_space_ack: true }))
   assert.equal(await full, null, 'Free space that ran out meanwhile needs its own acknowledgement')
+})
+
+test('a confirmation given for unknown free space does not send a renewed plan whose disk is now too small', async () => {
+  const w = world([season('one', [release()])], { ...USENET, download_mode: 'torrent_only' })
+  const check = (sufficient: DiskSpaceCheck['sufficient'], free_bytes: number | null): Partial<DownloadPreflight> => ({
+    requires_space_ack: true,
+    disk_space: [
+      {
+        client: 'qbittorrent',
+        path: '/anime',
+        categories: ['anime'],
+        required_bytes: 100,
+        unknown_units: 0,
+        free_bytes,
+        sufficient,
+      },
+    ],
+  })
+  const confirmed = async (first: Partial<DownloadPreflight>) => {
+    w.sync()
+    await w.preflight(selections => reviewOf(selections, first))
+    w.review.dispatch({ type: 'acknowledge', what: 'disk_space', value: true })
+  }
+  const renewedAs = (next: Partial<DownloadPreflight>) => {
+    const renewed = w.review.renew()
+    const { selections, resolve } = w.preflights.at(-1)!
+    resolve(reviewOf(selections, { plan_id: 'renewed', ...next }))
+    return renewed
+  }
+  await confirmed(check(null, null))
+  assert.equal(await renewedAs(check(null, null)), 'renewed')
+  assert.equal(await renewedAs(check(false, 1)), null, 'The summary has to show that the disk is now too small')
+
+  w.review.dispatch({ type: 'refresh' })
+  await confirmed(check(false, 50))
+  assert.equal(await renewedAs(check(false, 40)), 'renewed', 'The shortage was already confirmed')
 })
 
 test('edits in a narrower scope keep picks outside it', () => {

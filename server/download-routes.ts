@@ -9,7 +9,7 @@ import { cancelRecords, controlRecord, listCancelable, progressSnapshot } from '
 import { acceptDownloadPlan, receiptFromJob, type AcknowledgeFlags } from './download-submit.js'
 import { currentResults } from './current-results.js'
 import { HttpError } from './http-error.js'
-import { readJson, sendJson } from './http-response.js'
+import { LIBRARY_BODY_BYTES, readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
 import { route, type Route, type RouteContext } from './router.js'
 import { usenetAvailability } from './usenet-copies.js'
@@ -116,7 +116,7 @@ function sendJob(id: string | undefined): Route['handle'] {
 
 export const downloadRoutes: Route[] = [
   route('POST', '/api/download_bulk/preflight', async ({ request, response }) => {
-    const body = await readJson(request)
+    const body = await readJson(request, LIBRARY_BODY_BYTES)
     const kind = reviewKind(body.review)
     const config = readOnlyConfig()
     const { review } = await buildDownloadPlan(config, parseSelections(body.selections), {

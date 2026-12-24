@@ -42,7 +42,7 @@ For a split choice or a partially settled part, `episode-targets.ts` groups the 
 
 `wantedParts` groups interchangeable options by part and wanted episodes. Review and preflight use that same key so different targets in a part can be sent together. Partial selections require a torrent and an exact file selection. `selectedEpisodes` and `needsFileSelection` determine the scope on scan and reload.
 
-The scan reserves each release's unsettled target episodes before assigning other best options. A release whose own stretch is settled can still compete for another target. `leadsSelection` distinguishes those options when choosing a default. A missing replacement size on any held episode leaves the size change unknown for the selection, card and library. Only a deliberate whole-release action can widen them (ADR 0003).
+The scan reserves each release's unsettled target episodes before assigning other best options. A release whose own stretch is settled can still compete for another target. `leadsSelection` distinguishes those options when choosing a default. A missing replacement size on a held episode leaves the size change unknown for the selection, card and library, but only when that episode's file names a release group or no episode of the season has a known size; otherwise nothing marks the episode as held and it counts as zero. Only a deliberate whole-release action can widen them (ADR 0003).
 
 The assessment sends each listed release's `ownership` (omitted for `none`) and whether each part record is `settled`.
 

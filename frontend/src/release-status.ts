@@ -1,11 +1,19 @@
 import { preferencesBlockAPart, privateOnly as onlyPrivate } from '../../shared/season-parts.js'
 import {
   seasonStatus,
+  STATUS_LABEL,
   upgradeWanted,
   type PreciseKind,
   type SeasonStatus,
   type StatusSource,
 } from '../../shared/season-status.js'
+
+const partlyListed = ({ precise }: SeasonStatus): boolean =>
+  precise.kind === 'partial' && precise.label === STATUS_LABEL.partial
+
+/** Whether the ignored upgrade is all there is to say of the season, so nothing in it waits for a check. */
+export const onlyUpgradeIgnored = (status: SeasonStatus): boolean =>
+  status.upgradeIgnored && status.kind !== 'partial' && (status.precise.kind === 'upgrade' || partlyListed(status))
 
 export function releaseOverview(
   seasons: readonly StatusSource[],
@@ -16,7 +24,6 @@ export function releaseOverview(
   const count = (kind: PreciseKind) => statuses.filter(status => status.kind === kind).length
   const best = count('best'),
     review = count('review'),
-    partial = count('partial'),
     missing = count('missing'),
     incomplete = count('incomplete')
   const blocked = seasons.filter(
@@ -26,11 +33,10 @@ export function releaseOverview(
     (season, index) => statuses[index].kind === 'missing' && !preferencesBlockAPart(season) && onlyPrivate(season),
   ).length
   const partialCoverage = seasonStatuses.filter(status => status.kind === 'partial').length
+  const unconfirmed = seasonStatuses.filter(status => status.precise.kind === 'partial' && !partlyListed(status)).length
   const upgrades = seasonStatuses.filter(status => upgradeWanted(status) && status.kind !== 'review').length
   const ignored = seasonStatuses.filter(status => status.upgradeIgnored).length
-  const ignoredOnly = statuses.filter(
-    (status, index) => seasonStatuses[index].upgradeIgnored && status.kind === 'upgrade',
-  ).length
+  const ignoredOnly = seasonStatuses.filter(onlyUpgradeIgnored).length
   const unit = arr === 'Radarr' ? 'movie' : 'season'
   const quantity = (n: number) => `${n} ${unit}${n === 1 ? '' : 's'}`
   const facts = [
@@ -38,7 +44,7 @@ export function releaseOverview(
     upgrades && `${upgrades} upgradable`,
     review && `${review} ${review === 1 ? 'needs' : 'need'} a match review`,
     partialCoverage && `${partialCoverage} partially on SeaDex`,
-    partial > partialCoverage && `${partial - partialCoverage} ownership unconfirmed`,
+    unconfirmed && `${unconfirmed} ownership unconfirmed`,
     missing > blocked + privateOnly && `${missing - blocked - privateOnly} not on SeaDex`,
     blocked && `${blocked} outside your preferences`,
     privateOnly && `${privateOnly} without a public release`,
