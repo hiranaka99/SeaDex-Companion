@@ -230,3 +230,106 @@ test('a 404 is not remembered as a title without a match', async () => {
   await anilist.warm([series('Show')])
   assert.equal(searches, 2)
 })
+
+function removalFixture(match: { found: Record<string, number>; tvdbIds?: [number, number][] }) {
+  const removed = new Set<number>()
+  const state = { clock: 100 * DAY, failing: false }
+  const { sent, fetch } = anilistFixture({ found: match.found, read: id => (removed.has(id) ? null : media(id)) })
+  const anilist = createAniList({
+    now: () => state.clock,
+    sleep: async () => {},
+    fetch: async (url, init) =>
+      state.failing && parseGraphQL(init).pages.length ? new Response('', { status: 503 }) : fetch(url, init),
+    seriesIds: async () => new Map(match.tvdbIds),
+  })
+  const scan = async (request = series('Show')) => {
+    sent.length = 0
+    await anilist.warm([request])
+    const { chain, groupId } = await anilist.resolveTitle(request)
+    return { ids: chain.map(entry => entry.id), groupId, searched: sent.filter(asked => typeof asked === 'string') }
+  }
+  return { removed, state, sent, scan }
+}
+
+test('a title whose AniList entry was removed is searched again on the scan that finds out', async () => {
+  const found: Record<string, number> = { Show: 10 }
+  const { removed, state, scan } = removalFixture({ found })
+  for (const request of [series('Show'), { ...series('Show'), kind: 'movie' as const }]) {
+    found.Show = 10
+    removed.clear()
+    assert.deepEqual(await scan(request), { ids: [10], groupId: 10, searched: ['Show'] })
+    found.Show = 11
+    removed.add(10)
+    state.clock += DAY
+    assert.deepEqual(await scan(request), { ids: [11], groupId: 11, searched: ['Show'] })
+    state.clock += DAY
+    assert.deepEqual(await scan(request), { ids: [11], groupId: 11, searched: [] })
+  }
+})
+
+test('a series whose AniList entry was removed is matched by its TVDB ID before it is searched', async () => {
+  const tvdbIds: [number, number][] = [[1, 10]]
+  const { removed, state, scan } = removalFixture({ found: { Show: 12 }, tvdbIds })
+  assert.deepEqual(await scan(series('Show', 1)), { ids: [10], groupId: 10, searched: [] })
+  removed.add(10)
+  tvdbIds[0] = [1, 11]
+  state.clock += DAY
+  assert.deepEqual(await scan(series('Show', 1)), { ids: [11], groupId: 11, searched: [] })
+})
+
+test('a title whose removed entry has no successor is searched every three days, also while a search still names it', async () => {
+  for (const stillNamed of [true, false]) {
+    const found: Record<string, number> = { Show: 10 }
+    const { removed, state, scan } = removalFixture({ found })
+    await scan()
+    if (!stillNamed) delete found.Show
+    removed.add(10)
+    const searches: number[] = []
+    for (let day = 1; day <= 7; day++) {
+      state.clock += DAY
+      const { groupId, searched } = await scan()
+      assert.equal(groupId, null)
+      if (searched.length) searches.push(day)
+    }
+    assert.deepEqual(searches, [1, 4, 7])
+  }
+})
+
+test('a failed AniList request keeps the match and searches nothing', async () => {
+  const found = { Show: 10 }
+  const { state, sent, scan } = removalFixture({ found })
+  await scan()
+  found.Show = 11
+  state.clock += DAY
+  state.failing = true
+  await assert.rejects(scan(), /batch request failed/)
+  assert.deepEqual(sent, [])
+  state.failing = false
+  assert.deepEqual(await scan(), { ids: [10], groupId: 10, searched: [] })
+})
+
+test('an entry missing from only one AniList answer keeps its title', async () => {
+  const found = { Show: 10 }
+  const asked: string[] = []
+  let gap = false
+  let clock = 100 * DAY
+  const { sent, fetch } = anilistFixture({ found })
+  const anilist = createAniList({
+    now: () => clock,
+    sleep: async () => {},
+    fetch: async (url, init) => {
+      if (!gap || !parseGraphQL(init).pages.length) return fetch(url, init)
+      gap = false
+      asked.push('gap')
+      return Response.json({ data: { Page: { media: [] } } })
+    },
+  })
+  await anilist.warm([series('Show')])
+  gap = true
+  clock += DAY
+  sent.length = 0
+  await anilist.warm([series('Show')])
+  assert.equal((await anilist.resolveTitle(series('Show'))).groupId, 10)
+  assert.deepEqual(asked, ['gap'])
+  assert.deepEqual(sent, ['Show', [10]])
+})

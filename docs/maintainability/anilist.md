@@ -18,13 +18,19 @@ AniList charges one quota unit per search, also when several searches share one 
 
 `server/anime-ids.ts` owns that list. `firstSeasonIds` keeps, for each TVDB ID, the one AniList entry the list gives for the start of season 1: a `TV` entry, or an `ONA` one where there is no `TV` entry, without an episode offset. A series with several such entries is left out, as the list does not say which one the chain starts from.
 
-The match is saved under the title's lookup key like a search's answer, so it is made once and a title already matched never moves. A series is searched by title as before when the list does not hold it, when AniList has no entry under the ID or gives it a format no season has, or when two series of one title have different IDs. A movie is always searched.
+The match is saved under the title's lookup key like a search's answer, so it is made once and a title already matched moves only when AniList removes its entry (see "Removed entries"). A series is searched by title as before when the list does not hold it, when AniList has no entry under the ID or gives it a format no season has, or when two series of one title have different IDs. A movie is always searched.
 
 `createSeriesIds` downloads the list only when a scan has a series to match, and keeps what `firstSeasonIds` made of it for seven days in `anime_ids.json`. A failed download uses the saved list however old it is, or else leaves the titles to the search, and never fails the scan. `npm run audit:catalog` starts each chain from the same IDs.
 
 ## Titles without a match
 
 A title AniList answers every search for with an empty page is remembered under `no-match:v1:<kind>:<title>` and neither searched nor looked up in the ID list again for three days, so such titles do not hold up every daily scan. A 404 is not remembered, as AniList answers a search without matches with an empty page. Clearing the scanned data forgets them.
+
+## Removed entries
+
+AniList sometimes removes an entry, or merges it into another. When a successful answer to `warm`'s first metadata request leaves out the entry of a saved title match, `warm` drops that match and looks the title up again in the same scan, by TVDB ID and then by search. A lookup without a result is remembered like any other title without a match, so it is tried again after three days. A failed request drops nothing. A match made by hand stays, also when its entry is gone.
+
+AniList's search can still name an entry that a metadata answer left out. `lookupTitle` then asks for that entry once more: if AniList returns it, the title keeps it, and if not, the search's other answers count.
 
 ## Matching a title
 
