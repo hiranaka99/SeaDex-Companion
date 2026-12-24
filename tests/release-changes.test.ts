@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { test } from 'node:test'
+import { afterEach, beforeEach, describe, test } from 'node:test'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import {
   loadReleaseChanges,
@@ -25,6 +25,15 @@ import {
 import type { Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 import { libraryResults } from '../server/results-view.js'
+import { DEFAULT_CONFIG } from '../server/config.js'
+import { committedResults } from '../server/current-results.js'
+import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
+import { scanCoordinator } from '../server/scan-coordinator.js'
+import { createScanService } from '../server/scan.js'
+import { stubAniList } from './support/anilist.js'
+import { failingWrites } from './support/failing-writes.js'
+import { heldTitle, isolateScans, seasonCandidate } from './support/scanned-library.js'
+import { seadexEntry } from './support/seadex-entry.js'
 
 const changesOf = (previous: ResultItem, current: ResultItem) =>
   listingChanges(previous, current, { publicOnly: false, settingsChanged: false }).changes
@@ -400,4 +409,64 @@ test('grouping counts an anime once across seasons and exposes its latest change
   assert.equal(groupReleaseChanges(groups[0]).length, 2)
   assert.equal(groupReleaseChanges(groups[0])[0].season.season, 2)
   assert.equal(latestReleaseChange(groups[0]), Date.parse('2026-11-04T13:00:00.000Z'))
+})
+
+describe('a scan that finds a SeaDex change on a full disk', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  function changingSeason() {
+    let releases = [seasonCandidate('Remux', 6, 'a')]
+    let clock = 0
+    const recorded: string[][] = []
+    const service = createScanService({
+      now: () => (clock += 60 * 60_000),
+      seadexBest: async () => new Map([[42, seadexEntry(releases)]]),
+      localItems: async () => [heldTitle(1, 'Show')],
+      anilist: stubAniList({
+        chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 12 }], episodeCount: 12 }],
+      }),
+      onScanFinished: () => {},
+      settleImports: () => 0,
+      autoNotifyNew: async () => 0,
+      recordScanHistory: async (comparison, runAt, _file, trigger, metadata) => {
+        const entry = buildScanHistoryEntry(comparison, runAt, trigger, metadata)
+        recorded.unshift(entry.changes.flatMap(change => change.details ?? []))
+        return entry
+      },
+    })
+    return {
+      recorded,
+      replaceBest() {
+        releases = [seasonCandidate('Encode', 1.5, 'b')]
+      },
+      async scan() {
+        await service.run(DEFAULT_CONFIG)
+        return scanCoordinator().statusFields().error
+      },
+      unseen: () => committedResults().results[0].unseen_changes?.map(change => change.description),
+    }
+  }
+  const replaced = 'Best release changed: Remux → Encode'
+
+  test('marks nothing when its results are not saved, and the next scan marks the change once', async () => {
+    const season = changingSeason()
+    await season.scan()
+    season.replaceBest()
+    for (let scans = 0; scans < 2; scans++)
+      await failingWrites(RESULTS_FILE, async () => assert.equal(await season.scan(), 'The disk is full'))
+    assert.equal(committedResults().results[0].best_group, 'Remux')
+    assert.deepEqual(season.unseen(), [])
+    assert.equal(await season.scan(), null)
+    assert.deepEqual(season.unseen(), [replaced])
+  })
+
+  test('still finishes and records history when only its unseen changes are not saved', async () => {
+    const season = changingSeason()
+    await season.scan()
+    season.replaceBest()
+    await failingWrites(RELEASE_CHANGES_FILE, async () => assert.equal(await season.scan(), null))
+    assert.equal(committedResults().results[0].best_group, 'Encode')
+    assert.deepEqual(season.unseen(), [])
+    assert.deepEqual(season.recorded[0], [replaced])
+  })
 })

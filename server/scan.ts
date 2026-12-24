@@ -468,8 +468,13 @@ async function performScan(
     const scopedSettings = previousResults.length ? savedSettings : firstSettings
     const nextSettings = scoped ? scopedSettings : settingsAfterFullScan(savedSettings, signatures, keptInstances)
     stage = 'saving scan results'
-    await dependencies.recordReleaseChanges(compared)
     await scanResults.commit(lastRun, nextSettings)
+    // After the commit, as the next scan would find the changes of unsaved results again and record them twice.
+    try {
+      await dependencies.recordReleaseChanges(compared)
+    } catch (error) {
+      log('WARNING', `Could not save unseen release changes: ${errorMessage(error)}`)
+    }
     // Ended before what follows reads the results with the ignore rules applied; history and notifications read
     // which ended, and why, from the comparison.
     stage = 'ending ignores whose targets changed'

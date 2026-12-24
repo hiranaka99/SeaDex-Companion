@@ -91,4 +91,6 @@ The comparison also carries, for each current season, why each ignore on it or o
 
 A season is the previous season with the same `resultIdentity` (its `library_key`, or its source and AniList group, and its season number), or else the previous season with the same source, title and season whose own item is gone: a title re-added to Sonarr or Radarr under a new item ID. Each previous season is matched once, and seasons that share an identity are matched in order. The release-change store keeps its own key, `releaseResultIdentity`, and moves a re-added title's unseen changes to its new key. A failed or cancelled scan records history from the previous results compared with themselves. `commitResults` only writes the results.
 
+The results are committed first, and everything a scan says about them is written after: the unseen release changes, the ended ignores, then history. A scan whose results cannot be saved therefore reports nothing, and the next scan finds the same differences once. A failed write of the release changes is logged and loses that scan's unseen changes, while history and notifications still name them.
+
 `compareScans` indexes the previous results once, so comparing a whole library is one pass.

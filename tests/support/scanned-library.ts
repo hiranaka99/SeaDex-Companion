@@ -12,6 +12,7 @@ import { saveUserRules } from '../../server/user-rules.js'
 import type { ReleaseChangeDetail, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
 import type { ChainEntry, Config, LocalItem, ReleaseCandidate, ScanScope } from '../../server/types.js'
 import { stubAniList } from './anilist.js'
+import { failingWrites } from './failing-writes.js'
 import { resetRuntimeForTests } from './runtime.js'
 import { seadexEntry } from './seadex-entry.js'
 
@@ -98,7 +99,6 @@ export interface ScannedTitle {
 export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config> = {}) {
   const shown = new Map(titles.map((title, index) => [title.title, { id: index + 1, ...title }]))
   let clock = 0
-  let failSaving = false
   const notified = new Set<string>()
   const announced: NotifiedResult[][] = []
   const history: ScanHistoryEntry[] = []
@@ -132,7 +132,6 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
     unmonitorBestOwned: async () => ({ updated: 0, errors: {} }) as never,
     settleImports: () => 0,
     recordReleaseChanges: async comparison => {
-      if (failSaving) throw new Error('The disk is full')
       comparisons.unshift(comparison)
     },
     recordScanHistory: async (comparison, runAt, _file, trigger, metadata) => {
@@ -185,13 +184,8 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
     },
     async failedScan() {
       announced.length = 0
-      failSaving = true
-      try {
-        await service.run(config, 'manual')
-        await scanCoordinator().postScanSettled()
-      } finally {
-        failSaving = false
-      }
+      await failingWrites(RESULTS_FILE, () => service.run(config, 'manual'))
+      await scanCoordinator().postScanSettled()
       assert.equal(scanCoordinator().statusFields().error, 'The disk is full', 'The scan failed')
     },
     announced: (): NotifiedResult[] => announced.flat(),
