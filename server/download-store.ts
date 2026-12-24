@@ -63,6 +63,7 @@ export interface LibraryTarget {
   group: string
   episodes?: number[]
   local_size?: number
+  mismatched_sizes?: Record<string, number>
 }
 
 export interface ImportTracking {
@@ -212,6 +213,15 @@ function decodeLibrary(value: unknown): LibraryTarget[] {
                 : {}),
               ...(typeof target.local_size === 'number' && Number.isFinite(target.local_size) && target.local_size >= 0
                 ? { local_size: target.local_size }
+                : {}),
+              ...(isRecord(target.mismatched_sizes)
+                ? {
+                    mismatched_sizes: Object.fromEntries(
+                      Object.entries(target.mismatched_sizes).filter(
+                        (entry): entry is [string, number] => typeof entry[1] === 'number',
+                      ),
+                    ),
+                  }
                 : {}),
             },
           ]
@@ -502,10 +512,11 @@ const finishesDownload = (before: OwnedDownloadRecord, after: OwnedDownloadRecor
   (!before.removed_at && Boolean(after.removed_at)) || (!donePhase(before.last_phase) && donePhase(after.last_phase))
 
 const importChange =
-  (change: Partial<ImportTracking>): RecordChange =>
+  (change: Partial<ImportTracking>, judged?: ImportTracking): RecordChange =>
   (record, at) => {
     const previous = record.import
     if (!previous) return null
+    if (judged && (previous.state !== judged.state || previous.since !== judged.since)) return null
     const next: ImportTracking = { ...previous, ...change }
     if (change.state && change.state !== previous.state) next.since = at
     for (const key of Object.keys(next) as (keyof ImportTracking)[]) if (next[key] === undefined) delete next[key]
@@ -516,12 +527,13 @@ type SeenRecord = Pick<OwnedDownloadRecord, 'id' | 'added_at'>
 
 /**
  * Each change is applied at commit to the record as the ledger then holds it, so a batch can stay open while other
- * writes land. A torrent sent again meanwhile keeps its record ID, so a record added at another time is left alone.
+ * writes land. A torrent sent again meanwhile keeps its record ID, so a record added at another time is left alone. An
+ * import change is also dropped when the import has moved on from the state it was decided from.
  */
 export interface LedgerBatch {
   setPhase(seen: SeenRecord, phase: DownloadPhase): void
   markRemoved(seen: SeenRecord): void
-  updateImport(seen: SeenRecord, change: Partial<ImportTracking>): void
+  updateImport(seen: SeenRecord & Pick<OwnedDownloadRecord, 'import'>, change: Partial<ImportTracking>): void
   commit(): readonly OwnedDownloadRecord[]
 }
 
@@ -530,7 +542,7 @@ export function beginLedgerBatch(): LedgerBatch {
   return {
     setPhase: (seen, phase) => void staged.push([seen, phaseChange(phase)]),
     markRemoved: seen => void staged.push([seen, removalChange]),
-    updateImport: (seen, change) => void staged.push([seen, importChange(change)]),
+    updateImport: (seen, change) => void staged.push([seen, importChange(change, seen.import)]),
     commit() {
       const changes = staged
       staged = []
@@ -756,9 +768,13 @@ export function setDownloadPhase(id: string, phase: DownloadPhase): void {
   changeRecord(id, (batch, record) => batch.setPhase(record, phase))
 }
 
-export function updateDownloadImport(id: string, change: Partial<ImportTracking>): OwnedDownloadRecord | null {
+export function updateDownloadImport(
+  id: string,
+  change: Partial<ImportTracking>,
+  seen?: OwnedDownloadRecord,
+): OwnedDownloadRecord | null {
   if (!current().byId.get(id)?.import) return null
-  return changeRecord(id, (batch, record) => batch.updateImport(record, change))
+  return changeRecord(id, (batch, record) => batch.updateImport(seen ?? record, change))
 }
 
 const NO_ROWS: readonly AssociationRow[] = Object.freeze([])

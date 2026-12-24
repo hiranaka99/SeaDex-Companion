@@ -1,5 +1,5 @@
 import { api } from './http.js'
-import { arrWrite, forEachArrInstance, inEditBatches, type ArrWriteInput } from './arr-writes.js'
+import { arrWrite, editTitles, forEachArrInstance, type ArrWriteInput } from './arr-writes.js'
 import { log } from './logging.js'
 import { forEachBounded } from './concurrency.js'
 import { errorMessage } from '../shared/errors.js'
@@ -37,11 +37,10 @@ async function applyTag(
   tagId: number,
   ids: number[],
   applyTags: 'add' | 'remove',
-): Promise<void> {
-  const [path, field] = instance.kind === 'sonarr' ? ['series/editor', 'seriesIds'] : ['movie/editor', 'movieIds']
-  await inEditBatches(ids, async batch => {
-    await arrWrite(instance, `${base}/${path}`, 'PUT', { [field]: batch, tags: [tagId], applyTags })
-  })
+): Promise<number> {
+  let written = 0
+  await editTitles(instance, base, ids, { tags: [tagId], applyTags }, batch => (written += batch.length))
+  return written
 }
 
 export async function syncArrTags(config: Config, input: ArrWriteInput): Promise<void> {
@@ -74,10 +73,8 @@ export async function syncArrTags(config: Config, input: ArrWriteInput): Promise
             throw new Error(`${instance.name} did not return an ID for the new tag "${label}"`)
         }
         if (tagId === undefined) continue
-        await applyTag(instance, base, tagId, add, 'add')
-        await applyTag(instance, base, tagId, remove, 'remove')
-        added += add.length
-        removed += remove.length
+        added += await applyTag(instance, base, tagId, add, 'add')
+        removed += await applyTag(instance, base, tagId, remove, 'remove')
       }
       if (added || removed) log('INFO', `Status tags updated in ${instance.name}: ${added} added, ${removed} removed`)
     })
@@ -107,8 +104,8 @@ export async function removeArrTags(config: Config): Promise<{ removed: number; 
           const ids = titles
             .filter(title => Array.isArray(title.tags) && title.tags.map(Number).includes(tagId))
             .map(title => Number(title.id))
-          await applyTag(instance, base, tagId, ids, 'remove')
-          removed += ids.length
+          const cleared = await applyTag(instance, base, tagId, ids, 'remove')
+          removed += cleared
         }
       })
     } catch (error) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { arrWrite, runArrWriters, type ArrWriteInput, type ArrWriter } from '../server/arr-writes.js'
+import { arrWrite, editTitles, runArrWriters, type ArrWriteInput, type ArrWriter } from '../server/arr-writes.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { recentLog } from '../server/logging.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
@@ -129,4 +129,36 @@ test('a write sends its body with the API key, and a rejection names the instanc
     ),
     /Sonarr 4K rejected PUT \/api\/v3\/series\/1 \(HTTP 500/,
   )
+})
+
+test('titles deleted since they were read are left out of an edit, and any other rejection is not repeated', async () => {
+  const edit = async (known: number[], rejection: number) => {
+    const calls: string[] = []
+    const written: number[] = []
+    const fake = async (url: RequestInfo | URL, init?: RequestInit) => {
+      const { seriesIds: ids } = JSON.parse(String(init?.body ?? '{}')) as { seriesIds?: number[] }
+      calls.push(ids ? `PUT ${ids.join(',')}` : `GET ${new URL(String(url)).pathname}`)
+      if (!ids) return Response.json(known.map(id => ({ id })))
+      return ids.every(id => known.includes(id)) && rejection === 500
+        ? Response.json([])
+        : new Response('nope', { status: rejection })
+    }
+    const error = await withFetch(fake, () =>
+      editTitles(sonarr, 'http://sonarr/api/v3', [1, 2, 3], { tags: [5], applyTags: 'add' }, ids =>
+        written.push(...ids),
+      ).then(
+        () => '',
+        (reason: unknown) => String(reason),
+      ),
+    )
+    return { calls, written, error }
+  }
+  assert.deepEqual(await edit([1, 3], 500), {
+    calls: ['PUT 1,2,3', 'GET /api/v3/series', 'PUT 1,3'],
+    written: [1, 3],
+    error: '',
+  })
+  const refused = await edit([1, 2, 3], 401)
+  assert.deepEqual([refused.calls, refused.written], [['PUT 1,2,3'], []])
+  assert.match(refused.error, /rejected PUT \/api\/v3\/series\/editor \(HTTP 401/)
 })

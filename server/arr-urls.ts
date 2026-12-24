@@ -17,18 +17,32 @@ export function arrApiUrl(value: unknown): string {
 
 const REMEMBERED_FOR_MS = 10 * 60_000
 
-const roots = new Map<string, { root: Promise<string>; expires: number }>()
+/** `asking` is the API key of a lookup still running: only a caller with that key may share its failure. */
+interface RememberedRoot {
+  root: Promise<string>
+  expires: number
+  asking?: string
+}
+
+const roots = new Map<string, RememberedRoot>()
 
 export function sonarrApiUrl(value: unknown, key: string): Promise<string> {
   const base = arrBaseUrl(value)
   const now = Date.now()
   let remembered = roots.get(base)
-  if (!remembered || remembered.expires <= now) {
-    const entry = { root: scanRequests.exit(() => advertisedRoot(base, key)), expires: now + REMEMBERED_FOR_MS }
+  if (!remembered || remembered.expires <= now || (remembered.asking ?? key) !== key) {
+    const entry: RememberedRoot = {
+      root: scanRequests.exit(() => advertisedRoot(base, key)),
+      expires: now + REMEMBERED_FOR_MS,
+      asking: key,
+    }
     roots.set(base, entry)
-    entry.root.catch(() => {
-      if (roots.get(base) === entry) roots.delete(base)
-    })
+    entry.root.then(
+      () => delete entry.asking,
+      () => {
+        if (roots.get(base) === entry) roots.delete(base)
+      },
+    )
     remembered = entry
   }
   return untilCancelled(remembered.root)

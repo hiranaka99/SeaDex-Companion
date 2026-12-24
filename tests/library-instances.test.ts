@@ -958,3 +958,62 @@ test('saved results are stale once scope, instances, or release preferences chan
     'Unrelated settings leave the results current',
   )
 })
+
+test('a movie that leaves the library with its file loses its status tag', async () => {
+  resetRuntimeForTests()
+  await seedResults([])
+  // TMDB has no release date for many original videos, so only the file makes such a movie part of the library.
+  const undated = { inCinemas: undefined, tags: [3, 7] }
+  const held = movie(20, { ...undated, tags: [3], movieFile: { id: 1, size: 5, releaseGroup: 'Best' } })
+  const routes = (film: JsonObject) => ({
+    ...radarrRoutes('radarr', [film, movie(21, { tags: [7] })], [{ id: 7, label: 'seadex-review' }]),
+    'radarr/api/v3/movie/editor': {},
+  })
+  const config: Config = { ...DEFAULT_CONFIG, radarr_url: 'http://radarr', radarr_key: 'key', arr_tags_enabled: true }
+  const writes = (calls: string[]) => calls.filter(call => call.startsWith('PUT'))
+  try {
+    assert.deepEqual(writes(await scopedScan(routes(held), config, {})), [
+      'PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"add"}',
+    ])
+    const deleted = writes(await scopedScan(routes(movie(20, undated)), config, {}))
+    assert.deepEqual(loadedTitles(), ['Radarr:item21'], 'The movie is no longer in the library')
+    assert.deepEqual(deleted, ['PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"remove"}'])
+  } finally {
+    await seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
+test('a series left with no file and no aired episode loses its status tag', async () => {
+  resetRuntimeForTests()
+  await seedResults([])
+  const routes = (tags: number[], fileId: number) => ({
+    ...sonarrRoutes(
+      'sonarr',
+      [series(10, 'Undated Anime', { tags }), series(11, 'Aired Anime', { tags: [7] })],
+      [{ id: 7, label: 'seadex-review' }],
+    ),
+    'sonarr/api/v3/episode?seriesId=10&includeEpisodeFile=true': [
+      {
+        seasonNumber: 1,
+        episodeNumber: 1,
+        episodeFileId: fileId,
+        ...(fileId ? { episodeFile: { id: fileId, size: 5, releaseGroup: 'Best' } } : {}),
+      },
+    ],
+    'sonarr/api/v3/series/editor': {},
+  })
+  const config = sonarr({ arr_tags_enabled: true })
+  const writes = (calls: string[]) => calls.filter(call => call.startsWith('PUT'))
+  try {
+    assert.deepEqual(writes(await scopedScan(routes([3], 1), config, {})), [
+      'PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"add"}',
+    ])
+    const deleted = writes(await scopedScan(routes([3, 7], 0), config, {}))
+    assert.deepEqual(loadedTitles(), ['Sonarr:item11'], 'The series is no longer in the library')
+    assert.deepEqual(deleted, ['PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"remove"}'])
+  } finally {
+    await seedResults([])
+    resetRuntimeForTests()
+  }
+})

@@ -15,6 +15,7 @@ import { scopeIsEmpty } from '../shared/settings.js'
 import type { Config, JsonObject, ScanScope, LocalFile, LocalItem, LocalSeason, SonarrEpisode } from './types.js'
 import { addToList, getOrCreate } from '../shared/maps.js'
 
+/** A title of the instance the scan leaves out, by the library scope or as unreleased. It must carry no status tag. */
 export interface OutOfScopeItem {
   instance: string
   id: number
@@ -59,6 +60,12 @@ const normalizeFolder = (value: unknown): string =>
     .toLowerCase()
 const tagIds = (item: JsonObject): number[] =>
   Array.isArray(item.tags) ? item.tags.map(Number).filter(Number.isInteger) : []
+
+const leftOut = (instance: ArrInstance, title: JsonObject): OutOfScopeItem => ({
+  instance: instance.id,
+  id: Number(title.id),
+  tags: tagIds(title),
+})
 
 export type InstanceTags = Map<string, number>
 
@@ -176,7 +183,7 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
   const wanted: JsonObject[] = []
   for (const show of series) {
     if (!inScope(show)) {
-      outOfScope.push({ instance: instance.id, id: Number(show.id), tags: tagIds(show) })
+      outOfScope.push(leftOut(instance, show))
       continue
     }
     kept += 1
@@ -304,7 +311,10 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       seasons,
     }
   })
-  for (const item of loaded) if (item) items.push(item)
+  loaded.forEach((item, index) => {
+    if (item) items.push(item)
+    else outOfScope.push(leftOut(instance, wanted[index]))
+  })
   if (whole) logScope(instance, series.length, kept)
   return { items, outOfScope, tags }
 }
@@ -368,7 +378,7 @@ async function radarrItems(instance: ArrInstance, base: string, ids?: number[]):
   let kept = 0
   for (const movie of movies) {
     if (!inScope(movie)) {
-      outOfScope.push({ instance: instance.id, id: Number(movie.id), tags: tagIds(movie) })
+      outOfScope.push(leftOut(instance, movie))
       continue
     }
     kept += 1
@@ -382,7 +392,10 @@ async function radarrItems(instance: ArrInstance, base: string, ids?: number[]):
       const date = Date.parse(String(value || ''))
       return Number.isFinite(date) && date <= now
     })
-    if (!released && !hasFile) continue
+    if (!released && !hasFile) {
+      outOfScope.push(leftOut(instance, movie))
+      continue
+    }
     const fileGroup = String(movie.movieFile?.releaseGroup || '').trim()
     const groups =
       Array.isArray(stats.releaseGroups) && stats.releaseGroups.length
