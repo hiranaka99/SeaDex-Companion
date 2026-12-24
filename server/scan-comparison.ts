@@ -6,11 +6,12 @@ import { seasonStatusWithoutIgnores, upgradeAvailable } from '../shared/season-s
 import type { EndedIgnore } from './ended-ignores.js'
 import { listingChanges } from './seadex-listing.js'
 
+/** Only Latin, Greek and Cyrillic accents are dropped: other marks, such as Japanese voicing, tell titles apart. */
 const titleKey = (title: string): string =>
   title
+    .normalize('NFD')
     .toLowerCase()
-    .replace(/’/g, "'")
-    .replace(/[^a-z0-9]+/g, '')
+    .replace(/[\u0300-\u036f]|[^\p{L}\p{N}\p{M}]/gu, '') || title
 
 export interface SeasonComparison {
   current: ResultItem
