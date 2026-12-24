@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { beforeEach, describe, test } from 'node:test'
 import { applyConfigUpdate, DEFAULT_CONFIG } from '../server/config.js'
+import { saveSettings } from '../server/config-service.js'
 import type { Config } from '../server/types.js'
 import {
   buildUsageReport,
@@ -212,5 +213,30 @@ describe('sending usage reports', () => {
     assert.equal(reports.length, 1)
     assert.equal(await send({ fetch, now: now + hours(48) }), 'sent')
     assert.notEqual(storedState().install_id, first)
+  })
+
+  test('forgets the ID as soon as the setting is saved off, and uses a new one when it is saved on again', async () => {
+    const { fetch, reports } = recordingFetch()
+    assert.equal(await send({ fetch }), 'sent')
+    saveSettings({ send_usage_data: false })
+    assert.equal(existsSync(USAGE_REPORT_FILE), false)
+    saveSettings({ send_usage_data: true })
+    assert.equal(await send({ fetch, now: now + hours(1) }), 'sent')
+    const [first, second] = reports as UsageReport[]
+    assert.notEqual(second.install_id, first.install_id)
+  })
+
+  test('does not bring the ID back when the setting is turned off while a report is on its way', async () => {
+    const { fetch } = recordingFetch()
+    const turnedOffMeanwhile = (async (...request: Parameters<typeof fetch>) => {
+      saveSettings({ send_usage_data: false })
+      return fetch(...request)
+    }) as typeof fetch
+    try {
+      assert.equal(await send({ fetch: turnedOffMeanwhile }), 'sent')
+      assert.equal(existsSync(USAGE_REPORT_FILE), false)
+    } finally {
+      saveSettings({ send_usage_data: true })
+    }
   })
 })

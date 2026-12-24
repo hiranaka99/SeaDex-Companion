@@ -7,6 +7,7 @@ import { log } from './logging.js'
 import { invalidateQbSnapshots } from './qbittorrent.js'
 import { invalidateSabCategories } from './sabnzbd-adapter.js'
 import { scanCoordinator } from './scan-coordinator.js'
+import { forgetInstall, usageReportsOff } from './usage-report.js'
 import { usenetRuntime } from './usenet-runtime.js'
 import { SECRET_CONFIG_KEYS } from '../shared/contracts.js'
 import { errorMessage } from '../shared/errors.js'
@@ -50,6 +51,8 @@ export function saveSettings(data: JsonObject): Config {
   usenetRuntime().configChanged(previous, config)
   invalidatePlans()
   scanCoordinator().scheduleChanged(config)
+  const reportsOff = usageReportsOff(config)
+  if (reportsOff) forgetInstall(reportsOff)
   log('INFO', `Configuration saved (${describeSave(config, data)})`)
   return config
 }
