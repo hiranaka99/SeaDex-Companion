@@ -20,6 +20,7 @@ import {
 import { browserSendRoutes, type BrowserSendRoutes } from '../frontend/src/send-routes.js'
 import {
   changedPicks,
+  currentPicks,
   defaultOption,
   outdatedPicks,
   planPick,
@@ -459,6 +460,45 @@ describe('a scan after a release was planned', () => {
     await library.scan()
     const [replaced] = libraryResults([library.season('Show')])
     assert.equal(outdatedPicks(picks, [replaced]).length, 1, 'A release SeaDex dropped is still reported')
+  })
+
+  test('the planned release stays planned while another listed release lacks an episode', async () => {
+    const picked = seasonCandidate('SubsPlease', 1, 'a')
+    const lacking = seasonCandidate('LostYears', 2, 'b')
+    lacking.source_files = lacking.source_files!.slice(0, 11)
+    const library = scannedLibrary([{ title: 'Show', releases: [picked] }])
+    const scanned = async () => {
+      await library.scan()
+      return libraryResults([library.season('Show')])
+    }
+    const before = await scanned()
+    const picks = everyUpgrade(before)
+
+    library.list('Show', [picked, lacking])
+    const after = await scanned()
+    assert.notEqual(planRows(after[0])[0].id, planRows(before[0])[0].id, 'The row names its episodes now')
+    assert.deepEqual(outdatedPicks(picks, after), [])
+    const moved = currentPicks(picks, after)
+    assert.equal(plannedUpgrades(after, moved), 1)
+    assert.equal(currentPicks(moved, after), moved, 'A plan that needs no change stays the same object')
+
+    const w = world(after, { ...USENET, download_mode: 'torrent_only' }, { picks: moved, listed: moved })
+    w.sync()
+    assert.deepEqual(
+      w.view().ready.map(row => [row.release?.releaseGroup, row.included]),
+      [['SubsPlease', true]],
+    )
+    assert.deepEqual(w.view().outdated, [])
+
+    library.list('Show', [picked])
+    assert.deepEqual([...currentPicks(moved, await scanned())], [...picks], 'Its row is named by the season again')
+
+    library.list('Show', [lacking])
+    assert.deepEqual(
+      outdatedPicks(moved, await scanned()).map(({ label }) => label),
+      ['Show · S01 · SubsPlease'],
+      'A release SeaDex dropped is still reported',
+    )
   })
 })
 

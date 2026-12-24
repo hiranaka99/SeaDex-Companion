@@ -4,10 +4,11 @@ import { setImmediate as settle } from 'node:timers/promises'
 import type { DownloadCancelResult, DownloadJobStatus } from '../shared/download-contracts.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { createBulkOperation } from '../frontend/src/bulk-operation.js'
-import { browserPlanStorage, type PlanPicks } from '../frontend/src/upgrade-plan.js'
+import { browserPlanStorage, planPick, planRows, type PlanPicks } from '../frontend/src/upgrade-plan.js'
 import { createBulkSession, type BulkReviewSnapshot } from '../frontend/src/bulk-session.js'
 import type { ResultItem } from '../frontend/src/types.js'
 import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
+import { librarySeason, type SeasonFields } from './support/results.js'
 
 function unit(name: string) {
   return {
@@ -240,6 +241,72 @@ test('a plan saved under a season’s best group is read under the season alone'
   )
   plans.write(read)
   assert.deepEqual([...plans.read().keys()], [...read.keys()], 'A plan saved again reads the same')
+})
+
+test('a pick follows its release to the row that offers it, in the plan and out of it once sent', async () => {
+  const release = (releaseGroup: string, wanted?: number[]) => ({
+    kind: 'best',
+    releaseGroup,
+    tracker: 'Nyaa',
+    info_hashes: ['a'.repeat(40)],
+    torrent_available: true,
+    episode_selection: wanted && { covered: wanted, held: [], target: wanted, wanted },
+  })
+  const covering = (...releases: ReturnType<typeof release>[]): BulkReviewSnapshot => {
+    const all = [
+      librarySeason({ key: 'Sonarr:42:1:Best', status: 'upgrade', upgrade_available: true, releases } as SeasonFields),
+    ]
+    return { filtered: all, all, counts: { filtered: 1, all: 1 }, description: '' }
+  }
+  const whole = covering(release('Planned'))
+  const split = covering(release('Planned', [1, 2]))
+  const [season, episodes] = ['Sonarr:42:1::all', 'Sonarr:42:1::["",[1,2]]']
+  const picked = planRows(whole.all[0])[0]
+  const pick = planPick(whole.all[0], picked, picked.options[0])
+  const browser = browserStorage()
+  const t = tab(browser.stored, browser.forTab())
+  const other = tab(browser.stored, browser.forTab())
+  const ids = (picks: PlanPicks | undefined) => [...(picks ?? [])].map(([id]) => id)
+  try {
+    other.session.refresh(whole)
+    t.session.refresh(whole)
+    t.session.save(new Map([[season, pick]]))
+    t.session.open('start', whole)
+    t.session.refresh(split)
+    assert.deepEqual(
+      [ids(t.view().saved), ids(t.view().picks), ids(t.view().listed)],
+      [[episodes], [episodes], [episodes]],
+    )
+    assert.deepEqual(
+      ids(other.view().saved),
+      [season],
+      'A tab that still shows the earlier scan keeps the row it shows',
+    )
+
+    t.session.save(new Map([[episodes, { ...pick, protocol: 'usenet' }]]))
+    assert.deepEqual(ids(other.view().saved), [season])
+    assert.equal(other.view().saved.get(season)?.protocol, 'usenet')
+
+    t.jobs.current = job('job-1', { pending: [unit('a')] })
+    let accept = () => {}
+    t.answerStart(() => new Promise(resolve => (accept = () => resolve({ job_id: 'job-1' }))))
+    const started = t.session.start('plan-1', {}, [episodes])
+    t.session.refresh(whole)
+    assert.deepEqual(
+      [ids(t.view().saved), ids(t.view().picks)],
+      [[season], [episodes]],
+      'A started batch keeps its rows',
+    )
+    accept()
+    await settle()
+    await settle()
+    await t.finish(job('job-1', { finished: true, added: [unit('a')] }))
+    await started
+    assert.deepEqual([ids(t.view().saved), ids(other.view().saved)], [[], []])
+  } finally {
+    t.stop()
+    other.stop()
+  }
 })
 
 test('storage is isolated by account, and an unreadable plan is empty', () => {
