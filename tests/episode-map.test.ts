@@ -396,6 +396,7 @@ test('an episode takes its latest version however the names write the version', 
     ['02 Extended [1080p]', '02 Extended [1080p] [v2]'],
     ['02 (S01E02) [1080p]', '02v2 (S01E02) [1080p]'],
     ['036 (S01E02) [1080p]', '036v2 (S01E02) [1080p]'],
+    ['02 (S01E02) [1080p]', '02 [v2] (S01E02) [1080p]'],
   ]) {
     const named = (number: string) => first.replace(/0\d(?=\)| )/g, number)
     const names = [named('01'), first, revised, named('03')].map(name => `[Group] Show - ${name}.mkv`)
@@ -410,6 +411,28 @@ test('a revised variant does not replace the plain cut of its episode', () => {
   const result = map([plain, extended], series([3]), { season: 1, episodes: range(1, 3) })
   assert.deepEqual(result.taken, [plain])
   assert.deepEqual(result.cuts, { [extended]: 'S01E02' })
+})
+
+test('a bracketed version does not let other content of an episode number replace the episode', () => {
+  const plain = '[Group] Show - 02 [1080p].mkv'
+  const storyboard = '[Group] Show - 02 Storyboard Version [1080p] [v2].mkv'
+  const result = map([plain, storyboard], series([3]), { season: 1, episodes: range(1, 3) })
+  assert.deepEqual(result.taken, [plain])
+  assert.deepEqual(result.cuts, {})
+})
+
+test('an episode takes its plain cut where the file names start with the number', () => {
+  for (const [plain, cut] of [
+    ['02.mkv', '02 - Extended.mkv'],
+    ['02 [1080p].mkv', "02 - Director's Cut [1080p].mkv"],
+    ['[Group] 02 [BD].mkv', '[Group] 02 - Extended Cut [BD].mkv'],
+    ['[Group][02][BD].mkv', '[Group] 02 - Extended Cut [BD].mkv'],
+  ]) {
+    const names = [plain.replace('02', '01'), cut, plain, plain.replace('02', '03')]
+    const result = map(names, series([3]), { season: 1, episodes: range(1, 3) })
+    assert.deepEqual(result.taken, [names[0], plain, names[3]], cut)
+    assert.deepEqual(result.cuts, { [cut]: 'S01E02' })
+  }
 })
 
 test("an episode takes the file that sets its number apart, not one whose number belongs to another season's title", () => {

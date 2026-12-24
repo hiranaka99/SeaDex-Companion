@@ -44,7 +44,7 @@ const SEASON_NUMBER =
 
 const ENCODE_NUMBERS = /(?<![\d.v])[1-9]\.[01](?![\d])|\b[hx][ .]?26[45]\b|\b\d{1,2}[ -]?bits?\b|\b\d{2}\.\d{2,3}\b/gi
 
-const BRACKETED = /\[[^\]]*\]|\([^)]*\)/g
+export const BRACKETED = /\[[^\]]*\]|\([^)]*\)/g
 
 const SPACED_NUMBER = /(?<![^\s_-])(\d{1,4}(?:\.\d(?!\d))?)(?!\.?\d)(?:[ _]?v\d{1,2}(?:\.\d)?)?(?![^\s._-])/g
 
@@ -80,7 +80,7 @@ const BARE_EPISODE = /(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?![^\s._'-])/
 
 const LEADING_TAGS = /^(?:\s*(?:\[[^\]]*\]|\([^)]*\)))+/
 const TRAILING_SEPARATORS = /[\s._-]+$/
-const TRAILING_VERSION = /(?<=\d)[ ._]?v\d{1,2}(?=[\s._[(-]*$)/i
+const TRAILING_VERSION = /(?<=\d)[ ._]?[[(]?v\d{1,2}[\])]?(?=[\s._[(-]*$)/i
 
 const isYear = (digits: string): boolean => digits.length === 4 && Number(digits) >= 1900 && Number(digits) <= 2099
 
@@ -126,7 +126,7 @@ function locateUnlabelled(stem: string): { index: number; digits: string; last?:
       last: pair.last,
       separated: DASH_BEFORE.test(untagged.slice(0, pair.index)),
     }
-  if (chosen) return { ...chosen, separated: chosen.dashed || chosen.leads }
+  if (chosen) return { ...chosen, separated: chosen.dashed }
   const bracket = tagged.match(BRACKETED_EPISODE)
   if (!bracket || isYear(bracket[1])) return null
   const through = bracket[2] && consecutive(bracket[1], bracket[2]) ? { last: Number(bracket[2]) } : {}
@@ -208,16 +208,13 @@ interface FileNameReading {
 const readFileName = boundedMemo(FILE_NAME_MEMO_LIMIT, (name: string): FileNameReading => {
   const located = locateEpisode(name)
   if (!located) return { episode: null, title: null, separated: false }
-  return {
-    episode: Object.freeze(located.episode),
-    title: located.filename
-      .slice(0, located.index)
-      .replace(LEADING_TAGS, '')
-      .replace(TRAILING_VERSION, '')
-      .replace(TRAILING_SEPARATORS, '')
-      .trim(),
-    separated: located.separated ?? false,
-  }
+  const title = located.filename
+    .slice(0, located.index)
+    .replace(LEADING_TAGS, '')
+    .replace(TRAILING_VERSION, '')
+    .replace(TRAILING_SEPARATORS, '')
+    .trim()
+  return { episode: Object.freeze(located.episode), title, separated: !title || !!located.separated }
 })
 
 export function episodeFromFilename(name: string): Readonly<ParsedEpisode> | null {

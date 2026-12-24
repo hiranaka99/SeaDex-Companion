@@ -1,5 +1,6 @@
 import { boundedMemo } from '../shared/bounded-memo.js'
 import {
+  BRACKETED,
   CREDITLESS,
   PATH_SEPARATOR,
   VIDEO_FILE,
@@ -160,11 +161,15 @@ export function cutNames(names: string[]): string[] {
 const cutVersion = (name: string): number =>
   Math.max(fileVersion(name), Number(baseName(name).match(CUT_VERSION)?.[1] ?? 1))
 
+const besideVersion = (name: string): string =>
+  baseName(name).replace(BRACKETED, ' ').replace(CUT_VERSION, ' ').replace(TITLE_SPACING, ' ')
+
 function oneFileEach<File extends EpisodeFile>(files: File[], episodeOf: (file: File) => string): File[] {
   const keys = new Map(files.map(item => [item, `${episodeOf(item)}\0${fileSeries(item)}`]))
   if (new Set(keys.values()).size === files.length) return files
-  const latestCuts = preferredEach(files, item => `${keys.get(item)}\0${cutLabel(item.file.name)}`, cutVersion)
-  const kept = new Set(preferredEach(latestCuts, item => keys.get(item)!, fileVersion))
+  const contentOf = (item: File) => `${keys.get(item)}\0${cutLabel(item.file.name)}\0${besideVersion(item.file.name)}`
+  const latest = preferredEach(files, contentOf, cutVersion)
+  const kept = new Set(preferredEach(latest, item => keys.get(item)!, fileVersion))
   return files.filter(item => kept.has(item))
 }
 
