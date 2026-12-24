@@ -197,11 +197,15 @@ function isStaleUnobserved(record: OwnedDownloadRecord): boolean {
   return Number.isFinite(added) && Date.now() - added > UNOBSERVED_GRACE_MS
 }
 
+function onItsWay(record: OwnedDownloadRecord): boolean {
+  if (!record.last_phase) return record.state === 'accepted' && !isStaleUnobserved(record)
+  // SABnzbd can show a job in neither its queue nor its history while it moves from one to the other.
+  if (record.last_phase === 'missing') return Date.now() - Date.parse(record.updated_at) < UNOBSERVED_GRACE_MS
+  return movingPhase(record.last_phase)
+}
+
 export function activeDownloads(): ActiveDownloads {
-  let count = 0
-  for (const record of downloadRecords())
-    if (record.last_phase ? movingPhase(record.last_phase) : record.state === 'accepted' && !isStaleUnobserved(record))
-      count++
+  const count = downloadRecords().filter(onItsWay).length
   return { count, revision: ledgerRevision(), finished: finishedRevision() }
 }
 
@@ -273,7 +277,10 @@ async function readClient(
     } else if (clientState.complete && client.nativeIdIsSourceHash && isStaleUnobserved(record)) {
       batch.markRemoved(record.id)
       retired++
-    } else downloads[record.id] = absentView(record, client, clientState.complete)
+    } else {
+      downloads[record.id] = absentView(record, client, clientState.complete)
+      if (clientState.complete && record.last_phase) batch.setPhase(record.id, 'missing')
+    }
   }
   if (handedOff)
     log(

@@ -72,6 +72,13 @@ function targetMismatched(results: SeasonResults, target: LibraryTarget): boolea
   return mismatched && targetOwned(results, target) !== true
 }
 
+/** False where the library holds what it held at the send, so a release already owned then proves nothing. */
+const filesChanged = (results: SeasonResults, target: LibraryTarget): boolean => {
+  const result = resultOf(results, target)
+  const size = result && seasonPart(result, target.part)?.localSize
+  return target.local_size === undefined || size === undefined || size !== target.local_size
+}
+
 const unprovenNzb = (record: OwnedDownloadRecord) =>
   record.provider === 'prowlarr' && record.proof !== undefined && record.proof !== 'exact'
 
@@ -98,9 +105,13 @@ export function settleImports(
   for (const record of downloadRecords()) {
     const tracking = record.import
     if (!tracking || !record.library?.length) continue
-    if (tracking.state === 'waiting' || tracking.state === 'imported' || tracking.state === 'mismatch') continue
+    if (tracking.state === 'imported' || tracking.state === 'mismatch') continue
+    // A download can finish, be imported and leave its client between two reads.
+    const leftUnseen = tracking.state === 'waiting' && record.last_phase === 'missing'
+    if (tracking.state === 'waiting' && !leftUnseen) continue
+    if (leftUnseen && !record.library.some(target => filesChanged(bySeason, target))) continue
     if (elapsed(now, tracking.completed_at || tracking.since) > RECHECK_WINDOW_MS) continue
-    if (unprovenNzb(record) && record.library.some(target => targetMismatched(bySeason, target))) {
+    if (!leftUnseen && unprovenNzb(record) && record.library.some(target => targetMismatched(bySeason, target))) {
       try {
         if (record.entry_id && !dependencies.rejectCandidate(record.source_hash, record.entry_id))
           log('INFO', 'The search result of a mismatched download is no longer known; nothing to reject')

@@ -24,7 +24,7 @@ import {
   type ImportProblem,
 } from '../server/import-follow.js'
 import { downloadClients } from '../server/download-clients.js'
-import { collectDownloadProgress } from '../server/download-progress.js'
+import { activeDownloads, collectDownloadProgress } from '../server/download-progress.js'
 import { applyConfigUpdate, DEFAULT_CONFIG } from '../server/config.js'
 import { qbEndpointId } from '../server/client-identity.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
@@ -166,12 +166,13 @@ const FINISHED = { state: 'stalledUP', progress: 1 }
 function followedTorrent(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const torrent = { hash, size: 1_000, ...FINISHED }
+  const torrents = [torrent]
   const original = globalThis.fetch
   resetQbRuntime()
   globalThis.fetch = async (input: RequestInfo | URL) => {
     const url = new URL(String(input))
     if (url.pathname.endsWith('/auth/login')) return new Response('Ok.', { headers: { 'Set-Cookie': 'SID=test' } })
-    if (url.pathname.endsWith('/torrents/info')) return Response.json([torrent])
+    if (url.pathname.endsWith('/torrents/info')) return Response.json(torrents)
     throw new Error(`unexpected request: ${url.pathname}`)
   }
   t.after(() => {
@@ -182,6 +183,7 @@ function followedTorrent(t: TestContext) {
   const read = (current = config) => collectDownloadProgress(current, downloadClients(current))
   return {
     download: record(),
+    torrents,
     state,
     read,
     reports: (now: typeof FINISHED) => Object.assign(torrent, now),
@@ -1221,4 +1223,37 @@ test('an import problem Discord did not take for a quarter of an hour is still r
     ['not_imported'],
   )
   assert.equal(importsToFollow(config, state.now), false)
+})
+
+test('a download that finished, was imported and left qBittorrent between two reads is confirmed', async t => {
+  const { download, torrents, minutes } = followedTorrent(t)
+  Object.assign(torrents[0], { state: 'downloading', progress: 0.99 })
+  await minutes(1)
+  assert.equal(settleImports([holdingBest()]), 0, 'A download still in its client is not an import yet')
+  // qBittorrent stops at the seeding goal, and Sonarr removes the torrent in the same pass that imports it.
+  torrents.pop()
+  await minutes(1)
+  assert.equal(tracking(download.id).state, 'waiting')
+  assert.equal(activeDownloads().count, 1, 'It may come back within a few minutes')
+  await minutes(10)
+  assert.equal(activeDownloads().count, 0)
+  assert.equal(settleImports([result()]), 0)
+  assert.equal(settleImports([holdingBest()]), 1)
+  assert.equal(tracking(download.id).state, 'imported', 'A rescan found the release in the library')
+})
+
+test('a removed download of a release the library already held is not taken for an import', async t => {
+  const { torrents, minutes } = followedTorrent(t)
+  const again = record({
+    source_hash: 'b'.repeat(40),
+    library: [{ key: 'Sonarr:item11', season: 1, part: '', group: 'Best', local_size: 900 }],
+  })
+  torrents.push({ hash: 'b'.repeat(40), size: 1_000, state: 'downloading', progress: 0.5 })
+  await minutes(1)
+  torrents.pop()
+  await minutes(1)
+  assert.equal(settleImports([holdingBest({ library_key: 'Sonarr:item11', local_size: 900 })]), 0)
+  assert.equal(tracking(again.id).state, 'waiting')
+  assert.equal(settleImports([holdingBest({ library_key: 'Sonarr:item11', local_size: 1_000 })]), 1)
+  assert.equal(tracking(again.id).state, 'imported')
 })
