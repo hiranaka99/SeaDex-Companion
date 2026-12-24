@@ -23,7 +23,7 @@ import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad 
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
 
 import { autoNotifyNew } from './notifications.js'
-import { readLedger, usenetRuntime } from './usenet-runtime.js'
+import { sweepCommittedResults } from './usenet-runtime.js'
 import { syncArrTags } from './arr-tags.js'
 import { unmonitorBestOwned } from './arr-monitoring.js'
 import { runArrWriters } from './arr-writes.js'
@@ -262,7 +262,7 @@ export interface ScanDependencies {
   recordReleaseChanges?: typeof recordReleaseChanges
   autoNotifyNew?: typeof autoNotifyNew
   loadUserRules?: typeof loadUserRules
-  onScanFinished?: (config: Config, results: ResultItem[]) => void
+  onScanFinished?: () => void
   syncArrTags?: typeof syncArrTags
   unmonitorBestOwned?: typeof unmonitorBestOwned
   settleImports?: typeof settleImports
@@ -280,8 +280,7 @@ export function createScanService(overrides: ScanDependencies = {}) {
     loadUserRules,
     recordScanHistory,
     prowlarrIndexers,
-    onScanFinished: (config: Config, results: ResultItem[]) =>
-      usenetRuntime().resultsChanged(config, results, readLedger(), 'scan finished'),
+    onScanFinished: () => sweepCommittedResults('scan finished'),
     syncArrTags,
     unmonitorBestOwned,
     settleImports,
@@ -483,7 +482,7 @@ async function performScan(
     })
     const committed = committedResults().results
     try {
-      dependencies.onScanFinished(config, committed)
+      dependencies.onScanFinished()
     } catch (error) {
       log('WARNING', `Usenet prefetch after scan could not start: ${errorMessage(error)}`)
     }

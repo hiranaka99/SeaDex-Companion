@@ -26,7 +26,7 @@ import { startScheduler } from './scheduler.js'
 import { APP_VERSION, reportUpdateState } from './updates.js'
 import { staticFiles } from './static-files.js'
 import { startUsageReports } from './usage-report.js'
-import { createUsenetRuntime, readLedger, usenetRuntime } from './usenet-runtime.js'
+import { createUsenetRuntime, scheduleStartupSweep, usenetRuntime } from './usenet-runtime.js'
 import { errorMessage } from '../shared/errors.js'
 
 const routes = routeTable([
@@ -114,13 +114,12 @@ export function closeServer(server: Server, done: (error?: Error) => void): void
 
 function reportRestoredState(): void {
   const config = readOnlyConfig()
-  const saved = committedResults().results
+  const saved = committedResults().results.length
   log(
     'INFO',
-    `Runtime state restored (saved results: ${saved.length}; owned acquisitions: ${downloadRecords().length}; auto-check: ${config.scan_schedule.enabled ? config.scan_schedule.mode : 'disabled'})`,
+    `Runtime state restored (saved results: ${saved}; owned acquisitions: ${downloadRecords().length}; auto-check: ${config.scan_schedule.enabled ? config.scan_schedule.mode : 'disabled'})`,
   )
-  if (saved.length)
-    setTimeout(() => usenetRuntime().resultsChanged(config, saved, readLedger(), 'startup'), 30_000).unref()
+  if (saved) scheduleStartupSweep()
 }
 
 function main(): void {
