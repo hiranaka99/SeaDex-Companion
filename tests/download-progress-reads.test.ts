@@ -153,7 +153,8 @@ test('progress requests that arrive while a read runs share that read', async ()
 
 test('a progress request soon after a read is answered from that read, and a later one asks the clients again', async () => {
   await withLedger(async () => {
-    let time = performance.now()
+    // Adding to a fraction rounds, and the last step could then fall short of the limit.
+    let time = Math.ceil(performance.now())
     mock.method(performance, 'now', () => time)
     try {
       const config = baseConfig()
