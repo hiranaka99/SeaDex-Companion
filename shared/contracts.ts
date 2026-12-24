@@ -9,6 +9,8 @@ export interface ProwlarrCoverage {
 export interface PrivateSource {
   id: string
   page?: string
+  /** Listed only for a release merged from several sources. */
+  episodes?: number[]
   files: { name: string; length: number }[]
 }
 
@@ -93,6 +95,8 @@ export interface Release {
   target?: boolean
   episode_selection?: EpisodeSelection
   ownership?: Ownership
+  /** The library's bytes per episode, for the episodes that make the release `mismatched`. */
+  mismatched_sizes?: Record<string, number>
   excluded_by?: string
   whole_release?: WholeRelease
   excluded_kind?: ExclusionKind

@@ -41,6 +41,7 @@ function privateSources(value: unknown): Release['private_sources'] {
       {
         id,
         ...(trackerUrl(source.page) ? { page: trackerUrl(source.page) } : {}),
+        ...(seasonList(source.episodes).length ? { episodes: seasonList(source.episodes) } : {}),
         files: files.map(file => ({ name: String(file.name), length: Number(file.length) })),
       },
     ]
@@ -129,6 +130,11 @@ const dictionary = <T>(value: unknown, parse: (value: unknown) => T): Record<str
 const ownershipOf = (value: unknown): Pick<Release, 'ownership'> => {
   const ownership = OWNERSHIPS.find(known => known === value)
   return ownership && ownership !== 'none' ? { ownership } : {}
+}
+
+const mismatchedSizes = (value: unknown): Pick<Release, 'mismatched_sizes'> => {
+  const sizes = Object.entries(asRecord(value)).filter((entry): entry is [string, number] => Number(entry[1]) > 0)
+  return sizes.length ? { mismatched_sizes: Object.fromEntries(sizes) } : {}
 }
 
 interface LegacyRelease {
@@ -362,6 +368,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
           ...bundledSpecials(source.bundled_specials),
           ...(source.target === true ? { target: true } : {}),
           ...ownershipOf(source.ownership),
+          ...mismatchedSizes(source.mismatched_sizes),
           ...(text(source.excluded_by) ? { excluded_by: String(source.excluded_by) } : {}),
           ...exclusionDetails(source),
           ...(Array.isArray(source.torrent_files)

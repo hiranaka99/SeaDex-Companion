@@ -63,6 +63,7 @@ export interface LibraryTarget {
   group: string
   episodes?: number[]
   local_size?: number
+  mismatched_sizes?: Record<string, number>
 }
 
 export interface ImportTracking {
@@ -212,6 +213,15 @@ function decodeLibrary(value: unknown): LibraryTarget[] {
                 : {}),
               ...(typeof target.local_size === 'number' && Number.isFinite(target.local_size) && target.local_size >= 0
                 ? { local_size: target.local_size }
+                : {}),
+              ...(isRecord(target.mismatched_sizes)
+                ? {
+                    mismatched_sizes: Object.fromEntries(
+                      Object.entries(target.mismatched_sizes).filter(
+                        (entry): entry is [string, number] => typeof entry[1] === 'number',
+                      ),
+                    ),
+                  }
                 : {}),
             },
           ]

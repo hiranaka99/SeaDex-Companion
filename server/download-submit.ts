@@ -102,7 +102,11 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
     if (!result?.library_key || !release) continue
     const localSize = seasonPart(result, release.part)?.localSize
     const choice = release.episode_selection
-    const episodes = choice && (unit.whole_release ? choice.covered : selectedEpisodes(choice))
+    const requested = choice && (unit.whole_release ? choice.covered : selectedEpisodes(choice))
+    const sourceId = unit.sourceAlias ?? unit.source_hash
+    const brought = release.private_sources?.find(source => source.id === sourceId)?.episodes
+    const both = requested && brought ? requested.filter(episode => brought.includes(episode)) : (requested ?? brought)
+    const episodes = both?.length ? both : requested
     const target: LibraryTarget = {
       key: result.library_key,
       season: result.season ?? null,
@@ -110,6 +114,7 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
       group: release.releaseGroup,
       ...(episodes?.length ? { episodes } : {}),
       ...(localSize === undefined ? {} : { local_size: localSize }),
+      ...(release.mismatched_sizes ? { mismatched_sizes: release.mismatched_sizes } : {}),
     }
     targets.set(JSON.stringify(target), target)
   }

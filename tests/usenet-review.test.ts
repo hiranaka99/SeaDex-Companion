@@ -11,7 +11,8 @@ import { consumePlan } from '../server/download-plans.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan, parseSelections } from '../server/download-preflight.js'
 import { downloadRoutes } from '../server/download-routes.js'
-import { downloadRecords, resetOwnedRuntime } from '../server/download-store.js'
+import { settleImports } from '../server/import-follow.js'
+import { downloadRecords, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { acceptDownloadPlan, type PlanRejected } from '../server/download-submit.js'
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
@@ -25,6 +26,7 @@ import { resolveUsenetCopies, usenetAvailability, type CopyIntent } from '../ser
 import { chosenSearchCandidate, prowlarrIndexerUsage, searchSnapshot, searchSource } from '../server/usenet-search.js'
 import { candidateEntryId } from '../server/usenet-search-terms.js'
 import type { LookupPacing } from '../server/usenet-scheduler.js'
+import { releaseOwnership } from '../shared/release-ownership.js'
 import type { UsenetAvailabilityResponse, UsenetAvailabilityResult } from '../shared/usenet-contracts.js'
 import {
   animetoshoMatch,
@@ -1444,3 +1446,130 @@ for (const kind of ['single', 'bulk'] as const)
     assert.equal(planned.flatMap(review => review.units.flatMap(unit => unit.selections)).length, 2)
     assert.equal(fake.hashLookups.length, 2)
   })
+
+const GAMMA_FILES = show('Gamma').files
+
+/** Season 1 of Gamma, whose library files are an older version by the group apart from the sizes given. */
+function gammaSeason(parts: SourceFile[][], sizes: Record<number, number> = {}): ResultItem[] {
+  const files = parts.flat()
+  const held = files.map((file, index) => ({
+    group: 'Vault',
+    episodes: [index + 1],
+    size: sizes[index + 1] ?? file.length - 50_000_000,
+  }))
+  const candidate: ReleaseCandidate = {
+    releaseGroup: 'Vault',
+    tracker: 'AB',
+    quality: '1080p',
+    tags: [],
+    size: TOTAL,
+    file_count: files.length,
+    info_hashes: [],
+    is_best: true,
+    source_files: files,
+    private_sources: parts.map(part => ({ id: filesSourceId(part), files: part })),
+  }
+  return assessTitle({
+    item: {
+      arr: 'Sonarr',
+      id: 1,
+      title: 'Gamma',
+      episodes: seriesEpisodes(
+        [1, 2, 3].map(episodeNumber => ({ seasonNumber: 1, episodeNumber, absoluteEpisodeNumber: episodeNumber })),
+      ),
+      seasons: {
+        1: {
+          groups: ['Vault'],
+          size: held.reduce((sum, file) => sum + file.size, 0),
+          episode_count: 3,
+          episode_numbers: [1, 2, 3],
+          groups_by_episode: { Vault: [1, 2, 3] },
+          sizes_by_episode: Object.fromEntries(held.map(file => [file.episodes[0], file.size])),
+          files: held,
+        },
+      },
+    },
+    chain: [{ season: 1, id: 100, ids: [100], episodeCount: 3, parts: [{ id: 100, episodeCount: 3 }] }],
+    catalog: new Map([[100, seadexEntry([candidate])]]),
+    libraryKey: 'Sonarr:item1',
+    arrUrl: null,
+    settings: { ...DEFAULT_ASSESSMENT, trackers: 'private' },
+  })
+}
+
+async function sendGamma(t: TestContext, parts: SourceFile[][]) {
+  const fake = setup(t)
+  const sum = (part: SourceFile[]) => part.reduce((total, file) => total + file.length, 0)
+  fake.posts.Gamma = parts.map((part, index) => ({
+    title: `[Vault] Gamma part ${index + 1} (BD 1080p)`,
+    link: `part${index + 1}`,
+    size: (sum(part) / TOTAL) * 1.08,
+  }))
+  parts.forEach((part, index) => (fake.bodies[`part${index + 1}`] = nzb(part.map(named))))
+  const settings = storeConfig(t, config())
+  const before = gammaSeason(parts)
+  assert.equal(releaseOwnership(before[0].releases[0]), 'mismatched')
+  const rows = [{ key: before[0].key, release: 0 }]
+  const [found] = await observe(settings, rows, before, { search: rows })
+  assert.deepEqual(
+    found.hashes.map(copy => copy.proof),
+    parts.map(() => 'near_exact'),
+  )
+  const built = await buildDownloadPlan(settings, rows, {
+    kind: 'bulk',
+    results: before,
+    clients: downloadClients(settings),
+  })
+  await accept(settings, built.plan, before)
+  return {
+    finish: (part: number) => {
+      const sent = downloadRecords().find(record => record.source_hash === filesSourceId(parts[part]))
+      setDownloadPhase(sent!.id, 'complete')
+    },
+    outcomes: () =>
+      parts.map(part => {
+        const id = filesSourceId(part)
+        const sent = downloadRecords().find(record => record.source_hash === id)
+        return [sent?.import?.state, searchSnapshot(settings, id).availability.state]
+      }),
+  }
+}
+
+test('each upload of a release sent as two is judged by the episodes it brings', async t => {
+  const parts = [GAMMA_FILES.slice(0, 2), GAMMA_FILES.slice(2)]
+  const listed = { 1: GAMMA_FILES[0].length, 2: GAMMA_FILES[1].length }
+  const { finish, outcomes } = await sendGamma(t, parts)
+  finish(0)
+  settleImports(gammaSeason(parts, listed))
+  assert.deepEqual(
+    outcomes(),
+    [
+      ['imported', 'available'],
+      ['waiting', 'available'],
+    ],
+    'Episodes 1 and 2 arrived with the listed sizes while the other upload is still downloading',
+  )
+  finish(1)
+  settleImports(gammaSeason(parts, { ...listed, 3: GAMMA_FILES[2].length + 4096 }))
+  assert.deepEqual(outcomes(), [
+    ['imported', 'available'],
+    ['mismatch', 'no_match'],
+  ])
+})
+
+test('an NZB is not rejected for the older files of episodes that are still to be imported', async t => {
+  const { finish, outcomes } = await sendGamma(t, [GAMMA_FILES])
+  finish(0)
+  const listed = Object.fromEntries(GAMMA_FILES.map((file, index) => [index + 1, file.length]))
+  settleImports(gammaSeason([GAMMA_FILES], { 1: listed[1], 2: listed[2] }))
+  assert.deepEqual(outcomes(), [['pending', 'available']], 'A scan ran while Sonarr was still importing')
+  settleImports(gammaSeason([GAMMA_FILES], listed))
+  assert.deepEqual(outcomes(), [['imported', 'available']])
+})
+
+test('an NZB that brings one file of another size among the listed ones is rejected', async t => {
+  const { finish, outcomes } = await sendGamma(t, [GAMMA_FILES])
+  finish(0)
+  settleImports(gammaSeason([GAMMA_FILES], { 1: GAMMA_FILES[0].length, 2: GAMMA_FILES[1].length + 4096 }))
+  assert.deepEqual(outcomes(), [['mismatch', 'no_match']])
+})

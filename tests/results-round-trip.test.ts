@@ -10,7 +10,9 @@ import type {
   ResultItem,
 } from '../shared/contracts.js'
 import { beginScanResults, clearResults, currentResults } from '../server/current-results.js'
+import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { RESULTS_FILE } from '../server/paths.js'
+import { filesSourceId } from '../server/source-files.js'
 import { assessTitle } from './support/assessment.js'
 import { seasonParts } from '../shared/season-parts.js'
 import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
@@ -55,6 +57,7 @@ const RELEASE_FIELDS: Record<OptionalKeys<Release>, 'scan'> = {
   target: 'scan',
   episode_selection: 'scan',
   ownership: 'scan',
+  mismatched_sizes: 'scan',
   excluded_by: 'scan',
   whole_release: 'scan',
   excluded_kind: 'scan',
@@ -68,7 +71,7 @@ const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan' | 'read'> = {
   uncovered_episodes: 'scan',
   seadex_listing: 'scan',
 }
-const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { page: 'scan' }
+const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { page: 'scan', episodes: 'scan' }
 const BUNDLED_SPECIAL_FIELDS: Record<OptionalKeys<BundledSpecial>, 'scan'> = { title: 'scan' }
 const EPISODE_MISFIT_FIELDS: Record<OptionalKeys<EpisodeMisfit>, 'scan'> = { episode_order: 'scan' }
 
@@ -125,6 +128,52 @@ function instanceTitle(): ResultItem[] {
   })
 }
 
+/** Two private uploads of one release, and a library that holds an older version of its first episode. */
+function mergedPrivateTitle(): ResultItem[] {
+  const files = [1, 2].map(number => ({ name: `Merged.S01E0${number}.mkv`, length: 100 + number }))
+  return assessTitle({
+    item: {
+      arr: 'Sonarr',
+      id: 8,
+      title: 'Merged',
+      seasons: {
+        1: {
+          groups: ['Vault'],
+          size: 90,
+          episode_count: 2,
+          episode_numbers: [1, 2],
+          groups_by_episode: { Vault: [1] },
+          sizes_by_episode: { 1: 90 },
+          files: [{ group: 'Vault', episodes: [1], size: 90 }],
+        },
+      },
+    },
+    chain: [{ season: 1, id: 101, ids: [101], episodeCount: 2, parts: [{ id: 101, episodeCount: 2 }] }],
+    catalog: new Map([
+      [
+        101,
+        seadexEntry([
+          {
+            releaseGroup: 'Vault',
+            tracker: 'AB',
+            quality: '1080p',
+            tags: [],
+            size: 203,
+            file_count: 2,
+            info_hashes: [],
+            is_best: true,
+            source_files: files,
+            private_sources: files.map(file => ({ id: filesSourceId([file]), files: [file] })),
+          },
+        ]),
+      ],
+    ]),
+    libraryKey: 'Sonarr:item0',
+    arrUrl: null,
+    settings: { ...DEFAULT_ASSESSMENT, trackers: 'private' },
+  })
+}
+
 test('episodes past every release leave a settled season partially on SeaDex without an upgrade', () => {
   const [result] = instanceTitle()
   const [part] = seasonParts(result)
@@ -135,7 +184,7 @@ test('episodes past every release leave a settled season partially on SeaDex wit
 })
 
 async function scannedTitles(): Promise<ResultItem[][]> {
-  const titles: ResultItem[][] = [instanceTitle()]
+  const titles: ResultItem[][] = [instanceTitle(), mergedPrivateTitle()]
   for (const fixture of seadexCases())
     for (const replay of fixture.cases) {
       const { results } = await replayFixtureCase(fixture, replay)

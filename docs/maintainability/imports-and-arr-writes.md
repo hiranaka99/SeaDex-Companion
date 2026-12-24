@@ -20,7 +20,7 @@ The pass writes what it learned to the ledger once, and asks for the rescans it 
 
 An import problem is reported within a day of being seen, while its notification is on. After a message Discord did not take, the next try is five minutes later.
 
-Only `settleImports` confirms an import. Each call indexes the new scan results by library title and season. For an episode selection, the ledger stores the requested Sonarr numbers on the library target and merges them when widening a torrent. `requestedEpisodesOwned` checks that the group's releases hold every requested episode, including after a restart. Older records and whole-part choices retain the `releaseOwned` check. It also settles an unproven Prowlarr NZB whose files arrived with other sizes as `mismatch` (see [Outcome feedback](usenet-finder.md#outcome-feedback)); the follower reports it once like `not_imported`.
+Only `settleImports` confirms an import. Each call indexes the new scan results by library title and season. For an episode selection, the ledger stores the requested Sonarr numbers on the library target and merges them when widening a torrent. `requestedEpisodesOwned` checks that the group's releases hold every requested episode, including after a restart. Older records and whole-part choices retain the `releaseOwned` check. A download of one upload of a private release merged from several asks only for the episodes of that upload. It also settles an unproven Prowlarr NZB whose files arrived with other sizes as `mismatch` (see [Outcome feedback](usenet-finder.md#outcome-feedback)); the follower reports it once like `not_imported`.
 
 The follower never writes to Sonarr, Radarr, or a download client. Queue read failures back off for five minutes per instance.
 

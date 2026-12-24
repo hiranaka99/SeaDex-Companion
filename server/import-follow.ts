@@ -15,7 +15,7 @@ import {
 import { releaseOwnership, requestedEpisodesOwned } from '../shared/release-ownership.js'
 import { sameGroup, seasonPart } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
-import type { Config, JsonObject, ResultItem } from './types.js'
+import type { Config, JsonObject, Release, ResultItem } from './types.js'
 import { addToList } from '../shared/maps.js'
 
 const GRACE_MS = 2 * 60_000
@@ -64,11 +64,22 @@ const groupReleases = (result: ResultItem, target: LibraryTarget) =>
     .map(({ release }) => release)
     .filter(release => sameGroup(release.releaseGroup, target.group))
 
+/** An old file of the group can stay for a requested episode while the others are imported, or for good. */
+function newFilesDiffer(release: Release, target: LibraryTarget): boolean {
+  if (!release.mismatched_sizes) return true
+  return Object.entries(release.mismatched_sizes).some(
+    ([episode, size]) =>
+      (!target.episodes || target.episodes.includes(Number(episode))) && size !== target.mismatched_sizes?.[episode],
+  )
+}
+
 function targetMismatched(results: SeasonResults, target: LibraryTarget): boolean {
   const result = resultOf(results, target)
   const size = result && seasonPart(result, target.part)?.localSize
   if (!result || target.local_size === undefined || size === undefined || size === target.local_size) return false
-  const mismatched = groupReleases(result, target).some(release => releaseOwnership(release) === 'mismatched')
+  const mismatched = groupReleases(result, target).some(
+    release => releaseOwnership(release) === 'mismatched' && newFilesDiffer(release, target),
+  )
   return mismatched && targetOwned(results, target) !== true
 }
 
