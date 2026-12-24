@@ -379,21 +379,46 @@ export async function sabHistoryJobs(
   return { jobs: [...jobs.values()], read_complete: readComplete }
 }
 
+/** SABnzbd cuts a job name at its first slash and takes the rest as the unpacking password. */
 export function sabSubmissionName(nzbName: string | undefined, sourceHash: string): string {
   return (
     (nzbName || '')
       .trim()
       .replace(/\.nzb$/i, '')
-      .trim() || sourceHash.slice(0, 12)
+      .trim()
+      .replaceAll('/', '-') || sourceHash.slice(0, 12)
   )
+}
+
+// SABnzbd replaces these characters in a job's name, some of them only on Windows or with its "sanitize safe" switch
+// on: 4.5 and later by an underscore, earlier versions by the character listed here.
+const SAB_REPLACED = /[\\<>?*|:"]/
+const SAB_REPLACEMENT: Partial<Record<string, string>> = {
+  '\\': '+',
+  '<': '{',
+  '>': '}',
+  '?': '!',
+  '*': '@',
+  '|': '#',
+  ':': '-',
+  '"': "'",
 }
 
 function sabJobName(name: string): string {
   return name
     .trim()
     .replace(/\.nzb$/i, '')
-    .trim()
+    .replace(/[.\s]+$/, '')
     .toLowerCase()
+}
+
+function sabListsAs(submitted: string, listed: string): boolean {
+  if (submitted.length !== listed.length) return false
+  for (let index = 0; index < submitted.length; index++) {
+    const replacement = SAB_REPLACEMENT[submitted[index]]
+    if (listed[index] !== submitted[index] && !(replacement && ['_', replacement].includes(listed[index]))) return false
+  }
+  return true
 }
 
 export async function sabFindJobsByName(
@@ -403,10 +428,15 @@ export async function sabFindJobsByName(
 ): Promise<{ nzo_id: string; category: string }[]> {
   const wanted = sabJobName(name)
   if (!wanted) return []
+  // SABnzbd searches for the literal text, so only a stretch of the name it leaves alone finds the job.
+  const search = wanted
+    .split(SAB_REPLACED)
+    .reduce((longest, part) => (part.length > longest.length ? part : longest))
+    .trim()
   const found = new Map<string, { nzo_id: string; category: string }>()
   const reads: [Record<string, string>, 'queue' | 'history'][] = [
-    [{ mode: 'queue', search: wanted, limit: '50' }, 'queue'],
-    [{ mode: 'history', search: wanted, limit: '50' }, 'history'],
+    [{ mode: 'queue', search, limit: '50' }, 'queue'],
+    [{ mode: 'history', search, limit: '50' }, 'history'],
   ]
   for (const [params, section] of reads) {
     const body = readSection(
@@ -423,7 +453,7 @@ export async function sabFindJobsByName(
     if (!Array.isArray(body.slots)) throw new SabnzbdError(`SABnzbd did not return ${section} slots`)
     for (const slot of body.slots) {
       const job = section === 'queue' ? parseQueueSlot(slot, body) : parseHistorySlot(slot)
-      if (job && sabJobName(job.name) === wanted && !found.has(job.nzo_id))
+      if (job && sabListsAs(wanted, sabJobName(job.name)) && !found.has(job.nzo_id))
         found.set(job.nzo_id, { nzo_id: job.nzo_id, category: job.category })
     }
   }
