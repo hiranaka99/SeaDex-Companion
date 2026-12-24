@@ -1,7 +1,7 @@
-import { getDownloadJobStatus, type DownloadJobStatus } from './api.js'
+import { getDownloadJobStatus, jobForgotten, type DownloadJobStatus } from './api.js'
 import { liveEvents } from './live-events.js'
 import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
-import { browserPage } from './page-environment.js'
+import { browserPage, whenShownAfter } from './page-environment.js'
 import { statusStore, type StatusFeed } from './status-store.js'
 
 const POLL_MS = 700
@@ -82,7 +82,10 @@ export function createBulkJobStore({
           follow(job)
           publish(job)
         },
-        failed: () => (latest?.finished && !selectedId ? RETRY_FINISHED_MS : POLL_MS),
+        failed: error => {
+          if (jobForgotten(error)) selectedId = undefined
+          return latest?.finished && !selectedId ? RETRY_FINISHED_MS : POLL_MS
+        },
       },
       events,
       page,
@@ -100,17 +103,41 @@ export function createBulkJobStore({
   }
 
   function untilFinished(id: string | null, onProgress?: (job: DownloadJobStatus) => void): Promise<DownloadJobStatus> {
-    return new Promise(resolve => {
-      const callback = (status: DownloadJobStatus) => {
-        if (status.id !== id) return
+    return new Promise((resolve, reject) => {
+      let settled = false
+      let reading = false
+      const settle = () => {
+        settled = true
+        unsubscribe(take)
+      }
+      const take = (status: DownloadJobStatus) => {
+        if (settled) return
+        if (status.id !== id) return readOvertaken()
         onProgress?.(status)
         if (status.finished) {
-          unsubscribe(callback)
+          settle()
           resolve(status)
         }
       }
-      subscribe(callback)
-      if (latest?.id === id) callback(latest)
+      const readOvertaken = () => {
+        if (!id || reading || settled || selectedId === id) return
+        reading = true
+        const again = () => {
+          reading = false
+          if (!settled) whenShownAfter(POLL_MS, readOvertaken, page)
+        }
+        read(id).then(
+          status => (status.finished ? take(status) : again()),
+          (error: unknown) => {
+            if (!jobForgotten(error)) return again()
+            if (settled) return
+            settle()
+            reject(new Error('the server no longer keeps the outcome of this batch. Check the download client.'))
+          },
+        )
+      }
+      subscribe(take)
+      if (latest?.id === id) take(latest)
     })
   }
 

@@ -1,5 +1,5 @@
 import type { LiveEventData, LiveEventName, LiveTopic } from '../../shared/contracts.js'
-import { LIVE_OPT_IN_EVENTS, type LiveEvents } from './live-events.js'
+import type { LiveEvents } from './live-events.js'
 import { browserPage, whenShownAfter, type PageEnvironment } from './page-environment.js'
 
 const WHOLE_STATE: Record<LiveTopic, true> = { status: true, download_job: true, downloads: true }
@@ -37,7 +37,6 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
   page: PageEnvironment = browserPage,
 ): LiveTopicFollower {
   const wholeState = topic.events.every(name => name in WHOLE_STATE)
-  const optIn = topic.events.some(name => LIVE_OPT_IN_EVENTS.includes(name))
   let stopped = false
   let connected = events.connected()
   let reads = 0
@@ -108,21 +107,18 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     }
     const due = followUp === true || !!followUp?.()
     followUp = due ? true : null
-    if (due || delay === null || !connected) {
-      takeHeld()
-      return next(delay)
-    }
-    // Events wait for the read tried again, which answers with them.
-    retrying = true
-    cancelWait = whenShownAfter(delay, read, page)
+    // On a connected stream, events wait for the read tried again, which answers with them.
+    if (due || delay === null || !connected) takeHeld()
+    next(delay, true)
   }
 
-  function next(delay: number | null): void {
+  function next(delay: number | null, failed = false): void {
     if (stopped || reading) return
     const due = followUp
     followUp = null
     if (due === true || due?.()) return read()
-    if (connected || delay === null) return
+    if (delay === null || (connected && !failed)) return
+    retrying = failed
     cancelWait = whenShownAfter(shownWhileReading ? 0 : delay, read, page)
   }
 
@@ -201,7 +197,7 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     page.onVisibilityChange(visibilityChanged),
   ]
   topic.connection?.(connected)
-  if (!optIn || !connected) read()
+  read()
 
   return {
     readNow(stillNeeded) {

@@ -328,7 +328,10 @@ async function readDownloadProgress(
 
 export async function collectDownloadProgress(config: Config, clients: DownloadClients): Promise<AllDownloadProgress> {
   const { progress } = await readDownloadProgress(config, downloadRecords(), clients)
-  return { ...progress, revision: ledgerRevision() }
+  // The revision below says a removal made while the clients answered is known, so its download must not be listed.
+  const tracked = new Set(downloadRecords().map(record => record.id))
+  const downloads = Object.fromEntries(Object.entries(progress.downloads).filter(([id]) => tracked.has(id)))
+  return { ...progress, downloads, revision: ledgerRevision() }
 }
 
 export async function listCancelable(config: Config, clients: DownloadClients): Promise<CancelableDownloads> {

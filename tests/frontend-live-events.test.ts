@@ -838,7 +838,7 @@ test('while the stream is connected the Log page polls nothing and appends each 
 })
 
 test('a reset for lines the page lacks, a gap or another epoch reads the log once, losing and doubling no line', async () => {
-  const server = fakeServerLog(5)
+  const server = fakeServerLog(3)
   const { page, events, stream } = fakeLiveEvents()
   const shown: string[][] = []
   const stopStatus = events.subscribe('status', () => undefined)
@@ -849,13 +849,15 @@ test('a reset for lines the page lacks, a gap or another epoch reads the log onc
     { events, page: page.page, read: server.read },
   )
   try {
-    assert.equal(server.reads, 0, 'a connected stream is asked for the lines instead')
+    await settle()
+    assert.equal(server.reads, 1, 'the log is read at once, also on a connected stream')
+    for (const line of ['line 4', 'line 5']) server.write(line)
     let release = () => undefined as void
     server.held = new Promise<void>(resolve => (release = resolve))
     stream().open()
     stream().send('log_reset', { id: 'e.0.5' }, 'e.0.5')
     await settle()
-    assert.equal(server.reads, 1, 'a reset for lines the page lacks reads the log')
+    assert.equal(server.reads, 2, 'a reset for lines the page lacks reads the log')
     stream().send('log', { id: 'e.0.5', line: 'line 5' }, 'e.0.5')
     const sixth = server.write('line 6')
     stream().send('log', sixth, sixth.id)
@@ -864,6 +866,7 @@ test('a reset for lines the page lacks, a gap or another epoch reads the log onc
     await settle()
     await settle()
     assert.deepEqual(shown, [
+      ['line 1', 'line 2', 'line 3'],
       ['line 3', 'line 4', 'line 5'],
       ['line 4', 'line 5', 'line 6'],
     ])
@@ -873,7 +876,7 @@ test('a reset for lines the page lacks, a gap or another epoch reads the log onc
     stream().send('log', eighth, eighth.id)
     await settle()
     await settle()
-    assert.equal(server.reads, 2, 'a gap reads the log')
+    assert.equal(server.reads, 3, 'a gap reads the log')
     assert.deepEqual(shown.at(-1), ['line 6', 'line 7', 'line 8'])
 
     server.epoch = 'e.1'
@@ -881,7 +884,7 @@ test('a reset for lines the page lacks, a gap or another epoch reads the log onc
     stream().send('log', { id: 'e.1.1', line: 'restarted' }, 'e.1.1')
     await settle()
     await settle()
-    assert.equal(server.reads, 3, 'a line of another epoch reads the log')
+    assert.equal(server.reads, 4, 'a line of another epoch reads the log')
     assert.deepEqual(shown.at(-1), ['restarted'])
   } finally {
     poll.stop()
@@ -931,4 +934,83 @@ test('a Log page shown again reads the log once and resumes the stream after its
   } finally {
     poll.stop()
   }
+})
+
+test('a Log page opened while another window shows the log is given the log, also when nothing new is logged', async () => {
+  const { tabs, open, leader } = fakeTabs(2, ['log'])
+  const { stop } = followStatus(tabs)
+  const server = fakeServerLog(3)
+  const shown: string[][][] = tabs.map(() => [])
+  const showLog = (index: number) =>
+    logPoll(
+      500,
+      { lines: lines => shown[index].push(lines), failed: () => {} },
+      { events: tabs[index].events, page: tabs[index].page.page, read: server.read },
+    )
+  const polls: ReturnType<typeof logPoll>[] = []
+  try {
+    await until(() => open().length === 1, 'a stream opens')
+    leader().stream()?.open()
+    await until(() => tabs.every(tab => tab.events.connected()), 'every tab sees the stream connected')
+    const first = leader().index
+    polls.push(showLog(first))
+    const asking = leader().stream()!
+    asking.open()
+    asking.send('log_reset', { id: 'e.0.3' }, 'e.0.3')
+    await until(() => shown[first].length > 0, 'the first window shows the log')
+
+    polls.push(showLog(1 - first))
+    await until(() => shown[1 - first].length > 0, 'the second window shows the log')
+    assert.deepEqual(shown[1 - first], [['line 1', 'line 2', 'line 3']])
+    assert.equal(leader().stream(), asking, 'the shared stream already asks for log lines, so it is not swapped')
+  } finally {
+    polls.forEach(poll => poll.stop())
+    stop()
+  }
+})
+
+test('a log read that fails as the stream drops is made up for once it is back or on Retry, also when nothing is logged', async t => {
+  const server = fakeServerLog(1)
+  const { page, events, stream } = fakeLiveEvents()
+  t.after(events.subscribe('status', () => undefined))
+  let reachable = true
+  let error = ''
+  const showLog = () =>
+    logPoll(
+      5,
+      { lines: () => (error = ''), failed: failure => (error = String(failure)) },
+      {
+        events,
+        page: page.page,
+        read: async limit => {
+          if (!reachable) throw new Error('offline')
+          return server.read(limit)
+        },
+      },
+    )
+  const first = showLog()
+  await settle()
+  stream().open()
+  const dropAndReopen = async () => {
+    reachable = false
+    stream().fail()
+    await settle()
+    assert.equal(error, 'Error: offline')
+    reachable = true
+    page.run(1000)
+    stream().open()
+    stream().heartbeat()
+  }
+  await dropAndReopen()
+  page.run(3000)
+  await settle()
+  assert.equal(error, '', 'the failed read is tried again although the stream is back')
+
+  await dropAndReopen()
+  first.stop()
+  const retried = showLog()
+  t.after(retried.stop)
+  stream().open()
+  await settle()
+  assert.equal(error, '', 'Retry reads at once')
 })
