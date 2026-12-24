@@ -838,6 +838,7 @@ test('results saved under an earlier season scope make the next scan a baseline'
   const preferences = JSON.stringify(normalizeReleasePreferences(DEFAULT_CONFIG.release_preferences))
   try {
     resetRuntimeForTests()
+    for (const [file] of files) rmSync(file, { force: true })
     await service.run(DEFAULT_CONFIG)
     const { results } = currentResults()
     assert.ok(results.length)
