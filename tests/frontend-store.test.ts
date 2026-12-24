@@ -1516,6 +1516,23 @@ test('a download removed in another tab as this page loads leaves it once the fi
   assert.deepEqual(tab.store.getDownloadSnapshot(), {})
 })
 
+test('a first status from before the phases the starting read saved asks for no second read', async () => {
+  const answers: (() => void)[] = []
+  const tab = downloadTab(async () => {
+    await new Promise<void>(resolve => answers.push(resolve))
+    return progressOf([pausedJob], 'boot:6')
+  })
+  const unsubscribe = tab.store.subscribeDownloads(() => {})
+  try {
+    tab.feed.report({ active_downloads: { count: 0, revision: 'boot:5', finished: 'boot:1' } })
+    answers.shift()!()
+    await settle()
+    assert.equal(tab.reads, 1)
+  } finally {
+    unsubscribe()
+  }
+})
+
 test('download progress that failed to load is read again although the event stream connected meanwhile', async t => {
   const tab = liveDownloadTab(t, pausedJob, false)
   await settle()

@@ -562,13 +562,17 @@ data: ${JSON.stringify(bulkState)}
 const sendDownloadJobEvent = () => {
   for (const stream of eventStreams) sendOnStream(stream, downloadJobEvent())
 }
+const fixtureProgress = (): AllDownloadProgress => ({
+  ok: true,
+  downloads: fixtureDownloads(),
+  revision: activeFixtureDownloads().revision,
+})
 const sendDownloadsEvent = () => {
-  const progress = { ok: true, downloads: fixtureDownloads(), revision: activeFixtureDownloads().revision }
   for (const stream of eventStreams)
     sendOnStream(
       stream,
       `event: downloads
-data: ${JSON.stringify(progress satisfies AllDownloadProgress)}
+data: ${JSON.stringify(fixtureProgress())}
 
 `,
     )
@@ -582,7 +586,7 @@ const activeFixtureDownloads = (): ActiveDownloads => {
   const downloads = Object.values(fixtureDownloads())
   return {
     count: downloads.filter(item => MOVING_PHASES.has(item.phase)).length,
-    revision: downloads.map(item => `${item.record_id}:${item.phase}`).join(' '),
+    revision: ['fixture', ...downloads.map(item => `${item.record_id}:${item.phase}`)].join(' '),
     finished: downloads
       .filter(item => item.phase === 'complete' || item.phase === 'seeding')
       .map(item => item.record_id)
@@ -906,8 +910,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           results_revision: String(revision),
         } satisfies IgnoreRuleChange
       }
-    } else if (path === '/api/downloads')
-      response = { ok: true, downloads: fixtureDownloads() } satisfies AllDownloadProgress
+    } else if (path === '/api/downloads') response = fixtureProgress()
     else if (path === '/api/logs') {
       if (logFailure) {
         res.statusCode = 503

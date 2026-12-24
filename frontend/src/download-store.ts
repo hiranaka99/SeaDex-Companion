@@ -161,15 +161,18 @@ export function createDownloadStore({
 
   const pollDelay = () => (anythingMoving() ? POLL_MS : IDLE_POLL_MS)
 
-  const unread = () => reported?.revision !== readRevision
+  const unread = (): boolean => {
+    const revision = reported?.revision
+    if (revision === undefined || revision === readRevision) return false
+    return readRevision === undefined || !revisionBefore(revision, readRevision)
+  }
 
   function observeActiveDownloads(active: ActiveDownloads | undefined): void {
     if (!active) return
-    const changed = reported?.revision !== active.revision && active.revision !== readRevision
+    const changed = reported?.revision !== active.revision
     const quickening = active.count > 0 && !anythingMoving() && !pending
     reported = active
-    const wake = events.connected() ? changed : changed || quickening
-    if (wake) follower?.readNow(unread)
+    if ((changed && unread()) || (quickening && !events.connected())) follower?.readNow(unread)
   }
 
   function subscribeDownloads(listener: () => void): () => void {
