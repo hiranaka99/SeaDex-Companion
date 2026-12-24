@@ -1,11 +1,11 @@
 name: CI
 
 on:
+  # Every pull request runs, documentation too: the required `check` job would otherwise never report.
   pull_request:
-    # Documentation alone cannot change what the checks test. Nothing reads these files at build or test time.
-    paths-ignore: ['**/*.md', 'docs/**', 'LICENSE']
   push:
     branches: [main]
+    # Documentation alone cannot change what the checks test. Nothing reads these files at build or test time.
     paths-ignore: ['**/*.md', 'docs/**', 'LICENSE']
 
 permissions:
@@ -102,3 +102,22 @@ jobs:
           # Report findings in the log and as annotations instead of uploading them to code scanning.
           advanced-security: false
           annotations: true
+
+  # The ruleset on main requires this check by name, so keep the name.
+  check:
+    needs: [checks, browser, workflows]
+    # Without this the job is skipped when a needed job fails, and a skipped required check counts as passing.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every CI job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A CI job did not succeed (results: $RESULTS)"
+              exit 1
+            fi
+          done
