@@ -277,6 +277,11 @@ function rememberFailure(key: string, failure: ProwlarrError): void {
   parts().warnings.warn('prowlarr', `Prowlarr NZB lookup failed: ${failure.message}`)
 }
 
+function rememberedFailure(key: string, now = parts().now()): LookupFailure | undefined {
+  const failure = parts().failures.get(key)
+  return failure && now < failure.retryAt ? failure : undefined
+}
+
 function noteIndexers(fingerprint: string, indexers: ProwlarrIndexer[]): void {
   parts().known = { fingerprint, indexers }
   const now = parts().now()
@@ -348,14 +353,14 @@ function snapshotOf(config: Config, fingerprint: string, sourceId: string, now: 
   const key = sourceKey(fingerprint, sourceId)
   const record = parts().store.peek(fingerprint, sourceId)
   const derived = searchRecordState(record, now, knownIndexers(fingerprint))
-  const failure = parts().failures.get(key)
+  const failure = rememberedFailure(key, now)
   const running = parts().resolving.has(key) || parts().searches.has(key) || parts().verifies.has(key)
   if (!record || derived.state === 'not_checked') {
     if (failure)
       return {
         availability: failedAvailability(sourceId, failure.code, failure.message),
         checkedAt: 0,
-        stale: now >= failure.retryAt,
+        stale: false,
         running,
       }
     const availability: UsenetHashAvailability = { hash: sourceId, provider: 'prowlarr', state: 'not_checked' }
@@ -634,8 +639,7 @@ function sharedSearch(request: SearchRequest, background: boolean, loose: boolea
       ? running.promise.then(result => (result.complete ? result : sharedSearch(request, background, loose)))
       : running.promise
   }
-  const failure = parts().failures.get(key)
-  if (!request.refresh && failure && parts().now() < failure.retryAt) return Promise.resolve(NOTHING)
+  if (!request.refresh && rememberedFailure(key)) return Promise.resolve(NOTHING)
   return parts().searches.start(key, { background, loose }, flight =>
     runSearch(flight, request).catch((error: unknown): SearchResult => {
       rememberFailure(key, requestFailure(error, 'search', 'prowlarr'))
@@ -934,7 +938,7 @@ export async function resolveSource(
     const searched = await searchSource(config, source, context, { background, refresh, cancellable })
     const { state } = searched.availability
     const unproven = state === 'unverified' || (refresh && (state === 'no_match' || state === 'lookup_failed'))
-    const failing = parts().now() < (parts().failures.get(key)?.retryAt ?? 0)
+    const failing = rememberedFailure(key) !== undefined
     const done = background || !(limit > 0) || searched.cancelled || call.withdrawn || !unproven || failing
     if (done) return searched
     const verified = await verifySource(config, source, { limit, cancellable })

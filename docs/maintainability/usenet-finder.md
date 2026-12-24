@@ -20,7 +20,7 @@ SeaDex withholds the info hash of a torrent on a private tracker, but lists its 
 
 ## Failures
 
-Prowlarr failures carry a `scope`. `indexer` (429 with `Retry-After`, 410, 5xx, timeouts, a Newznab error document, any failure after a download redirect) affects that indexer only: it is recorded as not answered, its channel learns the outcome, and the other indexers go on. `prowlarr` (a refused Prowlarr key, an unreachable Prowlarr) fails the whole lookup, writes nothing, and is remembered in memory until its retry time. Newznab codes 500 (request limit) and 501 (download limit reached) are read as `rate_limited`, for the hash indexers too. Error descriptions from an indexer are never copied into a message.
+Prowlarr failures carry a `scope`. `indexer` (429 with `Retry-After`, 410, 5xx, timeouts, a Newznab error document, any failure after a download redirect) affects that indexer only: it is recorded as not answered, its channel learns the outcome, and the other indexers go on. `prowlarr` (a refused Prowlarr key, an unreachable Prowlarr) fails the whole lookup, writes nothing, and is remembered in memory until its retry time; from then on a release without a record is `not_checked` again, so Upgrade plan searches it, and a stored result no longer carries the failure as its refresh error. Newznab codes 500 (request limit) and 501 (download limit reached) are read as `rate_limited`, for the hash indexers too. Error descriptions from an indexer are never copied into a message.
 
 ## Indexer list and private torrent lookup
 

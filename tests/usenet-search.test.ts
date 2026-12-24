@@ -1854,3 +1854,24 @@ test('a pause set from outside holds a channel back without widening its spacing
   assert.equal(scheduler.interval('prowlarr:7'), 3_000)
   scheduler.reset()
 })
+
+test('a stored result stops saying that Prowlarr failed once the retry time has passed', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, {
+    search: indexerId => feed(indexerId, TWO_POSTS),
+    download: () => new Response(EXACT_NZB),
+  })
+  await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  now += HOUR
+  const listed = fake.indexers
+  fake.indexers = 'starting' as unknown as unknown[]
+  const offline = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(offline.availability.refresh_error, 'Prowlarr indexer list was not a list')
+
+  fake.indexers = listed
+  now += HOUR
+  const online = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(online.availability.state, 'available')
+  assert.equal(online.availability.refresh_error, undefined)
+})
