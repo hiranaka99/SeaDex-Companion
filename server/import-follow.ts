@@ -140,18 +140,31 @@ export interface ArrQueueItem {
   state: string
   status: string
   messages: string[]
+  completed?: boolean
 }
+
+const QUEUE_PAGE = 1000
 
 export async function readArrQueue(instance: ArrInstance): Promise<ArrQueueItem[]> {
   const unknown = instance.kind === 'sonarr' ? 'includeUnknownSeriesItems' : 'includeUnknownMovieItems'
-  const data = (await withArrApi(instance, base =>
-    api(`${base}/queue?page=1&pageSize=1000&${unknown}=true`, instance.key, {}, instance.kind === 'sonarr'),
-  )) as JsonObject
-  const records: JsonObject[] = Array.isArray(data) ? data : Array.isArray(data?.records) ? data.records : []
+  const read = async (pageSize: number) => {
+    const data = (await withArrApi(instance, base =>
+      api(`${base}/queue?page=1&pageSize=${pageSize}&${unknown}=true`, instance.key, {}, instance.kind === 'sonarr'),
+    )) as JsonObject
+    const records: JsonObject[] = Array.isArray(data) ? data : Array.isArray(data?.records) ? data.records : []
+    return { records, total: Number(data?.totalRecords) || 0 }
+  }
+  let { records, total } = await read(QUEUE_PAGE)
+  // One larger page, not a second one: rows move between pages while the queue changes, and one missed reads as gone.
+  if (total > records.length) ({ records, total } = await read(total + QUEUE_PAGE))
+  if (total > records.length)
+    throw new Error(`the queue has ${total} entries, but only ${records.length} were returned`)
   return records.map(record => {
     const messages = [
       ...(Array.isArray(record.statusMessages)
-        ? record.statusMessages.flatMap((entry: JsonObject) => (Array.isArray(entry?.messages) ? entry.messages : []))
+        ? record.statusMessages.flatMap((entry: JsonObject) =>
+            Array.isArray(entry?.messages) && entry.messages.length ? entry.messages : [entry?.title],
+          )
         : []),
       record.errorMessage,
     ]
@@ -162,18 +175,21 @@ export async function readArrQueue(instance: ArrInstance): Promise<ArrQueueItem[
       state: String(record.trackedDownloadState || ''),
       status: String(record.trackedDownloadStatus || ''),
       messages: [...new Set(messages)],
+      completed: String(record.status || '').toLowerCase() === 'completed',
     }
   })
 }
 
 export function queueProblem(item: ArrQueueItem, appName: string): string | null {
   const state = item.state.toLowerCase()
+  // A finished download whose folder Sonarr or Radarr cannot reach keeps the state `downloading`, with a warning.
+  const awaitsImport = state === 'importpending' || (state === 'downloading' && item.completed)
   const stuck =
     state === 'importblocked' ||
     state === 'failedpending' ||
     state === 'failed' ||
     state === 'ignored' ||
-    (state === 'importpending' && item.status.toLowerCase() !== 'ok' && item.messages.length > 0)
+    (awaitsImport && item.status.toLowerCase() !== 'ok' && item.messages.length > 0)
   if (!stuck) return null
   const detail = item.messages.slice(0, 3).join(' ').slice(0, 400)
   return detail || `${appName} reports a problem importing this download.`

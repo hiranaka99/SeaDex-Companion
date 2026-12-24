@@ -16,6 +16,7 @@ import {
   followImports,
   importsToFollow,
   queueProblem,
+  readArrQueue,
   resetImportFollowRuntime,
   settleImports,
   type ArrQueueItem,
@@ -32,8 +33,8 @@ import { filesSourceId } from '../server/source-files.js'
 import { rejectSearchCandidate, resolveSource, searchSnapshot, verifySource } from '../server/usenet-search.js'
 import { candidateEntryId } from '../server/usenet-search-terms.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
-import type { ArrInstance } from '../shared/arr-instances.js'
-import type { Config, PrivateSource, ResultItem } from '../server/types.js'
+import { configuredArrInstances, type ArrInstance } from '../shared/arr-instances.js'
+import type { Config, JsonObject, PrivateSource, ResultItem } from '../server/types.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 import { countLedgerWrites, withFailingLedgerWrites } from './support/ledger.js'
 
@@ -142,6 +143,22 @@ function harness(startedAt: number) {
     now: () => state.now,
   }
   return { state, dependencies, tick: (config_ = config) => followImports(config_, dependencies) }
+}
+
+function servesQueue(t: TestContext, rows: JsonObject[]) {
+  const original = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/api') return Response.json({ current: 'v3' })
+    if (url.pathname !== '/api/v3/queue') return new Response('not found', { status: 404 })
+    const page = Number(url.searchParams.get('page') || 1)
+    const pageSize = Number(url.searchParams.get('pageSize') || 10)
+    const records = rows.slice((page - 1) * pageSize, page * pageSize)
+    return Response.json({ page, pageSize, totalRecords: rows.length, records })
+  }
 }
 
 const FINISHED = { state: 'stalledUP', progress: 1 }
@@ -439,6 +456,97 @@ test('the queue of Sonarr explains a stuck import in its own words', async () =>
   await tick()
   assert.deepEqual([tracking(download.id).state, tracking(download.id).message], ['pending', undefined])
   assert.deepEqual(state.scans, [], 'Nothing is rescanned while the queue still holds the download')
+})
+
+test('a finished download is found in a Sonarr queue of more than 1000 rows', async t => {
+  // Sonarr lists one row per episode.
+  const rows: JsonObject[] = Array.from({ length: 42 * 24 }, (_, index) => ({
+    downloadId: String(Math.floor(index / 24)).padStart(40, '0'),
+    trackedDownloadState: 'importBlocked',
+    trackedDownloadStatus: 'warning',
+  }))
+  rows.push({
+    downloadId: hash.toUpperCase(),
+    trackedDownloadState: 'importBlocked',
+    trackedDownloadStatus: 'warning',
+    statusMessages: [{ title: 'Show S01', messages: ['Not an upgrade for existing episode file(s)'] }],
+  })
+  servesQueue(t, rows)
+  const { state, dependencies } = harness(Date.now())
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  for (const minutes of [3, 20, 5]) {
+    state.now += minutes * MINUTE
+    await followImports(config, { ...dependencies, readQueue: readArrQueue })
+  }
+  assert.deepEqual(
+    [tracking(download.id).state, tracking(download.id).message],
+    ['blocked', 'Not an upgrade for existing episode file(s)'],
+    'Sonarr still has the download in its queue and says why it does not import it',
+  )
+})
+
+test('a queue Sonarr does not return in full is an error, not a queue without the missing downloads', async t => {
+  const original = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  globalThis.fetch = async (input: RequestInfo | URL) =>
+    new URL(String(input)).pathname === '/api'
+      ? Response.json({ current: 'v3' })
+      : Response.json({ totalRecords: 3, records: [{ downloadId: hash }] })
+  await assert.rejects(readArrQueue(configuredArrInstances(config)[0]), /3 entries, but only 1/)
+})
+
+test('a finished download whose folder Sonarr cannot reach shows the reason Sonarr gives', async t => {
+  const reason = '[C:\\Downloads\\Show S01] is not a valid local path. You may need a Remote Path Mapping.'
+  servesQueue(t, [
+    {
+      downloadId: hash.toUpperCase(),
+      status: 'completed',
+      trackedDownloadState: 'downloading',
+      trackedDownloadStatus: 'warning',
+      statusMessages: [{ title: 'Show S01', messages: [reason] }],
+    },
+  ])
+  const { state, dependencies } = harness(Date.now())
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  for (let minute = 0; minute < 30; minute++) {
+    state.now += MINUTE
+    await followImports(config, { ...dependencies, readQueue: readArrQueue })
+  }
+  assert.deepEqual([tracking(download.id).state, tracking(download.id).message], ['blocked', reason])
+  assert.deepEqual(
+    state.problems.map(problem => problem.message),
+    [reason],
+  )
+  assert.equal(
+    queueProblem({ downloadId: hash, state: 'downloading', status: 'warning', messages: ['Stalled'] }, 'Sonarr'),
+    null,
+    'A torrent that is still downloading is not an import problem',
+  )
+})
+
+test('a reason Sonarr gives without details is shown in its own words', async t => {
+  const reason = 'One or more episodes expected in this release were not imported or missing from the release'
+  const row = {
+    downloadId: hash.toUpperCase(),
+    status: 'completed',
+    trackedDownloadState: 'importBlocked',
+    trackedDownloadStatus: 'warning',
+  }
+  servesQueue(t, [
+    { ...row, statusMessages: [{ title: reason, messages: [] }] },
+    { ...row, statusMessages: [{ title: 'Show - 01.mkv', messages: ['Not an upgrade'] }] },
+  ])
+  const { dependencies } = harness(Date.now())
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  await followImports(config, { ...dependencies, readQueue: readArrQueue })
+  assert.deepEqual([tracking(download.id).state, tracking(download.id).message], ['blocked', reason])
+  const [, detailed] = await readArrQueue(configuredArrInstances(config)[0])
+  assert.deepEqual(detailed.messages, ['Not an upgrade'], 'A title above details is only the name of a file')
 })
 
 test('settling the imports of several downloads writes the ledger once', async () => {
