@@ -75,7 +75,7 @@ const IMPORT_ATTENTION_MS = 14 * 24 * 60 * 60_000
 
 function importView(config: Config, record: OwnedDownloadRecord): DownloadImport | undefined {
   if (!record.import) return undefined
-  const since = Date.parse(record.import.completed_at || record.import.since)
+  const since = Date.parse(record.import.since)
   if (
     record.import.state !== 'waiting' &&
     record.import.state !== 'imported' &&
