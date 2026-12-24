@@ -421,6 +421,8 @@ If an update installed from the app fails to start, SeaDex Companion returns to 
 
 Updates installed from the app are stored in the `seadex-data` volume and replace SeaDex Companion only, not the image's operating system packages. Pull the image from time to time to receive those security fixes. A newer image takes over from any update installed in the app. Images released before in-app updates existed need one image update first.
 
+If your data folder is on a network share or a FAT or exFAT drive that does not support symbolic links, updates cannot be installed from the app. **Install and restart** then stops with that reason, and the version you have keeps running. Pull the new image instead.
+
 ## Your data
 
 The `seadex-data` volume stores your settings, account, integration credentials and their encryption key, matching corrections, scan history, cached Usenet availability, and Prowlarr search results with the NZBs SeaDex Companion checked (`usenet_search.json`, its journal `usenet_search.journal.jsonl`, and the `nzb_store/` folder).

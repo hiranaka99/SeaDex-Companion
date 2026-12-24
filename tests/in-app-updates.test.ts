@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import {
+import fs, {
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -13,12 +13,13 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { afterEach, beforeEach, describe, test, type TestContext } from 'node:test'
+import { afterEach, beforeEach, describe, mock, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { configRoutes } from '../server/config-routes.js'
 import { HttpError } from '../server/http-error.js'
@@ -217,6 +218,7 @@ describe('installing an update from a release', () => {
   beforeEach(() => {
     writeFileSync(join(imageRoot, 'package.json'), JSON.stringify({ version: APP_VERSION }))
     writeFileSync(join(imageRoot, 'runtime.json'), JSON.stringify(runtime))
+    mkdirSync(join(imageRoot, 'node_modules'), { recursive: true })
     process.env.SEADEX_LAUNCHER = '1'
     process.env.SEADEX_IMAGE_ROOT = imageRoot
     rmSync(updatesDir(DATA_DIR), { recursive: true, force: true })
@@ -243,6 +245,50 @@ describe('installing an update from a release', () => {
     assert.equal(active?.pending, true)
     assert.equal(active?.previous, null, 'The image app is the fallback')
     assert.equal(readFileSync(join(bundleDir(DATA_DIR, '9.9.9'), 'dist', 'server', 'index.js'), 'utf8'), '// server\n')
+    assert.ok(
+      existsSync(join(bundleDir(DATA_DIR, '9.9.9'), 'node_modules')),
+      'The link to the image packages is in place',
+    )
+  })
+
+  test('refuses an update when the data folder cannot hold symbolic links, leaving nothing behind', async () => {
+    release()
+    const symlink = mock.method(fs, 'symlinkSync', () => {
+      throw Object.assign(new Error('ENOTSUP: operation not supported on socket, symlink'), { code: 'ENOTSUP' })
+    })
+    syncBuiltinESMExports()
+    try {
+      await assert.rejects(installUpdate(), (error: unknown) => {
+        assert.ok(error instanceof HttpError)
+        assert.equal(
+          error.message,
+          'Could not install the update: the data folder cannot hold the symbolic link it needs (ENOTSUP). Pull the new Docker image instead.',
+        )
+        return true
+      })
+    } finally {
+      symlink.mock.restore()
+      syncBuiltinESMExports()
+    }
+    assert.equal(existsSync(activeFile(DATA_DIR)), false)
+    assert.deepEqual(staged(), [])
+  })
+
+  test('installing again before the restart keeps the running update as the version to return to', async () => {
+    const olderImage = mkdtempSync(join(tmpdir(), 'seadex-older-image-'))
+    try {
+      writeFileSync(join(olderImage, 'package.json'), JSON.stringify({ version: '0.0.1' }))
+      writeFileSync(join(olderImage, 'runtime.json'), JSON.stringify(runtime))
+      process.env.SEADEX_IMAGE_ROOT = olderImage
+      release()
+      writeJsonAtomic(activeFile(DATA_DIR), { version: APP_VERSION, previous: null, pending: false, installed_at: '' })
+      await installUpdate()
+      assert.equal(readActiveBundle(DATA_DIR)?.previous, APP_VERSION)
+      await installUpdate()
+      assert.equal(readActiveBundle(DATA_DIR)?.previous, APP_VERSION)
+    } finally {
+      rmSync(olderImage, { recursive: true, force: true })
+    }
   })
 
   test('refuses a bundle whose checksum does not match, leaving nothing behind', async () => {
@@ -457,9 +503,10 @@ setTimeout(() => process.exit(0), 50)
     copyFileSync(compiledLauncher, join(imageRoot, 'dist', 'server', 'launcher.js'))
     app(bundleDir(dataDir, '2.0.0'), '2.0.0')
     writeFileSync(join(dataDir, 'script.json'), JSON.stringify(script))
-    const run = () =>
+    const run = (preload?: string) =>
       new Promise<{ code: number | null; runs: string[] }>((resolve, reject) => {
-        const child = spawn(process.execPath, [join(imageRoot, 'dist', 'server', 'launcher.js')], {
+        const preloaded = preload ? ['--import', pathToFileURL(preload).href] : []
+        const child = spawn(process.execPath, [...preloaded, join(imageRoot, 'dist', 'server', 'launcher.js')], {
           env: { ...process.env, DATA_DIR: dataDir },
           stdio: ['ignore', 'pipe', 'inherit'],
           windowsHide: true,
@@ -524,6 +571,119 @@ setTimeout(() => process.exit(0), 50)
       assert.equal(existsSync(activeFile(dataDir)), false)
       assert.equal(existsSync(bundleDir(dataDir, '0.9.0')), false)
       assert.equal(existsSync(bundleDir(dataDir, '2.0.0')), false, 'Unreferenced bundles are removed')
+    } finally {
+      cleanup()
+    }
+  })
+
+  function failing(dataDir: string, name: 'symlinkSync' | 'renameSync', code: string, when = 'true') {
+    const preload = join(dataDir, 'failing.mjs')
+    writeFileSync(
+      preload,
+      `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const original = fs.${name}
+fs.${name} = (from, to, ...rest) => {
+  if (${when}) throw Object.assign(new Error('${code}: ${name}'), { code: '${code}' })
+  return original(from, to, ...rest)
+}
+syncBuiltinESMExports()
+`,
+    )
+    return preload
+  }
+
+  test('returns to the image app when the data folder cannot hold symbolic links', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      assert.deepEqual(await run(failing(dataDir, 'symlinkSync', 'EPERM')), { code: 0, runs: ['1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
+      const failure = JSON.parse(readFileSync(failureFile(dataDir), 'utf8'))
+      assert.equal(failure.version, '2.0.0')
+      assert.equal(failure.restored, '1.0.0')
+      assert.match(failure.reason, /^could not start because the data folder cannot hold the symbolic link .*EPERM/)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('returns to the previous update when only the new one cannot be linked to the image packages', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      mkdirSync(join(bundleDir(dataDir, '1.5.0'), 'node_modules'))
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      assert.deepEqual(await run(failing(dataDir, 'symlinkSync', 'EPERM')), { code: 0, runs: ['1.5.0'] })
+      assert.equal(readActiveBundle(dataDir)?.version, '1.5.0')
+      assert.equal(JSON.parse(readFileSync(failureFile(dataDir), 'utf8')).restored, '1.5.0')
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('starts the image app when an update that ran before can no longer be linked', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: false }))
+      assert.deepEqual(await run(failing(dataDir, 'symlinkSync', 'ENOTSUP')), { code: 0, runs: ['1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('keeps a new update running when its successful start cannot be saved', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: true }))
+      const preload = failing(dataDir, 'renameSync', 'ENOSPC', "to.endsWith('active.json')")
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0'] })
+      assert.equal(readActiveBundle(dataDir)?.version, '2.0.0')
+      assert.equal(existsSync(failureFile(dataDir)), false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('starts the image app when the link to the image packages has become an ordinary file', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      writeFileSync(join(bundleDir(dataDir, '2.0.0'), 'node_modules'), 'XSym')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: false }))
+      assert.deepEqual(await run(), { code: 0, runs: ['1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('returns to the previous update on a full disk by removing the failed one first', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['ready', 'crash'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      const full = `to.endsWith('.json') && fs.existsSync(${JSON.stringify(bundleDir(dataDir, '2.0.0'))})`
+      const preload = failing(dataDir, 'renameSync', 'ENOSPC', full)
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0'] })
+      assert.equal(readActiveBundle(dataDir)?.pending, true)
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0', '2.0.0', '1.5.0'] })
+      assert.equal(readActiveBundle(dataDir)?.version, '1.5.0')
+      assert.equal(JSON.parse(readFileSync(failureFile(dataDir), 'utf8')).restored, '1.5.0')
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('returns to the image app when nothing can be saved after an update fails', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['crash'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      const preload = failing(dataDir, 'renameSync', 'ENOSPC', "to.endsWith('.json')")
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0', '1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
     } finally {
       cleanup()
     }

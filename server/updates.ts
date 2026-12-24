@@ -13,8 +13,8 @@ import {
   bundleDir,
   compareVersions,
   failureFile,
+  linkPackages,
   packageVersion,
-  readActiveBundle,
   readJsonFile,
   updatesDir,
   writeJsonAtomic,
@@ -262,6 +262,8 @@ async function stageBundle(manifest: UpdateManifest, archive: Buffer): Promise<v
     const paths = entries.map(entry => join(staging, ...entry.path.split('/')))
     for (const dir of new Set(paths.map(path => dirname(path)))) await mkdir(dir, { recursive: true })
     for (const [index, path] of paths.entries()) await writeFile(path, entries[index].data)
+    const problem = linkPackages(imageRoot(), staging)
+    if (problem) throw new Error(`${problem}. Pull the new Docker image instead.`)
     await rm(target, { recursive: true, force: true })
     await rename(staging, target)
   } catch (error) {
@@ -306,10 +308,10 @@ export async function installUpdate(): Promise<{ version: string }> {
     } catch (error) {
       throw new HttpError(502, `Could not install the update: ${errorMessage(error)}`)
     }
-    const running = readActiveBundle(DATA_DIR)
     writeJsonAtomic(activeFile(DATA_DIR), {
       version: manifest.version,
-      previous: running?.version === APP_VERSION ? APP_VERSION : null,
+      // Not read from active.json: it already names the new version when an install is repeated before the restart.
+      previous: APP_VERSION === imageVersion() ? null : APP_VERSION,
       pending: true,
       installed_at: new Date().toISOString(),
     } satisfies ActiveBundle)
