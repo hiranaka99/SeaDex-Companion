@@ -18,7 +18,7 @@ A scoped scan (a webhook, an import or a manual rescan of some titles) that name
 
 ## Reading Sonarr
 
-Each Sonarr address's API root (`/api/v3` or `/api/v5`, as its `/api` advertises) is remembered for 10 minutes in `server/arr-urls.ts`, so scans, status-tag syncs, import checks and connection tests ask for it once between them; callers that ask while the probe runs share it. The shared probe runs outside any scan's request context, under the request timeout alone, and each caller stops waiting for it when its own scan is cancelled, so cancelling one scan never fails another caller's lookup. Saving the configuration forgets every root.
+Each Sonarr address's API root (`/api/v3` or `/api/v5`, as its `/api` advertises) is remembered for 10 minutes in `server/arr-urls.ts`, so scans, status-tag syncs, import checks and connection tests ask for it once between them; callers that ask with the same API key while the probe runs share it. A caller with another key sends its own, so a connection test of a mistyped key never fails a scan. The shared probe runs outside any scan's request context, under the request timeout alone, and each caller stops waiting for it when its own scan is cancelled, so cancelling one scan never fails another caller's lookup. Saving the configuration forgets every root.
 
 Sonarr reads go through `withArrApi` (`server/library.ts`), which forgets that address's root when a read fails with HTTP 404, so an upgraded Sonarr is asked again; a read of one title by its ID that finds it missing (`apiResource`, as a webhook scan for a deleted series does) answers null and keeps the root. A failed probe, such as an unsupported version, is not remembered.
 
