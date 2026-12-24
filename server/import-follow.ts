@@ -274,9 +274,9 @@ export function importsToFollow(config: Config, now = Date.now()): boolean {
     const tracking = record.import
     if (!tracking || record.state !== 'accepted') return false
     if (tracking.state === 'waiting') return elapsed(now, tracking.since) < WAITING_WINDOW_MS
-    if (tracking.state === 'pending') return Boolean(instanceOfRecord(instances, record))
-    if (tracking.state === 'blocked' && elapsed(now, tracking.completed_at || tracking.since) < QUEUE_WINDOW_MS)
-      return true
+    const age = elapsed(now, tracking.completed_at || tracking.since)
+    if (tracking.state === 'pending') return age < RECHECK_WINDOW_MS && Boolean(instanceOfRecord(instances, record))
+    if (tracking.state === 'blocked' && age < QUEUE_WINDOW_MS) return true
     return reporting && problemToReport(tracking, now)
   })
 }
@@ -329,7 +329,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
       const tracking = record.import!
       const age = elapsed(now, tracking.completed_at || tracking.since)
       if (age < QUEUE_WINDOW_MS) watched.push(record)
-      else if (tracking.state === 'pending') {
+      else if (tracking.state === 'pending' && age < RECHECK_WINDOW_MS) {
         if (age - elapsed(now, tracking.rescan_at) < QUEUE_WINDOW_MS) rescan(instance, record)
         else if (rescanDone(tracking))
           decide(record, {

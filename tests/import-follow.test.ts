@@ -1194,6 +1194,11 @@ test('a download left unimported while the app was off for more than a day is ch
   assert.equal(tracking(download.id).state, 'not_imported')
   assert.equal(state.scans.length, 2)
   assert.equal(importsToFollow({ ...config, webhook: '' }, state.now), false, 'A removed instance keeps nothing going')
+
+  const old = record({ source_hash: 'e'.repeat(40) })
+  setDownloadPhase(old.id, 'complete')
+  state.now += 15 * 24 * 60 * MINUTE
+  assert.equal(importsToFollow(config, state.now), false, 'After two weeks a scan can no longer confirm the import')
 })
 
 test('an import problem Discord did not take for a quarter of an hour is still reported', async () => {
