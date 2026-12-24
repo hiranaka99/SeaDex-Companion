@@ -646,6 +646,34 @@ test('migration retries after a failed durable write without half-applied owners
   assert.equal(JSON.parse(readFileSync(ledgerFile, 'utf8')).records.length, 1)
 })
 
+test('a migration that could not be written keeps its torrents and is saved with the next download', () => {
+  cleanLedger()
+  writeFileSync(ownedFile, JSON.stringify([h1]), 'utf8')
+  mkdirSync(`${ledgerFile}.tmp`)
+  try {
+    assert.throws(() => migrateOwnedDownloads(endpoint))
+    assert.equal(findTorrentRecord(h1)?.endpoint, endpoint, 'Readers see the earlier torrent meanwhile')
+  } finally {
+    rmSync(`${ledgerFile}.tmp`, { recursive: true, force: true })
+  }
+  addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint,
+    state: 'accepted',
+    source_hash: h2,
+    category: 'anime',
+  })
+  resetOwnedRuntime()
+  migrateOwnedDownloads(endpoint)
+  assert.deepEqual(
+    downloadRecords()
+      .map(record => record.source_hash)
+      .sort(),
+    [h1, h2],
+  )
+})
+
 const progressConfig = () => ({
   ...DEFAULT_CONFIG,
   qbittorrent_url: 'http://qb-ledger.test',

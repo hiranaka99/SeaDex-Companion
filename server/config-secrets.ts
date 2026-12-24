@@ -1,9 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { stampedFile } from './file-version.js'
 import { ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.js'
-import { readJson } from './persistence.js'
+import { createFileOnce, readJson } from './persistence.js'
 import { log } from './logging.js'
 import { SECRET_CONFIG_KEYS, type SecretConfigKey } from '../shared/contracts.js'
 import type { JsonObject } from './types.js'
@@ -29,13 +28,8 @@ export function loadSecretKey(createIfMissing = false): Buffer {
         `Encryption key file not found: ${SECRETS_KEY_FILE}. Restore the key used to encrypt the existing credentials.`,
       )
     }
-    mkdirSync(dirname(SECRETS_KEY_FILE), { recursive: true })
-    try {
-      writeFileSync(SECRETS_KEY_FILE, randomBytes(32), { flag: 'wx', mode: 0o600 })
+    if (createFileOnce(SECRETS_KEY_FILE, randomBytes(32), 0o600))
       log('INFO', `Generated credential encryption key: ${SECRETS_KEY_FILE}`)
-    } catch (error: unknown) {
-      if (!(error && typeof error === 'object' && 'code' in error) || error.code !== 'EEXIST') throw error
-    }
   }
   return secretKeys.read(SECRETS_KEY_FILE)
 }

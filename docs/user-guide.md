@@ -332,6 +332,8 @@ To scan titles right after they change, add these webhook connections in Sonarr 
 - Sonarr: `https://your-seadex-host/api/webhooks/sonarr`
 - Radarr: `https://your-seadex-host/api/webhooks/radarr`
 
+Radarr and Sonarr 4 cannot send characters outside Western European text, such as Japanese letters, emoji or `€`. Use a SeaDex Companion username and password without them if you use webhooks.
+
 Each additional instance has its own address, shown with a copy button under **Configuration → Automation**.
 
 Enable these events on the connection:

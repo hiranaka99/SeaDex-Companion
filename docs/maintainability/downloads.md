@@ -98,7 +98,7 @@ A job beginning, its finish and a storage failure are written before the in-memo
 
 ## The download ledger
 
-`owned_downloads.json` contains the versioned protocol-neutral record ledger and its release associations. Legacy ownership arrays, versioned torrent dictionaries, and separate `download_records.json` details are read together during migration. Ownership, scope, native-ID bindings, and associations are committed before publishing in-memory state. Failed writes leave the prior ledger intact.
+`owned_downloads.json` contains the versioned protocol-neutral record ledger and its release associations. Legacy ownership arrays, versioned torrent dictionaries, and separate `download_records.json` details are read together during migration. Ownership, scope, native-ID bindings, and associations are committed before publishing in-memory state. Failed writes leave the prior ledger intact. A migration that could not be written at startup is kept in memory: readers see its torrents, and the next save writes them with its own change, because later starts read only `owned_downloads.json`.
 
 The file is written as compact JSON. In memory, `download-store.ts` keeps the records with an index by record ID, rebuilt with every published ledger; a change copies only the records it changes and writes the whole file once. Readers (`findDownloadRecord`, `downloadRecords`, `allDownloadRecords`, `downloadRows`) get the published records and rows themselves, deeply frozen, so a reader that tries to change one gets a `TypeError` instead of changing the ledger.
 

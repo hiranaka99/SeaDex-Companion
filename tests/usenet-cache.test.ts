@@ -743,6 +743,52 @@ test('pruning by referenced hashes and a torn journal tail keep only valid, curr
   }
 })
 
+test('a journal line torn by a killed process does not take the next observation with it', async () => {
+  const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-torn-'))
+  const file = join(directory, 'cache.json')
+  const cache = new PersistentUsenetCache(file)
+  const journal = usenetCacheJournalFile(file)
+  const observe = (hash: string, at: number) =>
+    cache.set(
+      {
+        provider: 'animetosho',
+        fingerprint,
+        hash,
+        checkedAt: at,
+        lastAttemptAt: at,
+        retryAt: 0,
+        lookup: { kind: 'no_match' },
+      },
+      settings,
+    )
+  const killedWhileAppending = () => {
+    fs.appendFileSync(journal, '{"provider":"animetosho","finger')
+    cache.reset(true)
+  }
+  const kept = () =>
+    [HASH, OTHER, THIRD].filter(hash => cache.get(usenetCacheKey('animetosho', fingerprint, hash))?.lookup)
+  try {
+    observe(HASH, 100)
+    killedWhileAppending()
+    observe(OTHER, 200)
+    killedWhileAppending()
+    assert.deepEqual(kept(), [HASH, OTHER])
+
+    const interrupted = cache.compact()
+    cache.reset(true)
+    await interrupted
+    observe(THIRD, 300)
+    const again = cache.compact()
+    cache.reset(true)
+    await again
+    assert.equal(fs.existsSync(journal), false, 'The journal was joined to the torn one set aside before')
+    assert.deepEqual(kept(), [HASH, OTHER, THIRD])
+  } finally {
+    cache.reset()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('repeated absences lengthen the refresh interval and a match resets it', async t => {
   await fixture(t, async state => {
     state.respond(() => new Response('gone', { status: 404 }))

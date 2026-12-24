@@ -111,6 +111,7 @@ interface Ledger {
 }
 
 let ledger: Ledger | null = null
+let unsavedMigration: RecordFile | null = null
 const publications = runRevision()
 const finishes = runRevision()
 
@@ -372,8 +373,8 @@ function legacyFile(): { cards: Map<string, LegacyTorrentCard>; hashes: string[]
 }
 
 /**
- * Idempotent. The new record is durable before anything counts as migrated, and the legacy files stay, so a failed
- * cutover can be re-derived.
+ * Idempotent. The legacy files stay, so the ledger can be derived again until the new file exists. A migration that
+ * could not be written is kept for the next save: once that creates the new file, the legacy ones are not read again.
  */
 export function migrateOwnedDownloads(qbEndpoint: string): void {
   if (ledger) return
@@ -425,14 +426,20 @@ export function migrateOwnedDownloads(qbEndpoint: string): void {
     const unique = [...new Map(associated.map(row => [rowKey(row), row])).values()]
     if (unique.length) rows[id] = unique
   }
-  commit({ version: 2, records, rows })
+  const migrated: RecordFile = { version: 2, records, rows }
+  try {
+    commit(migrated)
+  } catch (error) {
+    unsavedMigration = migrated
+    throw error
+  }
   log('INFO', `Migrated ${records.length} owned torrent record(s) to the versioned acquisition ledger`)
 }
 
 function current(): Ledger {
   if (ledger) return ledger
   const stored = decodeFile(readJson<unknown>(OWNED_DOWNLOADS_FILE, null, 'Could not read the acquisition ledger'))
-  ledger = publish(stored || { version: 2, records: [], rows: {} })
+  ledger = publish(stored || unsavedMigration || { version: 2, records: [], rows: {} })
   return ledger
 }
 
@@ -785,4 +792,5 @@ export function downloadRows(id: string): readonly AssociationRow[] {
 
 export function resetOwnedRuntime(): void {
   ledger = null
+  unsavedMigration = null
 }

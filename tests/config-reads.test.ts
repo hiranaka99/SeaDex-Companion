@@ -7,6 +7,7 @@ import { DEFAULT_CONFIG, loadConfig, publicConfig, readOnlyConfig, saveConfig } 
 import { encryptSecretValues } from '../server/config-secrets.js'
 import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import type { Config } from '../server/types.js'
+import { onFullDisk } from './support/full-disk.js'
 
 function keepConfigFiles(t: TestContext): void {
   const files = [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE]
@@ -166,4 +167,25 @@ test('an unusable interval loads as 24 hours when the schedule does not run by i
       )
   assert.equal(loadedSchedule({ scan_schedule: { enabled: false, interval_minutes: 45 } }).interval_minutes, 45)
   assert.throws(() => loadedSchedule({ scan_schedule: { enabled: true, interval_minutes: 0 } }), /between 5 and 525600/)
+})
+
+test('credentials a full disk refused can be saved once space is freed', async t => {
+  keepConfigFiles(t)
+  rmSync(CONFIG_FILE, { force: true })
+  rmSync(SECRETS_KEY_FILE, { force: true })
+  const config = { ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'secret' }
+  await assert.rejects(
+    onFullDisk(() => saveConfig(config)),
+    /ENOSPC/,
+  )
+  assert.equal(existsSync(SECRETS_KEY_FILE), false)
+  saveConfig(config)
+  assert.equal(loadConfig().sonarr_key, 'secret')
+
+  const key = readFileSync(SECRETS_KEY_FILE)
+  await assert.rejects(
+    onFullDisk(() => saveConfig({ ...config, sonarr_key: 'another' })),
+    /ENOSPC/,
+  )
+  assert.deepEqual(readFileSync(SECRETS_KEY_FILE), key, 'The key of saved credentials stays')
 })
