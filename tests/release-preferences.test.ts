@@ -832,7 +832,7 @@ test('results saved under an earlier season scope make the next scan a baseline'
     onScanFinished: () => {},
     recordScanHistory: async () => ({}) as never,
     recordReleaseChanges: async comparison => {
-      baselines.push(comparison.baseline && !comparison.firstScan)
+      baselines.push(comparison.seasons[0].baseline && !comparison.firstScan)
     },
   })
   const preferences = JSON.stringify(normalizeReleasePreferences(DEFAULT_CONFIG.release_preferences))
@@ -924,7 +924,10 @@ test('results saved before seasons carried part records work without a scan, and
     )
     await service.run(DEFAULT_CONFIG)
     const comparison = comparisons.at(-1)!
-    assert.equal(comparison.baseline, false, 'Not a baseline scan')
+    assert.ok(
+      comparison.seasons.every(season => !season.baseline),
+      'Not a baseline scan',
+    )
     assert.deepEqual(
       comparison.seasons.flatMap(({ releaseChanges }) => releaseChanges),
       [],
@@ -973,7 +976,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
       return indexers
     },
     recordReleaseChanges: async comparison => {
-      baseline = comparison.baseline && !comparison.firstScan
+      baseline = comparison.seasons[0].baseline && !comparison.firstScan
     },
   })
   const config: Config = {

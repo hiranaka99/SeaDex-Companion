@@ -20,10 +20,16 @@ export interface SeasonComparison {
   libraryChanges: string[]
   regression: ReleaseChangeDetail | null
   endedIgnores: string[]
+  baseline: boolean
+}
+
+/** Read per season, as an instance the last scan could not reach may hold results judged under earlier settings. */
+export interface ComparedSettings {
+  settingsChanged?: boolean
+  publicOnly?: boolean
 }
 
 export interface ScanComparison {
-  baseline: boolean
   firstScan: boolean
   seasons: SeasonComparison[]
   removed: ResultItem[]
@@ -41,15 +47,14 @@ function titleIdentity(result: ResultItem): string {
 
 /**
  * A previous season whose own item is gone also matches by source, title and season: a title re-added to Sonarr or
- * Radarr gets a new item ID. A baseline scan (`settingsChanged`) finds no regressions.
+ * Radarr gets a new item ID. A baseline (`settingsChanged`) finds no regressions.
  */
 export function compareScans(
   previous: ResultItem[],
   current: ResultItem[],
-  options: { settingsChanged?: boolean; publicOnly?: boolean } = {},
+  settings: ComparedSettings | ((season: ResultItem) => ComparedSettings) = {},
 ): ScanComparison {
   const firstScan = previous.length === 0
-  const baseline = firstScan || options.settingsChanged === true
   const byKey = new Map<string, ResultItem[]>()
   for (const result of previous)
     byKey.set(resultIdentity(result), [...(byKey.get(resultIdentity(result)) || []), result])
@@ -62,6 +67,8 @@ export function compareScans(
   }
   const matched = new Set<ResultItem>()
   const seasons = current.map((result): SeasonComparison => {
+    const { settingsChanged = false, publicOnly = false } = typeof settings === 'function' ? settings(result) : settings
+    const baseline = firstScan || settingsChanged
     const old = byKey.get(resultIdentity(result))?.shift() || byTitle.get(titleIdentity(result))?.shift()
     if (!old)
       return {
@@ -72,12 +79,10 @@ export function compareScans(
         libraryChanges: ['Newly added to your library'],
         regression: null,
         endedIgnores: [],
+        baseline,
       }
     matched.add(old)
-    const { changes: releaseChanges, newBest } = listingChanges(old, result, {
-      publicOnly: options.publicOnly === true,
-      settingsChanged: options.settingsChanged === true,
-    })
+    const { changes: releaseChanges, newBest } = listingChanges(old, result, { publicOnly, settingsChanged })
     return {
       current: result,
       previous: old,
@@ -86,24 +91,19 @@ export function compareScans(
       libraryChanges: describeLibraryChanges(old, result),
       regression: baseline ? null : describeRegression(old, result, releaseChanges),
       endedIgnores: [],
+      baseline,
     }
   })
   return comparisonOf(
-    baseline,
     firstScan,
     seasons,
     previous.filter(result => !matched.has(result)),
   )
 }
 
-function comparisonOf(
-  baseline: boolean,
-  firstScan: boolean,
-  seasons: SeasonComparison[],
-  removed: ResultItem[],
-): ScanComparison {
+function comparisonOf(firstScan: boolean, seasons: SeasonComparison[], removed: ResultItem[]): ScanComparison {
   const byCurrent = new Map(seasons.map(season => [resultIdentity(season.current), season]))
-  return { baseline, firstScan, seasons, removed, seasonOf: result => byCurrent.get(resultIdentity(result)) }
+  return { firstScan, seasons, removed, seasonOf: result => byCurrent.get(resultIdentity(result)) }
 }
 
 export function withEndedIgnores(
@@ -117,7 +117,7 @@ export function withEndedIgnores(
   const seasons = comparison.seasons.map(season =>
     lines.has(season.current) ? { ...season, endedIgnores: lines.get(season.current)! } : season,
   )
-  return comparisonOf(comparison.baseline, comparison.firstScan, seasons, comparison.removed)
+  return comparisonOf(comparison.firstScan, seasons, comparison.removed)
 }
 
 /** A changed SeaDex listing is never a regression: the cause is in the library. */

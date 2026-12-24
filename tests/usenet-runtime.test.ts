@@ -2,15 +2,22 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
-import { DEFAULT_CONFIG } from '../server/config.js'
+import { DEFAULT_CONFIG, readOnlyConfig } from '../server/config.js'
+import { saveSettings } from '../server/config-service.js'
 import type { OwnedDownloadRecord } from '../server/download-store.js'
-import { RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
+import { CONFIG_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { prowlarrCoverage, prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
-import { commitResults, committedResults } from '../server/current-results.js'
+import { clearResults, commitResults, committedResults } from '../server/current-results.js'
+import { createScanService } from '../server/scan.js'
 import { setExclusion } from '../server/user-rules.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
 import { cachedHashState, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import type { SearchRecord } from '../server/usenet-search-store.js'
+import { scheduleStartupSweep } from '../server/usenet-runtime.js'
+import { stubAniList } from './support/anilist.js'
+import { resetRuntimeForTests } from './support/runtime.js'
+import { heldTitle, seasonCandidate } from './support/scanned-library.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 
 const HASH = 'c'.repeat(40)
@@ -408,4 +415,61 @@ test('a replaced runtime writes nothing it had pending, as a process that exits'
   testUsenetRuntime(t)
   t.mock.timers.tick(5 * 60_000)
   assert.equal(fs.existsSync(paths.search), false, 'the pending write of the replaced runtime is dropped')
+})
+
+function sweptOrigins(t: TestContext): string[] {
+  resetRuntimeForTests()
+  t.after(() => {
+    fs.rmSync(CONFIG_FILE, { force: true })
+    clearResults()
+    resetRuntimeForTests()
+  })
+  const asked: string[] = []
+  testUsenetRuntime(t, {
+    sweep: true,
+    fetch: async input => {
+      asked.push(new URL(String(input)).origin)
+      return new Response('missing', { status: 404 })
+    },
+  })
+  saveSettings({
+    download_mode: 'usenet_only',
+    sabnzbd_url: 'http://runtime-sab.test',
+    sabnzbd_key: 'runtime-sab-key',
+    animetosho_url: ANIMETOSHO,
+  })
+  return asked
+}
+const MOVED = 'https://runtime-tosho-mirror.test'
+
+test('settings saved while a scan runs hold for the sweep that follows it', async t => {
+  const asked = sweptOrigins(t)
+  await createScanService({
+    seadexBest: async () => new Map([[42, seadexEntry([seasonCandidate('Group', 1, 'a')])]]),
+    localItems: async () => {
+      saveSettings({ animetosho_url: MOVED })
+      return [heldTitle(1, 'Show')]
+    },
+    anilist: stubAniList({
+      chain: () => [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 12, titles: ['Show'] }] }],
+    }),
+    recordReleaseChanges: async () => {},
+    recordScanHistory: async () => ({}) as never,
+    autoNotifyNew: async () => 0,
+  }).run(readOnlyConfig())
+  await until(() => asked.length > 0)
+  assert.deepEqual(asked, [MOVED])
+})
+
+test('settings saved and titles scanned just after a start hold for the startup sweep', async t => {
+  const asked = sweptOrigins(t)
+  await commitResults([result([release(HASH)])], '2026-12-01T12:00:00.000Z')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  scheduleStartupSweep()
+  saveSettings({ animetosho_url: MOVED })
+  await until(() => asked.length === 1)
+  await commitResults([result([release(HASH), release(OTHER)])], '2026-12-01T12:00:10.000Z')
+  t.mock.timers.tick(30_000)
+  await until(() => asked.length === 2)
+  assert.deepEqual(asked, [MOVED, MOVED], 'The title scanned since the start is looked up, at the address saved since')
 })

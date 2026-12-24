@@ -134,6 +134,24 @@ test("a scan's post-scan work stays cancellable after it unlocks, until that wor
   assert.equal(coordinator.cancel(), false, 'nothing is left to cancel')
 })
 
+test('clearing scanned data leaves the status as it is before any scan', async () => {
+  const coordinator = createScanCoordinator()
+  const before = coordinator.statusFields()
+  await coordinator.admit(async scan =>
+    scan.report({
+      progress: 3,
+      total: 9,
+      message: 'Scan cancelled',
+      error: 'Radarr: HTTP 502',
+      cancelled: true,
+      trigger: 'manual',
+      source_errors: { Sonarr: 'HTTP 400' },
+    }),
+  )
+  coordinator.clearProgress()
+  assert.deepEqual(coordinator.statusFields(), { ...before, scan_revision: coordinator.statusFields().scan_revision })
+})
+
 test("the next scan is handed the last scan's post-scan work to wait for", async () => {
   const coordinator = createScanCoordinator()
   const work = { arrWrites: deferred().promise, notifications: deferred().promise }

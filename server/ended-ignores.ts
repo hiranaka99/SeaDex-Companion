@@ -28,12 +28,11 @@ export function reviewIgnores(
   results: readonly ResultItem[],
   rules: UserRules,
   assessed: readonly LocalItem[],
-  settingsChanged: boolean,
+  settingsChanged: (title: LocalItem) => boolean,
 ): { ending: EndedIgnore[]; outdated: OutdatedIgnore[] } {
   const outdated: OutdatedIgnore[] = []
   if (!rules.ignore_targets) return { ending: [], outdated }
   const byTitle = targetIgnoresByTitle(rules)
-  const reason = settingsChanged ? 'your preferences now pick another release' : "SeaDex's target changed"
   const seasons = new Map<string, ResultItem>()
   for (const result of results)
     if (result.library_key) seasons.set(`${result.library_key}:${result.season || 0}`, result)
@@ -41,6 +40,7 @@ export function reviewIgnores(
     const libraryKey = libraryItemKey(item)
     const ignores = byTitle.get(libraryKey)
     if (!ignores) return []
+    const reason = settingsChanged(item) ? 'your preferences now pick another release' : "SeaDex's target changed"
     return ignores.flatMap((ignore): EndedIgnore[] => {
       const season = seasons.get(`${libraryKey}:${ignore.season}`)
       if (!season) {

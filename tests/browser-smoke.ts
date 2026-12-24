@@ -5075,7 +5075,7 @@ try {
     await wait(`document.querySelector('input[name=sonarr_url]')`)
     await click('Library')
     await wait(
-      `[...document.querySelectorAll('[role=status]')].some(notice => notice.getClientRects().length && notice.textContent.includes('These results still reflect the earlier settings'))`,
+      `[...document.querySelectorAll('[role=status]')].some(notice => notice.getClientRects().length && notice.textContent.includes('Results not scanned since then still reflect the earlier settings'))`,
     )
     statusOverrides = overridesBefore
     await reload()

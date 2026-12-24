@@ -122,14 +122,14 @@ test('a season compares its releases with the previous season', () => {
     libraryChanges: ['Newly added to your library'],
     regression: null,
     endedIgnores: [],
+    baseline: true,
   })
   assert.equal(added.firstScan, true, 'Without previous results the scan is the first one')
-  assert.equal(added.baseline, true, 'A first scan is a baseline scan')
 })
 
 test('a baseline scan keeps its release changes but reports no regressions', () => {
   const comparison = compareScans([season()], [replaced()], { settingsChanged: true })
-  assert.equal(comparison.baseline, true)
+  assert.equal(comparison.seasons[0].baseline, true)
   assert.equal(comparison.seasons[0].previous?.status, 'best')
   assert.equal(comparison.seasons[0].regression, null)
   const changed = compareScans([season()], [season({ best_group: 'Newer', releases: [release('Newer')] })], {

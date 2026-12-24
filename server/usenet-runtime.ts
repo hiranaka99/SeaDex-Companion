@@ -1,5 +1,7 @@
 // Which settings invalidate what, in which order, and which sources the stores keep are decided here and nowhere else.
 
+import { errorMessage } from '../shared/errors.js'
+import { readOnlyConfig } from './config.js'
 import { downloadRecords, type OwnedDownloadRecord } from './download-store.js'
 import { log } from './logging.js'
 import { PrivateTorrentCache } from './private-sources.js'
@@ -209,6 +211,23 @@ function inUse(): Runtime {
 
 export function usenetRuntime(): UsenetRuntime {
   return inUse()
+}
+
+/** Reads the settings as they are now: whoever asks may have started under settings saved over since. */
+export function sweepCommittedResults(reason: string): void {
+  usenetRuntime().resultsChanged(readOnlyConfig(), committedResults().results, readLedger(), reason)
+}
+
+const STARTUP_SWEEP_DELAY_MS = 30_000
+
+export function scheduleStartupSweep(): void {
+  setTimeout(() => {
+    try {
+      sweepCommittedResults('startup')
+    } catch (error) {
+      log('WARNING', `Usenet prefetch after startup could not start: ${errorMessage(error)}`)
+    }
+  }, STARTUP_SWEEP_DELAY_MS).unref()
 }
 
 export function usenetParts(): UsenetParts {
