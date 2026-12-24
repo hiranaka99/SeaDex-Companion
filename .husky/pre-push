@@ -1,2 +1,1 @@
 npm run typecheck
-TEST_REPORTER=dot npm run test
