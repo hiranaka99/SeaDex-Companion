@@ -8,10 +8,13 @@ A person can ignore a season or part either **always** or **until SeaDex changes
 
 **A lapse compares targets, not recorded release changes.** Release changes are not recorded by a baseline scan, so an ignore waiting on them would miss a change made while the settings changed. They also fire for changes the person does not care about, such as a new alternative the app would not pick. Comparing the targets catches exactly the changes that alter what the app would download. One consequence follows on purpose: changing the release preferences so that another release becomes the target also ends the ignore, because what is on offer to the person has changed.
 
-**A lapse is announced.** When an ignore ends, the season or part leaves the notified list, so the next notification announces it as a fresh upgrade, and scan history records why it ended.
+**An episode Sonarr adds can end an ignore.** When only another listed release has the new episode, that release becomes a target beside the ignored one, and the person never declined it. The ignore ends although SeaDex changed nothing (issue #416), and the reason given says so. A new episode that brings no other target leaves the ignore in place.
+
+**A lapse is announced.** When an ignore ends, the season or part leaves the notified list, so the next notification announces it as a fresh upgrade, and scan history records why it ended. The reason names SeaDex only where SeaDex changed the releases that decide the target; a change to the release preferences, to the AniList match or to the episodes in Sonarr is named as such.
 
 ## Considered options
 
+- **Hold the ignore when only an episode Sonarr added brings another target.** Rejected: it would hide an upgrade the person never set aside.
 - **A separate "dismissed upgrade" concept beside Ignored.** Rejected: two ways to set something aside is what #80 removed.
 - **Lapse on any recorded release change, or only on a new best release** (what hiding's "unhide on new best" did). Rejected for the reasons above.
 - **Leave ignored seasons in the Upgrade available section, dimmed.** Rejected: the person ignored them so that they would stop asking for attention.

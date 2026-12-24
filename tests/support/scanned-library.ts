@@ -58,7 +58,12 @@ export function splitCandidate(group: string, episodeGb: number, hashes: string[
 
 export type HeldEpisodes = Record<string, number[]>
 
-export function heldTitle(id: number, title: string, groups: HeldEpisodes = { Old: EPISODES }): LocalItem {
+export function heldTitle(
+  id: number,
+  title: string,
+  groups: HeldEpisodes = { Old: EPISODES },
+  episodes: readonly number[] = EPISODES,
+): LocalItem {
   return {
     arr: 'Sonarr',
     id,
@@ -67,8 +72,8 @@ export function heldTitle(id: number, title: string, groups: HeldEpisodes = { Ol
       1: {
         groups: Object.keys(groups),
         size: 12 * GB,
-        episode_numbers: EPISODES,
-        episode_count: 12,
+        episode_numbers: [...episodes],
+        episode_count: episodes.length,
         missing_episode_count: 0,
         groups_by_episode: groups,
         sizes_by_episode: {},
@@ -143,6 +148,7 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
   const history: ScanHistoryEntry[] = []
   const comparisons: ScanComparison[] = []
   const unmatched = new Set<string>()
+  const episodes = new Map<string, number[]>()
   const entryId = (title: string) => 41 + shown.get(title)!.id
   const dependencies: ScanDependencies = {
     seadexBest: async () =>
@@ -160,7 +166,9 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
       ),
     localItems: async (_config, scope: ScanScope = {}) =>
       [...shown.values()]
-        .map(({ id, title, movie, held }) => (movie ? heldMovie(id, title) : heldTitle(id, title, held)))
+        .map(({ id, title, movie, held }) =>
+          movie ? heldMovie(id, title) : heldTitle(id, title, held, episodes.get(title)),
+        )
         .filter(item => !scope.sonarrIds || scope.sonarrIds.includes(item.id)),
     anilist: stubAniList({
       chain: title => (unmatched.has(title) ? [] : chainOf(entryId(title), title, shown.get(title)!.movie ? 1 : 12)),
@@ -209,6 +217,10 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
     },
     hold(title: string, held: HeldEpisodes) {
       shown.get(title)!.held = held
+    },
+    addEpisode(title: string) {
+      const listed = episodes.get(title) ?? EPISODES
+      episodes.set(title, [...listed, listed.length + 1])
     },
     unmatch(title: string) {
       unmatched.add(title)

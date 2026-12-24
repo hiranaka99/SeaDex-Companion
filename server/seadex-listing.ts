@@ -121,6 +121,29 @@ export function listingChanges(
   return compareListings(before, settingsChanged && !saved ? withEarlierMarks(before, after) : after)
 }
 
+/**
+ * The releases SeaDex lists on other terms now, or `null` where either season was saved without its listing. Quality
+ * and tags are left out, as neither decides a target.
+ */
+export function editedReleases(
+  previous: ResultItem,
+  current: ResultItem,
+): Pick<ListedRelease, 'part' | 'group'>[] | null {
+  if (![previous, current].every(hasSavedListing)) return null
+  const [before, after] = [previous, current].map(
+    season =>
+      new Map(
+        savedListing(season).releases.map(release => [
+          JSON.stringify([slot(release), release.best, release.dual_audio, release.size, values(release.torrents)]),
+          release,
+        ]),
+      ),
+  )
+  const missingFrom = (releases: typeof before, others: typeof before) =>
+    [...releases].filter(([terms]) => !others.has(terms)).map(([, release]) => release)
+  return [...missingFrom(before, after), ...missingFrom(after, before)]
+}
+
 function hasSavedListing(season: ResultItem): boolean {
   const parts = seasonParts(season)
   return parts.length > 0 && parts.every(part => part.seadexListing)
