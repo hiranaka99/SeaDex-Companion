@@ -153,7 +153,8 @@ test('progress requests that arrive while a read runs share that read', async ()
 
 test('a progress request soon after a read is answered from that read, and a later one asks the clients again', async () => {
   await withLedger(async () => {
-    mock.timers.enable({ apis: ['Date'], now: Date.now() })
+    let time = performance.now()
+    mock.method(performance, 'now', () => time)
     try {
       const config = baseConfig()
       const { memory, torrent } = twoDownloads()
@@ -161,15 +162,15 @@ test('a progress request soon after a read is answered from that read, and a lat
       assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'downloading')
       memory.torrent.jobs.set(HASH, { ...downloading, phase: 'paused', state: 'pausedDL' })
 
-      mock.timers.tick(PROGRESS_SNAPSHOT_TTL_MS - 1)
+      time += PROGRESS_SNAPSHOT_TTL_MS - 1
       assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'downloading')
       assert.equal(held.reads(), 2, 'Served from the snapshot')
 
-      mock.timers.tick(1)
+      time += 1
       assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'paused')
       assert.equal(held.reads(), 4)
     } finally {
-      mock.timers.reset()
+      mock.restoreAll()
     }
   })
 })

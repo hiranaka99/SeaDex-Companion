@@ -365,3 +365,25 @@ test('a tab that reads its stream keeps it while many finished downloads still s
   assert.equal(Object.keys(progress.downloads).length, seeding + 1)
   assert.equal(progress.downloads[record.id].progress, 0.25)
 })
+
+test('download progress goes on arriving after the server clock was set back', async t => {
+  const hub = await serveDownloads(t)
+  const wallClock = Date.now
+  const steadyClock = performance.now.bind(performance)
+  let setBack = 0
+  let ticked = 0
+  t.mock.method(Date, 'now', () => wallClock() + ticked - setBack)
+  t.mock.method(performance, 'now', () => steadyClock() + ticked)
+  const record = hub.send()
+  const stream = await hub.open()
+  const progressAfterTick = async () => {
+    ticked += DOWNLOADS_TICK_MS
+    t.mock.timers.tick(DOWNLOADS_TICK_MS)
+    return (await nextDownloads(stream)).downloads[record.id].progress
+  }
+  assert.equal(await progressAfterTick(), 0.25)
+
+  setBack = 60 * 60_000
+  hub.memory.torrent.jobs.set(HASH, downloading(0.5))
+  assert.equal(await progressAfterTick(), 0.5)
+})

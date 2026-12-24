@@ -34,6 +34,9 @@ const elapsed = (now: number, since: string | undefined) => {
   const at = Date.parse(since || '')
   return Number.isFinite(at) ? now - at : Infinity
 }
+/** Only a system clock set back since leaves a longer wait than was set, and it holds nothing. */
+const waitOver = (now: number, until: number, wait: number) => until <= now || until - now > wait
+
 type SeasonResults = Map<string, ResultItem>
 const seasonKey = (libraryKey: string, season: number | null | undefined) => `${libraryKey}|${Number(season || 0)}`
 function seasonResults(results: ResultItem[]): SeasonResults {
@@ -101,7 +104,7 @@ function noteStopped({ downloads }: ProgressViews, now: number): void {
   stoppedSince = new Map(
     Object.values(downloads)
       .filter(view => STOPPED_PHASES[view.phase])
-      .map(({ record_id }) => [record_id, stoppedSince.get(record_id) ?? now]),
+      .map(({ record_id }) => [record_id, Math.min(stoppedSince.get(record_id) ?? now, now)]),
   )
 }
 
@@ -324,7 +327,8 @@ const problemToReport = (tracking: ImportTracking | undefined, now: number): tra
   elapsed(now, tracking.since) < QUEUE_WINDOW_MS
 
 const reportsProblems = (config: Config, now: number): boolean =>
-  Boolean(config.notify_enabled && config.notify_import_problems && config.webhook) && now >= notifyRetryAt
+  Boolean(config.notify_enabled && config.notify_import_problems && config.webhook) &&
+  waitOver(now, notifyRetryAt, NOTIFY_RETRY_MS)
 
 export function importsToFollow(config: Config, now = Date.now()): boolean {
   const instances = configuredArrInstances(config)
@@ -399,7 +403,8 @@ export async function followImports(config: Config, dependencies: FollowDependen
           })
       }
     }
-    if (watched.length && (queueRetryAt.get(instance.id) || 0) <= now) watchedBy.set(instance, watched)
+    if (watched.length && waitOver(now, queueRetryAt.get(instance.id) || 0, QUEUE_RETRY_MS))
+      watchedBy.set(instance, watched)
   }
   const queues = await Promise.all(
     [...watchedBy.keys()].map(instance =>

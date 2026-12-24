@@ -38,7 +38,9 @@ The transport groups up to ten `Page.media(id_in: ...)` fields per GraphQL reque
 
 Interactive searches from the manual-match dialog take a priority lane. The transport reads `X-RateLimit-Remaining` and `X-RateLimit-Reset` from responses. Within a quota window it keeps the lower of the local balance and the reported count, so a late search response cannot restore units spent by a newer request. Without a reset header the window ends one minute after the first count. While more than 10 quota units remain (counting the pages requested since the last answer) a search starts at once, without waiting for the queue or the pacing. With the quota unknown, low or rate-limited, a search waits its turn in the paced queue like a batch, and a search that started at once and must retry without that room left (after a 429, say) rejoins the queue for its retry, so it never starts beside the queue's head.
 
-A 429 holds back both lanes for its `Retry-After`, until the reported reset time, or for an exponential delay, in that order of preference. Exhausted quota holds both lanes until the window ends. Waiting requests check both deadlines again when they wake. Batch errors propagate to the caller. Only a successful response can mark an omitted ID as missing.
+A 429 holds back both lanes for its `Retry-After`, until the reported reset time, or for an exponential delay, in that order of preference. Exhausted quota holds both lanes until the window ends. A 429 with a `Retry-After` ends the window no later than that, because the reset time is on AniList's clock: on a machine whose clock is behind, it would hold requests for as long as the clocks differ. Waiting requests check both deadlines again when they wake. Batch errors propagate to the caller. Only a successful response can mark an omitted ID as missing.
+
+Pacing, backoff and the quota window are measured on a clock that stands still when the system clock is set back (`neverBack`), so none of them grows by the change. The dates of cache entries keep the system clock.
 
 ## The metadata cache
 

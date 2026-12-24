@@ -75,6 +75,7 @@ interface ChannelState {
   widenedMs: number
   successes: number
   pausedUntil: number
+  pauseEndGiven: boolean
   reason: UsenetFailureCode | undefined
   failures: number
   pauses: number
@@ -106,6 +107,7 @@ const idle = (): ChannelState => ({
   widenedMs: 0,
   successes: 0,
   pausedUntil: 0,
+  pauseEndGiven: false,
   reason: undefined,
   failures: 0,
   pauses: 0,
@@ -117,6 +119,7 @@ export class LookupScheduler {
   private readonly waiting: Waiter[] = []
   private active = 0
   private timer?: NodeJS.Timeout
+  private clockRead = -Infinity
 
   constructor(
     pacing: Partial<LookupPacing> = {},
@@ -164,6 +167,7 @@ export class LookupScheduler {
   }
 
   pauses(): ChannelPause[] {
+    this.followClock()
     const now = this.now()
     return [...this.channels]
       .filter(([, state]) => now < state.pausedUntil)
@@ -179,6 +183,7 @@ export class LookupScheduler {
     const state = this.channel(channel)
     if (until <= this.now() || until <= state.pausedUntil) return
     state.pausedUntil = until
+    state.pauseEndGiven = true
     state.reason = reason
     this.pump()
   }
@@ -221,13 +226,16 @@ export class LookupScheduler {
     const requested = outcome.retry_after_ms || 0
     // Concurrent requests that fail together escalate the pause, and widen the spacing, only once.
     if (this.isPaused(channel, now)) {
-      health.pausedUntil = Math.max(health.pausedUntil, now + requested)
+      if (now + requested <= health.pausedUntil) return
+      health.pausedUntil = now + requested
+      health.pauseEndGiven = false
       return
     }
     if (outcome.code === 'rate_limited')
       health.widenedMs = Math.min(this.pacing.maxIntervalMs, Math.round(this.interval(channel) * WIDEN_FACTOR))
     const delay = Math.max(requested, Math.min(this.pacing.pauseBaseMs * 2 ** health.pauses, this.pacing.pauseMaxMs))
     health.pausedUntil = now + delay
+    health.pauseEndGiven = false
     health.reason = outcome.code
     health.pauses++
     health.failures = 0
@@ -328,9 +336,22 @@ export class LookupScheduler {
   }
 
   private channel(name: string): Channel {
+    this.followClock()
     let state = this.channels.get(name)
     if (!state) this.channels.set(name, (state = { label: name, minimums: {}, ...idle() }))
     return state
+  }
+
+  /** When the system clock was set back, spacing and pauses keep the time they had left when it was last read. */
+  private followClock(): void {
+    const previous = this.clockRead
+    this.clockRead = this.now()
+    const setBack = previous - this.clockRead
+    if (setBack <= 0) return
+    for (const state of this.channels.values()) {
+      state.lastStartedAt -= setBack
+      if (!state.pauseEndGiven || state.pausedUntil <= previous) state.pausedUntil -= setBack
+    }
   }
 
   private minimum(state: Channel, kind: keyof ChannelMinimums): number {

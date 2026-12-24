@@ -13,7 +13,7 @@ const IMPORT_FOLLOW_INTERVAL_MS = 60_000
 
 export interface ImportFollowTimer {
   request(): void
-  run(config: Config, now?: number): Promise<void>
+  run(config: Config): Promise<void>
 }
 
 function buildImportFollowTimer(): ImportFollowTimer {
@@ -23,9 +23,10 @@ function buildImportFollowTimer(): ImportFollowTimer {
     request() {
       next = 0
     },
-    async run(config, now = Date.now()) {
-      if (running || now < next) return
-      next = now + IMPORT_FOLLOW_INTERVAL_MS
+    async run(config) {
+      if (running || performance.now() < next) return
+      next = performance.now() + IMPORT_FOLLOW_INTERVAL_MS
+      const now = Date.now()
       if (!importsToFollow(config, now)) return
       running = true
       try {

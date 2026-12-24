@@ -1253,6 +1253,54 @@ test('a rate-limited interactive search retries at the reset time AniList gives'
   assert.deepEqual(starts, [10_000, 10_000, 25_000])
 })
 
+test('a 429 waits its Retry-After when this machine’s clock is behind AniList’s', async t => {
+  const clock = clockFixture()
+  const starts: number[] = []
+  const anilistTime = () => (clock.now() + 60 * 60_000) / 1000
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      starts.push(clock.now())
+      if (starts.length === 1)
+        return new Response('', {
+          status: 429,
+          headers: { ...quotaHeaders(0, anilistTime() + 30), 'Retry-After': '30' },
+        })
+      return mediaResponse(parseGraphQL(init).pages, quotaHeaders(60))
+    },
+  })
+  await runtime.warm(manualMatch([1]))
+  assert.deepEqual(starts, [10_000, 41_000])
+})
+
+test('a system clock set back holds no request longer than its pacing or its Retry-After', async t => {
+  const HOUR = 60 * 60_000
+  const clock = clockFixture(3 * HOUR)
+  let limited = false
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { pages: batch } = parseGraphQL(init)
+      if (!limited) return mediaResponse(batch, {})
+      limited = false
+      clock.advance(-HOUR)
+      return new Response('', { status: 429, headers: { ...quotaHeaders(0), 'Retry-After': '30' } })
+    },
+  })
+  await runtime.warm(manualMatch([1]))
+  clock.advance(-HOUR)
+  await runtime.warm(manualMatch([2]))
+  assert.deepEqual(clock.pauses, [2100])
+
+  limited = true
+  await runtime.warm(manualMatch([3]))
+  assert.deepEqual(clock.pauses, [2100, 2100, 31_000])
+})
+
 test('a scan title lookup and its relation fetches stay paced however much quota is left', async t => {
   const clock = clockFixture()
   const starts: Array<[string, number]> = []

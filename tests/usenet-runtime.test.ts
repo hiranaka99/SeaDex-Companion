@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test, type TestContext } from 'node:test'
-import { setImmediate as nextTurn } from 'node:timers/promises'
+import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises'
 import { DEFAULT_CONFIG, readOnlyConfig } from '../server/config.js'
 import { saveSettings } from '../server/config-service.js'
 import type { OwnedDownloadRecord } from '../server/download-store.js'
@@ -11,7 +11,7 @@ import { clearResults, commitResults, committedResults } from '../server/current
 import { createScanService } from '../server/scan.js'
 import { setExclusion } from '../server/user-rules.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
-import { cachedHashState, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
+import { cachedHashState, HASH_LOOKUP_PACING, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import type { SearchRecord } from '../server/usenet-search-store.js'
 import { scheduleStartupSweep } from '../server/usenet-runtime.js'
 import { stubAniList } from './support/anilist.js'
@@ -472,4 +472,33 @@ test('settings saved and titles scanned just after a start hold for the startup 
   t.mock.timers.tick(30_000)
   await until(() => asked.length === 2)
   assert.deepEqual(asked, [MOVED, MOVED], 'The title scanned since the start is looked up, at the address saved since')
+})
+
+test('a system clock set back does not hold the next lookup', async t => {
+  let setBack = 0
+  testUsenetRuntime(t, {
+    now: () => Date.now() - setBack,
+    pacing: { hashes: HASH_LOOKUP_PACING },
+    fetch: async input => toshoMatch(new URL(String(input)).searchParams.get('hash') || HASH),
+  })
+  assert.equal((await resolveUsenetHash(config(), HASH)).state, 'available')
+  setBack = 60 * 60_000
+  const second = resolveUsenetHash(config(), OTHER)
+  const answer = await Promise.race([second, delay(1_500, { state: 'still waiting' })])
+  assert.equal(answer.state, 'available')
+})
+
+test('a lookup that failed before the system clock was set back is asked again', async t => {
+  let now = 1_800_000_000_000
+  let failing = true
+  testUsenetRuntime(t, {
+    now: () => now,
+    fetch: async input =>
+      failing ? new Response('', { status: 500 }) : toshoMatch(new URL(String(input)).searchParams.get('hash') || HASH),
+  })
+  assert.equal((await resolveUsenetHash(config(), HASH)).state, 'lookup_failed')
+  failing = false
+  assert.equal((await resolveUsenetHash(config(), HASH)).state, 'lookup_failed', 'a failure is kept for a minute')
+  now -= 60 * 60_000
+  assert.equal((await resolveUsenetHash(config(), HASH)).state, 'available')
 })

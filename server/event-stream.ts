@@ -143,7 +143,7 @@ export function createEventHub({
   }
 
   const readSnapshot = (snapshot: Snapshot): { data: string; change: string } | undefined => {
-    snapshot.readAt = Date.now()
+    snapshot.readAt = performance.now()
     try {
       const revision = snapshot.revision?.()
       if (revision !== undefined && revision === snapshot.lastRevision && snapshot.sent !== undefined)
@@ -172,7 +172,7 @@ export function createEventHub({
   const changed = (snapshot: Snapshot) => {
     if (snapshot.stepped) return publish(snapshot)
     if (!streams.size || snapshot.timer) return
-    const wait = Math.max(0, snapshot.readAt + EVENT_SPACING_MS - Date.now())
+    const wait = Math.max(0, snapshot.readAt + EVENT_SPACING_MS - performance.now())
     snapshot.timer = setTimeout(() => {
       snapshot.timer = undefined
       publish(snapshot)

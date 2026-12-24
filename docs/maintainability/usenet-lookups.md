@@ -57,6 +57,8 @@ Spacing adapts per channel: a `rate_limited` outcome multiplies the current back
 
 Rate limiting, or three consecutive transient failures, pauses that channel for all requests (30 seconds doubling to 10 minutes, or longer when `Retry-After` asks). Queued foreground lookups fail fast with the pause reason while other channels keep answering. Background lookups wait out the pause and retry. A Prowlarr indexer whose `status.disabledTill` lies in the future pauses its channel until then; the pause ends early once Prowlarr stops reporting it, unless failures of Companion's own requests extended it.
 
+When the system clock is set back, spacing and pauses keep the time they had left when the scheduler last read the clock (`followClock`), so a lookup never waits for the clock to catch up. A pause until `disabledTill` keeps its end, which is Prowlarr's.
+
 A hash indexer's pause belongs to its connection: when its address or key changes, or it is switched off, its channel alone goes back to its first state (`HashLookupParts.invalidate`), which ends the pause and drops the failure count and the widened interval, so the next lookup asks at once. Other settings and the other indexer's leave it alone. `usenetProviderPauses()` reports the pauses of both instances with each channel's label, which the sidebar and operation center show.
 
 Only changes to provider URLs, keys, or enablement invalidate in-flight work, and results are discarded only for that invalidation epoch. A general configuration generation bump does not cancel lookups.
@@ -91,7 +93,7 @@ After XML validation, plain NZB segment lists with decimal byte counts, positive
 
 ## Freshness
 
-Freshness intervals are 7 days for a usable source and 10 minutes for processing. For no match or deletion they grow with consecutive absences: 1 hour, 6 hours, 1 day, then 7 days. A match resets that count. Lookup failures retry after one minute, or after the provider pause if that is longer.
+Freshness intervals are 7 days for a usable source and 10 minutes for processing. For no match or deletion they grow with consecutive absences: 1 hour, 6 hours, 1 day, then 7 days. A match resets that count. Lookup failures retry after one minute, or after the provider pause if that is longer; a failure dated later than now, from before the system clock was set back, may be retried at once. The finder's stored retry times are not corrected that way, because some are Prowlarr's `disabledTill`.
 
 An AnimeTosho entry without an NZB counts as processing only while its status is `processing` or it is under 48 hours old (or has no timestamp). Older entries are reported as no match, because AnimeTosho marks never-mirrored releases with status `unknown` indefinitely. AnimeTosho lookups use a 16 MiB response cap, because their per-file hashes and media info reach about 45 KB per file. AmeNZB lookups and capability probes keep the 512 KiB cap.
 

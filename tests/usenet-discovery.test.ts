@@ -657,6 +657,32 @@ test('rate limiting widens a channel interval up to 15 seconds and every 20 answ
   assert.equal(scheduler.interval('animetosho'), 2_000, 'a reset forgets the widening')
 })
 
+test('a system clock set back leaves a pause the time it had left, except one whose end was given as a time', t => {
+  let now = 1_800_000_000_000
+  t.mock.method(Date, 'now', () => now)
+  const scheduler = new LookupScheduler({ pauseBaseMs: 30_000 })
+  scheduler.recordOutcome('amenzb', RATE_LIMITED)
+  now += 30_000
+  assert.equal(scheduler.isPaused('amenzb'), false)
+  const disabledTill = now + 90_000
+  scheduler.recordOutcome('animetosho', { ...RATE_LIMITED, retry_after_ms: 120_000 })
+  scheduler.recordOutcome('prowlarr:8', RATE_LIMITED)
+  scheduler.recordOutcome('prowlarr:8', { ...RATE_LIMITED, retry_after_ms: 60_000 })
+  scheduler.pause('prowlarr:7', disabledTill, 'server')
+  now -= 60 * 60_000
+  assert.deepEqual(
+    scheduler.pauses().map(({ channel, until }) => [channel, until - now]),
+    [
+      ['animetosho', 120_000],
+      ['prowlarr:8', 60_000],
+      ['prowlarr:7', 60 * 60_000 + 90_000],
+    ],
+  )
+  now += 120_000
+  assert.equal(scheduler.isPaused('animetosho'), false)
+  assert.equal(scheduler.pausedUntil('prowlarr:7'), disabledTill)
+})
+
 test('a new minimum applies at once to a channel unless rate limiting widened it further', () => {
   const scheduler = new LookupScheduler({ backgroundMinIntervalMs: 2_000 })
   scheduler.describe('prowlarr:7', { label: 'Indexer Seven' })

@@ -786,3 +786,19 @@ test('more lines since the last id than the Log page shows are answered with a l
   assert.equal(event.event, 'log_reset', 'a read is the cheaper way to catch up')
   assert.equal(event.id, await lastLogId(baseUrl, session))
 })
+
+test('a status change is sent at once after the server clock was set back', async t => {
+  const { baseUrl, session } = await serve(t)
+  const coordinator = createScanCoordinator()
+  t.after(() => createScanCoordinator())
+  const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
+  t.after(() => stream.close())
+  await nextStatus(stream)
+  await coordinator.admit(async scan => scan.report({ message: 'Before the clock moved' }))
+  assert.equal((await nextStatus(stream)).message, 'Before the clock moved')
+
+  const clock = Date.now
+  t.mock.method(Date, 'now', () => clock() - 60 * 60_000)
+  await coordinator.admit(async scan => scan.report({ message: 'After the clock moved' }))
+  assert.equal(((await nextOf(stream, 'status', 5_000)) as Status).message, 'After the clock moved')
+})
