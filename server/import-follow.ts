@@ -267,7 +267,9 @@ export async function followImports(config: Config, dependencies: FollowDependen
           message: `${instance.name} did not import this download within a day.`,
         })
     }
-    if (watched.length && (queueRetryAt.get(instance.id) || 0) <= now) watchedBy.set(instance, watched)
+    const wait = (queueRetryAt.get(instance.id) || 0) - now
+    // Only a system clock set back since the failed read leaves a longer wait than was set.
+    if (watched.length && (wait <= 0 || wait > QUEUE_RETRY_MS)) watchedBy.set(instance, watched)
   }
   const queues = await Promise.all(
     [...watchedBy.keys()].map(instance =>

@@ -28,6 +28,7 @@ import { applyConfigUpdate, DEFAULT_CONFIG } from '../server/config.js'
 import { qbEndpointId } from '../server/client-identity.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
 import { sendImportProblem } from '../server/notifications.js'
+import { createImportFollowTimer } from '../server/scheduler.js'
 import { filesSourceId } from '../server/source-files.js'
 import { rejectSearchCandidate, resolveSource, searchSnapshot, verifySource } from '../server/usenet-search.js'
 import { candidateEntryId } from '../server/usenet-search-terms.js'
@@ -652,6 +653,41 @@ test('import problems are only sent when that notification is enabled', async ()
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('a followed download is checked again a minute later after the system clock was set back', async t => {
+  let steady = 0
+  t.mock.method(performance, 'now', () => steady)
+  const { download, reports } = followedTorrent(t)
+  reports({ state: 'downloading', progress: 0.5 })
+  const timer = createImportFollowTimer()
+  t.after(() => createImportFollowTimer())
+  await timer.run(config)
+
+  reports(FINISHED)
+  t.mock.timers.setTime(Date.now() - 60 * MINUTE)
+  steady += MINUTE - 1
+  await timer.run(config)
+  assert.equal(tracking(download.id).state, 'waiting')
+  steady += 1
+  await timer.run(config)
+  assert.equal(tracking(download.id).state, 'pending')
+})
+
+test('a failed queue read is repeated after the system clock was set back', async () => {
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  const { state, tick } = harness(Date.now())
+  state.queueError = 'Sonarr is starting'
+  await tick()
+  state.queueError = ''
+  state.queue = [{ downloadId: hash, state: 'importPending', status: 'warning', messages: ['Unable to parse file'] }]
+  state.now += MINUTE
+  await tick()
+  assert.equal(tracking(download.id).state, 'pending', 'a failed read is not repeated within five minutes')
+  state.now -= 60 * MINUTE
+  await tick()
+  assert.equal(tracking(download.id).state, 'blocked')
 })
 
 test('download progress reports the import state with the name of the instance', async () => {
