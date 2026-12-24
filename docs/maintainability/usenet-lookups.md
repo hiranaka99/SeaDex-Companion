@@ -16,7 +16,7 @@ Release details asks whenever the mode allows Usenet (`usenetAllowed`), so avail
 
 A hash match says which torrent an NZB was made from. It does not verify the bytes that arrive.
 
-- **Order.** AnimeTosho is asked first, then AmeNZB. A release of several torrents is available only when each of them has an NZB.
+- **Order.** AnimeTosho is asked first, then AmeNZB. A release of several torrents is available only when each of them has an NZB. Its size and file count in release details are the totals over all of them, and a total is left out while one of them is unknown (`usenetTotals` in `frontend/src/usenet-review.ts`).
 - **Absence.** A failed lookup is never reported as "no NZB".
 - **AnimeTosho** needs no key. Its NZB can appear before the entry's own status is complete, so an entry with an NZB counts as available whatever its status.
 - **AmeNZB** needs an account key, which it can tie to one IP address. Its hash search is documented but missing from its capabilities, so capabilities alone cannot test a key. Lookups leave out `healthy=1`, which would hide entries whose health is unknown.

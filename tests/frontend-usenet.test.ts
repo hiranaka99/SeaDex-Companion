@@ -390,3 +390,51 @@ test('limits are whole numbers within their range, and the limits keep the Prowl
   for (const name of ['prowlarr_background_search', 'prowlarr_search_limit', 'prowlarr_fetch_limit'])
     assert.equal(serviceOfField(name), undefined, `${name} does not change how Prowlarr is reached`)
 })
+
+test('a release sent as two NZBs is labelled with the size of both', () => {
+  const half = (id: string, size?: number): UsenetHashAvailability => ({
+    hash: `files:${id.repeat(40)}`,
+    state: 'available',
+    provider: 'prowlarr',
+    proof: 'exact',
+    total_bytes: size,
+  })
+  const merged = (size?: number) =>
+    row('show', 'available', { search: 'prowlarr', hashes: [half('a', 1024 ** 3), half('b', size)] })
+  assert.equal(
+    describeUsenet(merged(2 * 1024 ** 3), true)!.label,
+    'On Usenet through Prowlarr: files match exactly · ~3.0 GB',
+  )
+  assert.equal(
+    describeUsenet(merged(), true)!.label,
+    'On Usenet through Prowlarr: files match exactly',
+    'the size of one NZB is not given as that of both',
+  )
+})
+
+test('a failed lookup names the indexers that failed, also when Prowlarr was searched for another torrent', () => {
+  const failed = (provider: 'animetosho' | 'prowlarr'): UsenetHashAvailability => ({
+    hash: 'b'.repeat(40),
+    state: 'lookup_failed',
+    provider,
+    providers_failed: [provider],
+    error: `${provider} did not answer`,
+  })
+  const searched: UsenetHashAvailability = { hash: 'a'.repeat(40), state: 'no_match', provider: 'prowlarr' }
+  const described = (...hashes: UsenetHashAvailability[]) => {
+    const { label, detail } = describeUsenet(row('show', 'lookup_failed', { search: 'prowlarr', hashes }), true)!
+    return [label, detail]
+  }
+  assert.deepEqual(described(searched, failed('animetosho')), [
+    'Usenet lookup failed',
+    'AnimeTosho could not be reached. Retry in a moment.',
+  ])
+  assert.deepEqual(described(failed('prowlarr'), failed('animetosho')), [
+    'Usenet lookup failed',
+    'Prowlarr and AnimeTosho could not be reached. Retry in a moment.',
+  ])
+  assert.deepEqual(described(searched, failed('prowlarr')), [
+    'Prowlarr search failed',
+    'prowlarr did not answer. Search again in a moment.',
+  ])
+})

@@ -2323,3 +2323,29 @@ test('a release already sent, or owned, offers no choice of cut', async () => {
   const owned = await openCard(config('torrent_only'), [season([{ ...listed, ownership: 'verified' }])])
   assert.equal(owned.row().cuts, null)
 })
+
+test('a release of one torrent per episode shows the size and file count of all its NZBs', async () => {
+  const hashes = ['a', 'b', 'c'].map(digit => digit.repeat(40))
+  const perEpisode: Release = {
+    ...publicRelease,
+    size: 3000,
+    info_hashes: hashes,
+    torrent_files: hashes.map((hash, index) => ({ hash, files: [{ name: `Show - 0${index + 1}.mkv`, length: 1000 }] })),
+  }
+  const availability = everyRelease(
+    usenetRow('available', {
+      hashes: hashes.map((hash, index) => ({
+        hash,
+        state: 'available',
+        provider: 'animetosho',
+        total_bytes: GiB,
+        files_known: true,
+        file_count: 1,
+        file_names: [`Show - 0${index + 1}.mkv`],
+      })),
+    }),
+  )
+  const { row } = await openCard(config('usenet_only'), [season([perEpisode])], memoryWorld({ availability }))
+  assert.equal(row().sizes.download, '~3.0 GB')
+  assert.match(row().usenet!.label.replaceAll('\u00a0', ' '), /~3\.0 GB · 3 files/)
+})

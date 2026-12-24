@@ -46,15 +46,14 @@ const UNCONFIGURED_WORDING: Record<UsenetCopies['by'], { reason: string }> = {
 
 const SEARCH_PROWLARR_HINT = 'Search Prowlarr for this release in its details to look beyond the hash indexers.'
 
-function usenetRowPlan(row: UnitRow, copies: UsenetCopies): UsenetRowPlan {
+function usenetRowPlan(copies: UsenetCopies): UsenetRowPlan {
   const { hashes, fileListSources: listed } = copies
   const blocked = (code: PreflightBlocked['code'], detail?: string | { reason: string }): UsenetRowPlan => ({
     available: [],
     listed,
     blocked: { code, detail },
   })
-  if (listed.length && row.nzb && !hashes.some(copy => copy.state === 'available' && copy.entry_id === row.nzb))
-    return blocked('not_searched', { reason: CHOSEN_NZB_COPY })
+  if (listed.length && copies.nzbUnknown) return blocked('not_searched', { reason: CHOSEN_NZB_COPY })
   if (copies.by === 'file_list') {
     const miss = hashes.find(copy => copy.state !== 'available')
     if (!miss) return { available: hashes, listed }
@@ -135,7 +134,7 @@ export function planUsenetUnits(
           ...(row.nzb ? { nzb: row.nzb } : {}),
         })),
       )
-      lookups.forEach(({ row }, index) => plans.set(rowKey(row), usenetRowPlan(row, copies[index])))
+      lookups.forEach(({ row }, index) => plans.set(rowKey(row), usenetRowPlan(copies[index])))
       const units: UsenetUnit[] = []
       for (const row of rows) {
         const plan = plans.get(rowKey(row))
