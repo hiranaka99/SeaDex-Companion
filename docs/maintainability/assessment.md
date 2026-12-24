@@ -72,7 +72,7 @@ A release displaced everywhere keeps its own `kind` and carries `excluded_by` "O
 
 ## Settings signatures
 
-Saved results record the signatures of the settings they were computed under. A full scan stores new signatures; a scan of single titles keeps the saved ones, because the other results were not re-judged. Where there were no results before it, it stores the new assessment signature, and the new library signature unless a full scan that found nothing had saved one, as only a full scan applies the library scope.
+Saved results record the signatures of the settings they were computed under. A full scan stores new signatures; a scan of single titles keeps the saved ones, because the other results were not re-judged. Where its results are the first, it stores the new assessment signature, and the new library signature unless one is already saved, such as by a full scan that found nothing: single titles are held to the library scope too, but only a full scan covers all of it. One that finds nothing where there were no results leaves the saved signatures as they are.
 
 The results a full scan keeps of an instance it could not reach were not re-judged either, so the signatures they were judged under are saved beside the new ones, by instance ID (`kept` in `ResultSettings`). They are saved only while they differ from the new ones in the assessment or in that instance's own part of the library signature, and go once a full scan reaches the instance or the settings are put back. `judgedUnder` in `server/scan.ts` answers which signatures an instance's results have.
 

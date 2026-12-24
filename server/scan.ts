@@ -462,10 +462,10 @@ async function performScan(
       settingsChanged: settingsChanged(season),
       publicOnly: trackers === 'public' || signatureParts(judgedAssessment(season))[2] === 'public',
     }))
-    // Every result was judged by this scan, but only a whole scan applies the library scope.
+    // Every result was judged by this scan, but only a whole scan covers the whole library scope.
     const firstSettings = { ...signatures, library: savedSettings?.library ?? signatures.library }
     const keptInstances = new Set(previousResults.filter(unreachable).map(result => findInstance(result)!.id))
-    const scopedSettings = previousResults.length ? savedSettings : firstSettings
+    const scopedSettings = previousResults.length || !finalResults.length ? savedSettings : firstSettings
     const nextSettings = scoped ? scopedSettings : settingsAfterFullScan(savedSettings, signatures, keptInstances)
     stage = 'saving scan results'
     await scanResults.commit(lastRun, nextSettings)

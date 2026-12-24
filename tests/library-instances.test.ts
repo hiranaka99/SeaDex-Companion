@@ -1108,6 +1108,16 @@ describe('a scan of one title before any whole scan', () => {
     assert.equal(resultSettingsChanged(sonarr(), loadResultSettings()), true)
   })
 
+  test('that finds nothing leaves no settings behind for the next one', async () => {
+    const routes = sonarrRoutes('sonarr', [series(10, 'Show', { seriesType: 'standard' })])
+    const animeOnly = sonarr({ sonarr_scope: { ...DEFAULT_CONFIG.sonarr_scope, anime_only: true } })
+    await scopedScan(routes, animeOnly, { sonarrIds: [10] })
+    assert.deepEqual(loadedTitles(), [])
+    await scopedScan(routes, sonarr(), { sonarrIds: [10] })
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10'])
+    assert.equal(resultSettingsChanged(sonarr(), loadResultSettings()), false)
+  })
+
   test('says the library scope is outdated when a whole scan under another one found nothing', async () => {
     const routes = sonarrRoutes('sonarr', [series(10, 'Show', { seriesType: 'standard' })])
     const animeOnly = sonarr({ sonarr_scope: { ...DEFAULT_CONFIG.sonarr_scope, anime_only: true } })
