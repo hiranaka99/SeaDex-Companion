@@ -284,7 +284,8 @@ export class PersistentUsenetCache {
 
   private checkpoint(record: UsenetCacheRecord): void {
     try {
-      appendFileSync(this.journal, `${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 })
+      // The leading newline keeps a line torn by a killed process from swallowing this one.
+      appendFileSync(this.journal, `\n${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 })
     } catch (error) {
       log('WARNING', `Usenet cache journal could not be written: ${errorMessage(error)}`)
       this.flush()
@@ -354,7 +355,7 @@ export class PersistentUsenetCache {
     try {
       if (existsSync(this.journal)) {
         if (existsSync(this.absorbed)) {
-          appendFileSync(this.absorbed, readFileSync(this.journal), { mode: 0o600 })
+          appendFileSync(this.absorbed, `\n${readFileSync(this.journal, 'utf8')}`, { mode: 0o600 })
           rmSync(this.journal, { force: true })
         } else renameSync(this.journal, this.absorbed)
       }
