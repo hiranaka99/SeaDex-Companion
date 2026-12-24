@@ -806,8 +806,8 @@ function AnimeTab({
             >
               <Icon name="info" size={18} className="shrink-0 text-warn" />
               <span className="min-w-0 flex-1 basis-56">
-                Library scope or release preferences changed since the last scan. These results still reflect the
-                earlier settings.
+                Library scope or release preferences changed. Results not scanned since then still reflect the earlier
+                settings.
               </span>
               <button
                 type="button"

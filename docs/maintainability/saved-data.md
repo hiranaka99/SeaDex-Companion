@@ -15,7 +15,7 @@ A result keeps its read object while what the rules and release changes say of i
 
 `resultsRevision()` moves with every publish, commit, discard and clear, and with the results, user-rules and release-changes files; `/api/status` reports it so the browser reloads the results only when they changed.
 
-The results file saves a head ahead of the results: the last run, how many results there are and their settings signatures. `committedLastRun()` and `loadResultSettings()` read that head from the file's first bytes, once per file version, so a status poll neither parses the results nor applies the rules to them; a file saved before the head existed is read whole once instead. `fileVersion` stats with `throwIfNoEntry: false`, so an absent rules, release-changes or secrets file costs no exception on every poll. Tests seed results with the same `commitResults`, through `seedResults` (`tests/support/results.ts`, awaited), in their temporary `DATA_DIR`.
+The results file saves a head ahead of the results: the last run, how many results there are and their settings signatures ([assessment.md](assessment.md#settings-signatures)). `committedLastRun()` and `loadResultSettings()` read that head from the file's first bytes, once per file version, so a status poll neither parses the results nor applies the rules to them; a file saved before the head existed is read whole once instead. `fileVersion` stats with `throwIfNoEntry: false`, so an absent rules, release-changes or secrets file costs no exception on every poll. Tests seed results with the same `commitResults`, through `seedResults` (`tests/support/results.ts`, awaited), in their temporary `DATA_DIR`.
 
 ## The results file
 

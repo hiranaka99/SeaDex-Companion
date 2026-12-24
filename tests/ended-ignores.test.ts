@@ -27,7 +27,7 @@ test('a scan reads target ignores once and ends them in assessment and rule orde
     }),
   }
   const assessed = [{ ...heldTitle(1, 'Other'), instance: 'other' }, heldTitle(1, 'Show')]
-  const { ending } = reviewIgnores([], rules, assessed, false)
+  const { ending } = reviewIgnores([], rules, assessed, () => false)
   assert.deepEqual(
     ending.map(({ title, ignore }) => [title, ignore.season, ignore.part]),
     [

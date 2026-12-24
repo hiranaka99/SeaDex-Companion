@@ -50,7 +50,7 @@ function parseReleaseChanges(file: string): ChangeStore {
   )
 }
 
-/** A baseline scan adds nothing: results computed under different preferences are not comparable. */
+/** A season whose comparison is a baseline adds nothing: results computed under different preferences are not comparable. */
 export function recordReleaseChanges(
   comparison: ScanComparison,
   file = RELEASE_CHANGES_FILE,
@@ -60,7 +60,7 @@ export function recordReleaseChanges(
     const next: ChangeStore = {}
     for (const season of comparison.seasons) {
       if (!season.previous) continue
-      const additions = comparison.baseline
+      const additions = season.baseline
         ? []
         : [...season.releaseChanges, ...(season.regression ? [season.regression] : [])].map(change => ({
             ...change,

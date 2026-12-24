@@ -83,9 +83,9 @@ What changed on the library's side (`libraryChanges`: files that stopped matchin
 
 ## The scan comparison
 
-`server/scan-comparison.ts` owns the comparison of a scan's results with the previous ones. The scan calls `compareScans` once, with the previous results, the new results, whether the assessment settings changed and whether either scan ran in public-tracker mode, and passes the `ScanComparison` to the release-change store (`recordReleaseChanges`), then, with the ignores it ended added (`withEndedIgnores`), to scan history (`recordScanHistory`) and notifications (`autoNotifyNew`). None of them matches seasons or compares results itself.
+`server/scan-comparison.ts` owns the comparison of a scan's results with the previous ones. The scan calls `compareScans` once, with the previous results, the new results and, for each season, whether the assessment settings changed since its instance was last judged and whether either scan ran in public-tracker mode, and passes the `ScanComparison` to the release-change store (`recordReleaseChanges`), then, with the ignores it ended added (`withEndedIgnores`), to scan history (`recordScanHistory`) and notifications (`autoNotifyNew`). None of them matches seasons or compares results itself.
 
-A comparison says whether the scan is a baseline scan (a first scan or changed settings) and holds, for each current season, its previous season or none, its release changes, the groups newly marked best, the library's changes and its regression (none in a baseline scan), and the previous seasons no current season matched, which history shows as removed.
+A comparison says whether the scan is the first one and holds, for each current season, its previous season or none, whether the scan is a baseline for it (a first scan or changed settings), its release changes, the groups newly marked best, the library's changes and its regression (none in a baseline), and the previous seasons no current season matched, which history shows as removed.
 
 The comparison also carries, for each current season, why each ignore on it or one of its parts ended in that scan (`endedIgnores`, one line each, such as "S01 no longer ignored: SeaDex's target changed"): history records the lines on the season's change, also when nothing else about it changed, and notifications forget those seasons before announcing.
 

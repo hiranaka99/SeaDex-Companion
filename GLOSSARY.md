@@ -127,7 +127,7 @@ How the library describes a title, from the statuses of its seasons: Match needs
 _Avoid_: card status, title state
 
 **Baseline scan**:
-A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under, the version of the season scope among them. It records no release changes or regressions; scan history still shows how statuses moved.
+A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under, the version of the season scope among them. Where an earlier scan could not reach an instance, that instance's results may have been judged under older settings than the others, and a scan can be a baseline for them alone. It records no release changes or regressions; scan history still shows how statuses moved.
 _Avoid_: reset scan, fresh scan
 
 ## Downloads

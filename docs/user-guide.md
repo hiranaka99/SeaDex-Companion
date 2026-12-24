@@ -166,7 +166,7 @@ SeaDex often lists more than one best release for a season, such as a remux and 
 
 In release details the target is marked **Your target**, and a release your preferences leave out says why. The upgrade plan offers only your target and other releases your preferences allow. Where it offers several for the same episodes, it starts with your target chosen once you have changed any release preference; with the default preferences you choose one yourself. **Download** in release details still sends any release you pick yourself. When your preferences exclude every release SeaDex lists for a season, the season shows **Outside your preferences** and offers no upgrade.
 
-Preferences and library scope take effect with the next scan. Until then the library shows a notice that its results still reflect the earlier settings.
+Preferences and library scope take effect with the next scan. Until then the library shows a notice that results not scanned since still reflect the earlier settings. If that scan cannot reach one of your Sonarr or Radarr instances, the notice stays until a scan of the whole library does.
 
 ## Download and monitor upgrades
 

@@ -5,7 +5,14 @@ import { scanCoordinator, type AdmittedScan } from './scan-coordinator.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
-import { beginScanResults, committedResults, discardScanResults, loadResultSettings } from './current-results.js'
+import {
+  beginScanResults,
+  committedResults,
+  discardScanResults,
+  loadResultSettings,
+  type JudgedSettings,
+  type ResultSettings,
+} from './current-results.js'
 import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
@@ -84,14 +91,40 @@ export function librarySignature(config: Config): string {
   return JSON.stringify(configuredArrInstances(config).map(instance => [instance.id, instance.url, instance.scope]))
 }
 
-export function resultSettingsChanged(
-  config: Config,
-  saved: { count: number; settings?: { assessment?: string; library?: string } },
-): boolean {
+export function resultSettingsChanged(config: Config, saved: { count: number; settings?: ResultSettings }): boolean {
   if (!saved.count) return false
-  const assessment = saved.settings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE
-  if (assessment !== assessmentSignature(config, signatureCoverage(assessment))) return true
-  return saved.settings?.library !== undefined && saved.settings.library !== librarySignature(config)
+  const settings = saved.settings ?? {}
+  const library = librarySignature(config)
+  const reassessed = ({ assessment = DEFAULT_ASSESSMENT_SIGNATURE }: JudgedSettings) =>
+    assessment !== assessmentSignature(config, signatureCoverage(assessment))
+  if (reassessed(settings) || (settings.library !== undefined && settings.library !== library)) return true
+  return Object.entries(settings.kept ?? {}).some(
+    ([instance, judged]) => reassessed(judged) || instanceChanged(judged.library, library, instance),
+  )
+}
+
+function instanceChanged(saved: string | undefined, current: string, instance: string): boolean {
+  const settingsIn = (library: string) =>
+    JSON.stringify(signatureParts(library).find(entry => Array.isArray(entry) && entry[0] === instance) ?? null)
+  return saved !== undefined && settingsIn(saved) !== settingsIn(current)
+}
+
+function judgedUnder(saved: ResultSettings | undefined, instance: string | undefined): JudgedSettings {
+  return saved?.kept?.[instance ?? ''] ?? saved ?? {}
+}
+
+function settingsAfterFullScan(
+  saved: ResultSettings | undefined,
+  current: Required<JudgedSettings>,
+  keptInstances: ReadonlySet<string>,
+): ResultSettings {
+  const kept: Record<string, JudgedSettings> = {}
+  for (const instance of keptInstances) {
+    const { assessment, library } = judgedUnder(saved, instance)
+    if (assessment !== current.assessment || instanceChanged(library, current.library, instance))
+      kept[instance] = { assessment, library }
+  }
+  return Object.keys(kept).length ? { ...current, kept } : current
 }
 
 const CATALOG_REUSE_MS = 15 * 60_000
@@ -381,16 +414,17 @@ async function performScan(
       assessment: assessmentSignature(config, covered),
       library: librarySignature(config),
     }
-    const settingsChanged =
-      previousResults.length > 0 &&
-      (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
+    const findInstance = instanceFinder(config)
+    const judgedAssessment = (result: LocalItem | ResultItem) =>
+      judgedUnder(savedSettings, findInstance(result)?.id).assessment ?? DEFAULT_ASSESSMENT_SIGNATURE
+    const settingsChanged = (result: LocalItem | ResultItem) =>
+      previousResults.length > 0 && judgedAssessment(result) !== signatures.assessment
     const scopedKeys = new Set(
       arrInstances(config).flatMap(instance =>
         (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
       ),
     )
     // Found by instance, as a result keeps the name its instance had when it was scanned.
-    const findInstance = instanceFinder(config)
     const unreachable = (result: ResultItem) => Boolean(sourceErrors[findInstance(result)?.name ?? ''])
     const scanResults = beginScanResults(result => {
       if (unreachable(result)) return true
@@ -425,11 +459,18 @@ async function performScan(
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
     const ignores = reviewIgnores(finalResults, dependencies.loadUserRules(), items, settingsChanged)
-    const publicOnly = trackers === 'public' || signatureParts(savedSettings?.assessment)[2] === 'public'
-    const compared = compareScans(previousResults, finalResults, { settingsChanged, publicOnly })
+    const compared = compareScans(previousResults, finalResults, season => ({
+      settingsChanged: settingsChanged(season),
+      publicOnly: trackers === 'public' || signatureParts(judgedAssessment(season))[2] === 'public',
+    }))
+    // Every result was judged by this scan, but only a whole scan applies the library scope.
+    const firstSettings = { ...signatures, library: savedSettings?.library ?? signatures.library }
+    const keptInstances = new Set(previousResults.filter(unreachable).map(result => findInstance(result)!.id))
+    const scopedSettings = previousResults.length ? savedSettings : firstSettings
+    const nextSettings = scoped ? scopedSettings : settingsAfterFullScan(savedSettings, signatures, keptInstances)
     stage = 'saving scan results'
     await dependencies.recordReleaseChanges(compared)
-    await scanResults.commit(lastRun, scoped ? savedSettings : signatures)
+    await scanResults.commit(lastRun, nextSettings)
     // Ended before what follows reads the results with the ignore rules applied; history and notifications read
     // which ended, and why, from the comparison.
     stage = 'ending ignores whose targets changed'
