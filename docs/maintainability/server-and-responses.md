@@ -36,7 +36,7 @@ The public configuration (`GET /api/config`) is keyed by `configRevision()`, the
 
 Server logs (`GET /api/logs`) are keyed by `recentLog()`'s revision, a per-process ID plus the log sequence and the number of lines kept, and the number of lines asked for.
 
-The other file versions keep a tag from before a restart from matching a file that changed since; the per-process ID does that for the log. Every tag also names the app version, as an update can change an answer whose files stay the same.
+The other file versions keep a tag from before a restart from matching a file that changed since; the per-process ID does that for the log. Each of these five tags also names the app version, as an update can change an answer whose files stay the same.
 
 `/api/auth/artwork` lets browsers keep its covers for an hour (`Cache-Control: public, max-age=3600`) with a weak `ETag` from when the covers last came from AniList, and answers a matching `If-None-Match` with a 304. An empty answer, after AniList failed, stays `no-store`. The sign-in screen mounts its artwork gallery only on viewports wide enough to show it, so phones download no artwork. On desktop the bundled WebP covers under `frontend/public/auth-art/` load only once live covers fail, come back empty, or have not arrived within 2.5 seconds.
 

@@ -178,9 +178,16 @@ function seed(): void {
 
 function linesOnDisk(end: number): string[] {
   const lines = readLogTail(SEED_BYTES, end)
-  const size = Math.min(statSync(LOG_FILE, { throwIfNoEntry: false })?.size ?? 0, end)
-  if (lines.length >= LOG_LINES_KEPT || size > SEED_BYTES) return lines
+  if (lines.length >= LOG_LINES_KEPT || readableSize(LOG_FILE, end) > SEED_BYTES) return lines
   return [...readLogTail(SEED_BYTES, Number.POSITIVE_INFINITY, `${LOG_FILE}.1`), ...lines]
+}
+
+function readableSize(logFile: string, end: number): number {
+  try {
+    return Math.min(statSync(logFile, { throwIfNoEntry: false })?.size ?? 0, end)
+  } catch {
+    return 0
+  }
 }
 
 function lookInBackground(): void {
@@ -226,7 +233,7 @@ const lastNumber = () => firstNumber + kept.length - 1
 
 export function readLogTail(limit = SEED_BYTES, end = Number.POSITIVE_INFINITY, logFile = LOG_FILE): string[] {
   try {
-    const size = Math.min(statSync(logFile, { throwIfNoEntry: false })?.size ?? 0, end)
+    const size = readableSize(logFile, end)
     if (!size) return []
     const fd = openSync(logFile, 'r')
     try {

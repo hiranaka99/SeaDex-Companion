@@ -321,6 +321,27 @@ process.stdout.write('READ ' + JSON.stringify(recentLog().lines) + '\\n')`,
   }
 })
 
+test('a log folder the app may not look into reads as an empty log', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'seadex-server-log-'))
+  try {
+    const { code, output } = await runScript(
+      dataDir,
+      `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { recentLog } = await import(${LOGGING_MODULE})
+fs.statSync = () => {
+  throw Object.assign(new Error('EACCES: permission denied, stat'), { code: 'EACCES' })
+}
+syncBuiltinESMExports()
+process.stdout.write('READ ' + JSON.stringify(recentLog().lines) + '\\n')`,
+    )
+    assert.equal(code, 0, output)
+    assert.match(output, /^READ \[\]$/m)
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
 test('a log read while the writer is idle makes no synchronous filesystem call', async () => {
   const marker = `Idle read ${Date.now()}`
   log('INFO', marker)
