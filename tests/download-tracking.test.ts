@@ -466,10 +466,10 @@ test('a ledger batch commits changes to several records in one atomic write', as
   const third = addDownloadRecord({ ...input, source_hash: h3 })
   const { result: changed, writes } = await countLedgerWrites(() => {
     const batch = beginLedgerBatch()
-    batch.setPhase(first.id, 'seeding')
-    batch.markRemoved(second.id)
-    batch.updateImport(third.id, { state: 'blocked', message: 'Stuck' })
-    batch.markRemoved('t:unknown')
+    batch.setPhase(first, 'seeding')
+    batch.markRemoved(second)
+    batch.updateImport(third, { state: 'blocked', message: 'Stuck' })
+    batch.markRemoved({ ...second, id: 't:unknown' })
     return batch.commit()
   })
   assert.equal(writes, 1)
@@ -484,11 +484,35 @@ test('a ledger batch commits changes to several records in one atomic write', as
 
   const empty = await countLedgerWrites(() => {
     const batch = beginLedgerBatch()
-    batch.setPhase(first.id, 'seeding')
+    batch.setPhase(first, 'seeding')
     return batch.commit()
   })
   assert.equal(empty.writes, 0, 'A batch that changes nothing writes nothing')
   assert.deepEqual(empty.result, [])
+})
+
+test('changes staged for a torrent are not applied to the one that was sent again in its place', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  cleanLedger()
+  const input: NewDownloadRecord = {
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint,
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+    library: [{ key: 'sonarr:main:1', season: 1, part: '', group: 'Group' }],
+  }
+  const seen = addDownloadRecord(input)
+  const batch = beginLedgerBatch()
+  batch.setPhase(seen, 'complete')
+  batch.updateImport(seen, { state: 'blocked', message: 'Stuck' })
+  batch.markRemoved(seen)
+  t.mock.timers.tick(1_000)
+  const again = addDownloadRecord(input)
+  assert.equal(again.id, seen.id)
+  assert.deepEqual(batch.commit(), [])
+  assert.deepEqual(findDownloadRecord(seen.id), again)
 })
 
 test('lookups by record ID follow migrations, adds, widenings, native bindings and removals', () => {
@@ -594,8 +618,8 @@ test('a ledger batch whose write fails publishes none of its changes', () => {
   const before = allDownloadRecords()
   const beforeFile = readFileSync(ledgerFile, 'utf8')
   const batch = beginLedgerBatch()
-  batch.setPhase(first.id, 'downloading')
-  batch.markRemoved(second.id)
+  batch.setPhase(first, 'downloading')
+  batch.markRemoved(second)
   mkdirSync(`${ledgerFile}.tmp`)
   try {
     assert.throws(() => batch.commit())

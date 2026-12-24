@@ -259,7 +259,7 @@ async function readClient(
     if (job) {
       downloads[record.id] = liveView(record, job)
       live.set(record.id, job)
-      batch.setPhase(record.id, job.phase)
+      batch.setPhase(record, job.phase)
     } else if (queueOnly) {
       // Only the working queue was read: the job may have moved on, so nothing is concluded from its absence.
       downloads[record.id] = clientState.complete
@@ -267,11 +267,11 @@ async function readClient(
         : absentView(record, client, false)
     } else if (clientState.complete && hasFinished(record)) {
       if (nothingLeftToFollow(config, record)) {
-        batch.markRemoved(record.id)
+        batch.markRemoved(record)
         handedOff++
       } else downloads[record.id] = handedOffView(record)
     } else if (clientState.complete && client.nativeIdIsSourceHash && isStaleUnobserved(record)) {
-      batch.markRemoved(record.id)
+      batch.markRemoved(record)
       retired++
     } else downloads[record.id] = absentView(record, client, clientState.complete)
   }
@@ -390,7 +390,7 @@ async function removeDownloads(
     )
     const batch = beginLedgerBatch()
     removals.forEach(({ record }, index) => {
-      if (outcomes[index].ok) batch.markRemoved(record.id)
+      if (outcomes[index].ok) batch.markRemoved(record)
     })
     try {
       batch.commit()

@@ -107,7 +107,7 @@ export function settleImports(
         log('WARNING', `Could not reject the search result of a mismatched download: ${errorMessage(error)}`)
         continue
       }
-      batch.updateImport(record.id, {
+      batch.updateImport(record, {
         state: 'mismatch',
         message: MISMATCH_MESSAGE,
         notified: undefined,
@@ -124,7 +124,7 @@ export function settleImports(
       .map(target => targetOwned(bySeason, target))
       .filter((owned): owned is boolean => owned !== null)
     if (!known.length || !known.every(Boolean)) continue
-    batch.updateImport(record.id, { state: 'imported', message: undefined })
+    batch.updateImport(record, { state: 'imported', message: undefined })
     settled += 1
     log(
       'INFO',
@@ -262,7 +262,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
     for (const record of records) {
       if (elapsed(now, record.import!.completed_at || record.import!.since) < QUEUE_WINDOW_MS) watched.push(record)
       else if (record.import!.state === 'pending')
-        batch.updateImport(record.id, {
+        batch.updateImport(record, {
           state: 'not_imported',
           message: `${instance.name} did not import this download within a day.`,
         })
@@ -292,7 +292,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
       if (item) {
         const problem = queueProblem(item, instance.name)
         if (problem && (tracking.state !== 'blocked' || tracking.message !== problem)) {
-          batch.updateImport(record.id, {
+          batch.updateImport(record, {
             state: 'blocked',
             message: problem,
             rescans: undefined,
@@ -304,7 +304,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
               `${instance.name} is not importing ${record.card?.title || record.source_hash.slice(0, 12)}: ${problem}`,
             )
         } else if (!problem && tracking.state === 'blocked') {
-          batch.updateImport(record.id, { state: 'pending', message: undefined })
+          batch.updateImport(record, { state: 'pending', message: undefined })
         }
         continue
       }
@@ -317,13 +317,13 @@ export async function followImports(config: Config, dependencies: FollowDependen
             .filter((id): id is number => id !== undefined),
         ))
           scans.push([instance, itemId])
-        batch.updateImport(record.id, { rescans: count, rescan_at: new Date(now).toISOString() })
+        batch.updateImport(record, { rescans: count, rescan_at: new Date(now).toISOString() })
       }
       if (!tracking.rescans) rescan(1)
       else if (age > GIVE_UP_MS && tracking.rescans < 2) rescan(2)
       else if (age > GIVE_UP_MS && elapsed(now, tracking.rescan_at) > RESCAN_SETTLE_MS && !dependencies.scanRunning()) {
         const message = `${instance.name} is not handling this download and the library files did not change. Check that ${instance.name} watches the "${record.category}" category and can reach the download folder.`
-        batch.updateImport(record.id, { state: 'not_imported', message })
+        batch.updateImport(record, { state: 'not_imported', message })
         log(
           'WARNING',
           `Download finished but was not imported: ${record.card?.title || record.source_hash.slice(0, 12)} (${instance.name})`,

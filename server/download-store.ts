@@ -512,32 +512,34 @@ const importChange =
     return { import: next }
   }
 
+type SeenRecord = Pick<OwnedDownloadRecord, 'id' | 'added_at'>
+
 /**
  * Each change is applied at commit to the record as the ledger then holds it, so a batch can stay open while other
- * writes land.
+ * writes land. A torrent sent again meanwhile keeps its record ID, so a record added at another time is left alone.
  */
 export interface LedgerBatch {
-  setPhase(id: string, phase: DownloadPhase): void
-  markRemoved(id: string): void
-  updateImport(id: string, change: Partial<ImportTracking>): void
+  setPhase(seen: SeenRecord, phase: DownloadPhase): void
+  markRemoved(seen: SeenRecord): void
+  updateImport(seen: SeenRecord, change: Partial<ImportTracking>): void
   commit(): readonly OwnedDownloadRecord[]
 }
 
 export function beginLedgerBatch(): LedgerBatch {
-  let staged: [string, RecordChange][] = []
+  let staged: [SeenRecord, RecordChange][] = []
   return {
-    setPhase: (id, phase) => void staged.push([id, phaseChange(phase)]),
-    markRemoved: id => void staged.push([id, removalChange]),
-    updateImport: (id, change) => void staged.push([id, importChange(change)]),
+    setPhase: (seen, phase) => void staged.push([seen, phaseChange(phase)]),
+    markRemoved: seen => void staged.push([seen, removalChange]),
+    updateImport: (seen, change) => void staged.push([seen, importChange(change)]),
     commit() {
       const changes = staged
       staged = []
       const { byId } = current()
       const at = now()
       const changed = new Map<string, OwnedDownloadRecord>()
-      for (const [id, change] of changes) {
+      for (const [{ id, added_at }, change] of changes) {
         const record = changed.get(id) ?? byId.get(id)
-        const fields = record && change(record, at)
+        const fields = record?.added_at === added_at && change(record, at)
         if (record && fields) changed.set(id, { ...record, ...fields, updated_at: at })
       }
       if (!changed.size) return []
@@ -548,10 +550,14 @@ export function beginLedgerBatch(): LedgerBatch {
   }
 }
 
-function changeRecord(id: string, change: (batch: LedgerBatch) => void): OwnedDownloadRecord | null {
-  if (!current().byId.has(id)) return null
+function changeRecord(
+  id: string,
+  change: (batch: LedgerBatch, record: OwnedDownloadRecord) => void,
+): OwnedDownloadRecord | null {
+  const record = current().byId.get(id)
+  if (!record) return null
   const batch = beginLedgerBatch()
-  change(batch)
+  change(batch, record)
   batch.commit()
   return current().byId.get(id) ?? null
 }
@@ -743,16 +749,16 @@ export function setDownloadNative(id: string, nativeIds: string[]): OwnedDownloa
 }
 
 export function markDownloadRemoved(id: string): OwnedDownloadRecord | null {
-  return changeRecord(id, batch => batch.markRemoved(id))
+  return changeRecord(id, (batch, record) => batch.markRemoved(record))
 }
 
 export function setDownloadPhase(id: string, phase: DownloadPhase): void {
-  changeRecord(id, batch => batch.setPhase(id, phase))
+  changeRecord(id, (batch, record) => batch.setPhase(record, phase))
 }
 
 export function updateDownloadImport(id: string, change: Partial<ImportTracking>): OwnedDownloadRecord | null {
   if (!current().byId.get(id)?.import) return null
-  return changeRecord(id, batch => batch.updateImport(id, change))
+  return changeRecord(id, (batch, record) => batch.updateImport(record, change))
 }
 
 const NO_ROWS: readonly AssociationRow[] = Object.freeze([])
