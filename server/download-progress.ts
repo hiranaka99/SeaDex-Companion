@@ -23,6 +23,7 @@ import {
   markDownloadRemoved,
   setDownloadNative,
   setDownloadPhase,
+  type ImportTracking,
   type LedgerBatch,
   type OwnedDownloadRecord,
 } from './download-store.js'
@@ -37,6 +38,7 @@ import {
 } from './download-client-types.js'
 import { currentGeneration } from './config-generation.js'
 import { currentResults } from './current-results.js'
+import { releaseAges } from './import-follow.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 
@@ -73,16 +75,16 @@ function baseProgress(record: OwnedDownloadRecord): DownloadProgress {
 
 const IMPORT_ATTENTION_MS = 14 * 24 * 60 * 60_000
 
+function importExpired(record: OwnedDownloadRecord, { state, since }: ImportTracking): boolean {
+  if (state === 'waiting' || state === 'imported') return false
+  const now = Date.now()
+  if (!(now - Date.parse(since) > IMPORT_ATTENTION_MS)) return false
+  // A pending one may still be held back by another download of its release, and is reported after that.
+  return state !== 'pending' || !record.library?.length || releaseAges(now)(record) > IMPORT_ATTENTION_MS
+}
+
 function importView(config: Config, record: OwnedDownloadRecord): DownloadImport | undefined {
-  if (!record.import) return undefined
-  const since = Date.parse(record.import.since)
-  if (
-    record.import.state !== 'waiting' &&
-    record.import.state !== 'imported' &&
-    Number.isFinite(since) &&
-    Date.now() - since > IMPORT_ATTENTION_MS
-  )
-    return undefined
+  if (!record.import || importExpired(record, record.import)) return undefined
   const target = parseLibraryKey(record.library?.[0]?.key || '')
   const app = target
     ? arrInstances(config).find(instance => instance.id === target.instanceId)?.name || target.arr

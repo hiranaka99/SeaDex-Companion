@@ -17,7 +17,7 @@ import { releaseOwnership, requestedEpisodesOwned } from '../shared/release-owne
 import { sameGroup, seasonPart } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, ResultItem } from './types.js'
-import type { AllDownloadProgress, DownloadPhase } from '../shared/download-contracts.js'
+import type { AllDownloadProgress, DownloadPhase, DownloadProgress } from '../shared/download-contracts.js'
 import { addToList } from '../shared/maps.js'
 
 const GRACE_MS = 2 * 60_000
@@ -83,13 +83,16 @@ const sharesTarget = (left: LibraryTarget, right: LibraryTarget): boolean =>
 
 const STOPPED_PHASES: Partial<Record<DownloadPhase, true>> = { missing: true, error: true, unavailable: true }
 
-/** When each download was first read as gone from its client, failed or out of reach, by record ID. */
+/** When each download was first read as failed, gone from its client or saved under another address, by record ID. */
 let stoppedSince: ReadonlyMap<string, number> = new Map()
 
-function noteStopped({ downloads }: ProgressViews, now: number): void {
+function noteStopped({ downloads, unavailable_clients }: ProgressViews, now: number): void {
+  // A client that does not answer says nothing new: its downloads show their last known phase and no client state.
+  const unread = ({ record_id, client, state }: DownloadProgress) =>
+    !state && unavailable_clients?.includes(client) && stoppedSince.has(record_id)
   stoppedSince = new Map(
     Object.values(downloads)
-      .filter(({ phase }) => STOPPED_PHASES[phase])
+      .filter(view => STOPPED_PHASES[view.phase] || unread(view))
       .map(({ record_id }) => [record_id, stoppedSince.get(record_id) ?? now]),
   )
 }
@@ -98,7 +101,7 @@ function noteStopped({ downloads }: ProgressViews, now: number): void {
  * How long ago the last download of the same release finished or was given up, and 0 while one is unfinished or stuck.
  * Each waits for every episode the release was sent for, so none can be judged before that one had its time.
  */
-function releaseAges(now: number): (record: OwnedDownloadRecord) => number {
+export function releaseAges(now: number): (record: OwnedDownloadRecord) => number {
   const bySeason = new Map<string, OwnedDownloadRecord[]>()
   // A removed download still tells when it stopped holding back the others.
   for (const record of allDownloadRecords())
@@ -245,7 +248,7 @@ export interface ImportProblem {
   message: string
 }
 
-type ProgressViews = Pick<AllDownloadProgress, 'downloads'>
+type ProgressViews = Pick<AllDownloadProgress, 'downloads' | 'unavailable_clients'>
 
 export interface FollowDependencies {
   readProgress: (config: Config) => Promise<ProgressViews>

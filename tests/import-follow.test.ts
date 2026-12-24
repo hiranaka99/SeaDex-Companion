@@ -639,22 +639,74 @@ test('a release of several torrents that is never imported is reported once the 
   assert.equal(state.problems.length, 2)
 })
 
-test('a finished torrent is reported once another of its release has not finished in 30 days', async t => {
+for (const fate of ['still in its client', 'deleted from its client'])
+  test(`a finished torrent ${fate} is reported once another of its release has not finished in 30 days`, async t => {
+    const memory = memoryDownloadClients({ torrent: { endpointId: qbEndpointId(config) } })
+    const read = (current: Config) => collectDownloadProgress(current, memory.clients)
+    const { state, minutes, pass } = follower(t, read)
+    const [first, second] = twoTorrents()
+    memory.torrent.jobs.set(hash, job('complete')).set(OTHER, job('downloading'))
+    await pass(0)
+    if (fate === 'deleted from its client') memory.torrent.jobs.delete(hash)
+    await pass(29 * DAY)
+    await minutes(60)
+    assert.deepEqual([tracking(first).state, state.problems.length], ['pending', 0])
+    assert.equal((await read(config)).downloads[first].import?.state, 'pending', 'The card shows that it still waits')
+    await pass(DAY)
+    await minutes(30)
+    assert.deepEqual([tracking(first).state, tracking(second).state], ['not_imported', 'waiting'])
+    assert.equal(state.problems.length, 1)
+    assert.equal((await read(config)).downloads[first].import?.state, 'not_imported', 'The card shows the late report')
+    await pass(15 * DAY)
+    assert.equal((await read(config)).downloads[first]?.import, undefined, 'The report leaves the card after 14 days')
+    assert.equal(Boolean(findDownloadRecord(first)!.removed_at), fate === 'deleted from its client')
+  })
+
+test('a finished torrent that left its client is no longer tracked when its verdict was missed for 14 days', async t => {
   const memory = memoryDownloadClients({ torrent: { endpointId: qbEndpointId(config) } })
-  const read = (current: Config) => collectDownloadProgress(current, memory.clients)
-  const { state, minutes, pass } = follower(t, read)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const [first, second] = twoTorrents()
-  memory.torrent.jobs.set(hash, job('complete')).set(OTHER, job('downloading'))
-  await pass(0)
-  await pass(29 * DAY)
-  await minutes(60)
-  assert.deepEqual([tracking(first).state, state.problems.length], ['pending', 0])
-  await pass(DAY)
+  setDownloadPhase(first, 'complete')
+  setDownloadPhase(second, 'complete')
+  memory.torrent.jobs.set(OTHER, job('complete'))
+  t.mock.timers.tick(15 * DAY)
+  await collectDownloadProgress(config, memory.clients)
+  assert.ok(findDownloadRecord(first)!.removed_at)
+})
+
+test('a deleted torrent stops holding back a resend even when its client then stops answering', async t => {
+  const memory = memoryDownloadClients()
+  const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
+  const { torrent, usenet } = memory
+  record({ endpoint: torrent.adapter.endpointId, native_id: hash })
+  torrent.jobs.set(hash, job('downloading'))
+  await minutes(5)
+  torrent.jobs.delete(hash)
+  await minutes(5)
+  const { client, endpointId: endpoint } = usenet.adapter
+  const resent = record({ protocol: 'usenet', client, endpoint, native_id: 'nzo-1' }).id
+  usenet.jobs.set('nzo-1', job('complete'))
+  torrent.readComplete = false
   await minutes(30)
-  assert.deepEqual([tracking(first).state, tracking(second).state], ['not_imported', 'waiting'])
+  assert.equal(tracking(resent).state, 'not_imported')
   assert.equal(state.problems.length, 1)
-  const { downloads } = await read(config)
-  assert.equal(downloads[first].import?.state, 'not_imported', 'The card shows the late report')
+})
+
+test('a torrent whose client does not answer still holds back the verdict on its release', async t => {
+  const memory = memoryDownloadClients()
+  const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
+  const { torrent, usenet } = memory
+  record({ endpoint: torrent.adapter.endpointId, native_id: hash })
+  torrent.jobs.set(hash, job('downloading'))
+  const { client, endpointId: endpoint } = usenet.adapter
+  const finished = record({ protocol: 'usenet', client, endpoint, native_id: 'nzo-1' }).id
+  usenet.jobs.set('nzo-1', job('complete'))
+  await minutes(5)
+  torrent.jobs.clear()
+  torrent.readComplete = false
+  await minutes(60)
+  assert.equal(tracking(finished).state, 'pending')
+  assert.deepEqual(state.problems, [])
 })
 
 test('a finished torrent is reported after another of its release is removed days later, also across a restart', async t => {
