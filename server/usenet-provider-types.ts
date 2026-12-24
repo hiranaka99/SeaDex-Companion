@@ -181,7 +181,7 @@ function refusingStatus(response: Response, source: NewznabSource): NewznabFailu
     return { code: 'invalid_config', message: `${source.indexer} is turned off in Prowlarr`, scope: 'indexer' }
   const code = statusFailureCode(response.status)
   if (code !== 'unauthorized' && code !== 'rate_limited') return null
-  if (!source.viaProwlarr) return { ...httpStatusFailure(response, source.indexer)!, scope: 'indexer' }
+  if (!source.viaProwlarr) return { ...httpStatusFailure(response, source.indexer, { keyed: true })!, scope: 'indexer' }
   const failure = statusFailure(response, `Prowlarr returned HTTP ${response.status}`, {
     unauthorized: `Prowlarr returned HTTP ${response.status}. Check the Prowlarr API key.`,
     // Prowlarr answers 429 itself, without asking the indexer, while the indexer is at the query limit set
@@ -288,7 +288,7 @@ export async function fetchProviderNzb(
   } catch (error) {
     throw new Error(transportFailure(error, NZB_FETCH, settings.signal).message, { cause: error })
   }
-  const status = httpStatusFailure(response, provider)
+  const status = httpStatusFailure(response, provider, { keyed: Boolean(settings.apiKey) })
   if (status) throw new Error(status.message)
   let read: NzbRead
   try {

@@ -939,3 +939,19 @@ test('readNzbDocument rejects wrong roots, malformed XML and empty or flat manif
   assert.throws(() => readNzbDocument(new Uint8Array(0)), /empty/)
   assert.throws(() => readNzbDocument(encode('PK\u0003\u0004binary')), /not valid XML/)
 })
+
+test('a refusal by AnimeTosho, which needs no key, does not send anyone to check an API key', async () => {
+  const refusal = recorder(() => new Response('blocked', { status: 403 })).fetchImpl
+  const lookup = await lookupAnimeTosho(ANIMETOSHO, HASH, refusal)
+  assert.ok(lookup.kind === 'failed' && lookup.code === 'unauthorized')
+  assert.match(lookup.message, /AnimeTosho returned HTTP 403/)
+  assert.doesNotMatch(lookup.message, /API key/)
+  const withoutAdvice = { message: 'AnimeTosho returned HTTP 403' }
+  await assert.rejects(testAnimeTosho(ANIMETOSHO, refusal), withoutAdvice)
+  await assert.rejects(fetchAnimeToshoNzb(ANIMETOSHO, ANIMETOSHO_MATCH, refusal), withoutAdvice)
+  await assert.rejects(
+    fetchAmeNZBNzb(AMENZB, AMENZB_MATCH, refusal),
+    /check the API key and pinned API IP/,
+    'AmeNZB has a key to check',
+  )
+})
