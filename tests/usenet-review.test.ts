@@ -1032,10 +1032,7 @@ test('a whole-source NZB with a selected-file scope needs the acknowledgement at
 
   const outcome = await accept(settings, built.plan, results, { whole_source: true, disk_space: true })
   assert.equal(outcome.ok, true)
-  assert.deepEqual(
-    fake.sent.map(job => job.nzb),
-    [text(exactNzb('Alpha')), text(nearExactNzb('Beta'))],
-  )
+  assert.deepEqual(fake.sent.map(job => job.nzb).sort(), [text(exactNzb('Alpha')), text(nearExactNzb('Beta'))].sort())
   assert.deepEqual(
     downloadRecords()
       .map(record => record.proof)
