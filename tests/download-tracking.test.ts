@@ -643,10 +643,13 @@ interface ProgressRouter {
   malformedHistory?: boolean
   controls: { url: string; body: string }[]
   sabReads?: string[]
+  /** How many torrent reads after a stop or start still show the old state, as qBittorrent does until it refreshes. */
+  staleQbReads?: number
 }
 
 function installProgressRouter(state: ProgressRouter): () => void {
   const original = globalThis.fetch
+  let refresh: { state: string; staleReads: number } | undefined
   resetQbRuntime()
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
@@ -655,9 +658,16 @@ function installProgressRouter(state: ProgressRouter): () => void {
       if (url.pathname === '/api/v2/torrents/info') {
         if (state.qbReadError) throw new TypeError('qBittorrent offline')
         if (state.malformedTorrents) return Response.json([{ hash: 'invalid-native-id' }])
+        if (refresh && refresh.staleReads-- <= 0) {
+          for (const torrent of state.torrents || []) torrent.state = refresh.state
+          refresh = undefined
+        }
         return Response.json(state.torrents || [])
       }
       state.controls.push({ url: url.href, body: String(init?.body || '') })
+      const control = url.pathname.split('/').at(-1)
+      if (control === 'stop' || control === 'start')
+        refresh = { state: control === 'stop' ? 'stoppedDL' : 'downloading', staleReads: state.staleQbReads ?? 0 }
       return new Response('Ok.')
     }
     if (url.hostname === 'sab-ledger.test') {
@@ -1223,6 +1233,7 @@ test('unfinished forced, queued, and metadata torrent states expose pause', asyn
       ['forcedDL', 'downloading'],
       ['queuedDL', 'queued'],
       ['metaDL', 'queued'],
+      ['forcedMetaDL', 'queued'],
     ] as const) {
       state.torrents = [{ hash: h1, state: nativeState, progress: 0.2 }]
       const view = (await collectDownloadProgress(config, downloadClients(config))).downloads[record.id]
@@ -1234,6 +1245,69 @@ test('unfinished forced, queued, and metadata torrent states expose pause', asyn
       (await collectDownloadProgress(config, downloadClients(config))).downloads[record.id].capabilities.pause,
       false,
     )
+  } finally {
+    restore()
+  }
+})
+
+function followedTorrent(config: ReturnType<typeof progressConfig>) {
+  return addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint: qbEndpointId(config),
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+  })
+}
+
+test('qBittorrent pause and resume answer with the state they lead to, not the one it still reports', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    torrents: [{ hash: h1, state: 'downloading', progress: 0.5, size: 1000 }],
+    controls: [],
+    staleQbReads: 2,
+  }
+  const restore = installProgressRouter(state)
+  try {
+    const record = followedTorrent(config)
+    const clients = downloadClients(config)
+    assert.equal((await controlRecord(config, record.id, 'pause', false, clients)).download?.phase, 'paused')
+    assert.equal(activeDownloads().count, 0)
+    assert.equal((await controlRecord(config, record.id, 'resume', false, clients)).download?.phase, 'downloading')
+    assert.equal(activeDownloads().count, 1, 'A resumed download is followed again')
+
+    const [paused, resumed] = await Promise.all([
+      controlRecord(config, record.id, 'pause', false, clients),
+      controlRecord(config, record.id, 'resume', false, clients),
+    ])
+    assert.deepEqual([paused.download?.phase, resumed.download?.phase], ['paused', 'downloading'])
+  } finally {
+    restore()
+  }
+})
+
+test('a pause qBittorrent accepted stands when the torrent cannot be read back', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    torrents: [{ hash: h1, state: 'downloading', progress: 0.5, size: 1000 }],
+    controls: [],
+  }
+  const restore = installProgressRouter(state)
+  const routed = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const response = await routed(input, init)
+    if (String(input).endsWith('/torrents/stop')) state.qbReadError = true
+    return response
+  }
+  try {
+    const record = followedTorrent(config)
+    setDownloadPhase(record.id, 'downloading')
+    const { download } = await controlRecord(config, record.id, 'pause', false, downloadClients(config))
+    assert.match(download?.error || '', /could not be reached/)
+    assert.equal(download?.phase, 'downloading', 'The last known state is shown')
   } finally {
     restore()
   }

@@ -667,16 +667,54 @@ export async function qbControlTorrents(
 ): Promise<void> {
   const validHashes = [...new Set(hashes.map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash)))]
   if (!validHashes.length) throw new Error('No valid torrent hashes provided')
+  return withTorrentLocks(config, validHashes, () => sendTorrentControl(config, validHashes, action, deleteFiles))
+}
 
-  return withTorrentLocks(config, validHashes, async () => {
-    const body = new URLSearchParams({ hashes: validHashes.join('|') })
-    if (action === 'pause') await qbSetTorrentState(config, 'stop', body)
-    else if (action === 'resume') await qbSetTorrentState(config, 'start', body)
-    else {
-      body.set('deleteFiles', String(deleteFiles))
-      await qbPostWithFallback(config, ['/api/v2/torrents/delete'], body)
+async function sendTorrentControl(
+  config: Config,
+  hashes: string[],
+  action: QbTorrentAction,
+  deleteFiles = false,
+): Promise<void> {
+  const body = new URLSearchParams({ hashes: hashes.join('|') })
+  if (action === 'pause') await qbSetTorrentState(config, 'stop', body)
+  else if (action === 'resume') await qbSetTorrentState(config, 'start', body)
+  else {
+    body.set('deleteFiles', String(deleteFiles))
+    await qbPostWithFallback(config, ['/api/v2/torrents/delete'], body)
+  }
+  invalidateQbCache(config)
+}
+
+const QB_CONTROL_POLL_MS = 250
+const QB_CONTROL_POLLS = 20
+
+/**
+ * qBittorrent answers a stop or start at once but keeps reporting the old state until its next refresh, 1.5 seconds
+ * apart by default. The torrent stays locked meanwhile, so a control that follows cannot be mistaken for this one.
+ */
+export async function qbControlUntil(
+  config: Config,
+  hash: string,
+  action: 'pause' | 'resume',
+  settled: (torrent: JsonObject) => boolean,
+): Promise<JsonObject | undefined> {
+  const id = hash.toLowerCase()
+  if (!INFO_HASH_PATTERN.test(id)) throw new Error('No valid torrent hashes provided')
+  return withTorrentLocks(config, [id], async () => {
+    await sendTorrentControl(config, [id], action)
+    let torrent: JsonObject | undefined
+    try {
+      for (let poll = 0; poll < QB_CONTROL_POLLS; poll++) {
+        if (poll) await sleep(QB_CONTROL_POLL_MS)
+        torrent = (await qbReadTorrents(config, [id]))[0]
+        if (!torrent || settled(torrent)) break
+      }
+    } catch {
+      // The control itself was accepted; the caller reads the torrent again and reports a client it cannot reach.
+      return undefined
     }
-    invalidateQbCache(config)
+    return torrent
   })
 }
 

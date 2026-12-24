@@ -3,6 +3,7 @@ import type { DiskSpaceCheck, DownloadCapabilities, DownloadPhase } from '../sha
 import {
   qbAddTorrent,
   qbControlTorrents,
+  qbControlUntil,
   qbEnableTorrentFiles,
   qbGetDownloadStorage,
   qbReadFileSelection,
@@ -25,7 +26,12 @@ import {
 } from './download-client-types.js'
 import { planTorrentUnits } from './torrent-units.js'
 
-const QUEUED_STATES: Record<string, true> = { queuedDL: true, queuedUP: true, metaDL: true }
+const QUEUED_STATES: Record<string, true> = {
+  queuedDL: true,
+  queuedUP: true,
+  metaDL: true,
+  forcedMetaDL: true,
+}
 const DOWNLOADING_STATES: Record<string, true> = {
   downloading: true,
   stalledDL: true,
@@ -47,7 +53,9 @@ function qbCapabilities(state: string, progress: number): DownloadCapabilities {
   const complete = progress >= 1
   return {
     pause:
-      !paused && !complete && (Object.hasOwn(DOWNLOADING_STATES, state) || state === 'queuedDL' || state === 'metaDL'),
+      !paused &&
+      !complete &&
+      (Object.hasOwn(DOWNLOADING_STATES, state) || ['queuedDL', 'metaDL', 'forcedMetaDL'].includes(state)),
     resume: paused,
     remove: true,
     remove_files: true,
@@ -79,6 +87,11 @@ function liveTorrent(torrent: JsonObject): LiveJob {
     capabilities: qbCapabilities(state, progress),
     active: true,
   }
+}
+
+async function pauseOrResume(config: Config, hash: string, action: 'pause' | 'resume'): Promise<LiveJob | void> {
+  const torrent = await qbControlUntil(config, hash, action, read => !liveTorrent(read).capabilities[action])
+  return torrent && liveTorrent(torrent)
 }
 
 async function removeTorrents(config: Config, removals: JobRemoval[]): Promise<RemovalOutcome[]> {
@@ -239,7 +252,7 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       error instanceof QbittorrentAmbiguousError
         ? `Submission status unknown. Check qBittorrent before retrying. ${errorMessage(error)}`
         : null,
-    control: (nativeId, action) => qbControlTorrents(config, [nativeId], action),
+    control: (nativeId, action) => pauseOrResume(config, nativeId, action),
     remove: (nativeId, removeFiles) => qbControlTorrents(config, [nativeId], 'remove', removeFiles),
     removeMany: removals => removeTorrents(config, removals),
     diskChecks: units => torrentDiskChecks(config, units),
