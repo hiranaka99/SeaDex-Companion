@@ -160,24 +160,32 @@ function waitForTurn(previous: Promise<void>, signal?: AbortSignal): Promise<voi
   })
 }
 
+/** The time of `clock`, except that it stands still instead of going back when the system clock is set back. */
+function neverBack(clock: () => number): () => number {
+  let offset = 0
+  let latest = -Infinity
+  return () => {
+    const time = clock()
+    offset = Math.max(offset, latest - time)
+    return (latest = time + offset)
+  }
+}
+
 function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' | 'sleep'> = {}): SourceAdapter {
   const transport = dependencies.fetch || fetchWithTimeout
   const pause = dependencies.sleep || httpSleep
-  const now = dependencies.now || Date.now
+  const wallClock = dependencies.now || Date.now
+  const now = neverBack(wallClock)
   let nextPacedStart = 0
   let remaining: number | null = null
-  let reportedAt = 0
+  let windowEnd = 0
   let recentStarts: number[] = []
   let resetAt: number | null = null
   let blockedUntil = 0
   let tail = Promise.resolve()
 
-  function quotaWindowEnd(): number {
-    return resetAt ?? reportedAt + QUOTA_WINDOW_MS
-  }
-
   function availableQuota(current: number): number | null {
-    if (current >= quotaWindowEnd()) {
+    if (current >= windowEnd) {
       remaining = null
       resetAt = null
     }
@@ -192,14 +200,18 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
   function readQuota(response: Response) {
     const current = now()
     const reset = Number.parseInt(response.headers.get('X-RateLimit-Reset') ?? '', 10) * 1000
-    if (reset <= current || (resetAt !== null && reset < resetAt)) return
+    const untilReset = reset - wallClock()
+    if (untilReset <= 0 || (resetAt !== null && reset < resetAt)) return
     const previous = availableQuota(current)
     const newWindow = resetAt !== null && reset > resetAt
-    if (Number.isFinite(reset)) resetAt = reset
+    if (Number.isFinite(reset) && reset !== resetAt) {
+      resetAt = reset
+      windowEnd = current + untilReset
+    }
     const reported = Number.parseInt(response.headers.get('X-RateLimit-Remaining') ?? '', 10)
     if (Number.isFinite(reported)) {
       // Interactive searches can finish after a later request has already spent some of this window's quota.
-      if (previous === null || newWindow) reportedAt = current
+      if (previous === null && resetAt === null) windowEnd = current + QUOTA_WINDOW_MS
       remaining = previous === null || newWindow ? reported : Math.min(previous, reported)
     }
   }
@@ -217,7 +229,7 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
 
   function heldUntil(current: number): number {
     const quota = availableQuota(current)
-    const exhausted = quota !== null && quota <= 0 ? quotaWindowEnd() : 0
+    const exhausted = quota !== null && quota <= 0 ? windowEnd : 0
     return Math.max(blockedUntil, exhausted)
   }
 
@@ -229,12 +241,17 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
     return Math.max(blocked, paced)
   }
 
-  function rateLimitBackoff(response: Response, attempt: number): number {
+  function backOff(response: Response, attempt: number): number {
+    const current = now()
     const retryAfter = Number(response.headers.get('Retry-After') || 0)
-    if (retryAfter > 0) return (retryAfter + 1) * 1000
-    const untilReset = resetAt === null ? 0 : resetAt - now()
-    if (untilReset > 0) return untilReset
-    return Math.min(3000 * 2 ** attempt, 60_000)
+    const untilReset = resetAt === null ? 0 : windowEnd - current
+    let backoff = Math.min(3000 * 2 ** attempt, 60_000)
+    if (retryAfter > 0) backoff = (retryAfter + 1) * 1000
+    else if (untilReset > 0) backoff = untilReset
+    blockedUntil = Math.max(blockedUntil, current + backoff)
+    // The reset time is on AniList's clock, which can be far ahead of this machine's.
+    if (retryAfter > 0) windowEnd = Math.min(windowEnd, current + backoff)
+    return backoff
   }
 
   async function perform(pending: PendingRequest, queued: boolean): Promise<JsonObject[] | typeof REJOIN_QUEUE> {
@@ -275,8 +292,7 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
       readQuota(response)
       if (response.status === 429) {
         lastError = 'HTTP 429 (rate limited)'
-        const backoff = rateLimitBackoff(response, attempt)
-        blockedUntil = Math.max(blockedUntil, now() + backoff)
+        const backoff = backOff(response, attempt)
         log('WARNING', `AniList ${label}rate limit (HTTP 429), backing off ${Math.round(backoff / 1000)}s`)
         continue
       }
@@ -345,7 +361,7 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
 
   async function loadPages(pages: number[][]): Promise<MetadataResponse> {
     const records = await request(metadataQuery(pages), 'paced', pages)
-    return { ids: pages.flat(), records, fetchedAt: now() }
+    return { ids: pages.flat(), records, fetchedAt: wallClock() }
   }
 
   return {
