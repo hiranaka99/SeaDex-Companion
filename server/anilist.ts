@@ -578,29 +578,33 @@ function collapseRomanization(key: string): string {
   return key.replace(/uu/g, 'u').replace(/ou/g, 'o')
 }
 
+/** 0 where none of AniList's titles for the entry is the title searched for. */
+export function titleFit(media: JsonObject, title: string, kind: TitleKind): number {
+  const wanted = titleKey(title)
+  const wantedStripped = titleKey(stripTitleYear(title))
+  const wantedCollapsed = collapseRomanization(wantedStripped || wanted)
+  const titles = media.title || {}
+  return Math.max(
+    0,
+    ...['english', 'romaji', 'native']
+      .flatMap(language => candidateTitleKeys(titles[language], kind))
+      .map(candidateKey => {
+        if (candidateKey === wanted || candidateKey === wantedStripped) return 3
+        return collapseRomanization(candidateKey) === wantedCollapsed ? 2 : 0
+      }),
+  )
+}
+
 export function pickAniListSearchResult(
   candidates: JsonObject[],
   title: string,
   kind: TitleKind = 'series',
 ): JsonObject | null {
-  const wanted = titleKey(title)
-  const wantedStripped = titleKey(stripTitleYear(title))
-  const wantedCollapsed = collapseRomanization(wantedStripped || wanted)
   const wantedYear = extractTitleYear(title)
   const score = (media: JsonObject): number[] => {
-    const titles = media.title || {}
-    const titleScore = Math.max(
-      0,
-      ...['english', 'romaji', 'native']
-        .flatMap(language => candidateTitleKeys(titles[language], kind))
-        .map(candidateKey => {
-          if (candidateKey === wanted || candidateKey === wantedStripped) return 3
-          return collapseRomanization(candidateKey) === wantedCollapsed ? 2 : 0
-        }),
-    )
     const yearMatch = wantedYear ? (Number(media.seasonYear) === wantedYear ? 1 : 0) : 0
     return [
-      titleScore,
+      titleFit(media, title, kind),
       kind === 'movie' ? moviePreference(media) : 0,
       yearMatch,
       SEASON_FORMATS.has(media.format) ? 1 : 0,

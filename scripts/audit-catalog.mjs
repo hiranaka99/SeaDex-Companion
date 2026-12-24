@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 // Replays every SeaDex entry a TVDB series holds through the scan's title assessment, against the series' real Sonarr
-// seasons, and reports what reads wrong. It runs the compiled code in dist/, so start it with
-// `npm run audit:catalog -- …`, which builds first. See docs/development.md ("Auditing the whole catalog").
+// seasons, then every entry of a Radarr movie, and reports what reads wrong. It runs the compiled code in dist/, so
+// start it with `npm run audit:catalog -- …`, which builds first. See docs/development.md ("Auditing the whole catalog").
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 
 const usage = `Usage: npm run audit:catalog -- [--refresh] [--tvdb <id,id…>] [--show <finding>] [--all]
 
-  --refresh  Download the SeaDex catalog, AniList's metadata, Fribb's list and every TVDB series again (default: reuse
-             the copies in .cache/catalog-audit/, downloading only what is missing)
-  --tvdb     Audit only these TVDB series
-  --show     Print every finding of one kind: violations, unmatched, mismatched, missing, misfit, unlisted, whole
+  --refresh  Download the SeaDex catalog, AniList's metadata, Fribb's list and every TVDB series and Radarr movie
+             again (default: reuse the copies in .cache/catalog-audit/, downloading only what is missing)
+  --tvdb     Audit only these TVDB series, and no movies
+  --show     Print every finding of one kind: violations, unmatched, mismatched, missing, misfit, unlisted, whole; of
+             movies, movie-violations, movie-mismatched, movie-inexact, movie-whole, movie-other, movie-small,
+             movie-shared, movie-unfound
   --all      Print every listing line that moved since the last run, not only the first 40`
 
 const { values } = parseArgs({
@@ -24,7 +26,22 @@ const { values } = parseArgs({
   },
 })
 const FINDINGS = ['violations', 'unmatched', 'mismatched', 'missing', 'misfit', 'unlisted', 'whole']
-if (values.help || (values.show && !FINDINGS.includes(values.show))) {
+const MOVIE_FINDINGS = [
+  'movie-violations',
+  'movie-mismatched',
+  'movie-inexact',
+  'movie-whole',
+  'movie-other',
+  'movie-small',
+  'movie-shared',
+  'movie-unfound',
+]
+const showsMovies = values.show?.startsWith('movie-')
+if (
+  values.help ||
+  (values.show && !showsMovies && !FINDINGS.includes(values.show)) ||
+  (showsMovies && (values.tvdb || !MOVIE_FINDINGS.includes(values.show)))
+) {
   console.log(usage)
   process.exit(values.help ? 0 : 2)
 }
@@ -36,7 +53,9 @@ mkdirSync(new URL('tvdb/', CACHE), { recursive: true })
 process.env.DATA_DIR = fileURLToPath(new URL('data/', CACHE))
 mkdirSync(process.env.DATA_DIR, { recursive: true })
 
-const { fetchAniList, fetchCatalog, fetchFribb, fetchTvdbSeries } = await import('./lib/catalog-sources.mjs')
+const { fetchAniList, fetchCatalog, fetchFribb, fetchRadarrMovies, fetchTvdbSeries, searchRadarrMovie } =
+  await import('./lib/catalog-sources.mjs')
+const { auditMovies, sourceLabel } = await import('./lib/movie-audit.mjs')
 const { replayCatalogTitle } = await import('../dist/tests/support/seadex-replay.js')
 const { isUnmatched, seasonAnilistIds } = await import('../dist/shared/season-parts.js')
 const { seadexBest } = await import('../dist/server/catalog.js')
@@ -84,17 +103,52 @@ const series = [...byTvdb]
 function isListedSeason(id) {
   return listedIds.has(id) && SEASONAL.has(media[id]?.format)
 }
-const missingSeries = series.filter(id => values.refresh || !existsSync(cached(`tvdb/${id}.json`)))
-let fetched = 0
-await Promise.all(
-  [0, 1, 2].map(async () => {
-    for (let id = missingSeries.shift(); id !== undefined; id = missingSeries.shift()) {
-      writeCached(`tvdb/${id}.json`, await fetchTvdbSeries(id))
-      progress(`TVDB series ${++fetched}`)
-      await new Promise(resolve => setTimeout(resolve, 250))
-    }
-  }),
+
+async function fetchEach(wanted, label, download) {
+  let fetched = 0
+  const waiting = [...wanted]
+  await Promise.all(
+    [0, 1, 2].map(async () => {
+      for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+        await download(next)
+        progress(`${label} ${++fetched}`)
+        await new Promise(resolve => setTimeout(resolve, 250))
+      }
+    }),
+  )
+}
+await fetchEach(
+  series.filter(id => values.refresh || !existsSync(cached(`tvdb/${id}.json`))),
+  'TVDB series',
+  async id => writeCached(`tvdb/${id}.json`, await fetchTvdbSeries(id)),
 )
+const radarr = only.size ? {} : await loadRadarrMovies()
+
+/** The Radarr movies of each entry SeaDex lists: those of its TMDB IDs in Fribb's list, else the one of its title. */
+async function loadRadarrMovies() {
+  const held = fresh('radarr.json') ? readCached('radarr.json') : {}
+  const tmdbIds = new Map(fribb.map(entry => [entry.anilist_id, entry.themoviedb_id?.movie || []]))
+  const missing = [...listedIds].filter(id => media[id] && !held[id])
+  const listed = [...new Set(missing.flatMap(id => tmdbIds.get(id) || []))]
+  const batches = Array.from({ length: Math.ceil(listed.length / 50) }, (_, at) => listed.slice(at * 50, at * 50 + 50))
+  const byId = new Map()
+  await fetchEach(batches, 'Radarr movies, batch', async ids => {
+    for (const movie of await fetchRadarrMovies(ids)) byId.set(movie.tmdbId, movie)
+  })
+  for (const id of missing) held[id] = (tmdbIds.get(id) || []).flatMap(tmdbId => byId.get(tmdbId) || [])
+  const mayBeMovie = ({ format, episodes }) =>
+    format === 'MOVIE' || (episodes === 1 && ['OVA', 'ONA', 'SPECIAL'].includes(format))
+  await fetchEach(
+    missing.filter(id => !held[id].length && mayBeMovie(media[id])),
+    'Radarr movies, title',
+    async id => {
+      held[id] = await searchRadarrMovie(media[id])
+    },
+  )
+  if (missing.length) writeCached('radarr.json', held)
+  return held
+}
+
 process.stderr.write(`\r${' '.repeat(60)}\r`)
 
 const catalog = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
@@ -197,9 +251,7 @@ for (const tvdbId of series) {
         listedFor.set(candidate, { ...seen, listed: seen.listed || Boolean(scope), places: [...seen.places, place] })
         if (!scope) return
         counts.listed++
-        const hash = candidate.info_hashes.find(found => /^[0-9a-f]{40}$/i.test(found))
-        const source = hash?.slice(0, 8) || candidate.private_sources?.[0]?.id.slice(6, 14) || ''
-        const key = `${tvdbId} ${place} ${part.id} ${candidate.releaseGroup} (${candidate.tracker}) ${source}`
+        const key = `${tvdbId} ${place} ${part.id} ${candidate.releaseGroup} (${candidate.tracker}) ${sourceLabel(candidate)}`
         const release = (videos = regularVideos(candidate)) =>
           `${at} ${place} · AniList ${part.id} "${titleOf(part.id)}" · ${candidate.releaseGroup} (${candidate.tracker}) · ${videos.length} videos, ${episodeRangeLabel(videos.map(file => file.name)) || 'unread episodes'} · ${videos[0]?.name ?? ''}`
         const misfit = scope.release.episode_misfit
@@ -236,7 +288,7 @@ for (const tvdbId of series) {
       )
 }
 
-if (values.show) {
+if (values.show && !showsMovies) {
   for (const finding of findings[values.show]) console.log(finding)
   console.log()
 }
@@ -253,20 +305,36 @@ console.log(`${total('misfit')} listed releases that do not fit the episode orde
 console.log(`${total('unlisted')} releases with episodes that no season of their title lists`)
 console.log(`${total('whole')} releases taken whole although their episodes can be read`)
 
-const text = `${listing.sort().join('\n')}\n`
-const last = cached('listing.txt')
-const previous = existsSync(last) ? readFileSync(last, 'utf8') : null
-if (previous !== null && !only.size) renameSync(last, cached('listing.previous.txt'))
-writeFileSync(only.size ? cached('listing.partial.txt') : last, text)
-if (previous !== null && !only.size) {
-  const lines = new Set(text.split('\n'))
-  const before = new Set(previous.split('\n'))
-  const moved = [
-    ...[...before].filter(line => line && !lines.has(line)).map(line => `- ${line}`),
-    ...[...lines].filter(line => line && !before.has(line)).map(line => `+ ${line}`),
-  ].sort((left, right) => left.slice(2).localeCompare(right.slice(2)))
-  console.log(`\n${moved.length} listing lines moved since the last run (.cache/catalog-audit/listing.previous.txt)`)
-  for (const line of values.all ? moved : moved.slice(0, 40)) console.log(`  ${line}`)
-  if (!values.all && moved.length > 40) console.log(`  … ${moved.length - 40} more (--all)`)
-} else console.log(`\nListing written to .cache/catalog-audit/${only.size ? 'listing.partial.txt' : 'listing.txt'}`)
+reportListing('listing', listing)
 if (findings.violations.length) process.exitCode = 1
+
+if (!only.size) {
+  const movies = await auditMovies({ radarr, media, catalog, anilist: anilistOffline, now, kinds: MOVIE_FINDINGS })
+  console.log()
+  if (showsMovies) {
+    for (const finding of movies.findings[values.show]) console.log(finding)
+    console.log()
+  }
+  for (const line of movies.summary) console.log(line)
+  reportListing('movies', movies.listing)
+  if (movies.findings['movie-violations'].length) process.exitCode = 1
+}
+
+function reportListing(name, lines) {
+  const text = `${lines.sort().join('\n')}\n`
+  const last = cached(`${name}.txt`)
+  const previous = existsSync(last) ? readFileSync(last, 'utf8') : null
+  if (previous !== null && !only.size) renameSync(last, cached(`${name}.previous.txt`))
+  writeFileSync(only.size ? cached(`${name}.partial.txt`) : last, text)
+  if (previous !== null && !only.size) {
+    const current = new Set(text.split('\n'))
+    const before = new Set(previous.split('\n'))
+    const moved = [
+      ...[...before].filter(line => line && !current.has(line)).map(line => `- ${line}`),
+      ...[...current].filter(line => line && !before.has(line)).map(line => `+ ${line}`),
+    ].sort((left, right) => left.slice(2).localeCompare(right.slice(2)))
+    console.log(`\n${moved.length} listing lines moved since the last run (.cache/catalog-audit/${name}.previous.txt)`)
+    for (const line of values.all ? moved : moved.slice(0, 40)) console.log(`  ${line}`)
+    if (!values.all && moved.length > 40) console.log(`  … ${moved.length - 40} more (--all)`)
+  } else console.log(`\nListing written to .cache/catalog-audit/${name}${only.size ? '.partial' : ''}.txt`)
+}

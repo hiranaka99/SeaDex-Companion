@@ -327,26 +327,34 @@ function heldMovie(releases: ReleaseCandidate[], ownFile: string | undefined): L
 
 export async function replayMovie(
   items: JsonObject[],
-  { movie: { alid, titles = [] }, ownFile, trackers }: MovieReplayOptions,
+  options: MovieReplayOptions,
 ): Promise<{ result: ResultItem; violations: string[]; item: LocalItem }> {
   const best = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
+  const { result, violations, item } = replayCatalogMovie(best, options)
+  return { result, violations, item }
+}
+
+export function replayCatalogMovie(
+  best: Awaited<ReturnType<typeof seadexBest>>,
+  { movie: { alid, titles = [] }, ownFile, trackers }: MovieReplayOptions,
+) {
   const item: LocalItem = {
     arr: 'Radarr',
     id: 1,
     title: titles[0] || 'Replay',
     seasons: { 0: heldMovie(best.get(alid)?.releases || [], ownFile) },
   }
-  const [result] = finishResults(
-    assessTitle({
-      item,
-      chain: [chainSeason(1, [{ alid, episodes: 1, title: titles[0], titles }])],
-      catalog: best,
-      libraryKey: 'Radarr:item1',
-      arrUrl: null,
-      settings: { ...DEFAULT_ASSESSMENT, ...(trackers ? { trackers } : {}) },
-    }),
-  )
-  return { result, violations: listingViolations(result), item }
+  const assessed = assessTitleWithScopes({
+    item,
+    chain: [chainSeason(1, [{ alid, episodes: 1, title: titles[0], titles }])],
+    catalog: best,
+    libraryKey: 'Radarr:item1',
+    arrUrl: null,
+    settings: { ...DEFAULT_ASSESSMENT, ...(trackers ? { trackers } : {}) },
+  })
+  const [result] = finishResults(assessed.results)
+  const [[candidates]] = assessed.scopes.values()
+  return { result, violations: listingViolations(result), item, candidates }
 }
 
 export type ReplayCase = { name: string } & (

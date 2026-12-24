@@ -173,7 +173,7 @@ In tests, `seasonResult` accepts `uncoveredEpisodes` on a part. Use synthetic as
 
 ### Auditing the whole catalog
 
-A fixture replays a few titles; a change to how file names are read, the episode map, the season layout or the season scope can move listings of titles no fixture holds. Before such a change is done, audit the whole catalog:
+A fixture replays a few titles; a change to how file names are read, the episode map, the season layout, the season scope or which file a movie takes can move listings of titles no fixture holds. Before such a change is done, audit the whole catalog:
 
 ```sh
 npm run audit:catalog
@@ -182,9 +182,22 @@ npm run audit:catalog
 The audit loads the catalog once and reuses the season layout and file scopes from each title's
 assessment for the diagnostic listing. Cached source files are rewritten only when fetched or extended.
 
-It replays every TVDB series that holds a SeaDex entry as a scan reads it, starting from the AniList entry a scan matches by TVDB ID where there is one, its real seasons from Sonarr's metadata service against AniList's chain, and prints what reads wrong: listing rules broken, releases missing episodes of their part, releases that do not fit the episode order, releases no season lists, releases taken whole although their episodes can be read, and Sonarr seasons matched to other AniList entries than [Fribb's anime-lists](https://github.com/Fribb/anime-lists) give. That list is community-kept, so a disagreement is a lead to read, not a bug. `--show <finding>` prints each finding of one kind, and `--tvdb <id,…>` audits only those series. It exits with code 1 when a listing rule is broken.
+It replays every TVDB series that holds a SeaDex entry as a scan reads it, starting from the AniList entry a scan matches by TVDB ID where there is one, its real seasons from Sonarr's metadata service against AniList's chain, and prints what reads wrong: listing rules broken, releases missing episodes of their part, releases that do not fit the episode order, releases no season lists, releases taken whole although their episodes can be read, and Sonarr seasons matched to other AniList entries than [Fribb's anime-lists](https://github.com/Fribb/anime-lists) give. That list is community-kept, so a disagreement is a lead to read, not a bug. `--show <finding>` prints each finding of one kind, and `--tvdb <id,…>` audits only those series, and no movies. It exits with code 1 when a listing rule is broken.
 
-The first run downloads the SeaDex catalog, AniList's metadata for every entry and its sequels, Fribb's list and about 1,600 TVDB series into `.cache/catalog-audit/` (ignored by Git), which takes several minutes as AniList allows about 30 requests a minute; later runs reuse them and take seconds, and `--refresh` downloads them again. Each run writes every season's AniList entries and every listed release's season scope to `.cache/catalog-audit/listing.txt` and prints the lines that moved since the last run, so run it once before a change and once after: every moved line is a title the change reads differently. It replays Sonarr series only, so a change to which file a movie takes shows in the movie fixtures alone.
+The first run downloads the SeaDex catalog, AniList's metadata for every entry and its sequels, Fribb's list, about 1,600 TVDB series and some 500 Radarr movies into `.cache/catalog-audit/` (ignored by Git), which takes several minutes as AniList allows about 30 requests a minute; later runs reuse them and take seconds, and `--refresh` downloads them again. Each run writes every season's AniList entries and every listed release's season scope to `.cache/catalog-audit/listing.txt` and prints the lines that moved since the last run, so run it once before a change and once after: every moved line is a title the change reads differently. The movies' listing is `movies.txt` beside it, compared the same way.
+
+After the series, the audit replays the movies: every entry SeaDex lists that a Radarr movie stands for, with what Radarr's own metadata service, which needs no API key, says of the movie. An entry's movies are those of its TMDB IDs in Fribb's list. That list gives most films released as a set, such as *Broken Blade*, no ID, so any other movie or single episode is searched for by its AniList titles, and the one movie of such a title released within a year of it is taken. A movie's file is told by its AniList entry alone, so each entry is replayed once, whatever a scan would match the movie to. The movies' findings, each printed by `--show`, are:
+
+- `movie-violations`: listing rules broken, which also exit with code 1.
+- `movie-mismatched`: a movie whose Radarr title is that of another AniList entry than the one expected, so a scan matches it there.
+- `movie-inexact`: a movie whose Radarr title is no AniList title. A scan then takes one of the entries AniList's search answers, which the audit does not ask, so it cannot tell which.
+- `movie-whole`: a release of several videos taken whole for an entry of one episode. Where another release of the entry holds one of those videos alone, as AnimeBytes' listing of a batch often does, the finding names it: that is the movie's file.
+- `movie-other`: a release giving another file than that one.
+- `movie-small`: a release giving a file under half the size of its largest video, which may be an extra or a trailer. A short special beside a series is meant.
+- `movie-shared`: one file taken for two AniList entries.
+- `movie-unfound`: an AniList movie for which no Radarr movie was found. It is replayed all the same.
+
+A match is judged against the AniList entries the audit has cached, which are those SeaDex lists and their prequels and sequels: an entry outside them with the same title is not seen, and neither is a movie SeaDex does not list that a scan would match to an entry it does.
 
 See the [maintainability notes](maintainability/) for how each subsystem is built and why; [AGENTS.md](../AGENTS.md) lists what each file covers.
 
