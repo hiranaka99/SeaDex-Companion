@@ -111,14 +111,14 @@ export function titleWords(title: string): Set<string> {
 
 const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five']
 
-/** "II" or "Two" at the end counts as its number. A single letter can be a word of the title. */
+/** "II" and "Two" count as their number. A single letter can be a word of the title. */
 function seriesWords(title: string): Set<string> {
-  const words = [...titleWords(title)]
-  const last = words.pop()
-  if (last === undefined) return new Set()
-  const numeral = last.length > 1 ? ROMAN_NUMERALS.indexOf(last.toUpperCase()) + 1 : 0
-  const number = numeral || NUMBER_WORDS.indexOf(last) + 1
-  return new Set([...words, number ? String(number) : last])
+  return new Set(
+    [...titleWords(title)].map(word => {
+      const numeral = word.length > 1 ? ROMAN_NUMERALS.indexOf(word.toUpperCase()) + 1 : 0
+      return String(numeral || NUMBER_WORDS.indexOf(word) + 1 || word)
+    }),
+  )
 }
 
 function titleLikeness(left: Set<string>, right: Set<string>): number {
@@ -548,6 +548,12 @@ function numberings(
     return to && known(to.season) ? to : null
   }
   const batchWithBefore = anchor.entryStart === undefined && listed.has(anchor.season - 1)
+  const counted = numbered.filter(({ episode }) => episode.season === null && episode.episode > 0)
+  const pastBatch = new Set(counted.filter(item => !onFromBefore(item)).map(({ episode }) => episode.episode))
+  const batchFromOne = pastBatch.size <= 1 && counted.some(({ episode }) => episode.episode === 1)
+  const countsFromBefore =
+    anchor.entryStart === undefined &&
+    (batchWithBefore ? batchFromOne : fillsAnchor(numbered, onFromBefore, anchor, listed))
   const seasonLength = index.regular.filter(({ season }) => season === anchor.season).length
   const runsThroughBefore =
     batchWithBefore &&
@@ -575,9 +581,7 @@ function numberings(
       ? []
       : [{ numbering: countedFrom(partStart) }]),
     ...(runs ? [{ numbering: inRuns, byCoverageAlone: true }] : []),
-    ...(batchWithBefore || (anchor.entryStart === undefined && fillsAnchor(numbered, onFromBefore, anchor, listed))
-      ? [{ numbering: onFromBefore }]
-      : []),
+    ...(countsFromBefore ? [{ numbering: onFromBefore }] : []),
   ]
   return {
     ways,
@@ -661,10 +665,10 @@ function primarySeason(
   for (const { episode } of numbered)
     if (episode.season !== null) frequency.set(episode.season, (frequency.get(episode.season) || 0) + 1)
   if (frequency.has(season)) return { primary: season, ownLabel: season }
-  const labels = [...frequency.keys()].filter(label => !listed.has(label)).sort((left, right) => left - right)
-  const unlabelled = [season, ...listed].filter(other => !frequency.has(other)).sort((left, right) => left - right)
-  if (entryStart === undefined && labels.length === unlabelled.length) {
-    const ownLabel = labels[unlabelled.indexOf(season)]
+  const labels = [...frequency.keys()].sort((left, right) => left - right)
+  const seasons = [season, ...listed].sort((left, right) => left - right)
+  if (entryStart === undefined && labels.length === seasons.length) {
+    const ownLabel = labels[seasons.indexOf(season)]
     return { primary: ownLabel, ownLabel }
   }
   return { primary: [...frequency].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null }
@@ -675,7 +679,8 @@ const outscores = (left: number[], right: number[]): boolean =>
 
 /**
  * A release numbers its episodes one way throughout: the way that covers most of the anchor's episodes, then places
- * most files, then most in the anchor's own season. Ties go to the first in `numberings`.
+ * most files, then most in the anchor's own season, then fewest in seasons that do not list the release. Ties go to the
+ * first in `numberings`.
  */
 export function mapEpisodes({
   files,
@@ -741,6 +746,7 @@ export function mapEpisodes({
         distinct(episode => target.has(episodeKey(episode))),
         byCoverageAlone ? 0 : distinct(() => true),
         byCoverageAlone ? 0 : distinct(episode => episode.season === anchor.season),
+        -distinct(episode => episode.season !== anchor.season && !listed.has(episode.season)),
       ],
     }
   })
