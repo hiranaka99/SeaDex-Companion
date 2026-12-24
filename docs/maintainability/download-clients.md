@@ -47,7 +47,7 @@ A record is bound to the address of the client it was sent to (`server/client-id
 
 ## Reading progress
 
-A progress read asks every download client at once and reports them in client order, torrents first; SABnzbd's queue chunks, and its active and archived history chunks, are asked at once too, and active history is merged before the archive so a live entry keeps precedence whichever answer arrives first.
+A progress read asks every download client at once and reports them in client order, torrents first; SABnzbd's queue chunks, and its active and archived history chunks, are asked at once too, and active history is merged before the archive so a live entry keeps precedence whichever answer arrives first. A job can leave SABnzbd's queue for its history between the two answers and appear in neither, so before a job counts as gone the history is read once more for it. A job last seen complete is left out, because it was already in the history.
 
 `GET /api/downloads` answers from `progressSnapshot`: a request that arrives while a read runs shares it, and a read that finished less than 1.25 seconds ago answers without asking the clients again, so several open tabs cost one read. Controls, cancellations and each submitted unit drop the snapshot (`invalidateProgressSnapshot`), a read dropped while it ran is never kept, and controls, cancellation and the cancel list read the clients afresh.
 

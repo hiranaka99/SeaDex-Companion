@@ -1350,6 +1350,81 @@ test('SABnzbd pause and resume read only the queue and answer with the updated d
   }
 })
 
+/** The history answers just before the job arrives there, and the queue just after the job left it. */
+async function whileJobMoves(run: (config: ReturnType<typeof progressConfig>, state: ProgressRouter) => Promise<void>) {
+  cleanLedger()
+  const job = { nzo_id: 'moving-nzo', status: 'Downloading' }
+  const state: ProgressRouter = { queue: [job], history: [], controls: [] }
+  const restore = installProgressRouter(state)
+  const routed = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const { searchParams } = new URL(String(input))
+    if (searchParams.get('mode') === 'queue' && !searchParams.has('name')) {
+      await new Promise(resolve => setImmediate(resolve))
+      state.queue = []
+      state.history = [{ ...job, status: 'Verifying', bytes: 1000 }]
+    }
+    return routed(input, init)
+  }
+  try {
+    await run(progressConfig(), state)
+  } finally {
+    restore()
+  }
+}
+
+const followedJob = (config: ReturnType<typeof progressConfig>) =>
+  addDownloadRecord({
+    protocol: 'usenet',
+    client: 'sabnzbd',
+    endpoint: sabEndpoint(config).endpointId,
+    native_id: 'moving-nzo',
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+  })
+
+test('a job that moves from the SABnzbd queue to its history during a read is still followed', async () => {
+  await whileJobMoves(async config => {
+    const record = followedJob(config)
+    const { downloads } = await collectDownloadProgress(config, downloadClients(config))
+    assert.equal(downloads[record.id].phase, 'verifying')
+  })
+  await whileJobMoves(async config => {
+    const presence = await downloadClients(config).usenet.presence([followedJob(config)], [])
+    assert.deepEqual([[...presence.ids], presence.complete], [['moving-nzo'], true])
+  })
+})
+
+test('a job that moves during a cancellation is not called removed while SABnzbd still has it', async () => {
+  await whileJobMoves(async (config, state) => {
+    const record = followedJob(config)
+    const result = await cancelRecords(config, [record.id], false, downloadClients(config))
+    assert.equal(state.controls.length, 1, 'SABnzbd is asked to delete it')
+    assert.deepEqual([result.removed.length, result.failures.length], [0, 1])
+    assert.ok(findDownloadRecord(record.id) && !findDownloadRecord(record.id)?.removed_at, 'It stays tracked')
+  })
+})
+
+test('a job SABnzbd no longer has costs one more history read, and none once it was complete', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = { controls: [], sabReads: [] }
+  const restore = installProgressRouter(state)
+  try {
+    const record = followedJob(config)
+    const view = (await collectDownloadProgress(config, downloadClients(config))).downloads[record.id]
+    assert.equal(view.phase, 'missing')
+    assert.deepEqual(state.sabReads, ['queue', 'history', 'history', 'history', 'history'])
+    setDownloadPhase(record.id, 'complete')
+    state.sabReads = []
+    await collectDownloadProgress(config, downloadClients(config))
+    assert.deepEqual(state.sabReads, ['queue', 'history', 'history'])
+  } finally {
+    restore()
+  }
+})
+
 test('a job that already left the SABnzbd queue cannot be paused and is still followed', async () => {
   cleanLedger()
   const config = progressConfig()
