@@ -464,6 +464,27 @@ test('the same anime in two instances stays two results, two cards, and two sour
   }
 })
 
+test('a renamed instance that cannot be reached at the next scan keeps its results', async () => {
+  resetRuntimeForTests()
+  await seedResults([])
+  const named = (name: string) => applyConfigUpdate(sonarr(), { arr_instances: [additionalInstance({ name })] })
+  const routes: Record<string, unknown> = {
+    ...sonarrRoutes('sonarr', [series(10, 'Shared Anime')]),
+    ...sonarrRoutes('sonarr4k', [series(10, 'Shared Anime')]),
+  }
+  try {
+    await scopedScan(routes, named('Sonarr 2'), {})
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10', 'Sonarr@uhd4k:item10'])
+    delete routes['sonarr4k/api/v3/series']
+    await scopedScan(routes, named('Sonarr 4K'), {})
+    assert.deepEqual(scanCoordinator().statusFields().source_errors, { 'Sonarr 4K': 'HTTP 404' })
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10', 'Sonarr@uhd4k:item10'])
+  } finally {
+    await seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
 test('an additional instance is tested and offers its tags and root folders from the unsaved draft', async () => {
   const draft = integrationConfig(DEFAULT_CONFIG, 'arr:uhd4k', {
     arr_instances: [additionalInstance()],

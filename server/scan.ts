@@ -21,7 +21,7 @@ import { syncArrTags } from './arr-tags.js'
 import { unmonitorBestOwned } from './arr-monitoring.js'
 import { runArrWriters } from './arr-writes.js'
 import { settleImports } from './import-follow.js'
-import { arrInstances, configuredArrInstances, instanceSourceKey, sourceNameOf } from '../shared/arr-instances.js'
+import { arrInstances, configuredArrInstances, instanceFinder, instanceSourceKey } from '../shared/arr-instances.js'
 import { SEASON_SCOPE_VERSION } from './season-scope.js'
 import {
   prowlarrIndexers,
@@ -389,8 +389,11 @@ async function performScan(
         (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
       ),
     )
+    // Found by instance, as a result keeps the name its instance had when it was scanned.
+    const findInstance = instanceFinder(config)
+    const unreachable = (result: ResultItem) => Boolean(sourceErrors[findInstance(result)?.name ?? ''])
     const scanResults = beginScanResults(result => {
-      if (sourceErrors[sourceNameOf(result)]) return true
+      if (unreachable(result)) return true
       if (scoped) return !scopedKeys.has(String(result.library_key || ''))
       return !['Sonarr', 'Radarr'].includes(String(result.arr || ''))
     })
