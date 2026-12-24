@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, test } from 'node:test'
+import { recentLog } from '../server/logging.js'
+import { setExclusion } from '../server/user-rules.js'
 import { isolateScans, scannedLibrary, seasonCandidate } from './support/scanned-library.js'
 
 const EPISODES = Array.from({ length: 12 }, (_, index) => index + 1)
@@ -40,5 +42,21 @@ describe('an upgrade that was announced', () => {
     await show.scan()
     assert.equal(show.season('Show').best_group, 'Remux')
     assert.deepEqual(show.announced(), [])
+  })
+})
+
+describe('the log line of a finished scan', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  test('counts a season whose upgrade is ignored as ignored', async () => {
+    const show = scannedLibrary([
+      { title: 'Show', releases: [remux] },
+      { title: 'Other', releases: [remux] },
+    ])
+    await show.scan()
+    await setExclusion(show.season('Show').library_key!, 1, '', true)
+    await show.scan()
+    const finished = recentLog().lines.filter(line => line.includes('Scan finished in'))
+    assert.match(finished.at(-1)!, /2 results \(1 upgrade, 1 ignored\)/)
   })
 })

@@ -496,7 +496,7 @@ async function performScan(
           await forgotten
         })()
     scan.afterScan({ arrWrites: arrWritten, notifications: notified })
-    const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
+    const statusCounts = committed.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
       const { kind } = seasonStatus(result)
       counts[kind] = (counts[kind] || 0) + 1
       return counts
@@ -507,7 +507,7 @@ async function performScan(
       .join(', ')
     log(
       'INFO',
-      `Scan finished in ${((Date.now() - started) / 1000).toFixed(1)}s — ${finalResults.length} result${finalResults.length === 1 ? '' : 's'}${statusDetails ? ` (${statusDetails})` : ''}`,
+      `Scan finished in ${((Date.now() - started) / 1000).toFixed(1)}s — ${committed.length} result${committed.length === 1 ? '' : 's'}${statusDetails ? ` (${statusDetails})` : ''}`,
     )
   } catch (error) {
     const cancelled = signal.aborted || (error instanceof DOMException && error.name === 'AbortError')
