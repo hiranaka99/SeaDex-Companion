@@ -11,7 +11,7 @@ import {
   usagePlatform,
   type UsageReport,
 } from '../shared/usage-report.js'
-import { readOnlyConfig } from './config.js'
+import { credentialsProblem, readOnlyConfig } from './config.js'
 import { committedTitleCount } from './current-results.js'
 import { log } from './logging.js'
 import { DATA_DIR } from './paths.js'
@@ -112,7 +112,7 @@ function readState(): UsageState | null {
 
 const writeState = (state: UsageState): void => writeJsonAtomic(USAGE_REPORT_FILE, state, true, 0o600)
 
-function forgetInstall(reason: string): void {
+export function forgetInstall(reason: string): void {
   if (!existsSync(USAGE_REPORT_FILE)) return
   rmSync(USAGE_REPORT_FILE, { force: true })
   log('INFO', `Anonymous usage reports are off (${reason}); this install's usage ID was deleted`)
@@ -141,6 +141,7 @@ export async function reportUsage(options: UsageReportOptions = {}): Promise<Usa
       forgetInstall(off)
       return 'off'
     }
+    if (!options.config && credentialsProblem()) return 'not_due'
     let state = readState()
     if (!state) {
       state = { install_id: randomUUID(), last_report: null }
@@ -157,7 +158,8 @@ export async function reportUsage(options: UsageReportOptions = {}): Promise<Usa
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    writeState({ install_id: state.install_id, last_report: now })
+    // Turning reports off during the request deleted the ID, which must not come back.
+    if (readState()?.install_id === state.install_id) writeState({ install_id: state.install_id, last_report: now })
     failureLogged = false
     log('INFO', 'Sent the anonymous usage report; it can be turned off under Configuration → General')
     return 'sent'

@@ -3,9 +3,9 @@ import { addToList } from '../../shared/maps.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
 
 import { wantedParts } from '../../shared/download-plan.js'
-import { seasonPart } from '../../shared/season-parts.js'
+import { seasonPart, seasonParts } from '../../shared/season-parts.js'
 import { seasonStatus, titleStatus, upgradeWanted } from '../../shared/season-status.js'
-import type { GroupedCard, Release, ResultItem } from './types.js'
+import type { CardTitle, GroupedCard, Release, ResultItem } from './types.js'
 
 export function usenetPauseText(
   paused: { provider: { label: string }; resume_in_seconds: number; rate_limited: boolean }[] | undefined,
@@ -37,7 +37,7 @@ export function addGrowth(total: number | null, change: number | null): number |
 }
 
 export function seasonGrowth(season: ResultItem): number | null {
-  if (!season.releases.some(release => release.episode_selection))
+  if (seasonParts(season).length < 2 && !season.releases.some(release => release.episode_selection))
     return (season.best_size || 0) - (season.local_size || 0)
   let growth = 0
   for (const part of wantedParts(season)) {
@@ -115,6 +115,18 @@ export const releaseTags = (release: Release): string[] =>
 
 const cards = new WeakMap<ResultItem, GroupedCard>()
 
+function cardTitles(first: ResultItem, seasons: readonly ResultItem[]): CardTitle[] {
+  const titleKey = (result: ResultItem) => result.library_key ?? sourceNameOf(result)
+  const byTitle = new Map<string, ResultItem[]>([[titleKey(first), []]])
+  for (const season of seasons) addToList(byTitle, titleKey(season), season)
+  return [...byTitle.values()].map(own => ({
+    title: own[0].title,
+    source: sourceNameOf(own[0]),
+    arr_url: own[0].arr_url,
+    seasons: own,
+  }))
+}
+
 export function groupResults(results: ResultItem[]): GroupedCard[] {
   const map = new Map<number | string, ResultItem[]>()
   for (const result of results) addToList(map, resultGroupKey(result), result)
@@ -135,6 +147,7 @@ export function groupResults(results: ResultItem[]): GroupedCard[] {
       anilist_id: baseGroupKey(first),
       arr_url: first.arr_url,
       seasons,
+      titles: cardTitles(first, seasons),
       titleStatus: titleStatus(seasons),
     }
     cards.set(first, card)

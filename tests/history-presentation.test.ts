@@ -14,12 +14,15 @@ import {
   scanStatusTotals,
   scanTimes,
   sectionRows,
+  onlyUpdates,
+  scanChangeTotal,
   summarizeChanges,
+  summarizeScan,
   upgradeSeasonCount,
   visitDigest,
 } from '../frontend/src/history.js'
 import { releaseChangeDetail } from '../frontend/src/release-changes.js'
-import type { ScanHistoryChange, ScanHistoryEntry } from '../shared/contracts.js'
+import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../shared/contracts.js'
 import { libraryItem } from './support/results.js'
 
 const change = (overrides: Partial<ScanHistoryChange> = {}): ScanHistoryChange => ({
@@ -165,6 +168,27 @@ test('history search matches titles and season tokens', () => {
   assert.equal(matches('other'), false)
 })
 
+test('history search matches the release groups a change names, not the words around them', () => {
+  const found = (query: string, details: string[], best_group: string | null = null) =>
+    historyQueryMatcher(query)!(change({ details, best_group }))
+  assert.equal(found('-zr', [], '-ZR-'), true, 'The best release when the change was found')
+  const named: [string, string[]][] = [
+    ['Best release changed: LostYears, Kulot → Arid', ['lostyears', 'kulot', 'arid']],
+    ['New alternative: LostYears (Nyaa) · 1080p', ['lostyears']],
+    ['Best release removed: LostYears (AB)', ['lostyears']],
+    ['LostYears (Nyaa) · Torrent changed; Tags: tv → bd', ['lostyears']],
+    ['Your files changed: none → LostYears', ['lostyears']],
+    ['Your LostYears, Arid files differ from the listed release', ['lostyears', 'arid']],
+  ]
+  for (const [detail, groups] of named)
+    for (const group of groups) assert.equal(found(group, [detail]), true, `${group} in: ${detail}`)
+  const words = ['best', 'release', 'changed', 'files', 'torrent', 'nyaa', 'ab)', '1080p', 'tags', 'none', '→']
+  for (const [detail] of named)
+    for (const word of words) assert.equal(found(word, [detail]), false, `${word} in: ${detail}`)
+  assert.equal(found('seadex', ["S01 no longer ignored: SeaDex's target changed"]), false)
+  assert.equal(historyQueryMatcher('arid')!(change({ details: undefined, best_group: null })), false)
+})
+
 test('a search is read once into a matcher, and a blank one filters nothing', () => {
   const changes = [
     change(),
@@ -193,6 +217,36 @@ test('scan summaries count every change type in one pass over the changes', () =
     'Unknown types are left out and the rest keep the reading order',
   )
   assert.equal(reads, changes.length, 'Each change is read once')
+})
+
+test('a scan whose entry leaves changes out is summarized by its full counts, and an older one by its list', () => {
+  const scan: ScanHistoryEntry = {
+    id: 'long',
+    run_at: '2026-11-22 10:00:00',
+    counts: {},
+    change_counts: { new: 40, changed: 1, upgrade: 1 },
+    changes: [
+      change({ key: 'u', type: 'upgrade' }),
+      change({ key: 'c' }),
+      change({ key: 'n', type: 'new', from: null }),
+    ],
+  }
+  const labels = (summary: ReturnType<typeof summarizeScan>) => summary.map(item => item.count + ' ' + item.label)
+  assert.deepEqual(labels(summarizeScan(scan)), ['1 upgrade available', '1 updated', '40 added'])
+  assert.equal(scanChangeTotal(scan), 42)
+  assert.deepEqual(labels(visitDigest([scan], null)!.other), ['1 updated', '40 added'])
+  const { change_counts: _, ...older } = scan
+  assert.deepEqual(labels(summarizeScan(older)), ['1 upgrade available', '1 updated', '1 added'])
+  assert.equal(scanChangeTotal(older), 3)
+  assert.deepEqual(labels(visitDigest([older], null)!.other), ['1 updated', '1 added'])
+})
+
+test('a scan that lists only updates is not a quiet one when it also left out other changes', () => {
+  const updates = { id: 'updates', run_at: '2026-11-22 10:00:00', counts: {}, changes: [change()] }
+  assert.equal(onlyUpdates(updates), true)
+  assert.equal(onlyUpdates({ ...updates, change_counts: { changed: 1 } }), true)
+  assert.equal(onlyUpdates({ ...updates, change_counts: { changed: 1, new: 1 } }), false)
+  assert.equal(onlyUpdates({ ...updates, changes: [], change_counts: {} }), true)
 })
 
 test('a summary count shows its section and one page of it, never every row', () => {
@@ -229,6 +283,17 @@ test('a change finds its current library result by key, library item, then sourc
   assert.equal(lookup(change({ key: 'gone', season: 3 })), byTitle)
   assert.equal(lookup(change({ key: 'gone', arr: 'Sonarr:', title: 'anime', season: 3 })), undefined)
   assert.equal(lookup(change({ key: 'gone', arr: 'Radarr', season: 0 })), undefined, 'A movie result has no season')
+})
+
+test('a change finds a title by name within its own library instance only', () => {
+  const uhd = { instance: 'uhd', instance_name: 'Sonarr 4K' }
+  const held = (fields: Partial<ResultItem>) =>
+    libraryItem({ key: 'current', arr: 'Sonarr', title: 'Example anime', season: 2, ...fields })
+  const inUhd = held({ library_key: 'Sonarr@uhd:item9', ...uhd })
+  const removed = change({ library_key: 'Sonarr@uhd:item5', arr: 'Sonarr 4K' })
+  assert.equal(currentResultLookup([inUhd])(removed), inUhd, 'A title added again has a new item ID')
+  assert.equal(currentResultLookup([inUhd])(change({ library_key: 'Sonarr:item5' })), undefined)
+  assert.equal(currentResultLookup([held({ library_key: 'Sonarr:item9' })])(removed), undefined)
 })
 
 test('scan times name the day and the recent age', () => {

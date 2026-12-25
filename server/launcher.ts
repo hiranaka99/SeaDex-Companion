@@ -15,6 +15,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -50,14 +51,30 @@ export const bundleDir = (dataDir: string, version: string) => join(updatesDir(d
 export const activeFile = (dataDir: string) => join(updatesDir(dataDir), 'active.json')
 export const failureFile = (dataDir: string) => join(updatesDir(dataDir), 'last-failure.json')
 
+/** Semantic Versioning 2.0.0 precedence: a prerelease such as 4.0.0-rc.1 comes before the finished 4.0.0. */
 export function compareVersions(left: string, right: string): number {
-  const a = left.split('.').map(part => Number.parseInt(part, 10) || 0)
-  const b = right.split('.').map(part => Number.parseInt(part, 10) || 0)
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const diff = (a[index] ?? 0) - (b[index] ?? 0)
-    if (diff !== 0) return diff
+  const [a, b] = [left, right].map(version => {
+    const [core, ...prerelease] = version.split('-')
+    return { core: core.split('.'), prerelease: prerelease.length ? prerelease.join('-').split('.') : [] }
+  })
+  const core = compareIdentifiers(a.core, b.core)
+  if (core || !a.prerelease.length || !b.prerelease.length)
+    return core || Math.sign(b.prerelease.length - a.prerelease.length)
+  return compareIdentifiers(a.prerelease, b.prerelease)
+}
+
+/** Numbers compare as numbers and come before words, and a list that continues another comes after it. */
+function compareIdentifiers(a: string[], b: string[]): number {
+  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+    if (a[index] === b[index]) continue
+    const [aNumeric, bNumeric] = [a[index], b[index]].map(part => /^\d+$/.test(part))
+    if (aNumeric && bNumeric) {
+      const diff = Number(a[index]) - Number(b[index])
+      if (diff) return diff
+    } else if (aNumeric !== bNumeric) return aNumeric ? -1 : 1
+    else return a[index] < b[index] ? -1 : 1
   }
-  return 0
+  return a.length - b.length
 }
 
 export function readJsonFile(path: string): unknown {
@@ -108,6 +125,21 @@ export function bundleProblem(imageRoot: string, dataDir: string, version: strin
   return null
 }
 
+/** Why a bundle cannot be given the image's packages, which it resolves through a link, or null when it has them. */
+export function linkPackages(imageRoot: string, root: string): string | null {
+  const modules = join(root, 'node_modules')
+  try {
+    // A share remounted without symbolic links can show the link as a small ordinary file.
+    if (statSync(modules, { throwIfNoEntry: false })?.isDirectory()) return null
+    symlinkSync(join(imageRoot, 'node_modules'), modules, 'junction')
+    return null
+  } catch (error) {
+    // CIFS mounts and FAT drives hold regular files but no symbolic links.
+    const code = (error as NodeJS.ErrnoException).code
+    return `the data folder cannot hold the symbolic link it needs (${code || String(error)})`
+  }
+}
+
 interface AppChoice {
   version: string
   root: string
@@ -123,7 +155,14 @@ function chooseApp(imageRoot: string, dataDir: string): AppChoice {
   const active = readActiveBundle(dataDir)
   let choice = image
   if (active) {
-    const problem = bundleProblem(imageRoot, dataDir, active.version)
+    let problem = bundleProblem(imageRoot, dataDir, active.version)
+    if (!problem) {
+      problem = linkPackages(imageRoot, bundleDir(dataDir, active.version))
+      if (problem && active.pending) {
+        rollBack(dataDir, imageRoot, active, `could not start because ${problem}`)
+        return chooseApp(imageRoot, dataDir)
+      }
+    }
     if (problem) {
       say(
         'INFO',
@@ -141,32 +180,50 @@ function chooseApp(imageRoot: string, dataDir: string): AppChoice {
   } catch {
     /* No updates have been installed. */
   }
-  if (choice.bundle) {
-    // Bundles carry no dependencies; they resolve the image's packages through this link.
-    const modules = join(choice.root, 'node_modules')
-    if (!existsSync(modules)) symlinkSync(join(imageRoot, 'node_modules'), modules, 'junction')
-  }
   return choice
 }
 
 function rollBack(dataDir: string, imageRoot: string, failed: ActiveBundle, reason: string): void {
-  const previous = failed.previous && !bundleProblem(imageRoot, dataDir, failed.previous) ? failed.previous : null
-  const restored = previous || packageVersion(imageRoot)
-  if (previous)
-    writeJsonAtomic(activeFile(dataDir), {
+  const failedDir = bundleDir(dataDir, failed.version)
+  let previous =
+    failed.previous &&
+    !bundleProblem(imageRoot, dataDir, failed.previous) &&
+    !linkPackages(imageRoot, bundleDir(dataDir, failed.previous))
+      ? failed.previous
+      : null
+  if (previous) {
+    const restoredBundle: ActiveBundle = {
       version: previous,
       previous: null,
       pending: false,
       installed_at: new Date().toISOString(),
-    } satisfies ActiveBundle)
-  else rmSync(activeFile(dataDir), { force: true })
-  rmSync(bundleDir(dataDir, failed.version), { recursive: true, force: true })
-  writeJsonAtomic(failureFile(dataDir), {
-    version: failed.version,
-    restored,
-    reason,
-    at: new Date().toISOString(),
-  } satisfies BundleFailure)
+    }
+    try {
+      writeJsonAtomic(activeFile(dataDir), restoredBundle)
+    } catch {
+      // Deleted only now: a crash before active.json is written would leave it naming a missing bundle, and lose `previous` too.
+      try {
+        rmSync(failedDir, { recursive: true, force: true })
+        writeJsonAtomic(activeFile(dataDir), restoredBundle)
+      } catch (error) {
+        say('WARNING', `Could not return to update v${previous}: ${String(error)}`)
+        previous = null
+      }
+    }
+  }
+  if (!previous) rmSync(activeFile(dataDir), { force: true })
+  rmSync(failedDir, { recursive: true, force: true })
+  const restored = previous || packageVersion(imageRoot)
+  try {
+    writeJsonAtomic(failureFile(dataDir), {
+      version: failed.version,
+      restored,
+      reason,
+      at: new Date().toISOString(),
+    } satisfies BundleFailure)
+  } catch (error) {
+    say('WARNING', `Could not record that update v${failed.version} failed: ${String(error)}`)
+  }
   say('ERROR', `Update v${failed.version} ${reason}. Returning to v${restored}.`)
 }
 
@@ -205,8 +262,12 @@ async function main(): Promise<void> {
       if ((message as { type?: unknown } | null)?.type !== READY_MESSAGE || ready) return
       ready = true
       const active = readActiveBundle(dataDir)
-      if (choice.bundle?.pending && active?.version === choice.version)
+      if (!choice.bundle?.pending || active?.version !== choice.version) return
+      try {
         writeJsonAtomic(activeFile(dataDir), { ...active, pending: false })
+      } catch (error) {
+        say('WARNING', `Could not record that update v${choice.version} started: ${String(error)}`)
+      }
     })
     const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(done => {
       started.once('error', error => {

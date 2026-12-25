@@ -161,7 +161,7 @@ function ConfigTab({
     if (!config) return
     if (!setupInitialized.current) {
       setupInitialized.current = true
-      setGuidedSetup(!libraryConnected(config))
+      setGuidedSetup(!libraryConnected(config) && !config.credentials_problem)
       if (config.radarr_url && !config.sonarr_url) setLibrarySource('radarr')
     }
     // A configuration that comes back unchanged must preserve an unsaved settings draft.
@@ -526,6 +526,16 @@ function ConfigTab({
           )}
         </div>
       </header>
+      {config.credentials_problem && (
+        <div role="alert" className="mb-4 rounded-xl border border-bad/30 bg-bad/8 px-4 py-3 text-sm text-ink">
+          <strong className="block text-bad">Your saved credentials cannot be read</strong>
+          <p className="mt-1 mb-0 wrap-anywhere">{config.credentials_problem}</p>
+          <p className="mt-1 mb-0">
+            Put back the key file they were saved with and reload this page, or enter all your passwords and API keys
+            again and then save. Saving a new one replaces all the saved ones. Scans wait until then.
+          </p>
+        </div>
+      )}
       {guidedSetup && (
         <section
           className="mb-4 rounded-card border border-accent/25 bg-accent/6 p-4"

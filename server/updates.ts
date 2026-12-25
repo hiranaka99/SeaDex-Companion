@@ -13,8 +13,8 @@ import {
   bundleDir,
   compareVersions,
   failureFile,
+  linkPackages,
   packageVersion,
-  readActiveBundle,
   readJsonFile,
   updatesDir,
   writeJsonAtomic,
@@ -149,17 +149,13 @@ async function download(url: string, maxBytes: number, timeout: number): Promise
   return Buffer.concat(chunks)
 }
 
+const NO_NEWER_RELEASE: ReleaseCheck = { latest: null, url: null, install: null, manifest: null, assets: [] }
+
 async function checkRelease(): Promise<{ check: ReleaseCheck; ttl: number }> {
-  const none: ReleaseCheck = { latest: null, url: null, install: null, manifest: null, assets: [] }
-  let release: JsonObject | null
-  try {
-    release = (await api(GITHUB_RELEASES_URL)) as JsonObject | null
-  } catch {
-    return { check: none, ttl: UPDATE_CHECK_RETRY_TTL }
-  }
+  const release = (await api(GITHUB_RELEASES_URL)) as JsonObject | null
   const tag = String(release?.tag_name || '').replace(/^v/, '')
   if (!tag || !VERSION_PATTERN.test(tag) || compareVersions(tag, APP_VERSION) <= 0)
-    return { check: none, ttl: UPDATE_CHECK_TTL }
+    return { check: NO_NEWER_RELEASE, ttl: UPDATE_CHECK_TTL }
   const assets: ReleaseAsset[] = (Array.isArray(release?.assets) ? release.assets : [])
     .map((asset: JsonObject | null) => ({
       name: String(asset?.name || ''),
@@ -197,19 +193,27 @@ export function resetUpdateCheck(): void {
   updateCheckInFlight = null
 }
 
-async function cachedRelease(fresh = false): Promise<ReleaseCheck> {
-  if (!fresh && updateCheck && Date.now() - updateCheck.at < updateCheck.ttl) return updateCheck.check
-  if (!updateCheckInFlight) {
-    updateCheckInFlight = checkRelease()
-      .then(({ check, ttl }) => {
-        updateCheck = { check, at: Date.now(), ttl }
-        return check
-      })
-      .finally(() => {
-        updateCheckInFlight = null
-      })
-  }
+const lastRelease = () => updateCheck?.check ?? NO_NEWER_RELEASE
+
+async function freshRelease(): Promise<ReleaseCheck> {
+  updateCheckInFlight ??= checkRelease()
+    .then(({ check, ttl }) => {
+      updateCheck = { check, at: Date.now(), ttl }
+      return check
+    })
+    .catch((error: unknown) => {
+      updateCheck = { check: lastRelease(), at: Date.now(), ttl: UPDATE_CHECK_RETRY_TTL }
+      throw error
+    })
+    .finally(() => {
+      updateCheckInFlight = null
+    })
   return updateCheckInFlight
+}
+
+async function cachedRelease(): Promise<ReleaseCheck> {
+  if (updateCheck && Date.now() - updateCheck.at < updateCheck.ttl) return updateCheck.check
+  return freshRelease().catch(lastRelease)
 }
 
 const failureRecord = stampedFile((file): BundleFailure | null => {
@@ -258,6 +262,8 @@ async function stageBundle(manifest: UpdateManifest, archive: Buffer): Promise<v
     const paths = entries.map(entry => join(staging, ...entry.path.split('/')))
     for (const dir of new Set(paths.map(path => dirname(path)))) await mkdir(dir, { recursive: true })
     for (const [index, path] of paths.entries()) await writeFile(path, entries[index].data)
+    const problem = linkPackages(imageRoot(), staging)
+    if (problem) throw new Error(`${problem}. Pull the new Docker image instead.`)
     await rm(target, { recursive: true, force: true })
     await rename(staging, target)
   } catch (error) {
@@ -266,15 +272,13 @@ async function stageBundle(manifest: UpdateManifest, archive: Buffer): Promise<v
   }
 }
 
-let installing = false
-
 export async function installUpdate(): Promise<{ version: string }> {
   if (!managed())
     throw new HttpError(409, 'In-app updates are available only when SeaDex Companion runs from its Docker image')
-  if (installing) throw new HttpError(409, 'An update is already being installed')
-  installing = true
   try {
-    const check = await cachedRelease(true)
+    const check = await freshRelease().catch((error: unknown) => {
+      throw new HttpError(502, `Could not check GitHub for the latest release: ${errorMessage(error)}`)
+    })
     if (!check.latest) throw new HttpError(409, 'SeaDex Companion is already up to date')
     if (check.install?.mode !== 'in_app' || !check.manifest)
       throw new HttpError(409, check.install?.reasons[0] || 'This release cannot be installed in-app', {
@@ -300,10 +304,10 @@ export async function installUpdate(): Promise<{ version: string }> {
     } catch (error) {
       throw new HttpError(502, `Could not install the update: ${errorMessage(error)}`)
     }
-    const running = readActiveBundle(DATA_DIR)
     writeJsonAtomic(activeFile(DATA_DIR), {
       version: manifest.version,
-      previous: running?.version === APP_VERSION ? APP_VERSION : null,
+      // Not read from active.json: it already names the new version when an install is repeated before the restart.
+      previous: APP_VERSION === imageVersion() ? null : APP_VERSION,
       pending: true,
       installed_at: new Date().toISOString(),
     } satisfies ActiveBundle)
@@ -314,8 +318,6 @@ export async function installUpdate(): Promise<{ version: string }> {
     if (!(error instanceof HttpError)) throw error
     log('WARNING', `In-app update refused: ${error.message}`)
     throw error
-  } finally {
-    installing = false
   }
 }
 

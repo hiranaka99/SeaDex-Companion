@@ -1,5 +1,15 @@
 import { errorMessage } from '../shared/errors.js'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileVersion, type StampedFile } from './file-version.js'
@@ -85,6 +95,31 @@ export function writeJsonAtomic(file: string, value: unknown, pretty = false, mo
     if (mode !== undefined) chmodSync(temporary, mode)
     renameSync(temporary, file)
   })
+}
+
+/**
+ * Never touches a file that is already there, and then returns false. A failed write removes the file it created, so
+ * an empty one does not pass for the real one.
+ */
+export function createFileOnce(file: string, content: string | Buffer, mode: number): boolean {
+  let created: number
+  try {
+    created = inDirectory(file, () => openSync(file, 'wx', mode))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw error
+  }
+  try {
+    try {
+      writeFileSync(created, content)
+    } finally {
+      closeSync(created)
+    }
+  } catch (error) {
+    rmSync(file, { force: true })
+    throw error
+  }
+  return true
 }
 
 const writeQueues = new Map<string, Promise<unknown>>()

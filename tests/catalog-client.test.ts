@@ -759,6 +759,16 @@ test('a labelled and an unlabelled upload of the same episode numbers stay apart
   )
 })
 
+test('two uploads that both hold an episode stay apart when one names it in a file of two', async () => {
+  const catalog = await readCatalog({
+    1: [
+      listedTorrent('a'.repeat(40), ['Show.S01E11-E12.1080p.mkv']),
+      listedTorrent('b'.repeat(40), ['Show.S01E12.1080p.mkv']),
+    ],
+  })
+  assert.equal(catalog.get(1)!.releases.length, 2)
+})
+
 test('a private-tracker release is identified by every file of its torrent', async () => {
   const batch = ['Show/Show S01E01.mkv', 'Show/Show S01E02.mkv', 'Show/Show S02E01.mkv']
   const catalog = await readCatalog({

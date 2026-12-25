@@ -9,6 +9,7 @@ import {
   sabDeleteQueueJob,
   sabEndpointId,
   sabMissingCategories,
+  sabFindJobsByName,
   sabSubmissionName,
   sabHistoryJobs,
   sabPauseJob,
@@ -229,7 +230,7 @@ describe('sabAddNzb', () => {
 })
 
 describe('sabQueueJobs', () => {
-  test('converts binary megabytes, speed strings and diskspace gigabytes, as SABnzbd reports them', async () => {
+  test('converts binary megabytes and diskspace gigabytes, as SABnzbd reports them', async () => {
     const { fetchImpl } = recordingFetch(() =>
       queueResponse(
         [
@@ -255,7 +256,7 @@ describe('sabQueueJobs', () => {
             labels: [],
           },
         ],
-        { kbpersec: '1296.02', diskspace1: '161.16', diskspace2: '0.5' },
+        { diskspace1: '161.16', diskspace2: '0.5' },
       ),
     )
     const read = await sabQueueJobs(settings, ['q1', 'q2'], fetchImpl)
@@ -272,7 +273,6 @@ describe('sabQueueJobs', () => {
         total_bytes: 10.5 * 2 ** 20,
         remaining_bytes: 5.25 * 2 ** 20,
         downloaded_bytes: 5.25 * 2 ** 20,
-        speed_bytes_per_sec: Math.round(1296.02 * 1024),
         percentage: 50.5,
         labels: ['DUPLICATE'],
       },
@@ -284,7 +284,6 @@ describe('sabQueueJobs', () => {
         total_bytes: 2 ** 20,
         remaining_bytes: 2 ** 20,
         downloaded_bytes: 0,
-        speed_bytes_per_sec: 0,
         percentage: 0,
         labels: [],
       },
@@ -669,7 +668,35 @@ describe('sabEndpointId', () => {
 test('job names are sent without a .nzb suffix and fall back to the source hash', () => {
   assert.equal(sabSubmissionName('Show S01 [Group].nzb', 'f'.repeat(40)), 'Show S01 [Group]')
   assert.equal(sabSubmissionName('Show S01.mkv', 'f'.repeat(40)), 'Show S01.mkv')
+  assert.equal(sabSubmissionName('Show v2 / Its Other Title (S01)', 'f'.repeat(40)), 'Show v2 - Its Other Title (S01)')
   assert.equal(sabSubmissionName(undefined, 'abcdef0123456789'.repeat(3)), 'abcdef012345')
+})
+
+test('a job is found under the name SABnzbd lists it by, and under no other', async () => {
+  const submitted = '[Group] "NieR:Automata" - Why? (WEB)'
+  const find = async (listed: string) => {
+    const jobs = await sabFindJobsByName(settings, submitted, async (input: RequestInfo | URL) => {
+      const { searchParams } = new URL(String(input))
+      const section = searchParams.get('mode')!
+      const slots =
+        section === 'queue' && listed.toLowerCase().includes(searchParams.get('search')!)
+          ? [{ nzo_id: 'nzo-1', filename: listed, cat: 'anime' }]
+          : []
+      return Response.json({ [section]: { slots } })
+    })
+    return jobs.length === 1
+  }
+  for (const [listed, found] of [
+    [submitted, true],
+    ["[Group] 'NieR-Automata' - Why? (WEB)", true],
+    ["[Group] 'NieR-Automata' - Why! (WEB)", true],
+    ['[Group] _NieR_Automata_ - Why? (WEB)', true],
+    ['[Group] _NieR_Automata_ - Why_ (WEB)', true],
+    ['[Group] _NieR Automata_ - Why? (WEB)', false],
+    ['[Group] _NieR_Automata_ _ Why? (WEB)', false],
+    ['[Group] _NieR_Automata_ - Why? (WEB) 2', false],
+  ] as const)
+    assert.equal(await find(listed), found, listed)
 })
 
 test('category checks report only configured categories SABnzbd lacks and never guess when the list is unreadable', async () => {

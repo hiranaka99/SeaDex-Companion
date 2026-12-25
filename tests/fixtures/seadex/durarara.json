@@ -1,0 +1,380 @@
+{
+ "items": [
+  {
+   "alID": 6746,
+   "collectionId": "3l2x9nxip35gqb5",
+   "collectionName": "entries",
+   "comparison": "https://slow.pics/c/oyESF2o1,https://www.diffchecker.com/LFrEIeNW/",
+   "created": "2024-06-27 09:29:13.087Z",
+   "expand": {
+    "trs": [
+     {
+      "collectionId": "oiwizhmushn5qqh",
+      "collectionName": "torrents",
+      "created": "2024-06-27 09:29:12.524Z",
+      "dualAudio": true,
+      "files": [
+       {
+        "length": 5468058464,
+        "name": "Durarara.S01E01.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5697801237,
+        "name": "Durarara.S01E02.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 4877505311,
+        "name": "Durarara.S01E03.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5503287032,
+        "name": "Durarara.S01E04.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 4838181511,
+        "name": "Durarara.S01E05.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5775192072,
+        "name": "Durarara.S01E06.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5956461803,
+        "name": "Durarara.S01E07.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 4927157223,
+        "name": "Durarara.S01E08.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5749075373,
+        "name": "Durarara.S01E09.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5389886376,
+        "name": "Durarara.S01E10.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5815938392,
+        "name": "Durarara.S01E11.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 6017379281,
+        "name": "Durarara.S01E12.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5827449902,
+        "name": "Durarara.S01E13.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5352379307,
+        "name": "Durarara.S01E14.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5865109583,
+        "name": "Durarara.S01E15.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5896798454,
+        "name": "Durarara.S01E16.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5985263388,
+        "name": "Durarara.S01E17.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5656345941,
+        "name": "Durarara.S01E18.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5925790298,
+        "name": "Durarara.S01E19.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 4670830634,
+        "name": "Durarara.S01E20.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5680397072,
+        "name": "Durarara.S01E21.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5849791680,
+        "name": "Durarara.S01E22.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5959510226,
+        "name": "Durarara.S01E23.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5776875262,
+        "name": "Durarara.S01E24.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5174576005,
+        "name": "Durarara.S00E01.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       },
+       {
+        "length": 5053285865,
+        "name": "Durarara.S00E02.1080p.BluRay.Remux.DUAL.FLAC2.0.H.264-disabled.mkv"
+       }
+      ],
+      "groupedUrl": "",
+      "id": "dt6xsozg1kcfkum",
+      "infoHash": "041e241c0d713f6d0f6803c0922523597e18722d",
+      "isBest": true,
+      "releaseGroup": "disabled",
+      "tags": [],
+      "tracker": "Nyaa",
+      "updated": "2024-06-27 09:36:11.740Z",
+      "url": "https://nyaa.si/view/1819297"
+     },
+     {
+      "collectionId": "oiwizhmushn5qqh",
+      "collectionName": "torrents",
+      "created": "2024-06-27 09:29:12.768Z",
+      "dualAudio": true,
+      "files": [
+       {
+        "length": 1708923573,
+        "name": "[Drag] Durarara!! - 06 (BD 1080p x264 10-bit FLAC) [C7474574].mkv"
+       },
+       {
+        "length": 1404035387,
+        "name": "[Drag] Durarara!! - 02 (BD 1080p x264 10-bit FLAC) [2E66CA69].mkv"
+       },
+       {
+        "length": 1202549752,
+        "name": "[Drag] Durarara!! - 03 (BD 1080p x264 10-bit FLAC) [5939055A].mkv"
+       },
+       {
+        "length": 1558121625,
+        "name": "[Drag] Durarara!! - 04 (BD 1080p x264 10-bit FLAC) [98F6CB8F].mkv"
+       },
+       {
+        "length": 1211439351,
+        "name": "[Drag] Durarara!! - 05 (BD 1080p x264 10-bit FLAC) [45F5C67C].mkv"
+       },
+       {
+        "length": 1576881709,
+        "name": "[Drag] Durarara!! - 01 (BD 1080p x264 10-bit FLAC) [3245F301].mkv"
+       },
+       {
+        "length": 1531857015,
+        "name": "[Drag] Durarara!! - 07 (BD 1080p x264 10-bit FLAC) [4D0FA211].mkv"
+       },
+       {
+        "length": 1243670253,
+        "name": "[Drag] Durarara!! - 08 (BD 1080p x264 10-bit FLAC) [9E54B72C].mkv"
+       },
+       {
+        "length": 1528369143,
+        "name": "[Drag] Durarara!! - 09 (BD 1080p x264 10-bit FLAC) [3E46CED9].mkv"
+       },
+       {
+        "length": 1390379156,
+        "name": "[Drag] Durarara!! - 10 (BD 1080p x264 10-bit FLAC) [D49D0D48].mkv"
+       },
+       {
+        "length": 1435977586,
+        "name": "[Drag] Durarara!! - 11 (BD 1080p x264 10-bit FLAC) [FEEEDAB1].mkv"
+       },
+       {
+        "length": 1693101070,
+        "name": "[Drag] Durarara!! - 12 (BD 1080p x264 10-bit FLAC) [29CE9D67].mkv"
+       },
+       {
+        "length": 1590478814,
+        "name": "[Drag] Durarara!! - 12.5 (BD 1080p x264 10-bit FLAC) [D5BC6F40].mkv"
+       },
+       {
+        "length": 1513636376,
+        "name": "[Drag] Durarara!! - 13 (BD 1080p x264 10-bit FLAC) [52D36FD8].mkv"
+       },
+       {
+        "length": 1272832329,
+        "name": "[Drag] Durarara!! - 14 (BD 1080p x264 10-bit FLAC) [98B9469D].mkv"
+       },
+       {
+        "length": 1416574458,
+        "name": "[Drag] Durarara!! - 15 (BD 1080p x264 10-bit FLAC) [1E249118].mkv"
+       },
+       {
+        "length": 1367794270,
+        "name": "[Drag] Durarara!! - 16 (BD 1080p x264 10-bit FLAC) [8AFD1341].mkv"
+       },
+       {
+        "length": 1655615878,
+        "name": "[Drag] Durarara!! - 17 (BD 1080p x264 10-bit FLAC) [640F92B8].mkv"
+       },
+       {
+        "length": 1436972357,
+        "name": "[Drag] Durarara!! - 18 (BD 1080p x264 10-bit FLAC) [277A487A].mkv"
+       },
+       {
+        "length": 1576253274,
+        "name": "[Drag] Durarara!! - 19 (BD 1080p x264 10-bit FLAC) [3FB7074A].mkv"
+       },
+       {
+        "length": 1251415459,
+        "name": "[Drag] Durarara!! - 20 (BD 1080p x264 10-bit FLAC) [270823E5].mkv"
+       },
+       {
+        "length": 1460993638,
+        "name": "[Drag] Durarara!! - 21 (BD 1080p x264 10-bit FLAC) [0EB355A2].mkv"
+       },
+       {
+        "length": 1468815119,
+        "name": "[Drag] Durarara!! - 22 (BD 1080p x264 10-bit FLAC) [0E00715F].mkv"
+       },
+       {
+        "length": 1515299483,
+        "name": "[Drag] Durarara!! - 23 (BD 1080p x264 10-bit FLAC) [26FAD155].mkv"
+       },
+       {
+        "length": 1350104824,
+        "name": "[Drag] Durarara!! - 24 (BD 1080p x264 10-bit FLAC) [8D95AC22].mkv"
+       },
+       {
+        "length": 1422723461,
+        "name": "[Drag] Durarara!! - 25 (BD 1080p x264 10-bit FLAC) [B1E6C410].mkv"
+       }
+      ],
+      "groupedUrl": "",
+      "id": "ff5uc0a3kpjdygz",
+      "infoHash": "e2654b6743355fb31ac817eb07e58f9189cdefd7",
+      "isBest": false,
+      "releaseGroup": "Drag",
+      "tags": [],
+      "tracker": "Nyaa",
+      "updated": "2024-06-27 09:36:11.847Z",
+      "url": "https://nyaa.si/view/1357843"
+     },
+     {
+      "collectionId": "oiwizhmushn5qqh",
+      "collectionName": "torrents",
+      "created": "2024-06-27 09:29:12.980Z",
+      "dualAudio": true,
+      "files": [
+       {
+        "length": 1576881709,
+        "name": "[Drag] Durarara!! - 01 (BD 1080p x264 10-bit FLAC) [3245F301].mkv"
+       },
+       {
+        "length": 1404035387,
+        "name": "[Drag] Durarara!! - 02 (BD 1080p x264 10-bit FLAC) [2E66CA69].mkv"
+       },
+       {
+        "length": 1202549752,
+        "name": "[Drag] Durarara!! - 03 (BD 1080p x264 10-bit FLAC) [5939055A].mkv"
+       },
+       {
+        "length": 1558121625,
+        "name": "[Drag] Durarara!! - 04 (BD 1080p x264 10-bit FLAC) [98F6CB8F].mkv"
+       },
+       {
+        "length": 1211439351,
+        "name": "[Drag] Durarara!! - 05 (BD 1080p x264 10-bit FLAC) [45F5C67C].mkv"
+       },
+       {
+        "length": 1708923573,
+        "name": "[Drag] Durarara!! - 06 (BD 1080p x264 10-bit FLAC) [C7474574].mkv"
+       },
+       {
+        "length": 1531857015,
+        "name": "[Drag] Durarara!! - 07 (BD 1080p x264 10-bit FLAC) [4D0FA211].mkv"
+       },
+       {
+        "length": 1243670253,
+        "name": "[Drag] Durarara!! - 08 (BD 1080p x264 10-bit FLAC) [9E54B72C].mkv"
+       },
+       {
+        "length": 1528369143,
+        "name": "[Drag] Durarara!! - 09 (BD 1080p x264 10-bit FLAC) [3E46CED9].mkv"
+       },
+       {
+        "length": 1390379156,
+        "name": "[Drag] Durarara!! - 10 (BD 1080p x264 10-bit FLAC) [D49D0D48].mkv"
+       },
+       {
+        "length": 1435977586,
+        "name": "[Drag] Durarara!! - 11 (BD 1080p x264 10-bit FLAC) [FEEEDAB1].mkv"
+       },
+       {
+        "length": 1693101070,
+        "name": "[Drag] Durarara!! - 12 (BD 1080p x264 10-bit FLAC) [29CE9D67].mkv"
+       },
+       {
+        "length": 1513636376,
+        "name": "[Drag] Durarara!! - 13 (BD 1080p x264 10-bit FLAC) [52D36FD8].mkv"
+       },
+       {
+        "length": 1272832329,
+        "name": "[Drag] Durarara!! - 14 (BD 1080p x264 10-bit FLAC) [98B9469D].mkv"
+       },
+       {
+        "length": 1416574458,
+        "name": "[Drag] Durarara!! - 15 (BD 1080p x264 10-bit FLAC) [1E249118].mkv"
+       },
+       {
+        "length": 1367794270,
+        "name": "[Drag] Durarara!! - 16 (BD 1080p x264 10-bit FLAC) [8AFD1341].mkv"
+       },
+       {
+        "length": 1655615878,
+        "name": "[Drag] Durarara!! - 17 (BD 1080p x264 10-bit FLAC) [640F92B8].mkv"
+       },
+       {
+        "length": 1436972357,
+        "name": "[Drag] Durarara!! - 18 (BD 1080p x264 10-bit FLAC) [277A487A].mkv"
+       },
+       {
+        "length": 1576253274,
+        "name": "[Drag] Durarara!! - 19 (BD 1080p x264 10-bit FLAC) [3FB7074A].mkv"
+       },
+       {
+        "length": 1251415459,
+        "name": "[Drag] Durarara!! - 20 (BD 1080p x264 10-bit FLAC) [270823E5].mkv"
+       },
+       {
+        "length": 1460993638,
+        "name": "[Drag] Durarara!! - 21 (BD 1080p x264 10-bit FLAC) [0EB355A2].mkv"
+       },
+       {
+        "length": 1468815119,
+        "name": "[Drag] Durarara!! - 22 (BD 1080p x264 10-bit FLAC) [0E00715F].mkv"
+       },
+       {
+        "length": 1515299483,
+        "name": "[Drag] Durarara!! - 23 (BD 1080p x264 10-bit FLAC) [26FAD155].mkv"
+       },
+       {
+        "length": 1350104824,
+        "name": "[Drag] Durarara!! - 24 (BD 1080p x264 10-bit FLAC) [8D95AC22].mkv"
+       }
+      ],
+      "groupedUrl": "",
+      "id": "ar77ghkyxx9jw59",
+      "infoHash": "<redacted>",
+      "isBest": false,
+      "releaseGroup": "Drag",
+      "tags": [],
+      "tracker": "AB",
+      "updated": "2024-06-27 09:36:12.059Z",
+      "url": "/torrents.php?id=3494&torrentid=932616"
+     }
+    ]
+   },
+   "id": "55yiqsobhw5stx7",
+   "incomplete": false,
+   "notes": "disabled is JPN BD Remux+Drag\nDrag is Kuroi-raws+restyled Coalgirls with a few fixes",
+   "theoreticalBest": "",
+   "trs": [
+    "dt6xsozg1kcfkum",
+    "ff5uc0a3kpjdygz",
+    "ar77ghkyxx9jw59"
+   ],
+   "updated": "2024-06-27 09:36:12.166Z"
+  }
+ ]
+}

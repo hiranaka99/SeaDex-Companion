@@ -6,3 +6,25 @@ Season 2: upgrade · best Diddy · 75043343237 bytes
   Cour 2 · best Diddy (Nyaa) · 12 files, Eps 13–24 · 35577852158 bytes · 1 torrent
       target
   Cour 2 · best MTBB (Nyaa) · 12 files, Eps 13–24 · 35169389689 bytes · 1 torrent
+
+## season 2, holding Diddy from episode 4
+Season 2: upgrade · best Diddy · 47472130208 bytes
+  Cour 2: settled
+  Cour 1 · best Diddy (Nyaa) · 4 files, Eps 1–3 · 11894278050 bytes · 1 torrent
+      target
+      ownership: partial
+  Cour 1 · best MTBB (Nyaa) · 4 files, Eps 0–3 · 11759454325 bytes · 1 torrent
+  Cour 2 · best Diddy (Nyaa) · 12 files, Eps 13–24 · 35577852158 bytes · 1 torrent
+      target
+      ownership: named
+  Cour 2 · best MTBB (Nyaa) · 12 files, Eps 13–24 · 35169389689 bytes · 1 torrent
+
+## season 2, holding Diddy up to episode 3
+Season 2: upgrade · best Diddy · 63149065187 bytes
+  Cour 1 · best Diddy (Nyaa) · 9 files, Eps 4–12 · 27571213029 bytes · 1 torrent
+      target
+      ownership: partial
+  Cour 1 · best MTBB (Nyaa) · 9 files, Eps 4–12 · 27261015133 bytes · 1 torrent
+  Cour 2 · best Diddy (Nyaa) · 12 files, Eps 13–24 · 35577852158 bytes · 1 torrent
+      target
+  Cour 2 · best MTBB (Nyaa) · 12 files, Eps 13–24 · 35169389689 bytes · 1 torrent

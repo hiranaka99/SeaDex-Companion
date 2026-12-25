@@ -7,6 +7,8 @@ import { errorMessage } from '../shared/errors.js'
 import { isRecord } from '../shared/guards.js'
 
 const MAX_BODY_BYTES = 1024 * 1024
+/** For a session route whose request grows with the library. */
+export const LIBRARY_BODY_BYTES = 16 * 1024 * 1024
 
 export function clientAddress(request: IncomingMessage): string {
   return request.socket.remoteAddress || 'unknown'
@@ -79,13 +81,13 @@ export function sendEmpty(response: ServerResponse, status: number): void {
   response.end()
 }
 
-export async function readJson(request: IncomingMessage): Promise<JsonObject> {
+export async function readJson(request: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<JsonObject> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     size += buffer.length
-    if (size > MAX_BODY_BYTES) throw new HttpError(400, 'Request body is too large')
+    if (size > maxBytes) throw new HttpError(400, 'Request body is too large')
     chunks.push(buffer)
   }
   if (!chunks.length) return {}

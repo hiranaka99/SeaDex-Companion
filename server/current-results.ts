@@ -18,9 +18,14 @@ import { resultGroupKey } from '../shared/ids.js'
 import { liveChanged } from './live-changes.js'
 import type { IgnoreKind, ReleaseChange } from '../shared/contracts.js'
 
-export interface ResultSettings {
+export interface JudgedSettings {
   assessment?: string
   library?: string
+}
+
+/** `kept` holds, by instance ID, the earlier settings of the results a full scan kept as it could not reach them. */
+export interface ResultSettings extends JudgedSettings {
+  kept?: Record<string, JudgedSettings>
 }
 
 export interface ResultsView {
@@ -266,17 +271,18 @@ function readSaved(): SavedResults | null {
   }
 }
 
-function settingsOf(saved: JsonObject): { settings?: ResultSettings } {
-  const settings =
-    saved.settings && typeof saved.settings === 'object' && !Array.isArray(saved.settings)
-      ? (saved.settings as JsonObject)
-      : null
-  if (!settings) return {}
+function settingsOf({ settings }: JsonObject): { settings?: ResultSettings } {
+  if (!isRecord(settings)) return {}
+  const kept = isRecord(settings.kept)
+    ? Object.entries(settings.kept).flatMap(([id, judged]) => (isRecord(judged) ? [[id, judgedOf(judged)]] : []))
+    : []
+  return { settings: { ...judgedOf(settings), ...(kept.length ? { kept: Object.fromEntries(kept) } : {}) } }
+}
+
+function judgedOf(settings: JsonObject): JudgedSettings {
   return {
-    settings: {
-      ...(typeof settings.assessment === 'string' ? { assessment: settings.assessment } : {}),
-      ...(typeof settings.library === 'string' ? { library: settings.library } : {}),
-    },
+    ...(typeof settings.assessment === 'string' ? { assessment: settings.assessment } : {}),
+    ...(typeof settings.library === 'string' ? { library: settings.library } : {}),
   }
 }
 

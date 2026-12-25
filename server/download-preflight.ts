@@ -16,23 +16,26 @@ import type {
   ReviewKind,
 } from '../shared/download-contracts.js'
 import type { Config, Release, ResultItem } from './types.js'
-import { instanceCategoryOf, instanceFinder } from '../shared/arr-instances.js'
+import { instanceCategoryOf, instanceFinder, sourceNameOf } from '../shared/arr-instances.js'
 import { currentGeneration } from './config-generation.js'
 import { putPlan, type StoredPlan, type StoredPlanSelection } from './download-plans.js'
-import { readHeldDownloads } from './tracked-downloads.js'
+import { importsFiling, rowFiling, type Filing } from './download-filing.js'
+import { readHeldDownloads, type HeldDownloads, type SendSource } from './tracked-downloads.js'
 import { prowlarrHasUsenet } from './usenet-copies.js'
-import type {
-  ClientPresence,
-  DownloadClients,
-  PlanIntent,
-  RowBlocks,
-  SubmissionUnit,
-  UnitPlan,
-  UnitRow,
+import {
+  extraFileFields,
+  type ClientPresence,
+  type DownloadClients,
+  type PlanIntent,
+  type RowBlocks,
+  type SubmissionUnit,
+  type UnitPlan,
+  type UnitRow,
 } from './download-client-types.js'
 import { HttpError } from './http-error.js'
 import { searchContext } from './private-sources.js'
 import { settleAll } from './concurrency.js'
+import { addToList } from '../shared/maps.js'
 
 export interface PlannedDownloads {
   review: Omit<DownloadPreflight, 'plan_id' | 'expires_in'>
@@ -80,6 +83,9 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
   other_address:
     'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest.',
+  other_instance:
+    'qBittorrent holds a torrent once, under one category, so only one Sonarr or Radarr instance imports it.',
+  torrent_failed: 'This torrent failed in qBittorrent. Recheck it there, or remove it and send this release again.',
   untracked_partial:
     'This torrent is already in qBittorrent, but SeaDex Companion did not add it and not all of these files are switched on there. Switch them on in qBittorrent.',
   untracked_unreadable:
@@ -90,7 +96,13 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'SABnzbd has no category with this name, so the download would never be imported. Create the category in SABnzbd or change it under Configuration → Downloads.',
 }
 
+const USENET_BESIDE: Partial<Record<PreflightBlocked['code'], true>> = {
+  other_instance: true,
+  torrent_failed: true,
+  untracked_partial: true,
+}
 const USENET_INSTEAD = 'You can also download this release over Usenet.'
+const ADDRESS_FIRST = 'It was added through another qBittorrent address, so set that address again first.'
 
 class BlockedRows implements RowBlocks {
   readonly entries: PreflightBlocked[] = []
@@ -150,34 +162,39 @@ interface ResolvedRow extends UnitRow {
   links?: DownloadSelectionRef[]
 }
 
-class PlannedUnits {
-  private readonly units = new Map<string, SubmissionUnit>()
-
-  add(unit: SubmissionUnit): void {
-    const existing = this.units.get(unit.unit_id)
-    if (!existing) {
-      this.units.set(unit.unit_id, unit)
-      return
-    }
-    existing.selections = [
-      ...new Map([...existing.selections, ...unit.selections].map(row => [rowKey(row), row])).values(),
-    ]
-    for (const label of unit.labels) if (!existing.labels.includes(label)) existing.labels.push(label)
-    existing.requiresAck ||= unit.requiresAck
-  }
-
-  remove(matches: (unit: SubmissionUnit) => boolean): SubmissionUnit[] {
-    const removed = [...this.units.values()].filter(matches)
-    for (const unit of removed) this.units.delete(unit.unit_id)
-    return removed
-  }
-
-  all(): SubmissionUnit[] {
-    return [...this.units.values()]
-  }
+/** A file is extra to a shared NZB only when none of its selections takes it. */
+function sharedExtraFiles({ extraFiles: first }: SubmissionUnit, { extraFiles: second }: SubmissionUnit) {
+  if (first === undefined || second === undefined) return {}
+  return extraFileFields(first && second ? first.filter(name => second.includes(name)) : (first ?? second))
 }
 
-function selectionLabel(result: ResultItem, release: Release, chosen: readonly string[] = []): string {
+function mergeUnits(units: readonly SubmissionUnit[]): SubmissionUnit[] {
+  const merged = new Map<string, SubmissionUnit>()
+  for (const unit of units) {
+    const existing = merged.get(unit.unit_id)
+    if (!existing) {
+      merged.set(unit.unit_id, unit)
+      continue
+    }
+    const { known_extra_files: _files, extra_file_count: _count, ...first } = existing
+    merged.set(unit.unit_id, {
+      ...first,
+      selections: [...new Map([...existing.selections, ...unit.selections].map(row => [rowKey(row), row])).values()],
+      labels: [...new Set([...existing.labels, ...unit.labels])],
+      requiresAck: existing.requiresAck || unit.requiresAck,
+      scope_unknown: existing.scope_unknown && unit.scope_unknown,
+      ...sharedExtraFiles(existing, unit),
+    })
+  }
+  return [...merged.values()]
+}
+
+export function selectionLabel(
+  result: ResultItem,
+  listed: Release,
+  { whole_release: whole, cuts: chosen = [] }: Pick<DownloadSelection, 'whole_release' | 'cuts'>,
+): string {
+  const release = whole ? { ...listed, episode_selection: undefined } : listed
   const episodes = episodeNumbersLabel(release.episode_selection?.wanted ?? [])
   const cuts = (release.cuts || [])
     .flatMap(each => each.cuts.filter(cut => chosen.includes(cut.file)))
@@ -329,11 +346,7 @@ function resolveRows(
       ...(selection.whole_release ? { whole_release: true as const, links: siblingsOf(result, release) } : {}),
       result,
       category: instanceCategoryOf(instanceFor(result), protocol),
-      label: selectionLabel(
-        result,
-        selection.whole_release ? { ...release, episode_selection: undefined } : release,
-        cuts,
-      ),
+      label: selectionLabel(result, release, selection),
       ...(cuts ? { cuts } : {}),
       search: searchContext(result, release),
       ...(selection.nzb ? { nzb: selection.nzb } : {}),
@@ -346,6 +359,37 @@ function usenetOpen(config: Config, { result, release, whole_release: whole }: R
   const routes = sendRoutes(config, { trackers: [], usenet: prowlarrHasUsenet(config) !== false })
   const listed = result.releases[release]
   return Boolean((whole ? routes.sendWhole(result, listed) : routes.send(result, listed))?.usenet.open)
+}
+
+interface RowSend {
+  row: ResolvedRow
+  protocol: DownloadProtocol
+  sources: readonly SendSource[]
+}
+
+function otherInstance({ name, category }: Filing, result: ResultItem): string {
+  if (name) return `This one goes to ${name}, not to ${sourceNameOf(result)}.`
+  const filed = category ? `, under the category ${category}` : ''
+  return `This one was sent for an instance that is no longer in the settings${filed}. Remove it from qBittorrent, then send this release again.`
+}
+
+function blockHeld(config: Config, sends: readonly RowSend[], downloads: HeldDownloads, blocks: BlockedRows): void {
+  const block = (row: ResolvedRow, code: PreflightBlocked['code'], filing?: Filing, otherAddress = false) => {
+    const instance = filing ? otherInstance(filing, row.result) : ''
+    const address = otherAddress && !filing?.name ? ADDRESS_FIRST : ''
+    const usenet = USENET_BESIDE[code] && usenetOpen(config, row) ? USENET_INSTEAD : ''
+    blocks.add(row, code, [instance, address, usenet].filter(Boolean).join(' '))
+  }
+  const filings = new Map<string, Filing>()
+  for (const { row, protocol, sources } of sends) {
+    const checks = sources.map(source => ({ id: source.id, held: downloads.check(protocol, source, row.result) }))
+    for (const { held } of checks) if (held.kind === 'blocked') block(row, held.code, held.filing, held.otherAddress)
+    if (protocol !== 'torrent' || blocks.has(row)) continue
+    const added = checks.filter(({ held }) => held.kind === 'none').map(({ id }) => id)
+    const other = added.flatMap(id => filings.get(id) ?? []).find(filing => !importsFiling(config, row.result, filing))
+    if (other) block(row, 'other_instance', other)
+    else for (const id of added) if (!filings.has(id)) filings.set(id, rowFiling(config, row.result, protocol))
+  }
 }
 
 function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
@@ -365,16 +409,29 @@ function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
   }
 }
 
-function blockContestedSources(units: PlannedUnits, blocks: BlockedRows): void {
-  const protocolsByHash = new Map<string, Set<DownloadProtocol>>()
-  const sourceOf = (unit: SubmissionUnit) => unit.sourceAlias ?? unit.source_hash
-  for (const unit of units.all()) {
-    if (unit.status === 'new')
-      protocolsByHash.set(sourceOf(unit), (protocolsByHash.get(sourceOf(unit)) || new Set()).add(unit.protocol))
-  }
-  const contested = (unit: SubmissionUnit) =>
-    unit.status === 'new' && (protocolsByHash.get(sourceOf(unit))?.size || 0) > 1
-  for (const unit of units.remove(contested)) {
+function blockContestedSources(
+  config: Config,
+  units: readonly SubmissionUnit[],
+  rows: readonly ResolvedRow[],
+  blocks: BlockedRows,
+): void {
+  const resultOf = new Map(rows.map(row => [rowKey(row), row.result]))
+  const resultsOf = (unit: SubmissionUnit) => unit.selections.flatMap(row => resultOf.get(rowKey(row)) ?? [])
+  const bySource = new Map<string, SubmissionUnit[]>()
+  for (const unit of units) if (unit.status === 'new') addToList(bySource, unit.sourceAlias ?? unit.source_hash, unit)
+  // Two library instances can each get their own copy of a release, one over each protocol.
+  const importedBySame = (unit: SubmissionUnit, other: SubmissionUnit) =>
+    resultsOf(unit).some(result =>
+      resultsOf(other).some(
+        each =>
+          importsFiling(config, result, rowFiling(config, each, other.protocol)) ||
+          importsFiling(config, each, rowFiling(config, result, unit.protocol)),
+      ),
+    )
+  const contested = [...bySource.values()].flatMap(group =>
+    group.filter(unit => group.some(other => other.protocol !== unit.protocol && importedBySame(unit, other))),
+  )
+  for (const unit of contested) {
     for (const selection of unit.selections)
       blocks.add(selection, 'conflict', `(${unit.source_hash.slice(0, 12)}… via ${unit.protocol})`)
   }
@@ -420,14 +477,8 @@ export async function planDownloads(
   const sends = rows
     .filter(row => !blocks.has(row))
     .map(row => ({ row, protocol: row.protocol, sources: plans.get(row.protocol)?.sources(row) ?? [] }))
-  const downloads = await readHeldDownloads(clients, sends, config.download_mode)
-  for (const { row, protocol, sources } of sends)
-    for (const source of sources) {
-      const held = downloads.check(protocol, source)
-      if (held.kind !== 'blocked') continue
-      const suggestUsenet = held.code === 'untracked_partial' && usenetOpen(config, row)
-      blocks.add(row, held.code, suggestUsenet ? USENET_INSTEAD : undefined)
-    }
+  const downloads = await readHeldDownloads(config, clients, sends)
+  blockHeld(config, sends, downloads, blocks)
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
 
   // A client files a download with an unknown category under its default one, where Sonarr and Radarr never import it.
@@ -442,21 +493,23 @@ export async function planDownloads(
         blocks.add(row, 'category_missing', `(category: ${row.category})`)
   })
 
-  const units = new PlannedUnits()
   const clientUnits = await everyClient(adapters, (client, index) =>
     planned[index].units({
       presence: downloads.presence(client.protocol),
-      check: source => downloads.check(client.protocol, source),
+      check: (source, row) => downloads.check(client.protocol, source, row.result),
     }),
   )
   flushBlocks()
-  for (const unit of clientUnits.flat()) units.add(unit)
-  blockContestedSources(units, blocks)
-  for (const unit of units.all()) unit.selections = unit.selections.filter(selection => !blocks.has(selection))
-  units.remove(unit => !unit.selections.length)
-  linkWholeReleases(units.all(), rows)
+  const units = clientUnits.flat()
+  blockContestedSources(config, units, rows, blocks)
+  const all = mergeUnits(
+    units.flatMap(unit => {
+      const selections = unit.selections.filter(selection => !blocks.has(selection))
+      return selections.length ? [{ ...unit, selections }] : []
+    }),
+  )
+  linkWholeReleases(all, rows)
 
-  const all = units.all()
   const newUnits = all.filter(unit => unit.status === 'new')
   const disk_space = await collectDiskChecks(clients, newUnits, downloads.presence)
   return {
@@ -480,6 +533,7 @@ export async function planDownloads(
           sourceAlias: _sourceAlias,
           whole_release: _whole,
           links: _links,
+          extraFiles: _extraFiles,
           send: _send,
           ...unit
         }) => unit,
@@ -503,9 +557,11 @@ export async function buildDownloadPlan(
   selections: DownloadSelection[],
   options: { results: ResultItem[]; clients: DownloadClients; refresh?: boolean; kind: ReviewKind },
 ): Promise<{ review: DownloadPreflight; plan: StoredPlan }> {
+  // Settings saved while the review is worked out must make its plan invalid too.
+  const generation = currentGeneration()
   const planned = await planDownloads(config, selections, { ...options, stage: 'review' })
   const plan = putPlan({
-    config_generation: currentGeneration(),
+    config_generation: generation,
     kind: options.kind,
     selections: planned.selections,
     requires_whole_ack: planned.review.requires_whole_ack,

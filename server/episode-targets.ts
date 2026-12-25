@@ -40,11 +40,16 @@ export function applyEpisodeTargets(
   for (const option of targets.keys()) {
     const needed = wanted.get(option)
     if (!needed) continue
+    const holdsAll = ({ candidate }: EpisodeOption) => {
+      const held = owned.episodes?.held(candidate)
+      return held !== undefined && needed.every(episode => held.has(episode))
+    }
     for (const other of options) {
       if (
         wanted.has(other) ||
         (other.publicOnly && !other.row.torrent_available) ||
-        !releaseOffered({ ...other.row, target: false })
+        !releaseOffered({ ...other.row, target: false }) ||
+        holdsAll(other)
       )
         continue
       if (needed.every(episode => other.covered.has(episode))) wanted.set(other, needed)
@@ -63,12 +68,13 @@ export function applyEpisodeTargets(
     const localSize = needed.length ? replacedBytes(holdings, needed) : undefined
     if (localSize !== undefined) selection.local_size = localSize
     row.episode_selection = selection
-    if (needsFileSelection(selection)) narrow(row, selection, candidate.scope, new Set(selectedEpisodes(selection)))
+    if (needsFileSelection(selection))
+      narrow(row, selection, candidate.scope, new Set(selectedEpisodes(selection)), holdings.episodes?.[0])
   }
 }
 
 function replacedBytes(holdings: PartHoldings, episodes: number[]): number | undefined {
-  if (!holdings.episodesByGroup && holdings.size > 0) return undefined
+  if (!holdings.episodesByGroup && !holdings.sizesByEpisode && holdings.size > 0) return undefined
   const byGroup = [...(holdings.episodesByGroup?.values() ?? [])]
   let total = 0
   for (const episode of episodes) {
@@ -80,7 +86,13 @@ function replacedBytes(holdings: PartHoldings, episodes: number[]): number | und
 }
 
 /** A missing placement or a video spanning an unwanted episode must never turn a partial send into a whole one. */
-function narrow(row: Release, selection: EpisodeSelection, scope: SeasonScope | undefined, wanted: Set<number>) {
+function narrow(
+  row: Release,
+  selection: EpisodeSelection,
+  scope: SeasonScope | undefined,
+  wanted: Set<number>,
+  firstEpisode: number | undefined,
+) {
   const files = scope?.episode_files?.filter(item => item.episodes.some(episode => wanted.has(episode))) ?? []
   const selected = new Set(files.flatMap(item => item.episodes))
   if (!sameEpisodes(selected, wanted)) {
@@ -88,7 +100,12 @@ function narrow(row: Release, selection: EpisodeSelection, scope: SeasonScope | 
     return
   }
   selection.scope = 'narrowed'
-  const taken = [...files.map(item => item.file), ...(scope?.bundled_specials ?? []).map(item => item.file)]
+  // A leading episode is on none of the season's episodes, and the library does not say whether it is held.
+  const leading =
+    firstEpisode !== undefined && wanted.has(firstEpisode)
+      ? (scope?.episode_files?.filter(item => !item.episodes.length) ?? [])
+      : []
+  const taken = [...leading, ...files, ...(scope?.bundled_specials ?? [])].map(item => item.file)
   row.selected_files = taken.map(file => file.name)
   row.size = taken.reduce((sum, file) => sum + file.length, 0)
   row.info_hashes = scopeHashes(row)

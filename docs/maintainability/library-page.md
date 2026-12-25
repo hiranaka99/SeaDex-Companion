@@ -28,6 +28,8 @@ The callers of `changeResults` are one store, the library's **results edits** (`
 
 A title rescan waits only for a running scan, never for a batch of downloads, which holds back whole-library scans alone. The notice for a match is given once the rescan is settled: the title is being rescanned, the new match shows after the next scan because one is running, or the server refused the scan, with its reason. The match stays saved in all three.
 
+Titles matched to one AniList entry share a card, which lists them as `titles` in `groupResults`: one per library key, or per source for results saved without one. The card's own title, source and library link are those of its first title, so whatever is decided for a single title reads `titles` instead: the source filter and its choices, and the library link and match control that `TitleLinks` gives each title. A match correction names the result it was opened from, and is saved under that result's library key.
+
 When an edit preserves all the seasons of a card in the same order and the same first input season, `groupResults` reuses the card and `libraryTitles` reuses its totals. A closed card takes new settings without republishing its unchanged summary. The library page creates it (`useLibraryResultsEdits` in `frontend/src/useResultsEdits.ts`) and hands it to its cards through `ResultsEditsContext`; the card, Release details and each season in them send it commands and read the part of its snapshot they show (`useResultsEdits`), so no callback or busy flag is passed down for these edits, and a season re-renders only when an ignore rule starts or stops being on its way. `tests/results-edits.test.ts` covers it over fakes of the ports.
 
 ## Free space
@@ -37,6 +39,8 @@ The library reads free space when it is shown, through one cache shared by every
 ## History
 
 Scan history is read on its first visit and kept while the app is open (`frontend/src/components/HistoryTab.tsx`). Coming back to it reads again only when a scan finished since the last read (the status's `last_run` moved, or a scan was running); otherwise the page shows what it holds and reads nothing, and its Refresh button reads at once. What the page shows is gated on having loaded once, not on a read being under way, so a refresh keeps the summary and the scans in place. Its search reaches the address once typing pauses, as the Library's does (`useAddressFilters` in `frontend/src/useAddressFilters.ts`), and filtering follows the typed search through `useDeferredValue`.
+
+The search (`historyQueryMatcher` in `frontend/src/history.ts`) matches a title, a season such as `S02`, or a release group: the best release's when the scan ran, or one the change's details name. `groupsNamed` in `frontend/src/release-changes.ts` reads the names out of those saved sentences, so that a word such as "best" or a tracker does not match nearly every change; a new wording in `server/seadex-listing.ts` or `server/scan-comparison.ts` that names a group needs reading there. A sentence is taken apart only when it holds the searched text.
 
 ## Log page
 
@@ -52,7 +56,7 @@ Prowlarr's search status is read once per configuration and refresh key (`search
 
 ## Dates, layout and the address
 
-Dates and times are formatted through cached `Intl.DateTimeFormat` instances (`cachedDateTimeFormat`, `formatLocaleDateTime` and `formatLocaleTime` in `shared/datetime-format.ts`, each cache bounded at 64 entries), so a page listing many times builds no formatter per row; `isValidTimeZone` checks a schedule's time zone the same way.
+Dates and times are formatted through cached `Intl.DateTimeFormat` instances (`cachedDateTimeFormat`, `formatLocaleDateTime` and `formatLocaleTime` in `shared/datetime-format.ts`, each cache bounded at 64 entries), so a page listing many times builds no formatter per row; `isValidTimeZone` checks a schedule's time zone the same way. In a date format of the user's own, a single `Y` prints the full year rather than being refused, so a format saved with it stays valid.
 
 The app mounts only the chrome of the current viewport (`useMobileLayout` in `frontend/src/useMediaQuery.ts`): below 900 px wide the mobile header, bottom navigation and operation banner, otherwise the sidebar, its resizer and the desktop navigation, so the hidden chrome keeps no observers or timers running. `MOBILE_LAYOUT_MEDIA` must stay in step with the `max-[900px]` breakpoints in the styles.
 

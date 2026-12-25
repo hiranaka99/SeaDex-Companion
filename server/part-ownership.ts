@@ -1,8 +1,10 @@
+import { getOrCreate } from '../shared/maps.js'
 import { VIDEO_FILE, releaseComparison, sameEpisodes } from '../shared/releases.js'
 import { isDownloadable, type Ownership } from '../shared/download-plan.js'
 import { releaseOwned } from '../shared/release-ownership.js'
 import { groupKey } from '../shared/season-parts.js'
 import { listedRelease } from './season-scope.js'
+import { smallerPieces } from './episode-map.js'
 import type { LocalFile, LocalSeason, ScopedCandidate, SeasonScope } from './types.js'
 
 export interface PartHoldings {
@@ -44,9 +46,11 @@ export function seasonHoldings(
     const count = part.episodeCount
     const expected = part.episodeNumbers || Array.from({ length: count }, (_, index) => offset + index + 1)
     offset += count
+    const sizes = episodeSizes.size ? { sizesByEpisode: episodeSizes } : {}
+    const size = expected.reduce((total, episode) => total + (episodeSizes.get(episode) || 0), 0)
     if (!precise) {
       const sorted = [...groups].sort()
-      return { episodes: expected, named: [...sorted], partial: sorted, size: 0 }
+      return { episodes: expected, ...sizes, named: [...sorted], partial: sorted, size }
     }
     const inPart = new Set(expected)
     const episodesByGroup = new Map<string, Set<number>>()
@@ -58,7 +62,7 @@ export function seasonHoldings(
     return {
       episodes: expected,
       episodesByGroup,
-      ...(episodeSizes.size ? { sizesByEpisode: episodeSizes } : {}),
+      ...sizes,
       named: episodeEntries
         .filter(([, episodes]) => expected.length > 0 && expected.every(episode => episodes.has(episode)))
         .map(([group]) => group)
@@ -67,7 +71,7 @@ export function seasonHoldings(
         .filter(([, episodes]) => expected.some(episode => episodes.has(episode)))
         .map(([group]) => group)
         .sort(),
-      size: expected.reduce((total, episode) => total + (episodeSizes.get(episode) || 0), 0),
+      size,
     }
   })
   const totalEpisodes = parts.reduce((total, part) => total + part.episodeCount, 0)
@@ -112,6 +116,7 @@ export interface SettlementRule {
 export interface PartOwnership {
   episodes?: {
     held: (candidate: HeldCandidate) => ReadonlySet<number>
+    mismatchedSizes: (candidate: HeldCandidate) => Record<string, number> | undefined
     unsettled: ReadonlySet<number>
   }
   ownership: (candidate: HeldCandidate) => Ownership
@@ -121,6 +126,7 @@ export interface PartOwnership {
 
 export interface PartOwnershipReader {
   covered: (candidate: HeldCandidate) => ReadonlySet<number>
+  held: (candidate: HeldCandidate) => ReadonlySet<number>
   sameListing: (left: HeldCandidate, right: HeldCandidate) => boolean
   listedInPublicMode: <Candidate extends HeldCandidate>(candidates: readonly Candidate[]) => Candidate[]
   settle: (listing: PartListing, rule: SettlementRule) => PartOwnership
@@ -129,7 +135,7 @@ export interface PartOwnershipReader {
 interface EpisodeOwnership {
   held: Set<number>
   verified: Set<number>
-  mismatched: Set<number>
+  mismatched: Map<number, number>
 }
 
 const acceptedFiles = (scope: SeasonScope | undefined): SeasonScope['episode_files'] =>
@@ -147,19 +153,19 @@ function episodeChecker(holdings: PartHoldings, verify: boolean) {
     const named = holdings.episodesByGroup?.get(groupKey(candidate.release.releaseGroup))
     const placements = acceptedFiles(candidate.scope)
     const mapped = new Map<number, Set<number>>()
-    if (files.size)
+    const partial = new Map<number, Set<number>>()
+    if (files.size) {
+      const smaller = smallerPieces(candidate.scope?.episode_files)
       for (const { file, episodes } of placements ?? []) {
         if (!Number.isSafeInteger(file.length) || file.length <= 0) continue
-        for (const episode of episodes) {
-          const sizes = mapped.get(episode) ?? new Set<number>()
-          sizes.add(file.length)
-          mapped.set(episode, sizes)
-        }
+        for (const episode of episodes)
+          getOrCreate(smaller.has(file) ? partial : mapped, episode, () => new Set()).add(file.length)
       }
+    }
     const unplaced = files.size && !placements ? listedSizes([candidate]) : undefined
     const held = new Set<number>()
     const verified = new Set<number>()
-    const mismatched = new Set<number>()
+    const mismatched = new Map<number, number>()
     for (const episode of covered) {
       const local = files.get(episode)
       const sizes = mapped.get(episode) ?? unplaced
@@ -167,7 +173,11 @@ function episodeChecker(holdings: PartHoldings, verify: boolean) {
         if (local.every(size => sizes.has(size))) {
           held.add(episode)
           verified.add(episode)
-        } else if (named?.has(episode)) mismatched.add(episode)
+        } else if (named?.has(episode) && !local.every(size => sizes.has(size) || partial.get(episode)?.has(size)))
+          mismatched.set(
+            episode,
+            local.reduce((sum, size) => sum + size, 0),
+          )
       } else if (named?.has(episode)) held.add(episode)
     }
     return { held, verified, mismatched }
@@ -189,6 +199,10 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
     return sameEpisodes(covered(left), covered(right))
   }
   const byEpisode = holdings.episodesByGroup && episodes.length ? episodeChecker(holdings, verify) : undefined
+  const held = (candidate: HeldCandidate): ReadonlySet<number> => {
+    const expected = covered(candidate)
+    return byEpisode ? byEpisode(candidate, expected).held : expected
+  }
   const readWhole = (candidates: readonly HeldCandidate[]) => wholePartReading(holdings, candidates, verify, compare)
 
   const listedInPublicMode = <Candidate extends HeldCandidate>(candidates: readonly Candidate[]): Candidate[] => {
@@ -203,9 +217,8 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
     const hasPublic = candidates.some(candidate => isDownloadable(candidate.release))
     return candidates.filter(candidate => {
       if (isDownloadable(candidate.release)) return true
-      const expected = covered(candidate)
-      const { held } = byEpisode(candidate, expected)
-      return held.size > 0 && (held.size === expected.size || hasPublic)
+      const heldCount = held(candidate).size
+      return heldCount > 0 && (heldCount === covered(candidate).size || hasPublic)
     })
   }
 
@@ -238,28 +251,32 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
     // cannot disprove the files this release contributed.
     const reasons = new Map<HeldCandidate, Ownership>()
     const heldByCandidate = new Map<HeldCandidate, ReadonlySet<number>>()
+    const mismatchedByCandidate = new Map<HeldCandidate, Record<string, number>>()
     const heldGroups = new Set<string>()
     for (const { candidate, group, covered: expected, held, verified, mismatched } of readings) {
       const sibling = (episode: number) => readings.some(other => other.group === group && other.verified.has(episode))
+      const unexplained = [...mismatched].filter(([episode]) => !sibling(episode))
       let reason: Ownership
       if (held.size && held.size === expected.size) reason = verified.size === held.size ? 'verified' : 'named'
-      else if ([...mismatched].some(episode => !sibling(episode))) reason = 'mismatched'
+      else if (unexplained.length) reason = 'mismatched'
       else if (held.size) reason = 'partial'
       else if (mismatched.size) reason = 'sibling'
       else reason = 'none'
       reasons.set(candidate, reason)
       heldByCandidate.set(candidate, held)
+      if (reason === 'mismatched') mismatchedByCandidate.set(candidate, Object.fromEntries(unexplained))
       if (held.size === all.size && listing.isBest(candidate)) heldGroups.add(group)
     }
     const ownership = (candidate: HeldCandidate): Ownership => reasons.get(candidate) ?? 'none'
     const stretches = listing.stretches ?? [{ ...lead, episodes, dormant: false }]
+    const allDormant = stretches.every(stretch => stretch.dormant)
     let anySettled = false
     const unsettled = new Set<number>()
     for (const stretch of stretches) {
       const accepted = readings.filter(({ candidate }) => settles(candidate, stretch))
       for (const episode of stretch.episodes) {
         if (accepted.some(({ held }) => held.has(episode))) anySettled = true
-        else if (!stretch.dormant) unsettled.add(episode)
+        else if (allDormant || !stretch.dormant) unsettled.add(episode)
       }
     }
     return {
@@ -268,12 +285,13 @@ export function partOwnership(holdings: PartHoldings, verify: boolean): PartOwne
       settled: anySettled && !unsettled.size,
       episodes: {
         held: candidate => heldByCandidate.get(candidate) ?? new Set<number>(),
+        mismatchedSizes: candidate => mismatchedByCandidate.get(candidate),
         unsettled,
       },
     }
   }
 
-  return { covered, sameListing, listedInPublicMode, settle }
+  return { covered, held, sameListing, listedInPublicMode, settle }
 }
 
 function wholePartReading(

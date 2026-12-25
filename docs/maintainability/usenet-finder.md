@@ -4,7 +4,7 @@
 
 The finder has two stages. The **search stage** (`searchSource`) sends one Newznab request per indexer and query (`searchIndexer` in `prowlarr.ts`: `GET /{id}/api?t=search&extended=1&limit=100`, key in `X-Api-Key`, 45-second timeout) and merges what it finds into the stored record; it costs no grab and may run in the background. The **verify stage** (`verifySource`) fetches candidates' NZBs through `prowlarrGrabNzb`, grades them with `gradeNzb` (`source-files.ts`), stores the bytes and writes each check at once.
 
-`resolveSource` runs both for one caller. A search or check already running for a source is shared, and a foreground caller promotes a background search. Search terms and ranking (`usenet-search-terms.ts`) and the state of a record (`usenet-search-state.ts`) are pure; `usenet-search-store.ts` owns persistence. `private-sources.ts` keeps only the private torrent lookup, which is unchanged.
+`resolveSource` runs both for one caller. A search or check already running for a source is shared, and a foreground caller promotes a background search. When that search had already held an indexer back for its daily limit, the foreground caller searches once more and names that indexer (`alsoAsk`), so it is asked even when the record counts it as fresh. Search terms and ranking (`usenet-search-terms.ts`) and the state of a record (`usenet-search-state.ts`) are pure; `usenet-search-store.ts` owns persistence. `private-sources.ts` keeps only the private torrent lookup, which is unchanged.
 
 ## Private-tracker releases
 
@@ -20,7 +20,7 @@ SeaDex withholds the info hash of a torrent on a private tracker, but lists its 
 
 ## Failures
 
-Prowlarr failures carry a `scope`. `indexer` (429 with `Retry-After`, 410, 5xx, timeouts, a Newznab error document, any failure after a download redirect) affects that indexer only: it is recorded as not answered, its channel learns the outcome, and the other indexers go on. `prowlarr` (a refused Prowlarr key, an unreachable Prowlarr) fails the whole lookup, writes nothing, and is remembered in memory until its retry time. Newznab codes 500 (request limit) and 501 (download limit reached) are read as `rate_limited`, for the hash indexers too. Error descriptions from an indexer are never copied into a message.
+Prowlarr failures carry a `scope`. `indexer` (429 with `Retry-After`, 410, 5xx, timeouts, a Newznab error document, any failure after a download redirect) affects that indexer only: it is recorded as not answered, its channel learns the outcome, and the other indexers go on. `prowlarr` (a refused Prowlarr key, an unreachable Prowlarr) fails the whole lookup, writes nothing, and is remembered in memory until its retry time; from then on a release without a record is `not_checked` again, so Upgrade plan searches it, and a stored result no longer carries the failure as its refresh error. Newznab codes 500 (request limit) and 501 (download limit reached) are read as `rate_limited`, for the hash indexers too. Error descriptions from an indexer are never copied into a message.
 
 ## Indexer list and private torrent lookup
 
@@ -40,7 +40,7 @@ Each indexer gets at most four queries per source: A, the group and the first ti
 
 A result is plausible when its size is unknown or 0.97 to 1.35 times the listed total, and its title names the group as whole tokens (the group's tokens in a row, or the group without punctuation equal to one token or up to three adjacent tokens joined) or carries at least 60% of the common tokens. A strong candidate is plausible with a known size of 1.0 to 1.25 times the total.
 
-Candidates rank by group match, name coverage, closeness to 1.08 times the total, then a reported file count that can hold every listed file, then a non-zero grab count; the file count never rejects. A record keeps 20 unchecked candidates at most and never drops a checked or rejected one.
+Candidates rank by group match, name coverage, closeness to 1.08 times the total, then a reported file count that can hold every listed file, then a non-zero grab count; the file count never rejects. A record keeps 20 unchecked candidates at most, beside the checked and rejected ones, which it never drops. When an indexer has left Prowlarr's list, the next search drops its unchecked candidates, and with them those whose fetch failed; one whose NZB was unusable counts as checked until it may be fetched again.
 
 ## Proof levels
 
@@ -58,7 +58,7 @@ A subject gives a file name in Nyuu's form, `"name" yEnc (n/m) size`, bare witho
 
 Every check records the `NZB_GRADER_VERSION` that graded it (`grader`; absent means 1). Raise the version with any change that can grade a stored NZB differently: when the copy resolver or a search next handles the source, with its file list in hand, each check of an older version whose NZB is still kept is graded again from those bytes, keeping its time and spending no grab. A check whose NZB was evicted keeps its grade until a fetch replaces it.
 
-A row names a chosen candidate by its entry ID (`nzb`); only a candidate that was fetched, graded and not rejected can be chosen, and only for the Usenet protocol. Every graded NZB is logged at INFO with its indexer, proof and lowest and highest ratio, so the ratios of exact matches can confirm the accepted range on the installation's own indexers.
+A row names a chosen candidate by its entry ID (`nzb`); only a candidate that was fetched, graded and not rejected can be chosen, and only for the Usenet protocol. A release can have several sources (uploads or torrents), and the choice is for those that know the candidate and have no proven copy; a source with a proven copy keeps it, in the review and at acceptance alike. The row is blocked when none of its sources knows the candidate (`nzbUnknown`). Every graded NZB is logged at INFO with its indexer, proof and lowest and highest ratio, so the ratios of exact matches can confirm the accepted range on the installation's own indexers.
 
 ## The Usenet copy resolver
 
@@ -115,15 +115,17 @@ Prowlarr's limits are read from `baseSettings.queryLimit`, `grabLimit` and `limi
 
 ## Background search sweep
 
-`usenet-prefetch.ts` runs the search stage after the hash sweep, when `prowlarr_background_search` is on, SABnzbd is configured, the download mode is not **Torrents only**, Prowlarr is enabled, and its indexer list, read once per sweep, has a Usenet indexer. It needs no hash indexer.
+`usenet-prefetch.ts` runs the search stage after the hash sweep, when `prowlarr_background_search` is on, SABnzbd is configured, the download mode is not **Torrents only**, Prowlarr is enabled, and its indexer list, read once per sweep, has a Usenet indexer. It needs no hash indexer. The list it read is noted (`usenetIndexers`) before freshness is judged, so an indexer added in Prowlarr is asked by the next sweep.
 
 The sweep walks the sources of the `prefetchPlan` order that qualify (`fileListSources`: private-tracker sources where the send routes' `lookupBlocked.file_list` allows them, and hashes the sweep found `no_match`), skips fresh or running ones, searches them at background priority, three at a time in that order, and starts no further source once every indexer has spent its searches; the sources left unstarted count as deferred. Sources searched at once never overspend an indexer, because each search is counted with the indexer's slot in hand.
 
-The sweep never fetches. Progress is `usenet_prefetch.search` in `/api/status`. A finished stage stores and logs a summary (searched, with candidates, without, failed, deferred, queries per indexer), which `GET /api/prowlarr/search-status` returns with the expected searches for the current results; a superseded sweep stores nothing.
+The sweep never fetches. Progress is `usenet_prefetch.search` in `/api/status`. A finished stage stores and logs a summary (searched, with candidates, without, failed, deferred, queries per indexer), which `GET /api/prowlarr/search-status` returns with the expected searches for the current results; its `usenet_indexers` is null until the list has been read, because the route waits for nobody, and the page then names no number of indexers. A superseded sweep stores nothing.
 
 ## Outcome feedback
 
 `settleImports` (`import-follow.ts`) runs with every new set of results. A ledger record with `provider: 'prowlarr'` and a `proof` other than `exact` is a mismatch when, for one of its library targets, a listed release of the target's group has the ownership `mismatched`, the library does not hold the release, and the part's library size differs from `local_size`, the size recorded when the download was sent. That size guard keeps an unrelated earlier release of the same group, or a result a scan of other titles left unchanged, from counting. Records sent before this change have no `local_size` (and no `proof`) and are never judged.
+
+Sonarr imports a season file by file, and a scan can run in between, so the group's older files of the other episodes are no mismatch yet. A `mismatched` release therefore lists the library's bytes of the episodes that make it so (`mismatched_sizes`, known only with Sonarr's groups per episode), a send copies them onto its library target, and only a requested episode whose bytes differ from that copy counts. A release merged from several uploads lists the episodes of each (`episodes` on its private sources), and a download asks only for those of its own upload, so each is confirmed or rejected by the files it brings.
 
 A mismatch rejects the candidate (`rejectSearchCandidate`, written at once), sets the import state `mismatch` with "The downloaded files are not the release SeaDex lists; their sizes differ.", and is reported once through the import-problem notification. A mismatch is final. A rejected candidate is never ranked, checked or reported as available again; its source becomes `no_match` with its candidates, so **Search again** can try another. Detection needs file sizes, so it does nothing while **Check owned releases by file size** is off. If the rejection throws, the record is left for the next scan.
 
@@ -153,7 +155,7 @@ An evicted candidate keeps its check; submission (`searchNzbBytes`) then fetches
 
 ## Invalidation and pruning
 
-The runtime invalidates the finder (`SearchParts.invalidate`) at startup and whenever `prowlarr_enabled`, `prowlarr_url` or `prowlarr_key` changes. It cancels running searches and checks, discards their results, resets the Prowlarr channels (another Prowlarr numbers its indexers the same way), and keeps the records, counters, summary and NZBs of the configured URL and key only; everything goes when none is configured. Turning Prowlarr off alone therefore keeps its results.
+The runtime invalidates the finder (`SearchParts.invalidate`) at startup and whenever `prowlarr_enabled`, `prowlarr_url` or `prowlarr_key` changes. It cancels running searches and checks, discards their results, resets the Prowlarr channels (another Prowlarr numbers its indexers the same way), and keeps the records, counters, summary and NZBs of the configured URL and key only; everything goes when none is configured. Turning Prowlarr off alone therefore keeps its results. While the saved credentials cannot be read ([saved-data.md](saved-data.md#settings-and-credentials)), it drops nothing, as the missing key may come back; the hash lookups' cache does the same.
 
 Each sweep start, including one that does not run, prunes records, with the NZBs only they name, whose source is neither a hash or private source of the current results nor the `source_hash` or `source_alias` of an active ledger record. A record is active until it is removed or settled: settled means imported when its import is followed, and finished in its client (`complete` or `seeding`) when it is not. When the ledger cannot be read, nothing is pruned. Earlier versions held Prowlarr results in memory only, so there is nothing to migrate.
 
@@ -167,6 +169,7 @@ The finder exists because hash lookups miss many releases. In one library of 134
 | --- | --- |
 | `/api/v1/search` returns an empty list when an indexer fails or is at its limit | Each indexer is asked on its own Newznab endpoint, so an empty answer means absence |
 | `/{id}/api` accepts the key in `X-Api-Key`, and answers 429 with `Retry-After` for a disabled or limited indexer and 410 for one switched off | A failure belongs to one indexer |
+| `/{id}/download` answers 410 itself for an indexer switched off, and for a torrent also when the release is gone | Only an NZB fetch reads Prowlarr's own 410 as an indexer switched off |
 | A Usenet download redirects to the indexer and is counted as a grab | A failed fetch is the indexer's, and each fetch uses up its allowance |
 | Results outside the requested categories are dropped | Searches name no category |
 | `limitsUnit` is 0 for a day and 1 for an hour | Limits are converted to a day |

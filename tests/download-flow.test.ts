@@ -3,28 +3,37 @@ import { test } from 'node:test'
 import { bumpGeneration, currentGeneration } from '../server/config-generation.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
+import { endInstallHold, holdForInstall } from '../server/lifecycle.js'
 import { HttpError } from '../server/http-error.js'
 import { routeTable } from '../server/router.js'
 import { consumePlan, putPlan } from '../server/download-plans.js'
 import { acceptDownloadPlan, type PlanRejected, receiptFromJob } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
-import { addDownloadRecord, allDownloadRecords, downloadRecords, findDownloadRecord } from '../server/download-store.js'
+import {
+  addDownloadRecord,
+  allDownloadRecords,
+  downloadRecords,
+  findDownloadRecord,
+  setDownloadPhase,
+} from '../server/download-store.js'
 import { findTorrentRecord } from './support/ledger.js'
 import { collectDownloadProgress, cancelRecords, controlRecord, OwnershipError } from '../server/download-progress.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { historyPhase, queuePhase } from '../server/sabnzbd-adapter.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
-import { type ResultItem } from '../server/types.js'
+import type { Config, ResultItem } from '../server/types.js'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { PassThrough, Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { downloadRoutes } from '../server/download-routes.js'
 import type { ReviewKind } from '../shared/download-contracts.js'
+import { memoryDownloadClients } from './support/download-clients.js'
 
 import {
   HASH,
   QB,
+  SAB,
   baseConfig,
   releaseFixture,
   resultFixture,
@@ -192,6 +201,50 @@ test('usenet whole-source scope is surfaced with known extra files and forces th
   }
 })
 
+test('a file one row of an upgrade plan asks for is not an extra file of the NZB another row shares with it', async () => {
+  const files = ['Show - 01.mkv', 'Show - 02.mkv', 'Show - 03.mkv'].map(name => ({ name, length: 1_000_000 }))
+  const cour = (number: 1 | 2 | 3) =>
+    releaseFixture({
+      part: `Cour ${number}`,
+      torrent_files: [{ hash: HASH, files }],
+      selected_files: [files[number - 1].name],
+    })
+  const cleanup = installRouter({
+    calls: [],
+    animetosho: () =>
+      Response.json({
+        id: 1234,
+        info_hash: HASH.toUpperCase(),
+        nzb_url: 'https://feed.animetosho.net/nzb/1234',
+        title: 'Show',
+        torrent_name: 'Show',
+        status: 'complete',
+        deleted: false,
+        num_files: 3,
+        total_size: 3_000_000,
+        files: files.map(({ name, length }) => ({ name, size: length, processed: true })),
+      }),
+  })
+  try {
+    const config = baseConfig()
+    const results = [resultFixture([cour(1), cour(2), cour(3)])] as unknown as ResultItem[]
+    const review = async (...releases: number[]) => {
+      const built = await buildDownloadPlan(
+        config,
+        releases.map(release => ({ key: 'show-1', release, protocol: 'usenet' as const })),
+        { kind: 'bulk', results, clients: downloadClients(config) },
+      )
+      const [unit, ...others] = built.review.units
+      assert.deepEqual([others, unit.selections.length], [[], releases.length])
+      return [unit.known_extra_files, unit.extra_file_count, unit.scope_expanded, built.review.requires_whole_ack]
+    }
+    assert.deepEqual(await review(0, 1), [['Show - 03.mkv'], 1, true, true])
+    assert.deepEqual(await review(0, 1, 2), [undefined, undefined, false, false])
+  } finally {
+    cleanup()
+  }
+})
+
 test('plans are single-use and stale generations or missing acknowledgements are refused at acceptance', async () => {
   const cleanup = installRouter({ calls: [], animetosho: animetoshoMatch })
   try {
@@ -229,6 +282,35 @@ test('plans are single-use and stale generations or missing acknowledgements are
       ),
       (error: PlanRejected) => error.status === 409 && error.message.includes('Settings changed'),
     )
+  } finally {
+    cleanup()
+  }
+})
+
+test('a review still being worked out when settings are saved is refused when it is confirmed', async () => {
+  const cleanup = installRouter({ calls: [] })
+  try {
+    const config = baseConfig()
+    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+    const { clients, torrent } = memoryDownloadClients({
+      config,
+      torrent: {
+        diskChecks: () => {
+          bumpGeneration()
+          return []
+        },
+      },
+    })
+    const { plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
+      results,
+      clients,
+    })
+    await assert.rejects(
+      acceptDownloadPlan(config, consumePlan(plan.id)!, undefined, results, clients),
+      (error: PlanRejected) => error.status === 409 && error.message.startsWith('Settings changed after this review'),
+    )
+    assert.deepEqual(torrent.submitted, [])
   } finally {
     cleanup()
   }
@@ -349,6 +431,86 @@ test('an ambiguous SABnzbd outcome keeps the record, never retries the add, and 
   }
 })
 
+function sabTitled(title: string, answer: (form: FormData, state: RouterState) => Response) {
+  const state: RouterState = {
+    calls: [],
+    animetosho: () =>
+      Response.json({
+        id: 1234,
+        info_hash: HASH,
+        nzb_url: 'https://feed.animetosho.net/nzb/1234',
+        title,
+        status: 'complete',
+        num_files: 1,
+        total_size: 1000,
+        files: [{ name: 'Show - 01.mkv', size: 1000, processed: true }],
+      }),
+  }
+  const cleanup = installRouter(state)
+  const routed = globalThis.fetch
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).startsWith(SAB) && init?.body instanceof FormData ? answer(init.body, state) : routed(input, init)
+  return cleanup
+}
+
+async function sendUsenet(config: Config): Promise<void> {
+  const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+  const clients = downloadClients(config)
+  const { plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
+    kind: 'single',
+    results,
+    clients,
+  })
+  const accepted = await acceptDownloadPlan(config, consumePlan(plan.id)!, { disk_space: true }, results, clients)
+  await accepted.completion
+}
+
+test('a release whose title holds a slash keeps its whole name in SABnzbd', async () => {
+  const names: string[] = []
+  const cleanup = sabTitled(
+    "[smol] Mamahaha no Tsurego ga Motokano datta v2 / My Stepmom's Daughter is My Ex (Season 1) (BD 1080p HEVC Opus)",
+    form => {
+      names.push(String(form.get('nzbname')))
+      return Response.json({ status: true, nzo_ids: ['nzo1'] })
+    },
+  )
+  try {
+    await sendUsenet(baseConfig())
+    assert.deepEqual(names, [
+      "[smol] Mamahaha no Tsurego ga Motokano datta v2 - My Stepmom's Daughter is My Ex (Season 1) (BD 1080p HEVC Opus)",
+    ])
+  } finally {
+    cleanup()
+  }
+})
+
+test('an unconfirmed send is picked up once SABnzbd lists the job under the name it gave it', async () => {
+  const cleanup = sabTitled(
+    '[LostYears] NieR:Automata Ver1.1a - S01E20 (WEB 1080p HEVC E-AC-3) [Dual-Audio]',
+    (form, state) => {
+      state.sabQueue = [
+        {
+          nzo_id: 'nzo1',
+          filename: String(form.get('nzbname')).replaceAll(':', '-'),
+          cat: String(form.get('cat')),
+          status: 'Downloading',
+        },
+      ]
+      throw new TypeError('the connection dropped before SABnzbd answered')
+    },
+  )
+  try {
+    const config = baseConfig()
+    await sendUsenet(config)
+    assert.equal(downloadRecords()[0].state, 'acceptance_unknown')
+    await collectDownloadProgress(config, downloadClients(config))
+    const [record] = downloadRecords()
+    assert.deepEqual([record.state, record.native_id], ['accepted', 'nzo1'])
+  } finally {
+    cleanup()
+  }
+})
+
 test('progress maps both clients to labeled phases and refuses endpoint-mismatched records', async () => {
   const cleanup = installRouter({
     calls: [],
@@ -450,6 +612,10 @@ test('progress maps both clients to labeled phases and refuses endpoint-mismatch
     assert.equal(progress.downloads[foreignRecord.id].state, 'unbound')
     assert.equal(progress.downloads[foreignRecord.id].capabilities.remove, false)
     assert.equal(progress.downloads[unknownRecord.id].phase, 'acceptance_unknown')
+
+    setDownloadPhase(foreignRecord.id, 'error')
+    const failed = (await collectDownloadProgress(config, downloadClients(config))).downloads[foreignRecord.id]
+    assert.deepEqual([failed.phase, failed.state], ['error', 'unbound'], 'Its release can be sent again')
 
     await assert.rejects(
       controlRecord(config, foreignRecord.id, 'pause', false, downloadClients(config)),
@@ -584,6 +750,45 @@ test('a rejected plan row still lets the other rows submit', async () => {
   }
 })
 
+test('a row skipped in the review is reported by its title, and by its key only once the title is gone', async () => {
+  const cleanup = installRouter({ calls: [] })
+  try {
+    const config = baseConfig()
+    const second = { key: 'sonarr:21:2:SubsPlease', title: 'Second Show', season: 2 }
+    const sent = resultFixture([releaseFixture()])
+    const results = [
+      sent,
+      resultFixture([releaseFixture({ info_hashes: ['b'.repeat(40)] })], second),
+    ] as unknown as ResultItem[]
+    const send = async (current: ResultItem[]) => {
+      const { plan, review } = await buildDownloadPlan(
+        config,
+        [
+          { key: sent.key, release: 0, protocol: 'torrent' },
+          { key: second.key, release: 0, protocol: 'usenet' },
+        ],
+        { kind: 'bulk', results, clients: downloadClients(config) },
+      )
+      assert.deepEqual(
+        review.blocked.map(row => [row.key, row.code]),
+        [[second.key, 'no_match']],
+      )
+      const { completion } = await acceptDownloadPlan(
+        config,
+        consumePlan(plan.id)!,
+        undefined,
+        current,
+        downloadClients(config),
+      )
+      return (await completion).failures.map(failure => failure.label)
+    }
+    assert.deepEqual(await send(results), ['Second Show S02 · Cour 1 [Group]'])
+    assert.deepEqual(await send(results.slice(0, 1)), ['sonarr:21:2:SubsPlease#0'])
+  } finally {
+    cleanup()
+  }
+})
+
 function putTorrentPlan(kind: ReviewKind, key: string, generation = currentGeneration()) {
   return putPlan({
     kind,
@@ -658,6 +863,35 @@ for (const [kind, path] of [
     }
   })
 }
+
+test('a send while an update installs is refused with that reason and keeps its review usable', async () => {
+  const cleanup = installRouter({ calls: [] })
+  try {
+    for (const [kind, path] of [
+      ['single', '/api/download'],
+      ['bulk', '/api/download-jobs'],
+    ] as const) {
+      const plan = putTorrentPlan(kind, 'show-1')
+      const body = new PassThrough()
+      const request = body as unknown as IncomingMessage
+      request.method = 'POST'
+      const url = new URL(path, 'http://companion.test')
+      const { route } = routeTable(downloadRoutes).match('POST', url.pathname)!
+      const sent = Promise.resolve(route.handle({ request, response: {} as ServerResponse, url, params: [] }))
+      holdForInstall()
+      body.end(JSON.stringify({ plan_id: plan.id }))
+      await assert.rejects(
+        sent,
+        (error: HttpError) => error.status === 409 && error.message.startsWith('An update is being installed'),
+      )
+      endInstallHold()
+      assert.ok(consumePlan(plan.id), 'the refused send did not burn its review')
+    }
+  } finally {
+    endInstallHold()
+    cleanup()
+  }
+})
 
 test('an intent write failure finalizes every pending unit without submitting to a client', async () => {
   const state: RouterState = { calls: [] }
@@ -791,6 +1025,39 @@ test('a cut the release no longer lists, or one no torrent can single out, is re
     await refused({ cuts: ['Show - 02 (Uncut).mkv'] }, 409)
     await refused({ cuts: ['Show - 02.mkv'] }, 409)
     await refused({ cuts: [CUT.file], protocol: 'usenet' }, 400)
+  } finally {
+    cleanup()
+  }
+})
+
+test('SABnzbd downloads show no speed, since it reports one for its whole queue and calls waiting jobs downloading', async () => {
+  const jobs = ['nzo-1', 'nzo-2']
+  const cleanup = installRouter({
+    calls: [],
+    sabQueue: jobs.map(nzo_id => ({ nzo_id, filename: nzo_id, status: 'Downloading', mb: '1000', mbleft: '400' })),
+    sabDisk: { kbpersec: '1024.00' },
+  })
+  try {
+    const config = baseConfig()
+    jobs.forEach((native_id, index) =>
+      addDownloadRecord({
+        protocol: 'usenet',
+        client: 'sabnzbd',
+        endpoint: SAB,
+        native_id,
+        state: 'accepted',
+        source_hash: String(index + 1).repeat(40),
+        category: 'sonarr-anime',
+      }),
+    )
+    const { downloads } = await collectDownloadProgress(config, downloadClients(config))
+    assert.deepEqual(
+      Object.values(downloads).map(download => [download.phase, download.progress, download.speed]),
+      [
+        ['downloading', 0.6, 0],
+        ['downloading', 0.6, 0],
+      ],
+    )
   } finally {
     cleanup()
   }

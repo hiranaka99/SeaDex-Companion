@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { afterEach, beforeEach, describe, test } from 'node:test'
 import {
   applyConfigUpdate,
   DEFAULT_CONFIG,
@@ -22,10 +22,10 @@ import {
   parseLibraryKey,
   sourceNameOf,
 } from '../shared/arr-instances.js'
-import { libraryItemKey } from '../server/user-rules.js'
+import { libraryItemKey, setExclusion } from '../server/user-rules.js'
 import { arrScopeOptions, testIntegration } from '../server/integration-tests.js'
 import { assessmentSignature, createScanService, librarySignature, resultSettingsChanged } from '../server/scan.js'
-import { currentResults } from '../server/current-results.js'
+import { currentResults, loadResultSettings } from '../server/current-results.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
@@ -35,6 +35,9 @@ import { cardKey } from '../shared/ids.js'
 import { groupResults } from '../frontend/src/utils.js'
 import type { Config, JsonObject, ScanScope } from '../server/types.js'
 import { libraryResults } from '../server/results-view.js'
+import type { ScanComparison } from '../server/scan-comparison.js'
+import { ignoreTargets } from '../shared/ignore-targets.js'
+import { GB, isolateScans, seasonCandidate } from './support/scanned-library.js'
 
 function serveArr(routes: Record<string, unknown>, calls: string[] = []) {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -460,6 +463,27 @@ test('the same anime in two instances stays two results, two cards, and two sour
       ['Sonarr:item10'],
     )
   } finally {
+    resetRuntimeForTests()
+  }
+})
+
+test('a renamed instance that cannot be reached at the next scan keeps its results', async () => {
+  resetRuntimeForTests()
+  await seedResults([])
+  const named = (name: string) => applyConfigUpdate(sonarr(), { arr_instances: [additionalInstance({ name })] })
+  const routes: Record<string, unknown> = {
+    ...sonarrRoutes('sonarr', [series(10, 'Shared Anime')]),
+    ...sonarrRoutes('sonarr4k', [series(10, 'Shared Anime')]),
+  }
+  try {
+    await scopedScan(routes, named('Sonarr 2'), {})
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10', 'Sonarr@uhd4k:item10'])
+    delete routes['sonarr4k/api/v3/series']
+    await scopedScan(routes, named('Sonarr 4K'), {})
+    assert.deepEqual(scanCoordinator().statusFields().source_errors, { 'Sonarr 4K': 'HTTP 404' })
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10', 'Sonarr@uhd4k:item10'])
+  } finally {
+    await seedResults([])
     resetRuntimeForTests()
   }
 })
@@ -957,4 +981,209 @@ test('saved results are stale once scope, instances, or release preferences chan
     false,
     'Unrelated settings leave the results current',
   )
+})
+
+test('a movie that leaves the library with its file loses its status tag', async () => {
+  resetRuntimeForTests()
+  await seedResults([])
+  // TMDB has no release date for many original videos, so only the file makes such a movie part of the library.
+  const undated = { inCinemas: undefined, tags: [3, 7] }
+  const held = movie(20, { ...undated, tags: [3], movieFile: { id: 1, size: 5, releaseGroup: 'Best' } })
+  const routes = (film: JsonObject) => ({
+    ...radarrRoutes('radarr', [film, movie(21, { tags: [7] })], [{ id: 7, label: 'seadex-review' }]),
+    'radarr/api/v3/movie/editor': {},
+  })
+  const config: Config = { ...DEFAULT_CONFIG, radarr_url: 'http://radarr', radarr_key: 'key', arr_tags_enabled: true }
+  const writes = (calls: string[]) => calls.filter(call => call.startsWith('PUT'))
+  try {
+    assert.deepEqual(writes(await scopedScan(routes(held), config, {})), [
+      'PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"add"}',
+    ])
+    const deleted = writes(await scopedScan(routes(movie(20, undated)), config, {}))
+    assert.deepEqual(loadedTitles(), ['Radarr:item21'], 'The movie is no longer in the library')
+    assert.deepEqual(deleted, ['PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"remove"}'])
+  } finally {
+    await seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
+test('a series left with no file and no aired episode loses its status tag', async () => {
+  resetRuntimeForTests()
+  await seedResults([])
+  const routes = (tags: number[], fileId: number) => ({
+    ...sonarrRoutes(
+      'sonarr',
+      [series(10, 'Undated Anime', { tags }), series(11, 'Aired Anime', { tags: [7] })],
+      [{ id: 7, label: 'seadex-review' }],
+    ),
+    'sonarr/api/v3/episode?seriesId=10&includeEpisodeFile=true': [
+      {
+        seasonNumber: 1,
+        episodeNumber: 1,
+        episodeFileId: fileId,
+        ...(fileId ? { episodeFile: { id: fileId, size: 5, releaseGroup: 'Best' } } : {}),
+      },
+    ],
+    'sonarr/api/v3/series/editor': {},
+  })
+  const config = sonarr({ arr_tags_enabled: true })
+  const writes = (calls: string[]) => calls.filter(call => call.startsWith('PUT'))
+  try {
+    assert.deepEqual(writes(await scopedScan(routes([3], 1), config, {})), [
+      'PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"add"}',
+    ])
+    const deleted = writes(await scopedScan(routes([3, 7], 0), config, {}))
+    assert.deepEqual(loadedTitles(), ['Sonarr:item11'], 'The series is no longer in the library')
+    assert.deepEqual(deleted, ['PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"remove"}'])
+  } finally {
+    await seedResults([])
+    resetRuntimeForTests()
+  }
+})
+
+describe('settings changed before a scan that cannot reach one instance', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  const config = applyConfigUpdate(sonarr(), { arr_instances: [additionalInstance()] })
+  const smallest: Config = { ...config, release_preferences: { ...config.release_preferences, size: 'smallest' } }
+
+  function twoSonarrs() {
+    const held = { sonarr: { group: 'Encode', gb: 1.5 }, sonarr4k: { group: 'Old', gb: 1 } }
+    let compared!: ScanComparison
+    const service = createScanService({
+      seadexBest: async () =>
+        new Map([[42, seadexEntry([seasonCandidate('Remux', 6, 'a'), seasonCandidate('Encode', 1.5, 'b')])]]),
+      anilist: stubAniList({
+        chain: [{ season: 1, id: 42, ids: [42], episodeCount: 12, parts: [{ id: 42, episodeCount: 12 }] }],
+      }),
+      recordReleaseChanges: async () => {},
+      recordScanHistory: async comparison => {
+        compared = comparison
+        return {} as never
+      },
+      autoNotifyNew: async () => 0,
+      onScanFinished: () => {},
+    })
+    const season = (key: string) => {
+      const found = compared.seasons.find(({ current }) => current.library_key === key)
+      assert.ok(found, `${key} is in the results`)
+      return found
+    }
+    return {
+      held,
+      primary: () => season('Sonarr:item10'),
+      additional: () => season('Sonarr@uhd4k:item10'),
+      async scan(settings: Config, down = '', scope: ScanScope = {}) {
+        const routes: Record<string, unknown> = {}
+        for (const [host, { group, gb }] of Object.entries(held)) {
+          if (host === down) continue
+          const statistics = { sizeOnDisk: 12 * gb * GB, releaseGroups: [group] }
+          Object.assign(
+            routes,
+            sonarrRoutes(host, [series(10, 'Show', { seasons: [{ seasonNumber: 1, statistics }] })]),
+          )
+          routes[`${host}/api/v3/episode?seriesId=10&includeEpisodeFile=true`] = episodes(12, 1).map(episode => ({
+            ...episode,
+            episodeFile: { id: episode.episodeFileId, size: gb * GB, releaseGroup: group },
+          }))
+        }
+        await withFetch(serveArr(routes), () => service.run(settings, 'manual', scope))
+        await scanCoordinator().postScanSettled()
+        assert.equal(scanCoordinator().statusFields().error, null)
+      },
+    }
+  }
+  const outdated = (settings: Config) => resultSettingsChanged(settings, loadResultSettings())
+
+  test('its results count as judged under the earlier settings until a scan reaches it', async () => {
+    const library = twoSonarrs()
+    await library.scan(config)
+    const { library_key, season, releases } = library.additional().current
+    await setExclusion(library_key!, season!, '', true, ignoreTargets({ releases }, ''))
+    for (let scans = 0; scans < 2; scans++) {
+      await library.scan(smallest, 'sonarr4k')
+      assert.deepEqual(Object.keys(scanCoordinator().statusFields().source_errors), ['Sonarr 4K'])
+      assert.equal(library.primary().current.best_group, 'Encode')
+      assert.equal(library.additional().current.best_group, 'Remux', 'It keeps the target of the earlier preferences')
+      assert.equal(outdated(smallest), true)
+      assert.deepEqual(library.additional().endedIgnores, [])
+    }
+    await library.scan(smallest, 'sonarr4k', { sonarrIds: [10] })
+    assert.equal(outdated(smallest), true, 'A scan of one title elsewhere changes nothing about it')
+
+    await library.scan(smallest)
+    assert.equal(library.additional().baseline, true)
+    assert.equal(library.additional().current.best_group, 'Encode')
+    assert.deepEqual(library.additional().endedIgnores, [
+      'S01 no longer ignored: your preferences now pick another release',
+    ])
+    assert.equal(outdated(smallest), false)
+    await library.scan(smallest)
+    assert.equal(library.additional().baseline, false)
+  })
+
+  test('the instances it reached are compared as usual from the next scan on', async () => {
+    const library = twoSonarrs()
+    await library.scan(config)
+    await library.scan(smallest, 'sonarr4k')
+    assert.equal(library.primary().baseline, true)
+    library.held.sonarr = { group: 'Other', gb: 1 }
+    await library.scan(smallest, 'sonarr4k')
+    assert.equal(library.primary().baseline, false)
+    assert.equal(library.primary().regression?.description, 'Your files changed: Encode → Other')
+  })
+
+  test('only its own library scope makes its results outdated', async () => {
+    const library = twoSonarrs()
+    const anime = { ...config.sonarr_scope, anime_only: true }
+    await library.scan(config)
+    await library.scan({ ...config, sonarr_scope: anime }, 'sonarr4k')
+    assert.equal(outdated({ ...config, sonarr_scope: anime }), false)
+
+    const narrowed = applyConfigUpdate(config, { arr_instances: [additionalInstance({ scope: anime })] })
+    await library.scan(narrowed, 'sonarr4k')
+    assert.equal(outdated(narrowed), true)
+    await library.scan(config, 'sonarr4k')
+    assert.equal(outdated(config), false, 'Settings put back are those its results were judged under')
+  })
+
+  test('an instance without results leaves nothing outdated', async () => {
+    const library = twoSonarrs()
+    await library.scan(sonarr())
+    await library.scan(smallest, 'sonarr4k')
+    assert.equal(outdated(smallest), false)
+  })
+})
+
+describe('a scan of one title before any whole scan', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  test('leaves results that reflect the current settings', async () => {
+    const config = sonarr({ tracker_mode: 'public' })
+    await scopedScan(sonarrRoutes('sonarr', [series(10, 'Show')]), config, { sonarrIds: [10] })
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10'])
+    assert.equal(resultSettingsChanged(config, loadResultSettings()), false)
+    assert.equal(resultSettingsChanged(sonarr(), loadResultSettings()), true)
+  })
+
+  test('that finds nothing leaves no settings behind for the next one', async () => {
+    const routes = sonarrRoutes('sonarr', [series(10, 'Show', { seriesType: 'standard' })])
+    const animeOnly = sonarr({ sonarr_scope: { ...DEFAULT_CONFIG.sonarr_scope, anime_only: true } })
+    await scopedScan(routes, animeOnly, { sonarrIds: [10] })
+    assert.deepEqual(loadedTitles(), [])
+    await scopedScan(routes, sonarr(), { sonarrIds: [10] })
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10'])
+    assert.equal(resultSettingsChanged(sonarr(), loadResultSettings()), false)
+  })
+
+  test('says the library scope is outdated when a whole scan under another one found nothing', async () => {
+    const routes = sonarrRoutes('sonarr', [series(10, 'Show', { seriesType: 'standard' })])
+    const animeOnly = sonarr({ sonarr_scope: { ...DEFAULT_CONFIG.sonarr_scope, anime_only: true } })
+    await scopedScan(routes, animeOnly, {})
+    assert.deepEqual(loadedTitles(), [])
+    await scopedScan(routes, sonarr(), { sonarrIds: [10] })
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10'])
+    assert.equal(resultSettingsChanged(sonarr(), loadResultSettings()), true)
+  })
 })

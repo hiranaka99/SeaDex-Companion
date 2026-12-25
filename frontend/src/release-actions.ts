@@ -19,6 +19,7 @@ import type { DownloadPhase, DownloadProgress } from '../../shared/download-cont
 import { DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
 import { seasonParts, type SeasonPart } from '../../shared/season-parts.js'
 import { errorMessage } from '../../shared/errors.js'
+import { lastingKey } from '../../shared/ids.js'
 import type {
   DiskSpaceCheck,
   DownloadAction,
@@ -29,9 +30,11 @@ import type {
 } from './api.js'
 import {
   clientName,
+  heldDownloads,
   importUnsettled,
   phaseLabel,
   protocolClientName,
+  replacedFailure,
   toDownloadEntry,
   type DownloadEntry,
 } from './download-entry.js'
@@ -62,6 +65,7 @@ import {
   candidatesIntro,
   checkBlockedReason,
   describeUsenet,
+  usenetTotals,
   type CandidateFinding,
   type UsenetInfo,
 } from './usenet-review.js'
@@ -360,7 +364,7 @@ function wholeReleaseVerdict({
       ? `${seasonsLabel(held)} already hold${held.length === 1 ? 's' : ''} this release and will be downloaded again`
       : null
   const scope = wholeFileScopeOf(rel)
-  const usenetBytes = availability?.hashes.reduce((sum, hash) => sum + (hash.total_bytes || 0), 0) || 0
+  const usenetBytes = usenetTotals(availability).bytes
   const usenetNames = availability?.hashes.every(hash => hash.files_known && hash.file_names?.length)
     ? availability.hashes.flatMap(hash => hash.file_names || [])
     : []
@@ -723,13 +727,15 @@ function multiTransferProgress(
   let unknown = 0
   let attention = 0
   const counts = new Map<DownloadPhase, number>()
-  for (const transfer of transfers) {
+  for (const transfer of transfers.filter(each => !replacedFailure(each, transfers))) {
     const bytes = expectedBytes(transfer) || (transfer.phase === 'complete' ? transfer.downloaded : 0)
     if (bytes > 0) {
       total += bytes
       downloaded += transfer.phase === 'complete' ? bytes : Math.min(transfer.downloaded, bytes)
     } else unknown++
-    if (transfer.phase === 'downloading' && transfer.client === 'qbittorrent') speed += transfer.speed
+    if (transfer.phase === 'downloading') speed += transfer.speed
+  }
+  for (const transfer of transfers) {
     if (ATTENTION_PHASES.has(transfer.phase) || transfer.unbound) attention++
     counts.set(transfer.phase, (counts.get(transfer.phase) || 0) + 1)
   }
@@ -883,7 +889,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const index = ports.downloads.bySeason()
     if (grouped?.index === index && grouped.group === inputs.group) return grouped
     const seasons = inputs.group.seasons
-    const own = [...new Set(seasons.flatMap(season => index.get(season.key) ?? []))]
+    const own = [...new Set(seasons.flatMap(season => index.get(lastingKey(season.key)) ?? []))]
     if (
       grouped?.group === inputs.group &&
       grouped.own.length === own.length &&
@@ -903,7 +909,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const previous = grouped
     const sources: Record<string, readonly DownloadProgress[]> = {}
     for (const season of seasons) {
-      const rows = (sources[season.key] = index.get(season.key) ?? [])
+      const rows = (sources[season.key] = index.get(lastingKey(season.key)) ?? [])
       const kept = previous?.sources[season.key]
       const same = kept && previous.group.seasons.includes(season) && sameValues(kept, rows)
       bySeason[season.key] = same ? previous.bySeason[season.key] : (bySeason[season.key] ?? NO_DOWNLOADS)
@@ -1011,6 +1017,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const fileScope = fileScopeOf(sent)
     const inspection = inspectionOf(item, index)
     const inspected = inspection.state === 'ready' ? inspection.release : null
+    const usenetUsable = sendRoute.usenet.sendable || Boolean(wholeRoute?.usenet.sendable)
+    const held = heldDownloads(entries, usenetUsable)
     const verdictInput: SendVerdictInput = {
       result: item,
       release: rel,
@@ -1018,16 +1026,16 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       sendRoutes: send,
       sendRoute,
       availability: rowAvailability,
-      transfers: entries,
+      transfers: held,
       recommended,
       inspected,
     }
     const verdict = sendVerdict(verdictInput)
     const wholeVerdict = wholeRoute ? wholeReleaseVerdict({ ...verdictInput, sendRoute: wholeRoute }) : null
-    const wholeTransfers = entries.filter(wholeTransfer)
+    const wholeTransfers = held.filter(wholeTransfer)
 
-    const active = entries.filter(transfer => transfer.phase !== 'complete')
-    const complete = entries.length > 0 && active.length === 0
+    const active = held.filter(transfer => transfer.phase !== 'complete')
+    const complete = held.length > 0 && active.length === 0
     const inClient = active.length > 0
     const ownership = releaseOwnership(rel)
     const owned = releaseOwned(rel)
@@ -1038,7 +1046,6 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const protocol = verdict.protocol
     const torrentRoute = (wholeRoute ?? sendRoute).torrent
     const torrentUsable = torrentRoute.open
-    const usenetUsable = sendRoute.usenet.sendable || Boolean(wholeRoute?.usenet.sendable)
     const manualOnly = protocol === 'torrent' && torrentPrivate(torrentRoute) && !inClient && !complete && !usenetUsable
     const forbidden = releaseForbidden(rel) && !inClient && !complete
     const tracker = rel.tracker.trim()
@@ -1070,7 +1077,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         : null
 
     const sizeLabel = scopeSize(fileScope)
-    const usenetBytes = rowAvailability?.hashes[0]?.total_bytes || 0
+    const usenetBytes = usenetTotals(rowAvailability).bytes
     const selection = rel.episode_selection
     const localSize = selection ? selection.local_size : releasePart?.localSize
 
@@ -1156,7 +1163,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       inClient,
       complete,
       status: complete
-        ? `Download completed in ${clientName(entries[0].client)}`
+        ? `Download completed in ${clientName(held[0].client)}`
         : inClient
           ? `${phaseLabel(active[0].phase)} in ${clientName(active[0].client)}`
           : null,

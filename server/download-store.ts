@@ -63,6 +63,7 @@ export interface LibraryTarget {
   group: string
   episodes?: number[]
   local_size?: number
+  mismatched_sizes?: Record<string, number>
 }
 
 export interface ImportTracking {
@@ -110,6 +111,7 @@ interface Ledger {
 }
 
 let ledger: Ledger | null = null
+let unsavedMigration: RecordFile | null = null
 const publications = runRevision()
 const finishes = runRevision()
 
@@ -212,6 +214,15 @@ function decodeLibrary(value: unknown): LibraryTarget[] {
                 : {}),
               ...(typeof target.local_size === 'number' && Number.isFinite(target.local_size) && target.local_size >= 0
                 ? { local_size: target.local_size }
+                : {}),
+              ...(isRecord(target.mismatched_sizes)
+                ? {
+                    mismatched_sizes: Object.fromEntries(
+                      Object.entries(target.mismatched_sizes).filter(
+                        (entry): entry is [string, number] => typeof entry[1] === 'number',
+                      ),
+                    ),
+                  }
                 : {}),
             },
           ]
@@ -362,8 +373,8 @@ function legacyFile(): { cards: Map<string, LegacyTorrentCard>; hashes: string[]
 }
 
 /**
- * Idempotent. The new record is durable before anything counts as migrated, and the legacy files stay, so a failed
- * cutover can be re-derived.
+ * Idempotent. The legacy files stay, so the ledger can be derived again until the new file exists. A migration that
+ * could not be written is kept for the next save: once that creates the new file, the legacy ones are not read again.
  */
 export function migrateOwnedDownloads(qbEndpoint: string): void {
   if (ledger) return
@@ -415,14 +426,20 @@ export function migrateOwnedDownloads(qbEndpoint: string): void {
     const unique = [...new Map(associated.map(row => [rowKey(row), row])).values()]
     if (unique.length) rows[id] = unique
   }
-  commit({ version: 2, records, rows })
+  const migrated: RecordFile = { version: 2, records, rows }
+  try {
+    commit(migrated)
+  } catch (error) {
+    unsavedMigration = migrated
+    throw error
+  }
   log('INFO', `Migrated ${records.length} owned torrent record(s) to the versioned acquisition ledger`)
 }
 
 function current(): Ledger {
   if (ledger) return ledger
   const stored = decodeFile(readJson<unknown>(OWNED_DOWNLOADS_FILE, null, 'Could not read the acquisition ledger'))
-  ledger = publish(stored || { version: 2, records: [], rows: {} })
+  ledger = publish(stored || unsavedMigration || { version: 2, records: [], rows: {} })
   return ledger
 }
 
@@ -502,42 +519,46 @@ const finishesDownload = (before: OwnedDownloadRecord, after: OwnedDownloadRecor
   (!before.removed_at && Boolean(after.removed_at)) || (!donePhase(before.last_phase) && donePhase(after.last_phase))
 
 const importChange =
-  (change: Partial<ImportTracking>): RecordChange =>
+  (change: Partial<ImportTracking>, judged?: ImportTracking): RecordChange =>
   (record, at) => {
     const previous = record.import
     if (!previous) return null
+    if (judged && (previous.state !== judged.state || previous.since !== judged.since)) return null
     const next: ImportTracking = { ...previous, ...change }
     if (change.state && change.state !== previous.state) next.since = at
     for (const key of Object.keys(next) as (keyof ImportTracking)[]) if (next[key] === undefined) delete next[key]
     return { import: next }
   }
 
+type SeenRecord = Pick<OwnedDownloadRecord, 'id' | 'added_at'>
+
 /**
  * Each change is applied at commit to the record as the ledger then holds it, so a batch can stay open while other
- * writes land.
+ * writes land. A torrent sent again meanwhile keeps its record ID, so a record added at another time is left alone. An
+ * import change is also dropped when the import has moved on from the state it was decided from.
  */
 export interface LedgerBatch {
-  setPhase(id: string, phase: DownloadPhase): void
-  markRemoved(id: string): void
-  updateImport(id: string, change: Partial<ImportTracking>): void
+  setPhase(seen: SeenRecord, phase: DownloadPhase): void
+  markRemoved(seen: SeenRecord): void
+  updateImport(seen: SeenRecord & Pick<OwnedDownloadRecord, 'import'>, change: Partial<ImportTracking>): void
   commit(): readonly OwnedDownloadRecord[]
 }
 
 export function beginLedgerBatch(): LedgerBatch {
-  let staged: [string, RecordChange][] = []
+  let staged: [SeenRecord, RecordChange][] = []
   return {
-    setPhase: (id, phase) => void staged.push([id, phaseChange(phase)]),
-    markRemoved: id => void staged.push([id, removalChange]),
-    updateImport: (id, change) => void staged.push([id, importChange(change)]),
+    setPhase: (seen, phase) => void staged.push([seen, phaseChange(phase)]),
+    markRemoved: seen => void staged.push([seen, removalChange]),
+    updateImport: (seen, change) => void staged.push([seen, importChange(change, seen.import)]),
     commit() {
       const changes = staged
       staged = []
       const { byId } = current()
       const at = now()
       const changed = new Map<string, OwnedDownloadRecord>()
-      for (const [id, change] of changes) {
+      for (const [{ id, added_at }, change] of changes) {
         const record = changed.get(id) ?? byId.get(id)
-        const fields = record && change(record, at)
+        const fields = record?.added_at === added_at && change(record, at)
         if (record && fields) changed.set(id, { ...record, ...fields, updated_at: at })
       }
       if (!changed.size) return []
@@ -548,10 +569,14 @@ export function beginLedgerBatch(): LedgerBatch {
   }
 }
 
-function changeRecord(id: string, change: (batch: LedgerBatch) => void): OwnedDownloadRecord | null {
-  if (!current().byId.has(id)) return null
+function changeRecord(
+  id: string,
+  change: (batch: LedgerBatch, record: OwnedDownloadRecord) => void,
+): OwnedDownloadRecord | null {
+  const record = current().byId.get(id)
+  if (!record) return null
   const batch = beginLedgerBatch()
-  change(batch)
+  change(batch, record)
   batch.commit()
   return current().byId.get(id) ?? null
 }
@@ -743,16 +768,20 @@ export function setDownloadNative(id: string, nativeIds: string[]): OwnedDownloa
 }
 
 export function markDownloadRemoved(id: string): OwnedDownloadRecord | null {
-  return changeRecord(id, batch => batch.markRemoved(id))
+  return changeRecord(id, (batch, record) => batch.markRemoved(record))
 }
 
 export function setDownloadPhase(id: string, phase: DownloadPhase): void {
-  changeRecord(id, batch => batch.setPhase(id, phase))
+  changeRecord(id, (batch, record) => batch.setPhase(record, phase))
 }
 
-export function updateDownloadImport(id: string, change: Partial<ImportTracking>): OwnedDownloadRecord | null {
+export function updateDownloadImport(
+  id: string,
+  change: Partial<ImportTracking>,
+  seen?: OwnedDownloadRecord,
+): OwnedDownloadRecord | null {
   if (!current().byId.get(id)?.import) return null
-  return changeRecord(id, batch => batch.updateImport(id, change))
+  return changeRecord(id, (batch, record) => batch.updateImport(seen ?? record, change))
 }
 
 const NO_ROWS: readonly AssociationRow[] = Object.freeze([])
@@ -763,4 +792,5 @@ export function downloadRows(id: string): readonly AssociationRow[] {
 
 export function resetOwnedRuntime(): void {
   ledger = null
+  unsavedMigration = null
 }

@@ -11,7 +11,8 @@ import { consumePlan } from '../server/download-plans.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan, parseSelections } from '../server/download-preflight.js'
 import { downloadRoutes } from '../server/download-routes.js'
-import { downloadRecords, resetOwnedRuntime } from '../server/download-store.js'
+import { settleImports } from '../server/import-follow.js'
+import { downloadRecords, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { acceptDownloadPlan, type PlanRejected } from '../server/download-submit.js'
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
@@ -22,9 +23,11 @@ import { filesSourceId, type SourceFile } from '../server/source-files.js'
 import type { Config, PrivateSource, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { resolveUsenetHash } from '../server/usenet.js'
 import { resolveUsenetCopies, usenetAvailability, type CopyIntent } from '../server/usenet-copies.js'
+import { awaitsCheck } from '../frontend/src/send-routes.js'
 import { chosenSearchCandidate, prowlarrIndexerUsage, searchSnapshot, searchSource } from '../server/usenet-search.js'
 import { candidateEntryId } from '../server/usenet-search-terms.js'
 import type { LookupPacing } from '../server/usenet-scheduler.js'
+import { releaseOwnership } from '../shared/release-ownership.js'
 import type { UsenetAvailabilityResponse, UsenetAvailabilityResult } from '../shared/usenet-contracts.js'
 import {
   animetoshoMatch,
@@ -1032,10 +1035,7 @@ test('a whole-source NZB with a selected-file scope needs the acknowledgement at
 
   const outcome = await accept(settings, built.plan, results, { whole_source: true, disk_space: true })
   assert.equal(outcome.ok, true)
-  assert.deepEqual(
-    fake.sent.map(job => job.nzb),
-    [text(exactNzb('Alpha')), text(nearExactNzb('Beta'))],
-  )
+  assert.deepEqual(fake.sent.map(job => job.nzb).sort(), [text(exactNzb('Alpha')), text(nearExactNzb('Beta'))].sort())
   assert.deepEqual(
     downloadRecords()
       .map(record => record.proof)
@@ -1444,3 +1444,219 @@ for (const kind of ['single', 'bulk'] as const)
     assert.equal(planned.flatMap(review => review.units.flatMap(unit => unit.selections)).length, 2)
     assert.equal(fake.hashLookups.length, 2)
   })
+
+const GAMMA_FILES = show('Gamma').files
+
+/** Season 1 of Gamma, whose library files are an older version by the group apart from the sizes given. */
+function gammaSeason(parts: SourceFile[][], sizes: Record<number, number> = {}): ResultItem[] {
+  const files = parts.flat()
+  const held = files.map((file, index) => ({
+    group: 'Vault',
+    episodes: [index + 1],
+    size: sizes[index + 1] ?? file.length - 50_000_000,
+  }))
+  const candidate: ReleaseCandidate = {
+    releaseGroup: 'Vault',
+    tracker: 'AB',
+    quality: '1080p',
+    tags: [],
+    size: TOTAL,
+    file_count: files.length,
+    info_hashes: [],
+    is_best: true,
+    source_files: files,
+    private_sources: parts.map(part => ({ id: filesSourceId(part), files: part })),
+  }
+  return assessTitle({
+    item: {
+      arr: 'Sonarr',
+      id: 1,
+      title: 'Gamma',
+      episodes: seriesEpisodes(
+        [1, 2, 3].map(episodeNumber => ({ seasonNumber: 1, episodeNumber, absoluteEpisodeNumber: episodeNumber })),
+      ),
+      seasons: {
+        1: {
+          groups: ['Vault'],
+          size: held.reduce((sum, file) => sum + file.size, 0),
+          episode_count: 3,
+          episode_numbers: [1, 2, 3],
+          groups_by_episode: { Vault: [1, 2, 3] },
+          sizes_by_episode: Object.fromEntries(held.map(file => [file.episodes[0], file.size])),
+          files: held,
+        },
+      },
+    },
+    chain: [{ season: 1, id: 100, ids: [100], episodeCount: 3, parts: [{ id: 100, episodeCount: 3 }] }],
+    catalog: new Map([[100, seadexEntry([candidate])]]),
+    libraryKey: 'Sonarr:item1',
+    arrUrl: null,
+    settings: { ...DEFAULT_ASSESSMENT, trackers: 'private' },
+  })
+}
+
+async function sendGamma(t: TestContext, parts: SourceFile[][]) {
+  const fake = setup(t)
+  const sum = (part: SourceFile[]) => part.reduce((total, file) => total + file.length, 0)
+  fake.posts.Gamma = parts.map((part, index) => ({
+    title: `[Vault] Gamma part ${index + 1} (BD 1080p)`,
+    link: `part${index + 1}`,
+    size: (sum(part) / TOTAL) * 1.08,
+  }))
+  parts.forEach((part, index) => (fake.bodies[`part${index + 1}`] = nzb(part.map(named))))
+  const settings = storeConfig(t, config())
+  const before = gammaSeason(parts)
+  assert.equal(releaseOwnership(before[0].releases[0]), 'mismatched')
+  const rows = [{ key: before[0].key, release: 0 }]
+  const [found] = await observe(settings, rows, before, { search: rows })
+  assert.deepEqual(
+    found.hashes.map(copy => copy.proof),
+    parts.map(() => 'near_exact'),
+  )
+  const built = await buildDownloadPlan(settings, rows, {
+    kind: 'bulk',
+    results: before,
+    clients: downloadClients(settings),
+  })
+  await accept(settings, built.plan, before)
+  return {
+    finish: (part: number) => {
+      const sent = downloadRecords().find(record => record.source_hash === filesSourceId(parts[part]))
+      setDownloadPhase(sent!.id, 'complete')
+    },
+    outcomes: () =>
+      parts.map(part => {
+        const id = filesSourceId(part)
+        const sent = downloadRecords().find(record => record.source_hash === id)
+        return [sent?.import?.state, searchSnapshot(settings, id).availability.state]
+      }),
+  }
+}
+
+test('each upload of a release sent as two is judged by the episodes it brings', async t => {
+  const parts = [GAMMA_FILES.slice(0, 2), GAMMA_FILES.slice(2)]
+  const listed = { 1: GAMMA_FILES[0].length, 2: GAMMA_FILES[1].length }
+  const { finish, outcomes } = await sendGamma(t, parts)
+  finish(0)
+  settleImports(gammaSeason(parts, listed))
+  assert.deepEqual(
+    outcomes(),
+    [
+      ['imported', 'available'],
+      ['waiting', 'available'],
+    ],
+    'Episodes 1 and 2 arrived with the listed sizes while the other upload is still downloading',
+  )
+  finish(1)
+  settleImports(gammaSeason(parts, { ...listed, 3: GAMMA_FILES[2].length + 4096 }))
+  assert.deepEqual(outcomes(), [
+    ['imported', 'available'],
+    ['mismatch', 'no_match'],
+  ])
+})
+
+test('an upload still being imported is not rejected for the wrong file of the other upload, also after a restart', async t => {
+  const parts = [GAMMA_FILES.slice(0, 2), GAMMA_FILES.slice(2)]
+  const wrong = { 1: GAMMA_FILES[0].length, 3: GAMMA_FILES[2].length + 4096 }
+  const { finish, outcomes } = await sendGamma(t, parts)
+  finish(0)
+  finish(1)
+  resetOwnedRuntime()
+  settleImports(gammaSeason(parts, wrong))
+  assert.deepEqual(outcomes(), [
+    ['pending', 'available'],
+    ['mismatch', 'no_match'],
+  ])
+  settleImports(gammaSeason(parts, { ...wrong, 2: GAMMA_FILES[1].length }))
+  assert.deepEqual(outcomes(), [
+    ['imported', 'available'],
+    ['mismatch', 'no_match'],
+  ])
+})
+
+test('an NZB is not rejected for the older files of episodes that are still to be imported', async t => {
+  const { finish, outcomes } = await sendGamma(t, [GAMMA_FILES])
+  finish(0)
+  const listed = Object.fromEntries(GAMMA_FILES.map((file, index) => [index + 1, file.length]))
+  settleImports(gammaSeason([GAMMA_FILES], { 1: listed[1], 2: listed[2] }))
+  assert.deepEqual(outcomes(), [['pending', 'available']], 'A scan ran while Sonarr was still importing')
+  settleImports(gammaSeason([GAMMA_FILES], listed))
+  assert.deepEqual(outcomes(), [['imported', 'available']])
+})
+
+test('an NZB that brings one file of another size among the listed ones is rejected', async t => {
+  const { finish, outcomes } = await sendGamma(t, [GAMMA_FILES])
+  finish(0)
+  settleImports(gammaSeason([GAMMA_FILES], { 1: GAMMA_FILES[0].length, 2: GAMMA_FILES[1].length + 4096 }))
+  assert.deepEqual(outcomes(), [['mismatch', 'no_match']])
+})
+
+test('a release Prowlarr could not be asked about is checked by the next review once Prowlarr answers', async t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t)
+  const listed = fake.indexers
+  fake.indexers = 'starting' as unknown as typeof fake.indexers
+  const settings = config()
+  const results = [privateRow('Alpha')]
+  const [failed] = await observe(settings, [row('Alpha')], results, { verify: [row('Alpha')] })
+  assert.equal(failed.aggregate, 'lookup_failed')
+
+  for (let turn = 0; turn < 5; turn++) await nextTurn()
+  fake.indexers = listed
+  now += 60 * 60_000
+  await relist()
+  const [known] = await observe(settings, [row('Alpha')], results)
+  assert.equal(awaitsCheck(known), true, `the row is still ${known.aggregate}: ${known.hashes[0].error}`)
+  const [checked] = await observe(settings, [row('Alpha')], results, { verify: [row('Alpha')] })
+  assert.deepEqual(downloads(fake), ['Alpha'])
+  assert.equal(checked.aggregate, 'available')
+})
+
+test('an NZB chosen for one source of a release leaves the proven copy of its other source in the plan', async t => {
+  const fake = setup(t)
+  const [first, second] = [show('Show S1'), show('Show S2')]
+  const results = [privateRow('Show', { private_sources: [first, second] })]
+  fake.posts.Show = [
+    { title: '[Vault] Show Part 1 (BD 1080p)', link: 'packed', size: 1.08 },
+    { title: '[Vault] Show Part 2 (BD 1080p)', link: 'Show S2', size: 1.1 },
+  ]
+  fake.bodies.packed = SIZE_ONLY_NZB
+  const settings = config()
+  const [searched] = await observe(settings, [row('Show')], results, { search: [row('Show')] })
+  assert.deepEqual(
+    searched.hashes.map(copy => [copy.hash, copy.state, copy.entry_id]),
+    [
+      [first.id, 'no_match', undefined],
+      [second.id, 'available', entryOf('Show S2')],
+    ],
+  )
+
+  const review = (link: string) =>
+    buildDownloadPlan(settings, [{ ...row('Show'), protocol: 'usenet' as const, nzb: entryOf(link) }], {
+      kind: 'single',
+      results,
+      clients: downloadClients(settings),
+    })
+  const unknown = await review('elsewhere')
+  assert.deepEqual(unknown.review.units, [])
+  assert.match(unknown.review.blocked[0].reason, /The chosen NZB is no longer known/)
+
+  const built = await review('packed')
+  assert.deepEqual(built.review.blocked, [])
+  assert.deepEqual(
+    built.review.units.map(unit => [unit.source_hash, unit.proof]),
+    [
+      [first.id, 'size_only'],
+      [second.id, 'exact'],
+    ],
+  )
+  await accept(settings, built.plan, results)
+  assert.deepEqual(
+    downloadRecords().map(record => [record.source_hash, record.entry_id, record.proof]),
+    [
+      [first.id, entryOf('packed'), 'size_only'],
+      [second.id, entryOf('Show S2'), 'exact'],
+    ],
+  )
+})

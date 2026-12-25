@@ -28,7 +28,7 @@ All integrations are configured in the WebUI; no integration credentials need to
 
 Use addresses reachable from the SeaDex Companion container. Inside a container, `localhost` refers to that container, so it usually cannot reach Sonarr or qBittorrent running elsewhere through `localhost`.
 
-Sonarr v3, v4, and v5 are supported. Enter each service's base URL, including any reverse-proxy path, such as `http://sonarr:8989/sonarr`. If your proxy redirects to a different address or from HTTP to HTTPS, enter the final URL directly.
+Sonarr v3, v4, and v5 are supported. Enter each service's base URL, including any reverse-proxy path, such as `http://sonarr:8989/sonarr`. If you leave out Sonarr's or Radarr's URL base, **Test connection** names the full address to enter; until you enter it, Sonarr can be scanned but not tagged or unmonitored. If your proxy redirects to a different address or from HTTP to HTTPS, enter the final URL directly.
 
 ### Limit what is scanned
 
@@ -45,6 +45,10 @@ Once the URL and API key are entered, the tags and root folders of that instance
 Use **Add Sonarr instance** or **Add Radarr instance** for a second library, such as a 4K instance. Give it a name, its URL and API key, and the download-client category that instance imports from. Each instance has its own library scope and is scanned separately.
 
 The same anime in two instances appears as two cards, and the card of an additional instance shows that instance's name. The **source** filter in the library lists your instances by name. Matching corrections and ignored seasons or cours belong to one instance and do not affect the other. Removing an instance removes its titles from the library with the next scan.
+
+Within one instance, or between your first Sonarr and your first Radarr, titles matched to the same AniList entry share a card: for example an anime you have both as a series and as a movie. The **source** filter shows such a card under each of its sources, and its details list every title with its own match control.
+
+qBittorrent holds a torrent once, under one category. A torrent therefore goes to the first instance you download it for, and only that instance imports it. Downloading the same torrent for another instance is blocked, and the review says which instance has it. If you have removed that instance from the settings, remove the torrent from qBittorrent before you download it for another one; if you have also changed the qBittorrent address since, set the old one again first. Over Usenet each instance gets its own copy, together or later, and also when the other instance has the release as a torrent.
 
 ## Review your library
 
@@ -93,6 +97,7 @@ A release group's name does not say which of the group's releases you have. An e
 
 - When Sonarr episode numbers are known, each file is compared with the listed file for that episode. When every file matches, release details show **Your files match this release exactly**. This also recognizes a release whose files carry no group name.
 - Some releases hold two cuts of an episode, such as a standard and an extended version. Either one counts as owned. You can [choose which one to download](#choose-between-two-cuts-of-an-episode). An older version of the same cut, which the release replaces with a v2, still shows an upgrade.
+- A few releases split one episode over two files, such as WSE's Kare Kano with "15 Part 1" and "15 Part 2". The larger file counts as the episode, and the smaller one alone still shows an upgrade.
 - When your files carry the right group but differ in size, the season shows **Upgrade available**, and release details say that your files differ from the listed release.
 - When your files of a group hold only some of the episodes a release covers, that release says so in release details, and it does not count as owned. Your files still count for the episodes they hold.
 - A release counts as owned when you hold all the episodes it covers. You can earn **Best owned** with a mix of releases. For example, you might have the best release for episodes 1–51 and the only listed release for episodes 52–170. If the best release later adds episode 52, the next scan can flag an upgrade for that episode.
@@ -108,27 +113,27 @@ If Sonarr groups seasons differently from AniList, open the anime's details and 
 
 Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library, also while downloads are being sent. If a scan is already running, the new match shows after the next scan. Your matching corrections and exclusions survive clearing scanned data.
 
-A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it the same way.
+A movie in Radarr is matched to the movie on AniList, even when a series has the same title. The year and other titles Radarr has for it tell two movies of the same title apart. If AniList finds only a series, the movie is matched to that series, and you can correct it with the match control at the top of its details. When several titles share a card because they are matched to the same AniList entry, each has its own match control there, beside its name. Once a title has another match, it gets a card of its own.
 
 ### Ignore an upgrade
 
 When SeaDex lists a better release that you don't want, for example because it is far larger or you prefer what you have, ignore it. Open **Details**, expand the season, cour or movie, and select its ignore button, such as **Ignore Season 1**, then choose how long the ignore lasts:
 
-- **Ignore until SeaDex changes** ends on its own when a scan finds a different target for that season or cour than the one you ignored. That happens when SeaDex marks a new best release that becomes your target, when the target's torrent is replaced, for example by a v2, when SeaDex leaves no target, or when a change to your [release preferences](#release-preferences) makes another release your target. A new alternative that would not become your target leaves the ignore in place, and so does importing part of the target. A season or cour with no target can only be ignored always.
+- **Ignore until SeaDex changes** ends on its own when a scan finds a different target for that season or cour than the one you ignored. That happens when SeaDex marks a new best release that becomes your target, when the target's torrent is replaced, for example by a v2, when SeaDex leaves no target, or when a change to your [release preferences](#release-preferences) makes another release your target. It can also happen without a change on SeaDex: when Sonarr adds an episode that only another listed release has, as that release becomes a target too, or when the [AniList match](#correct-a-season-match) changes. A new alternative that would not become your target leaves the ignore in place, and so do importing part of the target and a new episode that brings no other target. A season or cour with no target can only be ignored always.
 - **Ignore always** lasts until you restore it.
 
 The button then says which kind is set, such as **Season 1 ignored until SeaDex changes** or **Season 1 ignored**. Select it to switch to the other kind, or choose **Restore** to want the upgrade again straight away. Switching to **Ignore until SeaDex changes** waits for a change from that moment on, so a change SeaDex made earlier doesn't end it. To change the rule of a single cour, restore its season first.
 
 Either kind of ignore:
 
-- leaves the season or cour out of **Upgrade plan**, Discord notifications and upgrade tags in Sonarr or Radarr, and it is never unmonitored in Sonarr or Radarr;
+- leaves the season or cour out of **Upgrade plan**, Discord notifications and upgrade tags in Sonarr or Radarr, and it is never unmonitored in Sonarr or Radarr. A season with an ignored cour stays monitored as a whole;
 - stops the upgrade from counting as one in the library. The sidebar's upgrade count, the upgrades listed under **History** and the card's **Review upgrade** leave it out. The **Details** headline counts it apart, for example **Best releases owned for 3 seasons** with **1 ignored**, or **Upgrade ignored** when it is the only season;
 - keeps showing that a better release exists. In release details the season reads **Upgrade available · ignored**, and **Download** still sends any of its releases;
 - keeps recording what SeaDex changes for it under **Unseen changes**.
 
 A season whose upgrade you ignored reads **Ignored**, and its badge on the card shows the ignored mark in place of the upgrade arrow. A season with an ignore but no upgrade, such as one you already hold the best release of, reads as it otherwise would. A season whose only upgrades are in ignored cours reads as its other cours do, and **Ignored** when it has none. A title reads as its other seasons do: with Season 1 ignored and Seasons 2–4 **Best owned**, it reads **Best owned**. A title whose every season is ignored reads **Ignored** and sits in the **Ignored** section, which has its own entry in the status filter.
 
-When an ignore until SeaDex changes ends, the season or cour comes back as an upgrade. Discord announces it again with what changed, even if it was announced before you ignored it, and [scan history](#scan-history) records why, for example **S01 no longer ignored: SeaDex's target changed** or **S01 no longer ignored: your preferences now pick another release**. When SeaDex leaves it with no upgrade at all, nothing is announced.
+When an ignore until SeaDex changes ends, the season or cour comes back as an upgrade. Discord announces it again, with what SeaDex changed if anything, even if it was announced before you ignored it, and [scan history](#scan-history) records why, for example **S01 no longer ignored: SeaDex's target changed**, **S01 no longer ignored: your preferences now pick another release** or **S01 no longer ignored: its episodes in Sonarr changed**. When the scan cannot tell the cause, the line says only that its target changed. When Sonarr or Radarr could not be reached during that scan, the next complete scan announces it, without what changed. When SeaDex leaves it with no upgrade at all, nothing is announced.
 
 ### Releases that don't fit your episode order
 
@@ -136,7 +141,7 @@ Sonarr numbers a series in one episode order, chosen when you add it: aired orde
 
 When the number of episodes in a release cannot match your series, the release card says **Doesn't fit your episode order** and gives both counts. With Sonarr v5 it also names your series' episode order. Such a release stays listed but is never your target. It has no **Download** button and the upgrade plan skips it, because Sonarr would import its files onto the wrong episodes. You can still open its tracker page to get it yourself, for use outside Sonarr. Another listed release that fits can become your target instead. A season whose only better release doesn't fit still shows **Upgrade available**, but nothing is downloaded, notified, or tagged for it.
 
-Specials, extras, and one or two extra or missing episodes don't count as a different order. Neither does a release that holds only part of a season. If you already hold a release that doesn't fit, its card says your files follow a different episode order than your series, so Sonarr probably has them on the wrong episodes. SeaDex Companion never changes your files. Sonarr can't change the episode order of a series that already has files, so fixing it is up to you.
+Specials, extras, and one or two extra or missing episodes don't count as a different order. Neither does a release that holds only part of a season, unless it counts specials among its episodes, so that its numbers start late and run past the end of your season. If you already hold a release that doesn't fit, its card says your files follow a different episode order than your series, so Sonarr probably has them on the wrong episodes. SeaDex Companion never changes your files. Sonarr can't change the episode order of a series that already has files, so fixing it is up to you.
 
 ### Movies in a torrent with other movies
 
@@ -154,19 +159,19 @@ SeaDex often lists more than one best release for a season, such as a remux and 
 
 - **Trackers**:
   - **Include private trackers** (the default) lists releases from every tracker SeaDex indexes. Releases on private trackers, such as AnimeBytes, have no public torrent, so you download them from the tracker yourself, or let SeaDex Companion find them through [Prowlarr](#private-tracker-releases-through-prowlarr).
-  - **Public trackers only** targets public torrents. Episodes you already own from a private best release can count toward **Best owned**, even if you hold only some of that release. A season with only private releases you don't own shows **No public release**.
+  - **Public trackers only** targets public torrents. Episodes you already own from a private best release can count toward **Best owned**, even if you hold only some of that release. Episodes that only a private release has, and that you do not own from it, leave the season **Partially on SeaDex** instead of offering an upgrade. A season with only private releases you don't own shows **No public release**.
   - **Include private trackers Prowlarr can reach** also lists every release, but a target on a private tracker Prowlarr has no torrent indexer for gives way to the best release you can download: a public one, or one on a tracker Prowlarr covers. An alternative takes its place where no best release your preferences allow can be downloaded. The other release, and any other best release out of reach, stays listed with the reason it is not the target, and the upgrade plan skips it. Where SeaDex lists nothing else you can download, it stays the target. Each scan asks Prowlarr which trackers it covers; if Prowlarr cannot be reached, the scan uses the trackers of the previous scan. Without Prowlarr set up, no private tracker counts as reachable.
 - **Download target**: the largest release (the default) or the smallest. A release that holds every episode of the season or part comes before one that lacks some, and sizes are those of the files you would get for the season or part, so a batch of the whole season competes for one part on that part's episodes. A best release with a public torrent also comes before a private one that holds the same episodes, whatever their sizes, unless you prefer dual audio and only the private one has it.
 - **Prefer dual audio**: whenever a dual-audio release is listed for a season, it becomes the target. Where several have dual audio, the other preferences choose between them. Where no best release has it, a dual-audio alternative becomes the target and counts once you own it, even with **Alternatives are good enough** off. The upgrade plan offers it even when it is private and the best release has a public torrent, with the best release beside it; if it cannot be fetched, the review skips it and says why, and you can choose the other.
 - **Size limit per episode**: releases above this average episode size are never offered, judged on the files of the season or part you would get. Movies are not limited.
-- **Ignored release groups** and **Ignored trackers**: releases from these are never offered.
+- **Ignored release groups** and **Ignored trackers**: releases from these are never offered. A release that is also on a tracker you do not ignore is still offered from there, unless your **Trackers** setting rules that tracker out.
 - **Alternatives are good enough** lets an alternative count for the episodes you own. An alternative then becomes the target when your size limit or ignored lists rule out every best release, when it is complete and the best releases cover only some episodes, or when **Download target** is the smallest release and it is smaller than the best release while holding as many episodes. A private alternative never replaces a best release with a public torrent for being smaller. With the largest release as the target, a larger alternative never replaces a best release for its size.
 - **Only my target counts as best** requires the release your preferences pick for each episode. With this setting off, any best release for that episode counts too.
 - **Check owned releases by file size**: on by default. See [Exact-release check](#exact-release-check).
 
 In release details the target is marked **Your target**, and a release your preferences leave out says why. The upgrade plan offers only your target and other releases your preferences allow. Where it offers several for the same episodes, it starts with your target chosen once you have changed any release preference; with the default preferences you choose one yourself. **Download** in release details still sends any release you pick yourself. When your preferences exclude every release SeaDex lists for a season, the season shows **Outside your preferences** and offers no upgrade.
 
-Preferences and library scope take effect with the next scan. Until then the library shows a notice that its results still reflect the earlier settings.
+Preferences and library scope take effect with the next scan. Until then the library shows a notice that results not scanned since still reflect the earlier settings. If that scan cannot reach one of your Sonarr or Radarr instances, the notice stays until a scan of the whole library does.
 
 ## Download and monitor upgrades
 
@@ -174,15 +179,17 @@ Preferences and library scope take effect with the next scan. Until then the lib
 
 Release details show which episodes a release covers, which you own, which your preferences target and which the download will fetch. For example, if you own CloverKnights for episodes 1–40 and iAHD for 52–170 of Black Clover, the only upgrade is CloverKnights for 41–51. **Upgrade plan** gives each target its own row, so you can choose them independently.
 
-When you need only some episodes from a release, qBittorrent can select their files. An NZB always downloads the whole release, so **Usenet only** skips these selections in **Upgrade plan**. If a single file also contains an episode outside the selection, the app leaves that download out of **Upgrade plan**. You can still choose **Download whole release** in release details. This can download episodes you already own. If a release uses incompatible episode numbering for another split season, the whole download stays unavailable. When a file you would replace has no reported size, the size change is shown as unknown.
+When you need only some episodes from a release, qBittorrent can select their files. An NZB always downloads the whole release, so **Usenet only** skips these selections in **Upgrade plan**. If a single file also contains an episode outside the selection, the app leaves that download out of **Upgrade plan**. You can still choose **Download whole release** in release details. This can download episodes you already own. If a release uses incompatible episode numbering for another split season, the whole download stays unavailable. When a file you would replace has no reported size, the size change is shown as unknown. If that file also names no release group, it can count as zero instead, which makes the size change too high.
 
 ### Download a single release
 
-**Download** in release details sends that one release straight to its client without a review step: it does not ask about extra files in whole Usenet sources. If qBittorrent or SABnzbd already has a download with every file you asked for, nothing new is sent and a notification names that client. If SeaDex Companion sent that download, the season or part you asked for then shows its progress. If the app added a torrent with only some of the files, a torrent download adds the rest to it, and a Usenet download is fetched beside it. For a torrent you added to qBittorrent yourself, see [Torrents you added yourself](#torrents-you-added-yourself). The app asks first only when the download client reports less free space than the release needs; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
+**Download** in release details sends that one release straight to its client without a review step: it does not ask about extra files in whole Usenet sources. If qBittorrent or SABnzbd already has a download with every file you asked for, nothing new is sent and a notification names that client. If SeaDex Companion sent that download, the season or part you asked for then shows its progress. If the app added a torrent with only some of the files, a torrent download adds the rest to it, and a Usenet download is fetched beside it. A download that failed in its client does not count: you can send the release again, and the failed download stays listed until you remove it. qBittorrent holds a torrent only once, so recheck or remove a failed torrent there first, or download the release over Usenet. If you have changed the qBittorrent address since that torrent was sent, set the old address again before you do. For a torrent you added to qBittorrent yourself, see [Torrents you added yourself](#torrents-you-added-yourself). The app asks first only when the download client reports less free space than the release needs; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
 
 ### Choose between two cuts of an episode
 
 Some releases hold an episode twice, such as sam's Violet Evergarden with a standard and an extended episode 13. These releases show the cuts with their sizes in **Details**, Compare and **Upgrade plan**. The standard cut is chosen until you select another, also with **Add all upgrades**. A download takes one cut of each episode, because Sonarr keeps one file per episode.
+
+An episode a release splits over two files, such as "15 Part 1" and "15 Part 2", is not a choice: a download takes both, and its size counts both. Sonarr keeps only one file per episode, so it imports the larger one and leaves the other in your download folder.
 
 Your choice applies to **Download** and is saved with **Add to plan**. If SeaDex later drops the cut you planned, the release moves to **Needs attention** instead of downloading the other cut. You can choose only for torrents: an NZB downloads every cut, and Sonarr decides which one to keep. Once you own either cut or are downloading it, the release no longer offers the choice.
 
@@ -196,7 +203,7 @@ You can also build the plan while you look around: open a title's **Details**, o
 
 **Needs attention** lists unresolved choices, unavailable sources and saved releases that changed after a scan. Choose a release or exclude that row. A row that cannot be downloaded says why beside its release groups, such as **No Usenet copy**, **Usenet unavailable**, **Torrent only** or **Private**. A saved release that changed or is no longer an upgrade is not downloaded; choose **Remove** beside it to take it out of your plan. **Plan summary** updates as you make changes. On a phone, tap the selected count at the bottom to jump to the summary. Only **Download selected** submits the reviewed batch. Once the server accepts the batch, submitted releases leave your saved picks. You can open and edit the plan while a scan runs, and download once it finishes. If the plan stayed open for a while, **Download selected** checks it again first, and asks you to look at the summary if sizes or free space changed.
 
-Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads whose files qBittorrent or SABnzbd already has are skipped, and the notice after the batch counts them apart from those it sent. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; [torrents you added yourself](#torrents-you-added-yourself) are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
+Check the release groups, selected episodes, download sizes, and available disk space before submitting. Downloads whose files qBittorrent or SABnzbd already has are skipped, unless that download failed, and the notice after the batch counts them apart from those it sent. When SeaDex Companion itself added a torrent for some of its files, a later download of other files from it switches those files on in the same torrent instead and starts it, even if it had stopped after seeding or you had paused it; [torrents you added yourself](#torrents-you-added-yourself) are never changed. When filenames identify the required episodes, SeaDex Companion can download only the selected files; otherwise, review the whole-torrent scope before proceeding.
 
 Choose **Continue in background** to keep using the app while a batch runs. Closing the page does not cancel downloads. **Review batch** reopens your latest submitted review in the same session, and download progress is recovered after a reload. After a SeaDex Companion restart, check the download client before retrying downloads reported as interrupted.
 
@@ -216,13 +223,13 @@ Disk-space checks may be unavailable for some download paths or older client ver
 
 <img width="100%" alt="Cancel downloads review showing selected in-progress downloads and the optional file-deletion warning" src="screenshots/bulk-cancellation.png" />
 
-Use the download controls to pause, resume, cancel, or remove downloads. Controls are labeled per client. **Cancel downloads** next to **Scan library** reviews every unfinished download SeaDex Companion started and lets you remove several at once. File deletion is optional; downloaded files are preserved by default. If some can't be removed, the review stays open with only those that are left, so you can try them again.
+Use the download controls to pause, resume, cancel, or remove downloads. Controls are labeled per client. Torrents show their speed and time left; SABnzbd downloads show their progress only, because SABnzbd reports one speed for its whole queue. **Cancel downloads** next to **Scan library** reviews every unfinished download SeaDex Companion started and lets you remove several at once. File deletion is optional; downloaded files are preserved by default. If some can't be removed, the review stays open with only those that are left, so you can try them again.
 
 If the connection to SABnzbd or qBittorrent drops before it confirms a download, SeaDex Companion never re-submits it automatically. The entry is listed as **Awaiting confirmation** and is picked up automatically once the download appears in the client. If it never appears, use **Stop tracking** on the entry: SeaDex Companion forgets it without changing anything in the client, and you can send the release again.
 
 ### Whole releases of split seasons
 
-Some anime are one continuous series on AniList that Sonarr shows as several seasons, such as Bleach. SeaDex lists one set of releases for the whole series, and each of those seasons offers every release that covers at least one of its episodes, narrowed to that season. When SeaDex's best release stops partway through a season, the season can take those episodes from it and the rest from another release, and episodes you already have from either count as owned. Where a release covers more than the season you are looking at, its row also offers **Download whole release** above the season's own download. It sends every episode the release holds as one torrent, or one NZB on Usenet, filed under that title's download category, and the download shows on every season it covers. The line under the button lists the episodes, file count, size, and seasons it covers, and names any seasons that already hold the release and would be downloaded again. The button reads **Re-download whole release** when every season it covers already holds it.
+Some anime are one continuous series on AniList that Sonarr shows as several seasons, such as Bleach. SeaDex lists one set of releases for the whole series, and each of those seasons offers every release that covers at least one of its episodes, narrowed to that season. When SeaDex's best release stops partway through a season, the season can take those episodes from it and the rest from another release, and episodes you already have from either count as owned. Where a release covers more than the season you are looking at, its row also offers **Download whole release** above the season's own download. It sends every episode the release holds as one torrent, or one NZB on Usenet, filed under that title's download category, and the download shows on every season it covers. The line under the button lists the episodes, or how many there are when the release's file names label several seasons, with the file count, size, and seasons it covers. It also names any seasons that already hold the release and would be downloaded again. The button reads **Re-download whole release** when every season it covers already holds it.
 
 On these seasons, a season's own episodes download by torrent only, because an NZB cannot be split by season; use **Download whole release** for Usenet. **Upgrade plan** still downloads each season's own episodes, so it offers these seasons by torrent only, and skips them in **Usenet only** mode.
 
@@ -231,9 +238,9 @@ On these seasons, a season's own episodes download by torrent only, because an N
 A finished download is only an upgrade once Sonarr or Radarr has imported it. SeaDex Companion keeps watching after the download completes:
 
 - **Waiting for Sonarr to import** while the download is finished and the library still holds the old files.
-- **Imported by Sonarr** once a rescan of that title finds the requested episodes in your library. A partial download is complete when all its requested episodes are present. The title is rescanned on its own, so the card updates without a full library scan.
+- **Imported by Sonarr** once a rescan of that title finds the requested episodes in your library. A partial download is complete when all its requested episodes are present. The title is rescanned on its own, so the card updates without a full library scan. Sonarr may keep a season pack in its queue because episodes you did not request are missing from it; the download still counts as imported.
 - **Sonarr has not imported this download**, with Sonarr's own reason, when its queue reports a problem such as a file that is not an upgrade under your quality profile or a name it cannot parse.
-- **Not imported** when the download left the queue and the library files did not change. Check that the instance watches the download category and can reach the download folder.
+- **Not imported** when the download left the queue and the library files did not change. Check that the instance watches the download category and can reach the download folder. A release made of several torrents is reported once the last of them has finished, or was removed, failed or did not finish within 30 days.
 - **Not the release SeaDex lists** when a Usenet download found through Prowlarr without an exact match brought files of the right group whose sizes differ from the listed release. See [Private-tracker releases through Prowlarr](#private-tracker-releases-through-prowlarr).
 
 SeaDex Companion only reads the queue; it never imports, retries, or removes anything in Sonarr or Radarr. Resolve the problem there, and the status updates on the next check. With several instances, the name shown is the instance the title belongs to.
@@ -284,7 +291,7 @@ Each checked result is labelled:
 
 - **Files match exactly**: the NZB names every episode file with its exact size. It is sent like any other Usenet source.
 - **Names and sizes match (near-exact)**: every file name is there and each size fits once the overhead of a Usenet post is allowed for, but the post does not state exact sizes. It is sent without asking, and release details and the review label it near-exact.
-- **File sizes match an obfuscated post**, **Only the total size could be compared (packed or obfuscated post)**, or **Sizes differ from the listed release**: never sent on its own. The release row lists these with a link to their page on the indexer. If you have checked one and it is the right release, choose **Download this NZB** and confirm to send it to SABnzbd.
+- **File sizes match an obfuscated post**, **Only the total size could be compared (packed or obfuscated post)**, or **Sizes differ from the listed release**: never sent on its own. The release row lists these with a link to their page on the indexer. If you have checked one and it is the right release, choose **Download this NZB** and confirm to send it to SABnzbd. When a release is made of several uploads, an upload with a copy that matches exactly or near-exactly is still sent as that copy.
 
 **Upgrade plan** searches and checks the releases you choose to download over Usenet that have no proven copy yet: one NZB per release, within the daily limit of each indexer. The review shows the checks in progress and how many checks each indexer has left today, and shows the plan once they are done. A release whose best result is not proven stays blocked and lists its results; the review does not check a second one. Use **Search again** in release details to try the next. A release beyond the daily limit is blocked with the time of the next check.
 
@@ -319,7 +326,7 @@ On a new install, automatic scans are on and run every 24 hours, counted from wh
 
 Set an interval, daily times, or weekdays, or turn automatic scans off, under **Configuration → Automation**. Choose the timezone and what should happen if a scan was missed while SeaDex Companion was offline.
 
-Scans reuse recent AniList information and refresh known titles together to reduce waiting while respecting API limits. Titles with manual matches skip unnecessary automatic searches. New Sonarr series are matched by their TVDB ID where possible, using the community-kept [anime-lists](https://github.com/Fribb/anime-lists), which SeaDex Companion downloads from GitHub at most once a week. The rest, and all movies, are searched on AniList one at a time, about two seconds each, so your first scan and scans with many new titles can take longer. A title AniList does not know is searched again after three days. Season information refreshes after 24 hours, on the next scan; newly added seasons are checked sooner. You can cancel a scan at any time.
+Scans reuse recent AniList information and refresh known titles together to reduce waiting while respecting API limits. Titles with manual matches skip unnecessary automatic searches. New Sonarr series are matched by their TVDB ID where possible, using the community-kept [anime-lists](https://github.com/Fribb/anime-lists), which SeaDex Companion downloads from GitHub at most once a week. The rest, and all movies, are searched on AniList one at a time, about two seconds each, so your first scan and scans with many new titles can take longer. A title AniList does not know is searched again after three days. When AniList removes or merges the entry a title was matched to, the next scan that finds out looks the title up again; a match you chose yourself stays. Season information refreshes after 24 hours, on the next scan; newly added seasons are checked sooner. You can cancel a scan at any time.
 
 Temporary SeaDex connection problems are retried automatically. If a scan still fails, your previous results remain available. Check **Scan history** or **Server log** for details before trying again later.
 
@@ -329,6 +336,8 @@ To scan titles right after they change, add these webhook connections in Sonarr 
 
 - Sonarr: `https://your-seadex-host/api/webhooks/sonarr`
 - Radarr: `https://your-seadex-host/api/webhooks/radarr`
+
+Radarr and Sonarr 4 cannot send characters outside Western European text, such as Japanese letters, emoji or `€`. Use a SeaDex Companion username and password without them if you use webhooks.
 
 Each additional instance has its own address, shown with a copy button under **Configuration → Automation**.
 
@@ -344,7 +353,7 @@ Keep a scheduled scan enabled as well to check existing titles for changed SeaDe
 
 ### Discord
 
-Add a Discord webhook under **Configuration** to receive upgrade notifications. A message says **new best release** when SeaDex has newly marked the release you would upgrade to as best, and **upgrade available** otherwise. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
+Add a Discord webhook under **Configuration** to receive upgrade notifications. A message says **new best release** when SeaDex has newly marked the release you would upgrade to as best, unless you already hold other files of that group. Otherwise it says when your files of a listed group differ from the listed release, and **upgrade available** when they don't. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced. When an ignore until SeaDex changes ends, the season or cour is announced again as an upgrade.
 
 ### Status tags in Sonarr and Radarr
 
@@ -364,15 +373,16 @@ Tag names you change are saved only while the setting is on. Turning the setting
 Sonarr keeps a season monitored after you have its best release, and Radarr a movie, and their RSS sync can grab a release their own quality profile scores higher and replace yours. **Unmonitor Best owned seasons and movies** under **Configuration → Automation** is off by default. When you enable it, every scan from then on unmonitors each Sonarr season it scanned that meets all of these:
 
 - the release details read the season **Best owned** (not **Ownership unconfirmed** or **Episodes missing**, and its match is confirmed);
-- you have not ignored it;
+- you have not ignored it or any of its cours, since Sonarr would stop grabbing releases for the ignored cour too;
 - it is not Sonarr's season of specials;
+- it has no further cour that is only announced, with no episode count on AniList yet, so Sonarr picks that cour up when it airs;
 - every episode Sonarr lists for it has a file, including episodes that have not aired yet, so a season still airing stays monitored.
 
 It also unmonitors each Radarr movie it scanned that the release details read **Best owned** and that you have not ignored.
 
 Unmonitoring a season in Sonarr also unmonitors its episodes, so Sonarr stops grabbing releases for them. The series itself stays monitored, so new seasons are still picked up. Seasons and movies that are already unmonitored are left alone. Each season or movie unmonitored is named in the Server log with its instance, so you can monitor it again by hand.
 
-A season or movie you monitor again is unmonitored again at the next scan while it still qualifies. To keep a Best owned season or movie monitored, ignore it in SeaDex Companion. SeaDex Companion never monitors anything again: not when SeaDex lists a newer best release, and not when you turn the setting off. Releases you send from SeaDex Companion still import into unmonitored seasons and movies.
+A season or movie you monitor again is unmonitored again at the next scan while it still qualifies. To keep a Best owned season or movie monitored, ignore it in SeaDex Companion; ignoring one cour keeps its whole season monitored. SeaDex Companion never monitors anything again: not when SeaDex lists a newer best release, and not when you turn the setting off. Releases you send from SeaDex Companion still import into unmonitored seasons and movies.
 
 ## Reviewing release changes
 
@@ -390,7 +400,7 @@ Reviewed changes stay reviewed across reloads and devices. A first scan or newly
 
 **Scan history** lists your scans under Today, Yesterday, and earlier dates. Only the latest scan with changes starts open; each scan shows its trigger, duration, and any failed, partial, or cancelled outcome, with the actionable changes summarized first.
 
-A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. That includes a season with no other release to offer, such as one whose only release is private with **Public trackers only**. An ignore until SeaDex changes that a scan ended is listed with its reason, such as **S01 no longer ignored: SeaDex's target changed**. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group.
+A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. That includes a season with no other release to offer, such as one whose only release is private with **Public trackers only**. An ignore until SeaDex changes that a scan ended is listed with its reason, such as **S01 no longer ignored: SeaDex's target changed**. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group. Each scan lists up to 250 changes. When a scan finds more, titles that were only added or removed are left out before upgrades and other changes, the counts still include every change, and the list says how many the scan found.
 
 Filter by library app, by scans with changes or failed scans, or search a title, release group, or season such as **S02**. Older scans and long change lists load in steps.
 
@@ -400,7 +410,7 @@ Filter by library app, by scans with changes or failed scans, or search a title,
 
 ## General settings
 
-Under **Configuration → General** you can set the **Date & time format** used for scan times, history, and detected changes. Build a pattern from the tokens `YYYY YY MM M DD D HH H mm m ss s`. For example, `DD.MM.YYYY HH:mm:ss` shows `21.11.2026 18:40:29`. A live preview updates as you type, and the default is `YYYY-MM-DD HH:mm:ss`.
+Under **Configuration → General** you can set the **Date & time format** used for scan times, history, and detected changes. Build a pattern from the tokens `YYYY YY Y MM M DD D HH H mm m ss s`; `Y` shows the full year, as `YYYY` does. For example, `DD.MM.YYYY HH:mm:ss` shows `21.11.2026 18:40:29`. A live preview updates as you type, and the default is `YYYY-MM-DD HH:mm:ss`.
 
 **Send anonymous usage data** is on by default. Once a day it sends the app version, platform, a range for your library's size and which integrations are set up, under a random ID for this install. It never sends addresses, names, API keys or titles. Switch it off to stop the reports and delete the ID; setting `DO_NOT_TRACK=1` in the container's environment also stops them. The README's **Anonymous usage data** section lists every field.
 
@@ -412,17 +422,26 @@ The interface is password-protected and works on desktop and mobile. Integration
 
 When a new version is available, the version label at the bottom of the sidebar says so; on phones, a button with the new version number appears in the header. Select it to see how that release installs:
 
-- **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute. Settings and library data stay where they are. Wait for a running scan to finish and for current downloads to be sent first.
+- **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute. Settings and library data stay where they are. Wait for a running scan to finish and for current downloads to be sent first. While an update installs, you cannot start a scan, send downloads or cancel them. Scans that Sonarr or Radarr ask for wait and run after the restart, and so does a scheduled scan unless missed scans are set to be skipped. If the install fails, waiting scans run right away.
 - **Needs a new Docker image**: some releases change the container itself, for example the Node.js version or server components. The label turns amber, and the details list what changed and the commands to run on the host. These releases cannot be installed from the app; update the image as described in the [README](../README.md#updating-and-backups).
 
 If an update installed from the app fails to start, SeaDex Companion returns to the version you had and explains what happened the next time you open the update details. The Server log has the details.
 
 Updates installed from the app are stored in the `seadex-data` volume and replace SeaDex Companion only, not the image's operating system packages. Pull the image from time to time to receive those security fixes. A newer image takes over from any update installed in the app. Images released before in-app updates existed need one image update first.
 
+If your data folder is on a network share or a FAT or exFAT drive that does not support symbolic links, updates cannot be installed from the app. **Install and restart** then stops with that reason, and the version you have keeps running. Pull the new image instead.
+
 ## Your data
 
 The `seadex-data` volume stores your settings, account, integration credentials and their encryption key, matching corrections, scan history, cached Usenet availability, and Prowlarr search results with the NZBs SeaDex Companion checked (`usenet_search.json`, its journal `usenet_search.journal.jsonl`, and the `nzb_store/` folder).
 
-Back up the complete volume before upgrading or moving to another host. Keep the encryption key and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json`, its journal and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
+Back up the complete volume before upgrading or moving to another host. Keep the encryption key (the hidden file `.seadex-key`) and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json`, its journal and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
+
+If the key file is missing or does not match, the app still starts, and **Configuration** says that your saved credentials cannot be read. Scans wait until they can, and a scheduled scan that came due in the meantime then runs. You have two ways out:
+
+- **Put the right key file back** and reload the page. Every credential returns, and settings you saved in the meantime stay.
+- **Enter all your passwords and API keys again, then save.** The first one you save replaces all the unreadable ones, so the old key no longer brings them back. Do not leave out the qBittorrent password: without it the app keeps trying to sign in, and qBittorrent may block it for a while.
+
+If the settings file (`config.json`) is there but cannot be read, the app also starts, and **Configuration** shows the reason instead of your settings. No settings can be saved until the file can be read, so your settings and credentials are not replaced, and scans wait. If the reason is temporary, such as a network share that was unavailable, the app reads the file again by itself; select **Retry** to see your settings. If the file is damaged, repair it or restore it from a backup. The app then reads it without a restart. To start over with new settings, move it out of the volume.
 
 Keep the volume and its backups private. Besides credentials, `usenet_search.json`, its journal and `nzb_store/` hold download references for your Usenet indexers and the NZBs fetched from them.

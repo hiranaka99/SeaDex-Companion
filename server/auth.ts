@@ -1,15 +1,17 @@
 import { isRecord } from '../shared/guards.js'
-import { writeJsonAtomic } from './persistence.js'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createFileOnce, writeJsonAtomic } from './persistence.js'
+import { existsSync, readFileSync } from 'node:fs'
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import argon2, { Algorithm } from '@node-rs/argon2'
 import type { IncomingMessage } from 'node:http'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileVersion, fileVersionAsync } from './file-version.js'
 import { DATA_DIR } from './paths.js'
+import { log } from './logging.js'
 import { HttpError } from './http-error.js'
 import { clientAddress } from './http-response.js'
 import type { AuthState } from '../shared/contracts.js'
+import { errorMessage } from '../shared/errors.js'
 
 export const AUTH_FILE = join(DATA_DIR, 'auth.json')
 export const AUTH_SESSIONS_FILE = join(DATA_DIR, 'auth_sessions.json')
@@ -240,7 +242,11 @@ function sessionUsername(request: IncomingMessage): string | null {
   if (!session) return null
   if (session.expiresAt <= Date.now()) {
     sessions.delete(token)
-    saveSessions()
+    try {
+      saveSessions()
+    } catch (error) {
+      log('WARNING', `An expired session could not be removed from the session file: ${errorMessage(error)}`)
+    }
     return null
   }
   return session.username
@@ -345,14 +351,8 @@ async function setupAccountLocked(
   recordSetupAttempt(address)
   const { username, password } = validateCredentials(usernameValue, passwordValue)
   const record = await createAuthRecord(username, password)
-  mkdirSync(dirname(AUTH_FILE), { recursive: true })
-  try {
-    writeFileSync(AUTH_FILE, JSON.stringify(record, null, 2), { encoding: 'utf8', flag: 'wx', mode: 0o600 })
-  } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')
-      throw new AuthError(409, 'An administrator account already exists')
-    throw error
-  }
+  if (!createFileOnce(AUTH_FILE, JSON.stringify(record, null, 2), 0o600))
+    throw new AuthError(409, 'An administrator account already exists')
   noteAuthFile(fileVersion(AUTH_FILE), record)
   setupLimits.delete(address)
   sessions.clear()
@@ -378,17 +378,19 @@ function basicFingerprint(username: string, password: string, record: StoredAuth
     .digest('base64url')
 }
 
+/** A username may hold a colon, so the account's own says where the password starts. */
+function splitBasicCredentials(credentials: string, accountUsername: string): { username: string; password: string } {
+  const separator = credentials.startsWith(`${accountUsername}:`) ? accountUsername.length : credentials.indexOf(':')
+  return credentialsOf(credentials.slice(0, separator), credentials.slice(separator + 1))
+}
+
 /**
  * Only a keyed fingerprint of accepted credentials is kept, never the password. Refused ones are verified and counted
  * every time.
  */
-export async function verifyBasicCredentials(
-  request: IncomingMessage,
-  usernameValue: unknown,
-  passwordValue: unknown,
-): Promise<string> {
-  const { username, password } = credentialsOf(usernameValue, passwordValue)
+export async function verifyBasicCredentials(request: IncomingMessage, credentials: string): Promise<string> {
   const record = accountRecord()
+  const { username, password } = splitBasicCredentials(credentials, record.username)
   const fingerprint = basicFingerprint(username, password, record)
   const trustedUntil = basicVerified.get(fingerprint)
   if (trustedUntil !== undefined && trustedUntil > Date.now()) {
@@ -400,7 +402,7 @@ export async function verifyBasicCredentials(
   basicVerified.delete(fingerprint)
   const verifying = basicVerifying.get(fingerprint)
   if (verifying) {
-    if (await verifying) return verifyBasicCredentials(request, usernameValue, passwordValue)
+    if (await verifying) return verifyBasicCredentials(request, credentials)
     return (await verifyAccount(request, username, password)).username
   }
   const accepted = Promise.withResolvers<boolean>()

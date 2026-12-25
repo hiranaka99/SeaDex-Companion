@@ -9,6 +9,7 @@ import type { SendSource } from './tracked-downloads.js'
 import { resolveUsenetCopies, usenetSourceIds, type UsenetCopies } from './usenet-copies.js'
 import {
   existingFields,
+  extraFileFields,
   type CoveringDownload,
   type DownloadClientAdapter,
   type UnitPlan,
@@ -16,8 +17,6 @@ import {
   type UnitRow,
   type UsenetUnit,
 } from './download-client-types.js'
-
-const EXTRA_FILE_LIMIT = 10
 
 const CHOSEN_NZB_COPY = 'The chosen NZB is no longer known or could not be fetched; search Prowlarr again.'
 
@@ -47,15 +46,14 @@ const UNCONFIGURED_WORDING: Record<UsenetCopies['by'], { reason: string }> = {
 
 const SEARCH_PROWLARR_HINT = 'Search Prowlarr for this release in its details to look beyond the hash indexers.'
 
-function usenetRowPlan(row: UnitRow, copies: UsenetCopies): UsenetRowPlan {
+function usenetRowPlan(copies: UsenetCopies): UsenetRowPlan {
   const { hashes, fileListSources: listed } = copies
   const blocked = (code: PreflightBlocked['code'], detail?: string | { reason: string }): UsenetRowPlan => ({
     available: [],
     listed,
     blocked: { code, detail },
   })
-  if (listed.length && row.nzb && !hashes.some(copy => copy.state === 'available' && copy.entry_id === row.nzb))
-    return blocked('not_searched', { reason: CHOSEN_NZB_COPY })
+  if (listed.length && copies.nzbUnknown) return blocked('not_searched', { reason: CHOSEN_NZB_COPY })
   if (copies.by === 'file_list') {
     const miss = hashes.find(copy => copy.state !== 'available')
     if (!miss) return { available: hashes, listed }
@@ -104,7 +102,7 @@ export function planUsenetUnits(
       const lookups: { row: UnitRow; missing: string[] }[] = []
       for (const row of rows) {
         if (blocks.has(row)) continue
-        const required = sourcesOf(row).map(source => ({ id: source.id, held: check(source) }))
+        const required = sourcesOf(row).map(source => ({ id: source.id, held: check(source, row) }))
         if (!required.length) {
           const detail = row.source.private_sources?.length
             ? 'Private-tracker releases are found on Usenet through Prowlarr; set it up under Configuration.'
@@ -136,7 +134,7 @@ export function planUsenetUnits(
           ...(row.nzb ? { nzb: row.nzb } : {}),
         })),
       )
-      lookups.forEach(({ row }, index) => plans.set(rowKey(row), usenetRowPlan(row, copies[index])))
+      lookups.forEach(({ row }, index) => plans.set(rowKey(row), usenetRowPlan(copies[index])))
       const units: UsenetUnit[] = []
       for (const row of rows) {
         const plan = plans.get(rowKey(row))
@@ -147,7 +145,6 @@ export function planUsenetUnits(
         }
         const requested = (row.source.selected_files || []).map(normalizeTorrentPath)
         const unitFor = (hash: string) => ({
-          unit_id: `usenet:${hash}:${row.category}`,
           protocol: 'usenet' as const,
           client: client.client,
           source_hash: hash,
@@ -158,6 +155,7 @@ export function planUsenetUnits(
         for (const { id, download } of covered.get(row) || []) {
           units.push({
             ...unitFor(id),
+            unit_id: `usenet:${id}:${row.category}:${download.id ?? download.native_id}`,
             status: 'existing',
             ...existingFields(download, client),
             whole_source: !download.scope?.length,
@@ -171,31 +169,27 @@ export function planUsenetUnits(
         }
         for (const availability of plan.available) {
           const filesKnown = availability.files_known === true
-          const extraFiles = filesKnown
+          const scopeUnknown = requested.length > 0 && !filesKnown
+          const extraFiles = requested.length
             ? (availability.file_names || []).filter(name => !requested.includes(normalizeTorrentPath(name)))
             : []
-          const scopeExpanded = requested.length > 0 && (!filesKnown || extraFiles.length > 0)
-          const scopeUnknown = requested.length > 0 && !filesKnown
           const listed =
             availability.provider === 'prowlarr'
               ? plan.listed.find(source => source.id === availability.hash)
               : undefined
           units.push({
             ...unitFor(availability.hash),
+            unit_id: `usenet:${availability.hash}:${row.category}`,
             status: 'new',
             whole_source: true,
-            scope_expanded: scopeExpanded,
+            ...extraFileFields(scopeUnknown ? null : extraFiles),
             size_bytes: availability.total_bytes ?? null,
             // Provider totals are encoded payload sizes; PAR2 and unpacking need more, so treat as a lower bound.
             approximate: true,
             scope_unknown: scopeUnknown || availability.total_bytes === undefined,
-            ...(extraFiles.length
-              ? { known_extra_files: extraFiles.slice(0, EXTRA_FILE_LIMIT), extra_file_count: extraFiles.length }
-              : {}),
             ...(availability.provider ? { provider: availability.provider } : {}),
             ...(availability.proof ? { proof: availability.proof } : {}),
             ...(availability.title ? { nzb_name: `${availability.title}.nzb` } : {}),
-            requiresAck: scopeExpanded || scopeUnknown,
             send: {
               entryId: availability.entry_id,
               ...(listed ? { sourceFiles: listed.files } : {}),

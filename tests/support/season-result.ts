@@ -23,9 +23,12 @@ export function resultItem(fields: Partial<ResultItem>): ResultItem {
   }
 }
 
-export const withoutSeaDexListing = (result: ResultItem): ResultItem => ({
+/** As 3.6.3 or earlier saved it, without what only the next scan reads. */
+export const withoutComparedFields = (result: ResultItem): ResultItem => ({
   ...result,
-  ...(result.parts ? { parts: result.parts.map(({ seadex_listing: _listing, ...part }) => part) } : {}),
+  ...(result.parts
+    ? { parts: result.parts.map(({ seadex_listing: _listing, sonarr_episodes: _episodes, ...part }) => part) }
+    : {}),
 })
 
 export interface PartFixture {
@@ -41,6 +44,7 @@ export interface PartFixture {
   holders?: string[]
   partialHolders?: string[]
   uncoveredEpisodes?: number[]
+  sonarrEpisodes?: number[]
   anilistId?: number
 }
 
@@ -57,6 +61,7 @@ export function partRecord(part: PartFixture = {}, seasonSize?: number): PartRec
     holders: part.holders ?? [],
     partial_holders: part.partialHolders ?? part.holders ?? [],
     ...(part.uncoveredEpisodes ? { uncovered_episodes: part.uncoveredEpisodes } : {}),
+    ...(part.sonarrEpisodes ? { sonarr_episodes: part.sonarrEpisodes } : {}),
     ...(size === undefined ? {} : { local_size: size }),
     ...(part.notes ? { notes: part.notes } : {}),
     ...(part.seadexListing ? { seadex_listing: part.seadexListing } : {}),

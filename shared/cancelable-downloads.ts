@@ -1,6 +1,6 @@
 import { isCancelable, type CancelableDownload, type DownloadProgress } from './download-contracts.js'
 import type { ResultItem } from './contracts.js'
-import { rowKey, seasonTag } from './ids.js'
+import { resultFinder, rowKey, seasonTag } from './ids.js'
 import { byTitleSeasonPart } from './library-order.js'
 
 export type AssociatedTitle = Pick<ResultItem, 'key' | 'title' | 'season'>
@@ -9,15 +9,18 @@ export function cancelableDownloads(
   views: Iterable<DownloadProgress>,
   results: readonly AssociatedTitle[],
 ): CancelableDownload[] {
-  const byKey = new Map(results.map(result => [result.key, result]))
+  const resultOf = resultFinder(results)
   const items: CancelableDownload[] = []
   for (const view of views) {
     if (!isCancelable(view)) continue
     const titles = new Map<string, string>()
     for (const ref of view.associations) {
-      const result = byKey.get(ref.key)
+      const result = resultOf(ref.key)
       if (result)
-        titles.set(rowKey(ref), `${result.title || result.key}${result.season ? ` ${seasonTag(result.season)}` : ''}`)
+        titles.set(
+          rowKey({ ...ref, key: result.key }),
+          `${result.title || result.key}${result.season ? ` ${seasonTag(result.season)}` : ''}`,
+        )
     }
     items.push({
       record_id: view.record_id,

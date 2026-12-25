@@ -1,18 +1,28 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { LiveJob } from '../server/download-client-types.js'
-import { invalidateProgressSnapshot, progressSnapshot } from '../server/download-progress.js'
+import { createDownloadStore } from '../frontend/src/download-store.js'
+import {
+  cancelRecords,
+  controlRecord,
+  invalidateProgressSnapshot,
+  progressSnapshot,
+} from '../server/download-progress.js'
 import { addDownloadRecord, markDownloadRemoved, resetOwnedRuntime } from '../server/download-store.js'
-import { DOWNLOADS_TICK_MS, createEventHub, downloadProgressTopic } from '../server/event-stream.js'
+import { DOWNLOADS_TICK_MS, MAX_BUFFERED_BYTES, createEventHub, downloadProgressTopic } from '../server/event-stream.js'
+import { DATA_DIR } from '../server/paths.js'
 import { currentStatus } from '../server/scan-routes.js'
 import type { AllDownloadProgress } from '../shared/download-contracts.js'
 import type { Status } from '../shared/contracts.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 import { HASH, baseConfig, purgeTestDataDir } from './support/download-fixtures.js'
 import { openEventStream, type OpenEventStream } from './support/event-stream.js'
+import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
 
 const downloading = (progress: number): LiveJob => ({
   phase: 'downloading',
@@ -216,4 +226,164 @@ test('a progress event comes before the status event naming the ledger revision 
   const status = await stream.next(500)
   assert.equal(status.event, 'status')
   assert.equal((JSON.parse(status.data) as Status).active_downloads?.revision, progress.revision)
+})
+
+type DownloadsHub = Awaited<ReturnType<typeof serveDownloads>>
+
+async function followingTab(t: TestContext, hub: DownloadsHub) {
+  const wire = await hub.open()
+  const { events, page, stream } = fakeLiveEvents()
+  const feed = fakeStatusFeed()
+  const { clients } = hub.memory
+  const store = createDownloadStore({
+    events,
+    statuses: feed,
+    page: page.page,
+    read: () => progressSnapshot(baseConfig(), clients),
+    control: (id, action, deleteFiles) => controlRecord(baseConfig(), id, action, deleteFiles === true, clients),
+  })
+  t.after(store.subscribeDownloads(() => undefined))
+  stream().open()
+  return {
+    store,
+    shown: () => Object.keys(store.getDownloadSnapshot()),
+    async passOn() {
+      for (;;) {
+        const event = await wire.next(200).catch(() => null)
+        if (!event) return
+        if (event.event === 'status') feed.report(JSON.parse(event.data) as Status)
+        else stream().send(event.event, JSON.parse(event.data))
+      }
+    },
+  }
+}
+
+function holdNextRead({ adapter }: DownloadsHub['memory']['torrent' | 'usenet']): () => void {
+  const read = adapter.read
+  const answer = Promise.withResolvers<void>()
+  adapter.read = async records => {
+    adapter.read = read
+    const jobs = await read.call(adapter, records)
+    await answer.promise
+    return jobs
+  }
+  return answer.resolve
+}
+
+test('a download cancelled while a progress read is on its way does not come back in the other tabs', async t => {
+  const hub = await serveDownloads(t, { status: true })
+  const record = hub.send()
+  const tab = await followingTab(t, hub)
+  await hub.tick()
+  await tab.passOn()
+  assert.deepEqual(tab.shown(), [record.id])
+
+  const answer = holdNextRead(hub.memory.torrent)
+  await hub.tick()
+  const cancelled = await cancelRecords(baseConfig(), [record.id], false, hub.memory.clients)
+  assert.equal(cancelled.removed.length, 1)
+  answer()
+  for (let ticks = 0; ticks < 3; ticks++) {
+    await hub.tick()
+    await tab.passOn()
+  }
+  assert.deepEqual(tab.shown(), [])
+})
+
+test('a download removed while SABnzbd is slow to answer a progress read stays removed in the tab that removed it', async t => {
+  const hub = await serveDownloads(t, { status: true })
+  const removed = hub.send()
+  hub.memory.usenet.jobs.set('nzo-1', { ...downloading(0.5), phase: 'paused', state: 'Paused', speed: 0 })
+  const kept = addDownloadRecord({
+    protocol: 'usenet',
+    client: 'sabnzbd',
+    endpoint: hub.memory.usenet.adapter.endpointId,
+    native_id: 'nzo-1',
+    state: 'accepted',
+    source_hash: 'b'.repeat(40),
+    category: 'sonarr-anime',
+  })
+  const tab = await followingTab(t, hub)
+  await hub.tick()
+  await tab.passOn()
+  assert.deepEqual(tab.shown().sort(), [removed.id, kept.id].sort())
+
+  const answer = holdNextRead(hub.memory.usenet)
+  await hub.tick()
+  await tab.store.controlDownload(removed.id, 'remove')
+  assert.deepEqual(tab.shown(), [kept.id])
+  answer()
+  for (let ticks = 0; ticks < 3; ticks++) {
+    await hub.tick()
+    await tab.passOn()
+  }
+  assert.deepEqual(tab.shown(), [kept.id])
+})
+
+test('a tab that reads its stream keeps it while many finished downloads still seed', async t => {
+  const hub = await serveDownloads(t)
+  const seeding = 1_500
+  const at = '2026-12-01T10:00:00.000Z'
+  const records = Array.from({ length: seeding }, (_, index) => {
+    const hash = (index + 1).toString(16).padStart(40, '0')
+    const title = `Some Anime Title ${index}`
+    hub.memory.torrent.jobs.set(hash, {
+      ...downloading(1),
+      phase: 'seeding',
+      state: 'stalledUP',
+      speed: 0,
+      name: `[Group] ${title} (BD 1080p HEVC FLAC) [Dual Audio]`,
+    })
+    return {
+      id: `t:${hash}`,
+      protocol: 'torrent',
+      client: 'qbittorrent',
+      endpoint: hub.memory.torrent.adapter.endpointId,
+      native_id: hash,
+      state: 'accepted',
+      source_hash: hash,
+      category: 'sonarr-anime',
+      added_at: at,
+      updated_at: at,
+      last_phase: 'seeding',
+      card: { title, season: 1, part: '', release_group: 'Group', tracker: 'Nyaa', size: 17_179_869_184 },
+      labels: [`${title} - Season 1 - Group`],
+      import: { state: 'imported', since: at, completed_at: at },
+    }
+  })
+  const rows = Object.fromEntries(
+    records.map((record, index) => [record.id, [{ key: `sonarr:item${index}:s1:12345`, release: 0 }]]),
+  )
+  writeFileSync(join(DATA_DIR, 'owned_downloads.json'), JSON.stringify({ version: 2, records, rows }))
+  resetOwnedRuntime()
+  const record = hub.send()
+  const stream = await hub.open()
+  await hub.tick()
+  const event = await stream.next()
+  assert.ok(event.data.length > MAX_BUFFERED_BYTES, 'the event alone is larger than what may wait')
+  const progress = JSON.parse(event.data) as AllDownloadProgress
+  assert.equal(Object.keys(progress.downloads).length, seeding + 1)
+  assert.equal(progress.downloads[record.id].progress, 0.25)
+})
+
+test('download progress goes on arriving after the server clock was set back', async t => {
+  const hub = await serveDownloads(t)
+  const wallClock = Date.now
+  const steadyClock = performance.now.bind(performance)
+  let setBack = 0
+  let ticked = 0
+  t.mock.method(Date, 'now', () => wallClock() + ticked - setBack)
+  t.mock.method(performance, 'now', () => steadyClock() + ticked)
+  const record = hub.send()
+  const stream = await hub.open()
+  const progressAfterTick = async () => {
+    ticked += DOWNLOADS_TICK_MS
+    t.mock.timers.tick(DOWNLOADS_TICK_MS)
+    return (await nextDownloads(stream)).downloads[record.id].progress
+  }
+  assert.equal(await progressAfterTick(), 0.25)
+
+  setBack = 60 * 60_000
+  hub.memory.torrent.jobs.set(HASH, downloading(0.5))
+  assert.equal(await progressAfterTick(), 0.5)
 })

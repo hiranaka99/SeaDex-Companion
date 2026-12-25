@@ -1,6 +1,7 @@
 import { authenticateBasic } from './auth-routes.js'
 import { findArrInstance, instanceSourceKey, parseLibraryKey } from '../shared/arr-instances.js'
-import { readOnlyConfig } from './config.js'
+import { credentialsProblem, loadConfig, readOnlyConfig } from './config.js'
+import { requireReadableCredentials } from './config-service.js'
 import { libraryKeyScope } from './library.js'
 import { currentGeneration } from './config-generation.js'
 import { HttpError } from './http-error.js'
@@ -21,6 +22,7 @@ import { importFollowTimer } from './scheduler.js'
 import { usenetPrefetchProgress } from './usenet-prefetch.js'
 import { activeDownloads } from './download-progress.js'
 import { downloadJobs } from './download-jobs.js'
+import { refuseDuringInstall } from './lifecycle.js'
 import { errorMessage } from '../shared/errors.js'
 import type { Status } from '../shared/contracts.js'
 import type { Config, ScanScope } from './types.js'
@@ -31,6 +33,7 @@ function settingsChangedSinceScan(): boolean {
   if (settingsFlag?.key !== key) {
     let changed = false
     try {
+      if (credentialsProblem()) return false
       changed = resultSettingsChanged(readOnlyConfig(), loadResultSettings())
     } catch {
       /* an unreadable configuration is reported by its own endpoints */
@@ -79,7 +82,7 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
         const source = params[0] as 'sonarr' | 'radarr'
         await authenticateBasic(request)
         const data = await readJson(request)
-        const instance = findArrInstance(params[1] ? readOnlyConfig() : {}, params[1] || source)
+        const instance = findArrInstance(params[1] ? loadConfig() : {}, params[1] || source)
         if (!instance || instance.kind !== source) throw new HttpError(404, 'Unknown instance')
         const event = arrWebhookEvent(source, data.eventType)
         if (event.kind === 'attention') {
@@ -104,6 +107,7 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
       const { library_key: libraryKey } = await readJson(request)
       if (libraryKey !== undefined && (typeof libraryKey !== 'string' || !parseLibraryKey(libraryKey)))
         throw new HttpError(400, 'Invalid library key', { ok: false })
+      refuseDuringInstall()
       const scans = scanCoordinator()
       const alreadyRunning = () => {
         log('WARNING', 'Manual scan request ignored: a scan is already running')
@@ -117,6 +121,7 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
         log('ERROR', `Manual scan could not start: ${errorMessage(error)}`)
         throw new HttpError(500, errorMessage(error), { ok: false })
       }
+      requireReadableCredentials()
       const scope = libraryKey === undefined ? {} : titleScope(config, libraryKey)
       if (!scope) throw new HttpError(404, 'Unknown library key', { ok: false })
       if (!scans.startManual(config, scope, start)) throw alreadyRunning()

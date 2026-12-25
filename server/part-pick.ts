@@ -1,5 +1,5 @@
 import { groupKey } from '../shared/season-parts.js'
-import type { PartOutcome } from '../shared/contracts.js'
+import type { PartOutcome, PrivateSource } from '../shared/contracts.js'
 import { isDownloadable, releaseForbidden, type Ownership } from '../shared/download-plan.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { releaseComparison } from '../shared/releases.js'
@@ -103,11 +103,22 @@ export function pickPart(
   }
 
   const episodesByCandidate = new Map(scoped.map(candidate => [candidate, ownership.covered(candidate)]))
+  const heldPrivate = new Map(
+    scoped
+      .filter(candidate => publicOnly && !isDownloadable(candidate.release))
+      .map(candidate => [candidate, ownership.held(candidate)]),
+  )
+  const poolOf = (episode: number) => {
+    const covering = scoped.filter(candidate => episodesByCandidate.get(candidate)!.has(episode))
+    return covering.every(candidate => heldPrivate.has(candidate))
+      ? covering.filter(candidate => heldPrivate.get(candidate)!.has(episode))
+      : covering
+  }
   const uncoveredEpisodes: number[] = []
   const stretches: { episodes: number[]; pool: ScopedCandidate[]; choice: ReturnType<typeof choose> }[] = []
   if ([...episodesByCandidate.values()].some(covered => covered.size < episodes.length)) {
     for (const episode of episodes) {
-      const pool = scoped.filter(candidate => episodesByCandidate.get(candidate)!.has(episode))
+      const pool = poolOf(episode)
       if (!pool.length) {
         uncoveredEpisodes.push(episode)
         continue
@@ -203,7 +214,7 @@ export function pickPart(
       candidate,
       publicOnly,
       covered: ownership.covered(candidate),
-      row: releaseDict(isBestKind(candidate) ? 'best' : 'alt', candidate.release, label, url, {
+      row: releaseDict(isBestKind(candidate) ? 'best' : 'alt', candidate, label, url, {
         // A private-tracker release is never a public-tracker mode target, even when it is all the library holds.
         // Nor is the release Prowlarr cannot reach, whose place another release took.
         target:
@@ -211,6 +222,7 @@ export function pickPart(
           targets.some(choice => choice.target && ownership.sameListing(candidate, choice.target)) &&
           (!publicOnly || isDownloadable(candidate.release)),
         ownership: owned.ownership(candidate),
+        mismatchedSizes: owned.episodes?.mismatchedSizes(candidate),
       }),
     }))
     if (perEpisode) applyEpisodeTargets(options, targets, holdings, owned, ownership.sameListing)
@@ -235,12 +247,15 @@ export function pickPart(
   }
 }
 
+type CopyExclusion = Pick<ReleaseCandidate, 'excluded_by' | 'excluded_kind'>
+
 export function replacesCopy(
-  copy: { excluded_kind?: ReleaseCandidate['excluded_kind'] },
-  listed: { excluded_kind?: ReleaseCandidate['excluded_kind'] },
+  copy: CopyExclusion,
+  listed: CopyExclusion,
   hasTorrent: { copy: boolean; listed: boolean },
 ): boolean {
   if (releaseForbidden(copy) !== releaseForbidden(listed)) return releaseForbidden(listed)
+  if (Boolean(copy.excluded_by) !== Boolean(listed.excluded_by)) return Boolean(listed.excluded_by)
   return hasTorrent.copy && !hasTorrent.listed
 }
 
@@ -336,13 +351,27 @@ function distinctReleases(
   return listings
 }
 
+function sourcesWithEpisodes({ release, scope }: HeldCandidate): PrivateSource[] {
+  const sources = release.private_sources || []
+  const placed = [...(scope?.episode_files || []), ...(scope?.alternate_cuts || [])]
+  if (sources.length < 2 || !placed.length) return sources
+  return sources.map(source => {
+    const files = new Set(source.files.map(({ name, length }) => `${length}:${name}`))
+    const own = placed
+      .filter(({ file }) => files.has(`${file.length}:${file.name}`))
+      .flatMap(({ episodes }) => episodes)
+    return own.length ? { ...source, episodes: [...new Set(own)].sort((left, right) => left - right) } : source
+  })
+}
+
 function releaseDict(
   kind: 'best' | 'alt',
-  release: ReleaseCandidate,
+  candidate: HeldCandidate,
   part: string | null,
   url: string,
-  flags: { target: boolean; ownership: Ownership },
+  flags: { target: boolean; ownership: Ownership; mismatchedSizes?: Record<string, number> },
 ): Release {
+  const { release } = candidate
   const result: Release = {
     kind,
     releaseGroup: release.releaseGroup,
@@ -363,9 +392,11 @@ function releaseDict(
   if (release.bundled_specials?.length)
     result.bundled_specials = release.bundled_specials.map(special => ({ ...special }))
   if (release.torrent_files?.length) result.torrent_files = release.torrent_files
-  if (!result.torrent_available && release.private_sources?.length) result.private_sources = release.private_sources
+  if (!result.torrent_available && release.private_sources?.length)
+    result.private_sources = sourcesWithEpisodes(candidate)
   if (flags.target) result.target = true
   if (flags.ownership !== 'none') result.ownership = flags.ownership
+  if (flags.mismatchedSizes) result.mismatched_sizes = flags.mismatchedSizes
   if (release.excluded_by) result.excluded_by = release.excluded_by
   if (release.excluded_by && release.excluded_kind) result.excluded_kind = release.excluded_kind
   if (release.excluded_by && release.episode_misfit) result.episode_misfit = { ...release.episode_misfit }

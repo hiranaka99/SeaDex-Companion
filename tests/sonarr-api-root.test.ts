@@ -9,7 +9,7 @@ import { localItems } from '../server/library.js'
 import { testIntegration } from '../server/integration-tests.js'
 
 async function sonarr(version = 'v5') {
-  const fixture = { version, rootReads: 0, rootAnswered: Promise.resolve() }
+  const fixture = { version, rootReads: 0, rootAnswered: Promise.resolve(), acceptedKey: '' }
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://fixture')
     const json = (data: unknown) => {
@@ -18,6 +18,8 @@ async function sonarr(version = 'v5') {
     }
     if (url.pathname === '/api') {
       fixture.rootReads++
+      if (fixture.acceptedKey && request.headers['x-api-key'] !== fixture.acceptedKey)
+        return void response.writeHead(401).end()
       return void fixture.rootAnswered.then(() => json({ current: fixture.version, deprecated: [] }))
     }
     const prefix = `/api/${fixture.version}`
@@ -122,4 +124,20 @@ test('cancelling one caller leaves a shared API-root lookup to the others', asyn
   answer()
   assert.equal(await other, `${fixture.config.sonarr_url}/api/v5`)
   assert.equal(fixture.rootReads, 1)
+})
+
+test('a connection test with a mistyped API key does not fail a scan that starts beside it', async () => {
+  await using fixture = await sonarr()
+  fixture.acceptedKey = 'key'
+  const typed = { ...fixture.config, sonarr_key: 'mistyped' }
+  const [connection, library, sameKey] = await Promise.allSettled([
+    testIntegration(typed, 'sonarr'),
+    localItems(fixture.config),
+    localItems(fixture.config),
+  ])
+  assert.equal(connection.status, 'rejected')
+  assert.deepEqual([library.status, sameKey.status], ['fulfilled', 'fulfilled'], 'The saved key is right')
+  assert.equal(fixture.rootReads, 2, 'Callers with the same key share a lookup')
+  await localItems(fixture.config)
+  assert.equal(fixture.rootReads, 2, 'The failed lookup does not forget the root the other found')
 })

@@ -68,6 +68,7 @@ describe('qBittorrent torrent controls', () => {
     assert.equal(qbPhase('forcedDL', 0.5), 'downloading')
     assert.equal(qbPhase('queuedDL', 0.5), 'queued')
     assert.equal(qbPhase('metaDL', 0.5), 'queued')
+    assert.equal(qbPhase('forcedMetaDL', 0), 'queued')
   })
 
   test('pauses torrents and removes them with the selected file behavior', async () => {

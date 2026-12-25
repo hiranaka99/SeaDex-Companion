@@ -1854,3 +1854,148 @@ test('a pause set from outside holds a channel back without widening its spacing
   assert.equal(scheduler.interval('prowlarr:7'), 3_000)
   scheduler.reset()
 })
+
+test('a stored result stops saying that Prowlarr failed once the retry time has passed', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, {
+    search: indexerId => feed(indexerId, TWO_POSTS),
+    download: () => new Response(EXACT_NZB),
+  })
+  await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  now += HOUR
+  const listed = fake.indexers
+  fake.indexers = 'starting' as unknown as unknown[]
+  const offline = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(offline.availability.refresh_error, 'Prowlarr indexer list was not a list')
+
+  fake.indexers = listed
+  now += HOUR
+  const online = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(online.availability.state, 'available')
+  assert.equal(online.availability.refresh_error, undefined)
+})
+
+test('the next search drops a post still waiting for its check once its indexer left Prowlarr, and keeps an unusable one', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, {
+    indexers: [GEEK, SLUG],
+    search: indexerId =>
+      feed(
+        indexerId,
+        indexerId === 5
+          ? [
+              { title: '[Vault] Show', link: 'unusable', size: 1.08 },
+              { title: '[Vault] Show', link: 'refused', size: 1.12 },
+            ]
+          : [],
+      ),
+    download: (_indexerId, link) =>
+      link === 'unusable'
+        ? new Response('<html><body>login</body></html>')
+        : new Response('slow down', { status: 429, headers: { 'retry-after': '120' } }),
+  })
+  const first = await resolveSource(config(), SOURCE, TERMS, { limit: 3, refresh: true })
+  assert.equal(first.availability.state, 'lookup_failed')
+
+  fake.indexers = [GEEK]
+  now += HOUR
+  await relist()
+  const again = await resolveSource(config(), SOURCE, TERMS, { limit: 3, refresh: true })
+  assert.deepEqual(downloads(fake), ['unusable', 'refused'], 'nothing is left to check')
+  assert.equal(again.availability.state, 'no_match')
+  assert.deepEqual(
+    record()?.candidates.map(candidate => candidate.entry_id),
+    [entryOf('unusable', 5)],
+  )
+})
+
+test('a post found after twenty others were checked is still kept and checked', async t => {
+  const posts = Array.from({ length: 20 }, (_, index) => ({
+    title: `[Vault] Show ${index + 1}`,
+    link: `other${index + 1}`,
+    size: 1.1,
+  }))
+  const fake = setup(t, {
+    search: indexerId => feed(indexerId, posts),
+    download: (_indexerId, link) => new Response(link === 'right' ? EXACT_NZB : OTHER_NZB),
+  })
+  const settings = config({ prowlarr_fetch_limit: 0 })
+  const searchAgain = () => resolveSource(settings, SOURCE, TERMS, { limit: 3, refresh: true })
+  while (downloads(fake).length < 20) await searchAgain()
+  assert.equal(searchSnapshot(settings, SOURCE.id).availability.state, 'no_match')
+
+  posts.unshift({ title: '[Vault] Show (BD 1080p)', link: 'right', size: 1.08 })
+  const found = await searchAgain()
+  assert.deepEqual(downloads(fake).slice(20), ['right'])
+  assert.equal(found.availability.state, 'available')
+})
+
+test('an indexer switched off in Prowlarr ends the check and leaves its posts to be checked later', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, {
+    search: indexerId => feed(indexerId, TWO_POSTS),
+    download: () => newznabError(410, { status: 410 }),
+  })
+  const refused = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.deepEqual(downloads(fake), ['first'], 'the second post of the same indexer is not fetched')
+  assert.equal(refused.availability.state, 'lookup_failed', 'nothing is concluded about the release')
+  assert.equal(refused.availability.error, 'Geek is turned off in Prowlarr.')
+
+  fake.download = () => new Response(EXACT_NZB)
+  now += HOUR
+  const enabled = await verifySource(config(), SOURCE, { limit: 3 })
+  assert.equal(enabled.availability.state, 'available', 'its posts are checked once it is switched on again')
+})
+
+test('a search someone waits for also asks the indexer that the background search it joined had held back', async t => {
+  const answered = gate()
+  const fake = setup(t, {
+    indexers: [{ ...GEEK, fields: [{ name: 'baseSettings.queryLimit', value: 2 }] }, SLUG],
+    search: async indexerId => {
+      if (indexerId === 5) await answered.opened
+      return feed(indexerId, indexerId === 2 ? [{ title: '[Vault] Show', link: 'post', size: 1.08 }] : [])
+    },
+    download: () => new Response(EXACT_NZB),
+  })
+  usenet.runtime.searchStore.countSearch(FINGERPRINT, 2)
+  const background = searchSource(config(), SOURCE, TERMS, { background: true })
+  await until(() => searches(fake, 5).length === 1)
+  const waiting = resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  await nextTurn()
+  answered.open()
+  await background
+  const outcome = await waiting
+  assert.equal(searches(fake, 2).length, 1)
+  assert.equal(outcome.availability.state, 'available')
+})
+
+test('the held-back indexer is asked although the joined search found a poor post and then failed', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, { indexers: [{ ...GEEK, fields: [{ name: 'baseSettings.queryLimit', value: 2 }] }, SLUG] })
+  await searchSource(config(), SOURCE, TERMS)
+  now += 2 * DAY
+  fake.calls.length = 0
+  usenet.runtime.searchStore.countSearch(FINGERPRINT, 2)
+  const answered = gate()
+  fake.search = async indexerId => {
+    if (indexerId === 2) return feed(2, [{ title: '[Vault] Show', link: 'post', size: 1.08 }])
+    await answered.opened
+    return searches(fake, 5).length > 1
+      ? new Response('', { status: 500 })
+      : feed(5, [{ title: '[Vault] Show', link: 'poor' }])
+  }
+  fake.download = indexerId => new Response(indexerId === 2 ? EXACT_NZB : OTHER_NZB)
+  const background = searchSource(config(), SOURCE, TERMS, { background: true })
+  await until(() => searches(fake, 5).length === 1)
+  const waiting = resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  await nextTurn()
+  answered.open()
+  assert.equal((await background).availability.state, 'unverified')
+  const outcome = await waiting
+  assert.equal(searches(fake, 2).length, 1)
+  assert.equal(outcome.availability.state, 'available')
+})

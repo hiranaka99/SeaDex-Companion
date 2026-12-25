@@ -94,7 +94,9 @@ async function api<T = unknown>(path: string, opts: RequestInit = {}, timeoutMs:
 
 export const reviewExpired = (error: unknown): boolean => error instanceof SubmissionError && error.status === 410
 
-class SubmissionError extends Error {
+export const jobForgotten = (error: unknown): boolean => error instanceof SubmissionError && error.status === 404
+
+export class SubmissionError extends Error {
   readonly status: number
   readonly detail: Record<string, unknown> | null
   constructor(message: string, detail: Record<string, unknown> | null, status = 500) {

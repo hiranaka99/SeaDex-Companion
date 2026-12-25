@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { AuthError, isAuthenticated } from './auth.js'
 import { authRoutes } from './auth-routes.js'
 import { qbEndpointId } from './client-identity.js'
-import { migrateConfig, readOnlyConfig } from './config.js'
+import { loadConfig, migrateConfig, readOnlyConfig } from './config.js'
 import { configRoutes } from './config-routes.js'
 import { downloadJobs } from './download-jobs.js'
 import { downloadRoutes } from './download-routes.js'
@@ -22,11 +22,12 @@ import { committedResults } from './current-results.js'
 import { routeTable } from './router.js'
 import { scanRoutes } from './scan-routes.js'
 import { shutDown } from './shutdown.js'
+import { scanCoordinator } from './scan-coordinator.js'
 import { startScheduler } from './scheduler.js'
 import { APP_VERSION, reportUpdateState } from './updates.js'
 import { staticFiles } from './static-files.js'
 import { startUsageReports } from './usage-report.js'
-import { createUsenetRuntime, readLedger, usenetRuntime } from './usenet-runtime.js'
+import { createUsenetRuntime, scheduleStartupSweep, usenetRuntime, type UsenetRuntime } from './usenet-runtime.js'
 import { errorMessage } from '../shared/errors.js'
 
 const routes = routeTable([
@@ -66,10 +67,9 @@ function sendFailure(request: IncomingMessage, response: ServerResponse, url: UR
 
 export function makeServer() {
   migrateConfig()
-  const config = readOnlyConfig()
-  usenetRuntime().configChanged(undefined, config)
+  usenetRuntime().configChanged(undefined, readOnlyConfig())
   try {
-    migrateOwnedDownloads(qbEndpointId(config))
+    migrateOwnedDownloads(qbEndpointId(loadConfig()))
   } catch (error) {
     log('ERROR', `Acquisition ledger migration deferred: ${errorMessage(error)}`)
   }
@@ -112,15 +112,29 @@ export function closeServer(server: Server, done: (error?: Error) => void): void
   server.closeIdleConnections()
 }
 
+export function flushState(usenet: Pick<UsenetRuntime, 'flush'>): boolean {
+  scanCoordinator().saveQueue()
+  try {
+    downloadJobs.flush()
+  } catch (error) {
+    log('ERROR', `Download job progress could not be saved: ${errorMessage(error)}`)
+  }
+  try {
+    anilistRuntime().flush()
+  } catch (error) {
+    log('ERROR', `AniList cache could not be saved: ${errorMessage(error)}`)
+  }
+  return usenet.flush()
+}
+
 function reportRestoredState(): void {
   const config = readOnlyConfig()
-  const saved = committedResults().results
+  const saved = committedResults().results.length
   log(
     'INFO',
-    `Runtime state restored (saved results: ${saved.length}; owned acquisitions: ${downloadRecords().length}; auto-check: ${config.scan_schedule.enabled ? config.scan_schedule.mode : 'disabled'})`,
+    `Runtime state restored (saved results: ${saved}; owned acquisitions: ${downloadRecords().length}; auto-check: ${config.scan_schedule.enabled ? config.scan_schedule.mode : 'disabled'})`,
   )
-  if (saved.length)
-    setTimeout(() => usenetRuntime().resultsChanged(config, saved, readLedger(), 'startup'), 30_000).unref()
+  if (saved) scheduleStartupSweep()
 }
 
 function main(): void {
@@ -142,19 +156,7 @@ function main(): void {
     shutDown(
       {
         close: done => closeServer(server, done),
-        flush: () => {
-          try {
-            downloadJobs.flush()
-          } catch (error) {
-            log('ERROR', `Download job progress could not be saved: ${errorMessage(error)}`)
-          }
-          try {
-            anilistRuntime().flush()
-          } catch (error) {
-            log('ERROR', `AniList cache could not be saved: ${errorMessage(error)}`)
-          }
-          return usenet.flush()
-        },
+        flush: () => flushState(usenet),
         exit: code => process.exit(code),
       },
       restart,

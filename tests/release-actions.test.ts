@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { replayCase } from './support/seadex-replay.js'
-import { describe, mock, test } from 'node:test'
+import { afterEach, beforeEach, describe, mock, test } from 'node:test'
 import type { LibraryResult, PartOutcome, Release, ResultItem, TitleFiles } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetCandidate, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
@@ -19,6 +19,14 @@ import { seasonResult, type SeasonFields } from './support/results.js'
 import { titleFiles } from '../server/title-files.js'
 import type { TitleFilesState } from '../frontend/src/title-files.js'
 import { libraryResults } from '../server/results-view.js'
+import { currentResults } from '../server/current-results.js'
+import { downloadClients } from '../server/download-clients.js'
+import { consumePlan } from '../server/download-plans.js'
+import { buildDownloadPlan } from '../server/download-preflight.js'
+import { collectDownloadProgress } from '../server/download-progress.js'
+import { acceptDownloadPlan } from '../server/download-submit.js'
+import { baseConfig, installRouter } from './support/download-fixtures.js'
+import { isolateScans, scannedLibrary, seasonCandidate } from './support/scanned-library.js'
 
 const SAB = { sabnzbd_url: 'http://sab.test', sabnzbd_key: 'sab-key' }
 
@@ -82,6 +90,7 @@ const cardShowing = (seasons: LibraryResult[]): GroupedCard => ({
   anilist_id: 1,
   arr_url: null,
   seasons,
+  titles: [{ title: 'Show', source: 'Sonarr', arr_url: null, seasons }],
   titleStatus: titleStatus(seasons),
 })
 
@@ -524,14 +533,27 @@ test('a release already in a client or already owned is not the next step', asyn
   assert.equal(owned.recommended, false)
 })
 
+const twoTorrents: Release = {
+  ...publicRelease,
+  info_hashes: ['a'.repeat(40), 'b'.repeat(40)],
+  torrent_files: ['a', 'b'].map(hash => ({ hash: hash.repeat(40), files: [{ name: 'Show - 01.mkv', length: 1000 }] })),
+}
+
 test('a row with several torrents sums their progress and names each one', async () => {
   const world = memoryWorld({
     downloads: [
       progress({ record_id: 'r1', downloaded: 250, total_size: 1000, speed: 10 }),
-      progress({ record_id: 'r2', phase: 'error', downloaded: 0, total_size: 0, title: 'Show - 01.mkv' }),
+      progress({
+        record_id: 'r2',
+        source_hash: 'b'.repeat(40),
+        phase: 'error',
+        downloaded: 0,
+        total_size: 0,
+        title: 'Show - 01.mkv',
+      }),
     ],
   })
-  const { row } = await openCard(config('torrent_only'), [season([publicRelease])], world)
+  const { row } = await openCard(config('torrent_only'), [season([twoTorrents])], world)
   assert.deepEqual(row().overall, {
     downloaded: 250,
     total: 2000,
@@ -546,6 +568,64 @@ test('a row with several torrents sums their progress and names each one', async
     row().transfers.map(transfer => transfer.name?.label ?? null),
     ['Show - 01.mkv', 'Show - 01.mkv'],
   )
+})
+
+const failedNzb = progress({
+  record_id: 'nzb',
+  protocol: 'usenet',
+  client: 'sabnzbd',
+  phase: 'error',
+  downloaded: 100,
+  error: 'Aborted, cannot be completed',
+})
+
+test('a release whose download failed can be sent again, and keeps the failed download until it is removed', async () => {
+  const world = memoryWorld({ downloads: [failedNzb] })
+  const { row, card } = await openCard(config('choose'), [season([publicRelease])], world)
+  assert.equal(row().send.enabled, true)
+  assert.equal(row().status, null)
+  assert.deepEqual(row().action, { kind: 'button' })
+  const shown = () => row().transfers.map(({ entry }) => [entry.client, entry.phase])
+  assert.deepEqual(shown(), [['sabnzbd', 'error']])
+
+  world.setDownloads([failedNzb, progress({ downloaded: 400 })])
+  assert.equal(row().send.enabled, false)
+  assert.equal(row().status, 'Downloading in qBittorrent')
+  assert.deepEqual(shown(), [
+    ['sabnzbd', 'error'],
+    ['qbittorrent', 'downloading'],
+  ])
+  const { downloaded, total, attention } = row().overall!
+  assert.deepEqual([downloaded, total, attention], [400, 1000, 1], 'The bytes of the failed download are not counted')
+
+  world.setDownloads([failedNzb, progress({ phase: 'complete' })])
+  assert.equal(row().status, 'Download completed in qBittorrent')
+  assert.equal(card.getSnapshot().downloads.active.length, 1, 'The card still lists the failed download')
+})
+
+test('a failed torrent can be sent again only over Usenet', async () => {
+  const failed = [progress({ phase: 'error' })]
+  const { row } = await openCard(config('torrent_only'), [season([publicRelease])], memoryWorld({ downloads: failed }))
+  assert.equal(row().send.enabled, false)
+  assert.equal(row().status, 'Error in qBittorrent')
+
+  const availability = everyRelease(usenetRow('available'))
+  const choice = await openCard(
+    config('choose'),
+    [season([publicRelease])],
+    memoryWorld({ downloads: failed, availability }),
+  )
+  assert.equal(choice.row().status, null)
+  assert.equal(choice.row().method?.usenet.usable, true)
+})
+
+test('a release of several torrents with a failed one can be sent again though the others go on', async () => {
+  const world = memoryWorld({
+    downloads: [progress(), { ...failedNzb, source_hash: 'b'.repeat(40) }],
+  })
+  const { row } = await openCard(config('choose'), [season([twoTorrents])], world)
+  assert.equal(row().send.enabled, true)
+  assert.equal(row().transfers.length, 2)
 })
 
 test('selected files and a preferred target shape the verdict', async () => {
@@ -1153,6 +1233,21 @@ test('a split season offers the whole release beside its own files', async () =>
   assert.equal((await openCard(config('torrent_only'), [season([splitRelease()])])).row().whole, null)
   const alone = splitSeason({ ...splitRelease(), whole_release: undefined })
   assert.equal((await openCard(config('torrent_only'), [alone])).row().whole, null)
+})
+
+test('a whole release that labels its files with several seasons gives the number of episodes, not a range', async () => {
+  const files = [1, 2].flatMap(label =>
+    [1, 2, 3].map(episode => ({ name: `Fairy Tail - S0${label}E0${episode}.mkv`, length: GiB })),
+  )
+  const release: Release = {
+    ...splitRelease(),
+    selected_files: files.slice(3).map(file => file.name),
+    torrent_files: [{ hash: 'a'.repeat(40), files }],
+    whole_release: { seasons: [1, 2], held: [] },
+  }
+  const { row } = await openCard(config('torrent_only'), [season([release], { season: 2, split_seasons: [1, 2] })])
+  assert.equal(wholeOf(row())?.facts, '6 episodes · 6 files · 6.0 GB · Seasons 1–2 · to qBittorrent')
+  assert.equal(row().send.facts, '3 selected files · Eps 1–3 · to qBittorrent', "the season's own files keep a range")
 })
 
 test('the whole release reads as a re-download only when every season it covers holds it, and then asks first', async () => {
@@ -2322,4 +2417,69 @@ test('a release already sent, or owned, offers no choice of cut', async () => {
   assert.equal(sent.row().cuts, null)
   const owned = await openCard(config('torrent_only'), [season([{ ...listed, ownership: 'verified' }])])
   assert.equal(owned.row().cuts, null)
+})
+
+test('a release of one torrent per episode shows the size and file count of all its NZBs', async () => {
+  const hashes = ['a', 'b', 'c'].map(digit => digit.repeat(40))
+  const perEpisode: Release = {
+    ...publicRelease,
+    size: 3000,
+    info_hashes: hashes,
+    torrent_files: hashes.map((hash, index) => ({ hash, files: [{ name: `Show - 0${index + 1}.mkv`, length: 1000 }] })),
+  }
+  const availability = everyRelease(
+    usenetRow('available', {
+      hashes: hashes.map((hash, index) => ({
+        hash,
+        state: 'available',
+        provider: 'animetosho',
+        total_bytes: GiB,
+        files_known: true,
+        file_count: 1,
+        file_names: [`Show - 0${index + 1}.mkv`],
+      })),
+    }),
+  )
+  const { row } = await openCard(config('usenet_only'), [season([perEpisode])], memoryWorld({ availability }))
+  assert.equal(row().sizes.download, '~3.0 GB')
+  assert.match(row().usenet!.label.replaceAll('\u00a0', ' '), /~3\.0 GB · 3 files/)
+})
+
+describe('a scan while a download runs', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  test('the release being downloaded keeps its progress when SeaDex lists another best release', async () => {
+    const downloading = seasonCandidate('SubsPlease', 1, 'a')
+    const library = scannedLibrary([{ title: 'Show', releases: [downloading] }])
+    await library.scan()
+    const cleanup = installRouter({ calls: [] })
+    try {
+      const settings = baseConfig({ download_mode: 'torrent_only' })
+      const clients = downloadClients(settings)
+      const { results } = currentResults()
+      const { plan } = await buildDownloadPlan(settings, [{ key: results[0].key, release: 0, protocol: 'torrent' }], {
+        kind: 'single',
+        results,
+        clients,
+      })
+      await (
+        await acceptDownloadPlan(settings, consumePlan(plan.id)!, undefined, results, clients)
+      ).completion
+      const shown = async () => {
+        const { downloads } = await collectDownloadProgress(settings, clients)
+        const season = library.season('Show')
+        const world = memoryWorld({ downloads: Object.values(downloads) })
+        const { card, row } = await openCard(config('torrent_only'), [season], world)
+        const index = season.releases.findIndex(release => release.releaseGroup === 'SubsPlease')
+        return { onRow: row(index).transfers.length, onTitle: card.getSnapshot().downloads.active.length }
+      }
+      assert.deepEqual(await shown(), { onRow: 1, onTitle: 1 })
+
+      library.list('Show', [downloading, seasonCandidate('LostYears', 2, 'b')])
+      await library.scan()
+      assert.deepEqual(await shown(), { onRow: 1, onTitle: 1 }, 'SubsPlease is still listed and still downloading')
+    } finally {
+      cleanup()
+    }
+  })
 })

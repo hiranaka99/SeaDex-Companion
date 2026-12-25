@@ -303,7 +303,9 @@ function AnimeTab({
   }, [openResultKey])
 
   const sources = useMemo(() => {
-    const named = [...new Set(allGroups.map(group => group.source))].sort((left, right) => left.localeCompare(right))
+    const named = [...new Set(allGroups.flatMap(group => group.titles.map(title => title.source)))].sort(
+      (left, right) => left.localeCompare(right),
+    )
     return named.some(name => name !== 'Sonarr' && name !== 'Radarr') ? named : ['Sonarr', 'Radarr']
   }, [allGroups])
   useEffect(() => {
@@ -806,8 +808,8 @@ function AnimeTab({
             >
               <Icon name="info" size={18} className="shrink-0 text-warn" />
               <span className="min-w-0 flex-1 basis-56">
-                Library scope or release preferences changed since the last scan. These results still reflect the
-                earlier settings.
+                Library scope or release preferences changed. Results not scanned since then still reflect the earlier
+                settings.
               </span>
               <button
                 type="button"

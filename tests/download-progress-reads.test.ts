@@ -13,7 +13,13 @@ import {
 } from '../server/download-progress.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import type { ResultItem } from '../server/types.js'
-import { addDownloadRecord, ledgerRevision, resetOwnedRuntime } from '../server/download-store.js'
+import {
+  addDownloadRecord,
+  downloadRecords,
+  ledgerRevision,
+  resetOwnedRuntime,
+  setDownloadPhase,
+} from '../server/download-store.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 import { HASH, baseConfig, purgeTestDataDir, releaseFixture, resultFixture } from './support/download-fixtures.js'
 
@@ -147,7 +153,9 @@ test('progress requests that arrive while a read runs share that read', async ()
 
 test('a progress request soon after a read is answered from that read, and a later one asks the clients again', async () => {
   await withLedger(async () => {
-    mock.timers.enable({ apis: ['Date'], now: Date.now() })
+    // Adding to a fraction rounds, and the last step could then fall short of the limit.
+    let time = Math.ceil(performance.now())
+    mock.method(performance, 'now', () => time)
     try {
       const config = baseConfig()
       const { memory, torrent } = twoDownloads()
@@ -155,15 +163,15 @@ test('a progress request soon after a read is answered from that read, and a lat
       assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'downloading')
       memory.torrent.jobs.set(HASH, { ...downloading, phase: 'paused', state: 'pausedDL' })
 
-      mock.timers.tick(PROGRESS_SNAPSHOT_TTL_MS - 1)
+      time += PROGRESS_SNAPSHOT_TTL_MS - 1
       assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'downloading')
       assert.equal(held.reads(), 2, 'Served from the snapshot')
 
-      mock.timers.tick(1)
+      time += 1
       assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'paused')
       assert.equal(held.reads(), 4)
     } finally {
-      mock.timers.reset()
+      mock.restoreAll()
     }
   })
 })
@@ -243,5 +251,36 @@ test('a read dropped while it runs is not kept for later requests', async () => 
     assert.equal(second.downloads[torrent.id].phase, 'paused')
     assert.equal((await progressSnapshot(config, held.clients)).downloads[torrent.id].phase, 'paused')
     assert.equal(held.reads(), 4, 'The read that started after the drop is the one kept')
+  })
+})
+
+test('a torrent sent again while SABnzbd is slow to answer a progress read stays tracked', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  await withLedger(async () => {
+    const config = baseConfig()
+    const { memory } = twoDownloads()
+    setDownloadPhase(`t:${HASH}`, 'complete')
+    memory.torrent.jobs.delete(HASH)
+    const slow = Promise.withResolvers<void>()
+    const read = memory.usenet.adapter.read
+    memory.usenet.adapter.read = async records => {
+      await slow.promise
+      return read(records)
+    }
+    const poll = collectDownloadProgress(config, memory.clients)
+    t.mock.timers.tick(1_000)
+    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+    const { plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
+      kind: 'single',
+      results,
+      clients: memory.clients,
+    })
+    await (
+      await acceptDownloadPlan(config, consumePlan(plan.id)!, undefined, results, memory.clients)
+    ).completion
+    assert.equal(memory.torrent.submitted.length, 1)
+    slow.resolve()
+    await poll
+    assert.ok(downloadRecords().some(record => record.source_hash === HASH))
   })
 })

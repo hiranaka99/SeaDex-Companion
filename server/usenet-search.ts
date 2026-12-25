@@ -6,6 +6,7 @@ import { formatDateTime } from '../shared/datetime-format.js'
 import { isInfoHash } from '../shared/ids.js'
 import { VIDEO_FILE } from '../shared/releases.js'
 import type { ProwlarrIndexerUsage, UsenetFailureCode, UsenetHashAvailability } from '../shared/usenet-contracts.js'
+import { credentialsProblem } from './config.js'
 import { log } from './logging.js'
 import {
   ProwlarrError,
@@ -41,6 +42,7 @@ import {
   searchRecordState,
   standing,
   type IndexerOutcome,
+  type Standing,
 } from './usenet-search-state.js'
 import {
   UsenetSearchStore,
@@ -114,6 +116,7 @@ export class SearchParts {
 
   invalidate(config: Config): void {
     this.cancelWork()
+    if (credentialsProblem()) return
     const removed = this.store.retainFingerprint(connectionFingerprint(config))
     if (removed) log('INFO', `Usenet search store dropped ${removed} record(s) of another Prowlarr connection`)
   }
@@ -160,6 +163,7 @@ export interface UsenetSearchSnapshot {
 export interface UsenetSourceOutcome extends UsenetSearchSnapshot {
   queries: { indexer: string; count: number }[]
   deferred: boolean
+  deferredIndexers?: number[]
   deferredUntil?: number
   fetched: number
   reason?: string
@@ -175,6 +179,7 @@ interface LookupFailure {
 interface SearchResult {
   complete: boolean
   deferred: boolean
+  deferredIndexers?: number[]
   deferredUntil?: number
   queries: { indexer: string; count: number }[]
   cancelled?: true
@@ -213,6 +218,7 @@ interface SearchRequest {
   source: PrivateSource
   terms: UsenetSearchContext
   refresh: boolean
+  alsoAsk: readonly number[]
 }
 
 interface IndexerRun {
@@ -277,6 +283,11 @@ function rememberFailure(key: string, failure: ProwlarrError): void {
   parts().warnings.warn('prowlarr', `Prowlarr NZB lookup failed: ${failure.message}`)
 }
 
+function rememberedFailure(key: string, now = parts().now()): LookupFailure | undefined {
+  const failure = parts().failures.get(key)
+  return failure && now < failure.retryAt ? failure : undefined
+}
+
 function noteIndexers(fingerprint: string, indexers: ProwlarrIndexer[]): void {
   parts().known = { fingerprint, indexers }
   const now = parts().now()
@@ -295,13 +306,16 @@ function noteIndexers(fingerprint: string, indexers: ProwlarrIndexer[]): void {
   }
 }
 
-async function usenetIndexers(
-  settings: ProwlarrSettings,
-  fingerprint: string,
-  current: () => boolean,
-): Promise<ProwlarrIndexer[]> {
+export async function usenetIndexers(settings: ProwlarrSettings): Promise<ProwlarrIndexer[]> {
+  const current = parts().epoch.stamp()
   const indexers = (await prowlarrIndexers(settings)).filter(indexer => indexer.protocol === 'usenet')
-  if (current()) noteIndexers(fingerprint, indexers)
+  if (current()) noteIndexers(prowlarrFingerprint(settings), indexers)
+  return indexers
+}
+
+export function knownUsenetIndexers(settings: ProwlarrSettings): ProwlarrIndexer[] | undefined {
+  const indexers = knownProwlarrIndexers(settings)?.filter(indexer => indexer.protocol === 'usenet')
+  if (indexers) noteIndexers(prowlarrFingerprint(settings), indexers)
   return indexers
 }
 
@@ -348,14 +362,14 @@ function snapshotOf(config: Config, fingerprint: string, sourceId: string, now: 
   const key = sourceKey(fingerprint, sourceId)
   const record = parts().store.peek(fingerprint, sourceId)
   const derived = searchRecordState(record, now, knownIndexers(fingerprint))
-  const failure = parts().failures.get(key)
+  const failure = rememberedFailure(key, now)
   const running = parts().resolving.has(key) || parts().searches.has(key) || parts().verifies.has(key)
   if (!record || derived.state === 'not_checked') {
     if (failure)
       return {
         availability: failedAvailability(sourceId, failure.code, failure.message),
         checkedAt: 0,
-        stale: now >= failure.retryAt,
+        stale: false,
         running,
       }
     const availability: UsenetHashAvailability = { hash: sourceId, provider: 'prowlarr', state: 'not_checked' }
@@ -385,6 +399,7 @@ function outcomeOf(
   const done = {
     queries: [...(result.queries ?? [])],
     deferred: result.deferred ?? false,
+    ...(result.deferredIndexers ? { deferredIndexers: result.deferredIndexers } : {}),
     ...(result.deferredUntil ? { deferredUntil: result.deferredUntil } : {}),
     fetched: result.fetched ?? 0,
     ...(result.reason ? { reason: result.reason } : {}),
@@ -443,8 +458,9 @@ function storeSearch(
   const current = parts().store.get(fingerprint, sourceId)
   const enabled = new Set(indexers.map(indexer => indexer.id))
   const merged = new Map<string, StoredCandidate>()
+  const checkable = new Set<Standing>(['unchecked', 'blocked'])
   for (const candidate of current?.candidates ?? [])
-    if (enabled.has(candidate.indexer_id) || candidate.check || candidate.rejected)
+    if (enabled.has(candidate.indexer_id) || !checkable.has(standing(candidate, at)))
       merged.set(candidate.entry_id, candidate)
   for (const [entry, candidate] of found) {
     const old = merged.get(entry)
@@ -460,7 +476,7 @@ function storeSearch(
     facts,
   )
   const kept = [...ranked, ...everything.filter(candidate => candidate.rejected)]
-  let room = CANDIDATE_LIMIT - kept.filter(candidate => candidate.check || candidate.rejected).length
+  let room = CANDIDATE_LIMIT
   const candidates = kept.filter(candidate => Boolean(candidate.check || candidate.rejected) || room-- > 0)
 
   const ran = new Map(runs.map(run => [run.indexer.id, run]))
@@ -482,13 +498,13 @@ function storeSearch(
 }
 
 async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<SearchResult> {
-  const { config, settings, fingerprint, source, terms, refresh } = request
+  const { config, settings, fingerprint, source, terms, refresh, alsoAsk } = request
   const key = sourceKey(fingerprint, source.id)
   const { signal } = flight
   const cancelled = () => !flight.current
   let indexers: ProwlarrIndexer[]
   try {
-    indexers = await usenetIndexers(settings, fingerprint, parts().epoch.stamp())
+    indexers = await usenetIndexers(settings)
   } catch (error) {
     if (cancelled()) return SEARCH_CANCELLED
     rememberFailure(key, requestFailure(error, 'search', 'prowlarr'))
@@ -500,7 +516,9 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   const startedAt = parts().now()
   const before = parts().store.peek(fingerprint, source.id)
   const due =
-    refresh || !before ? indexers.map(indexer => indexer.id) : searchRecordState(before, startedAt, indexers).ask
+    refresh || !before
+      ? indexers.map(indexer => indexer.id)
+      : [...searchRecordState(before, startedAt, indexers).ask, ...alsoAsk]
   const runs = indexers
     .filter(indexer => due.includes(indexer.id))
     .map((indexer): IndexerRun => ({
@@ -614,13 +632,14 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
     return { complete: true, deferred: false, queries }
   }
   for (const run of runs) if (run.answered) parts().indexerFailures.delete(indexerKey(fingerprint, run.indexer.id))
-  const deferred = runs.some(run => run.deferred)
+  const deferredIndexers = runs.filter(run => run.deferred).map(run => run.indexer.id)
+  const deferred = deferredIndexers.length > 0
   if (runs.some(run => !run.deferred)) storeSearch(fingerprint, source.id, facts, indexers, runs, found)
   parts().failures.delete(key)
   return {
     complete: runs.length === indexers.length && !deferred,
     deferred,
-    ...(deferred ? { deferredUntil } : {}),
+    ...(deferred ? { deferredIndexers, deferredUntil } : {}),
     queries,
   }
 }
@@ -634,8 +653,7 @@ function sharedSearch(request: SearchRequest, background: boolean, loose: boolea
       ? running.promise.then(result => (result.complete ? result : sharedSearch(request, background, loose)))
       : running.promise
   }
-  const failure = parts().failures.get(key)
-  if (!request.refresh && failure && parts().now() < failure.retryAt) return Promise.resolve(NOTHING)
+  if (!request.refresh && rememberedFailure(key)) return Promise.resolve(NOTHING)
   return parts().searches.start(key, { background, loose }, flight =>
     runSearch(flight, request).catch((error: unknown): SearchResult => {
       rememberFailure(key, requestFailure(error, 'search', 'prowlarr'))
@@ -652,13 +670,14 @@ export async function searchSource(
     background = false,
     refresh = false,
     cancellable = false,
-  }: { background?: boolean; refresh?: boolean; cancellable?: boolean } = {},
+    alsoAsk = [],
+  }: { background?: boolean; refresh?: boolean; cancellable?: boolean; alsoAsk?: readonly number[] } = {},
 ): Promise<UsenetSourceOutcome> {
   const settings = connectionFor(config, source.id)
   if (!settings) return outcomeOf(config, '', source.id, { unconfigured: NOT_SET_UP })
   const fingerprint = prowlarrFingerprint(settings)
   noteSource(fingerprint, source)
-  const request: SearchRequest = { config, settings, fingerprint, source, terms: context, refresh }
+  const request: SearchRequest = { config, settings, fingerprint, source, terms: context, refresh, alsoAsk }
   return outcomeOf(config, fingerprint, source.id, await sharedSearch(request, background, cancellable))
 }
 
@@ -790,7 +809,7 @@ async function runVerify(
   const cancelled = () => !flight.current
   let indexers: ProwlarrIndexer[]
   try {
-    indexers = await usenetIndexers(settings, fingerprint, parts().epoch.stamp())
+    indexers = await usenetIndexers(settings)
   } catch (error) {
     if (cancelled()) return VERIFY_CANCELLED
     rememberFailure(key, requestFailure(error, 'NZB check', 'prowlarr'))
@@ -931,10 +950,13 @@ export async function resolveSource(
   const calls = parts().resolving.get(key) ?? new Set<ResolveCall>()
   parts().resolving.set(key, calls.add(call))
   try {
-    const searched = await searchSource(config, source, context, { background, refresh, cancellable })
+    let searched = await searchSource(config, source, context, { background, refresh, cancellable })
+    // Only a background search that this call joined can have held an indexer back for its daily limit.
+    if (searched.deferredIndexers && !background && !call.withdrawn)
+      searched = await searchSource(config, source, context, { cancellable, alsoAsk: searched.deferredIndexers })
     const { state } = searched.availability
     const unproven = state === 'unverified' || (refresh && (state === 'no_match' || state === 'lookup_failed'))
-    const failing = parts().now() < (parts().failures.get(key)?.retryAt ?? 0)
+    const failing = rememberedFailure(key) !== undefined
     const done = background || !(limit > 0) || searched.cancelled || call.withdrawn || !unproven || failing
     if (done) return searched
     const verified = await verifySource(config, source, { limit, cancellable })
@@ -1048,8 +1070,7 @@ export function prowlarrIndexerUsage(config: Config): ProwlarrIndexerUsage[] {
   const settings = prowlarrSettings(config)
   if (!settings) return []
   const fingerprint = prowlarrFingerprint(settings)
-  const listed = knownProwlarrIndexers(settings)?.filter(indexer => indexer.protocol === 'usenet')
-  if (listed) noteIndexers(fingerprint, listed)
+  const listed = knownUsenetIndexers(settings)
   const now = parts().now()
   const limit = config.prowlarr_fetch_limit
   return (listed ?? knownIndexers(fingerprint) ?? []).map(indexer => {

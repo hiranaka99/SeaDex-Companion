@@ -478,6 +478,15 @@ const samePlan = (a: DownloadPreflight, b: DownloadPreflight) =>
   a.unknown_bytes === b.unknown_bytes &&
   sameData(a.blocked, b.blocked)
 
+const spaceRanOut = (before: DownloadPreflight, after: DownloadPreflight): boolean =>
+  after.disk_space.some(
+    ({ client, path, label, sufficient }) =>
+      sufficient === false &&
+      !before.disk_space.some(
+        check => check.client === client && check.path === path && check.label === label && check.sufficient === false,
+      ),
+  )
+
 function outcomeOf(row: SubmissionRow | undefined): RowOutcome | null {
   if (!row) return null
   if (row.status === 'added') return 'success'
@@ -1217,7 +1226,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     if (!before) return null
     const after = await ports.preflight(selections(), false, new AbortController().signal)
     const accepted = (!after.requires_whole_ack || wholeSource) && (!after.requires_space_ack || diskSpace)
-    return accepted && samePlan(before, after) ? after.plan_id : null
+    return accepted && samePlan(before, after) && !spaceRanOut(before, after) ? after.plan_id : null
   }
 
   return {

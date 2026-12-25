@@ -1,15 +1,22 @@
 import { removeArrTags } from './arr-tags.js'
 import { cachedJson } from './cached-json.js'
-import { configRevision, integrationConfig, loadConfig, publicConfig, readOnlyConfig } from './config.js'
-import { saveSettings, testSubmittedIntegration } from './config-service.js'
+import {
+  configRevision,
+  credentialsProblem,
+  integrationConfig,
+  loadConfig,
+  publicConfig,
+  readOnlyConfig,
+} from './config.js'
+import { requireReadableCredentials, saveSettings, testSubmittedIntegration } from './config-service.js'
 import { HttpError } from './http-error.js'
 import { readJson, sendJson } from './http-response.js'
 import { arrScopeOptions, isArrService } from './integration-tests.js'
 import { LOG_LINES_KEPT, recentLog } from './logging.js'
 import { route, type Route } from './router.js'
 import { scanCoordinator } from './scan-coordinator.js'
-import { downloadJobs } from './download-jobs.js'
-import { requestRestart } from './lifecycle.js'
+import { downloadOperationRunning } from './download-operation.js'
+import { endInstallHold, holdForInstall, requestRestart } from './lifecycle.js'
 import { checkForUpdates, installUpdate, updateStatus } from './updates.js'
 import { errorMessage } from '../shared/errors.js'
 import { asRecord } from '../shared/guards.js'
@@ -21,10 +28,10 @@ const logTail = cachedJson()
 
 export const configRoutes: Route[] = [
   route('GET', '/api/config', ({ response }) =>
-    publicSettings.send(response, configRevision(), () => publicConfig(readOnlyConfig())),
+    publicSettings.send(response, configRevision(), () => publicConfig(loadConfig(), credentialsProblem())),
   ),
   route('POST', '/api/config', async ({ request, response }) =>
-    sendJson(response, 200, publicConfig(saveSettings(await readJson(request)))),
+    sendJson(response, 200, publicConfig(saveSettings(await readJson(request)), credentialsProblem())),
   ),
   route('POST', '/api/config/test', async ({ request, response }) => {
     const data = await readJson(request)
@@ -46,6 +53,7 @@ export const configRoutes: Route[] = [
     sendJson(response, 200, { ok: true, ...options })
   }),
   route('POST', '/api/arr-tags/remove', async ({ response }) => {
+    requireReadableCredentials()
     if (!(await scanCoordinator().idle()))
       throw new HttpError(409, 'Wait for the current scan to finish before removing status tags', { ok: false })
     const result = await removeArrTags(readOnlyConfig())
@@ -60,14 +68,22 @@ export const configRoutes: Route[] = [
   route('GET', '/api/update-check', async ({ response }) => sendJson(response, 200, await checkForUpdates())),
   route('GET', '/api/update/status', ({ response }) => sendJson(response, 200, updateStatus())),
   route('POST', '/api/update/install', async ({ response }) => {
-    if (scanCoordinator().scanning()) throw new HttpError(409, 'Wait for the current scan to finish before updating')
-    if (downloadJobs.active()) throw new HttpError(409, 'Wait for the current downloads to be sent before updating')
-    // The restart would cut off the last scan's Sonarr and Radarr writes and notifications, and a scan may start
-    // meanwhile.
-    if (!(await scanCoordinator().idle()))
-      throw new HttpError(409, 'Wait for the current scan to finish before updating')
-    const { version } = await installUpdate()
-    response.once('finish', () => setTimeout(requestRestart, 250))
+    holdForInstall()
+    let version: string
+    try {
+      if (scanCoordinator().scanning()) throw new HttpError(409, 'Wait for the current scan to finish before updating')
+      if (downloadOperationRunning())
+        throw new HttpError(409, 'Wait for the current downloads to be sent or cancelled before updating')
+      await scanCoordinator().postScanSettled()
+      version = (await installUpdate()).version
+    } catch (error) {
+      endInstallHold()
+      throw error
+    }
+    // Not 'finish', which never comes once the browser or a proxy has dropped the connection.
+    const restart = () => setTimeout(() => requestRestart() || endInstallHold(), 250)
+    if (response.destroyed) restart()
+    else response.once('close', restart)
     sendJson(response, 202, { ok: true, version, restarting: true })
   }),
   route('GET', '/api/logs', ({ response, url }) => {

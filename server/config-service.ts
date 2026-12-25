@@ -1,4 +1,4 @@
-import { applyConfigUpdate, integrationConfig, loadConfig, saveConfig } from './config.js'
+import { applyConfigUpdate, credentialsProblem, integrationConfig, loadConfig, saveConfig } from './config.js'
 import { bumpGeneration } from './config-generation.js'
 import { invalidatePlans } from './download-plans.js'
 import { HttpError } from './http-error.js'
@@ -7,6 +7,7 @@ import { log } from './logging.js'
 import { invalidateQbSnapshots } from './qbittorrent.js'
 import { invalidateSabCategories } from './sabnzbd-adapter.js'
 import { scanCoordinator } from './scan-coordinator.js'
+import { forgetInstall, usageReportsOff } from './usage-report.js'
 import { usenetRuntime } from './usenet-runtime.js'
 import { SECRET_CONFIG_KEYS } from '../shared/contracts.js'
 import { errorMessage } from '../shared/errors.js'
@@ -19,6 +20,13 @@ function validated<Result>(build: () => Result): Result {
   } catch (error) {
     throw new HttpError(400, errorMessage(error))
   }
+}
+
+/** Without their credentials every library looks disconnected, and a scan would drop its titles. */
+export function requireReadableCredentials(): void {
+  const problem = credentialsProblem()
+  if (problem)
+    throw new HttpError(409, `Your saved credentials cannot be read. ${problem} See Configuration.`, { ok: false })
 }
 
 function describeSave(config: Config, data: JsonObject): string {
@@ -50,6 +58,8 @@ export function saveSettings(data: JsonObject): Config {
   usenetRuntime().configChanged(previous, config)
   invalidatePlans()
   scanCoordinator().scheduleChanged(config)
+  const reportsOff = usageReportsOff(config)
+  if (reportsOff) forgetInstall(reportsOff)
   log('INFO', `Configuration saved (${describeSave(config, data)})`)
   return config
 }

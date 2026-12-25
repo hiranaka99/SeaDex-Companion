@@ -6,6 +6,7 @@ import { DATA_DIR } from '../server/paths.js'
 import {
   addDownloadRecord,
   findDownloadRecord,
+  markDownloadRemoved,
   resetOwnedRuntime,
   setDownloadPhase,
   updateDownloadImport,
@@ -16,6 +17,7 @@ import {
   followImports,
   importsToFollow,
   queueProblem,
+  readArrQueue,
   resetImportFollowRuntime,
   settleImports,
   type ArrQueueItem,
@@ -23,19 +25,23 @@ import {
   type ImportProblem,
 } from '../server/import-follow.js'
 import { downloadClients } from '../server/download-clients.js'
-import { collectDownloadProgress } from '../server/download-progress.js'
+import { activeDownloads, collectDownloadProgress } from '../server/download-progress.js'
 import { applyConfigUpdate, DEFAULT_CONFIG } from '../server/config.js'
 import { qbEndpointId } from '../server/client-identity.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
 import { sendImportProblem } from '../server/notifications.js'
+import { createImportFollowTimer } from '../server/scheduler.js'
 import { filesSourceId } from '../server/source-files.js'
 import { rejectSearchCandidate, resolveSource, searchSnapshot, verifySource } from '../server/usenet-search.js'
 import { candidateEntryId } from '../server/usenet-search-terms.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
-import type { ArrInstance } from '../shared/arr-instances.js'
-import type { Config, PrivateSource, ResultItem } from '../server/types.js'
+import { configuredArrInstances, type ArrInstance } from '../shared/arr-instances.js'
+import type { Config, JsonObject, PrivateSource, ResultItem } from '../server/types.js'
+import type { LiveJob } from '../server/download-client-types.js'
+import type { DownloadPhase, DownloadProtocol } from '../shared/download-contracts.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
 import { countLedgerWrites, withFailingLedgerWrites } from './support/ledger.js'
+import { memoryDownloadClients } from './support/download-clients.js'
 
 const ledgerFile = join(DATA_DIR, 'owned_downloads.json')
 const cleanLedger = () => {
@@ -126,6 +132,7 @@ function harness(startedAt: number) {
   const dependencies: FollowDependencies = {
     readProgress: async () => {
       state.reads += 1
+      return { downloads: {} }
     },
     readQueue: async () => {
       if (state.queueError) throw new Error(state.queueError)
@@ -144,17 +151,34 @@ function harness(startedAt: number) {
   return { state, dependencies, tick: (config_ = config) => followImports(config_, dependencies) }
 }
 
+function servesQueue(t: TestContext, rows: JsonObject[]) {
+  const original = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/api') return Response.json({ current: 'v3' })
+    if (url.pathname !== '/api/v3/queue') return new Response('not found', { status: 404 })
+    const page = Number(url.searchParams.get('page') || 1)
+    const pageSize = Number(url.searchParams.get('pageSize') || 10)
+    const records = rows.slice((page - 1) * pageSize, page * pageSize)
+    return Response.json({ page, pageSize, totalRecords: rows.length, records })
+  }
+}
+
 const FINISHED = { state: 'stalledUP', progress: 1 }
 
 function followedTorrent(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const torrent = { hash, size: 1_000, ...FINISHED }
+  const torrents = [torrent]
   const original = globalThis.fetch
   resetQbRuntime()
   globalThis.fetch = async (input: RequestInfo | URL) => {
     const url = new URL(String(input))
     if (url.pathname.endsWith('/auth/login')) return new Response('Ok.', { headers: { 'Set-Cookie': 'SID=test' } })
-    if (url.pathname.endsWith('/torrents/info')) return Response.json([torrent])
+    if (url.pathname.endsWith('/torrents/info')) return Response.json(torrents)
     throw new Error(`unexpected request: ${url.pathname}`)
   }
   t.after(() => {
@@ -165,6 +189,7 @@ function followedTorrent(t: TestContext) {
   const read = (current = config) => collectDownloadProgress(current, downloadClients(current))
   return {
     download: record(),
+    torrents,
     state,
     read,
     reports: (now: typeof FINISHED) => Object.assign(torrent, now),
@@ -188,7 +213,7 @@ const addSecondSeason = (id: string) =>
 test('only downloads with known library seasons are followed, starting when they finish', () => {
   const untracked = record({ library: undefined, source_hash: 'b'.repeat(40) })
   assert.equal(untracked.import, undefined)
-  assert.equal(importsToFollow(), false)
+  assert.equal(importsToFollow(config), false)
   const followed = record()
   assert.equal(followed.import?.state, 'waiting')
   assert.deepEqual(followed.library, [{ key: 'Sonarr:item10', season: 1, part: '', group: 'Best' }])
@@ -201,7 +226,7 @@ test('only downloads with known library seasons are followed, starting when they
   assert.equal(tracking(followed.id).state, 'pending', 'A later phase does not restart the wait')
   resetOwnedRuntime()
   assert.equal(tracking(followed.id).state, 'pending', 'The state survives a restart')
-  assert.equal(importsToFollow(), true)
+  assert.equal(importsToFollow(config), true)
 })
 
 test('a download widened long after it was sent is followed from the widening', () => {
@@ -212,14 +237,14 @@ test('a download widened long after it was sent is followed from the widening', 
     Object.assign(entry, { added_at: longAgo, updated_at: longAgo, import: { state: 'waiting', since: longAgo } })
   writeFileSync(ledgerFile, JSON.stringify(stored), 'utf8')
   resetOwnedRuntime()
-  assert.equal(importsToFollow(), false, 'A download that did not finish in 30 days is no longer followed')
+  assert.equal(importsToFollow(config), false, 'A download that did not finish in 30 days is no longer followed')
   widenDownloadRecord(download.id, {
     rows: [{ key: 'Sonarr:42:2:Best', release: 0 }],
     library: [{ key: 'Sonarr:item10', season: 2, part: '', group: 'Best' }],
     labels: ['Show S02 [Best]'],
   })
   assert.equal(findDownloadRecord(download.id)?.added_at, longAgo, 'The record keeps the date of its send')
-  assert.equal(importsToFollow(), true, 'The wait starts again with the files added to it')
+  assert.equal(importsToFollow(config), true, 'The wait starts again with the files added to it')
 })
 
 test('added files are followed from when they finish, though the first read after the send still says finished', async t => {
@@ -421,6 +446,7 @@ test('the queue of Sonarr explains a stuck import in its own words', async () =>
     ['blocked', 'Not an upgrade for existing episode file(s)'],
   )
   assert.deepEqual(state.problems, [], 'A warning that may pass is not reported at once')
+  assert.deepEqual(state.scans, ['sonarr:10'], 'The library shows whether the requested files arrived all the same')
   state.now += 6 * MINUTE
   await tick()
   assert.deepEqual(state.problems, [
@@ -433,12 +459,108 @@ test('the queue of Sonarr explains a stuck import in its own words', async () =>
       message: 'Not an upgrade for existing episode file(s)',
     },
   ])
+  state.queue = [{ ...state.queue[0], messages: ['No files found are eligible for import'] }]
   await tick()
   assert.equal(state.problems.length, 1, 'One notification per download')
+  assert.equal(tracking(download.id).message, 'No files found are eligible for import')
   state.queue = [{ downloadId: hash, state: 'importing', status: 'ok', messages: [] }]
   await tick()
   assert.deepEqual([tracking(download.id).state, tracking(download.id).message], ['pending', undefined])
-  assert.deepEqual(state.scans, [], 'Nothing is rescanned while the queue still holds the download')
+  assert.equal(state.scans.length, 2, 'One rescan for each reason the queue gives')
+  state.queue = []
+  await tick()
+  assert.equal(state.scans.length, 3, 'The library is checked again as soon as the download leaves the queue')
+})
+
+test('a finished download is found in a Sonarr queue of more than 1000 rows', async t => {
+  // Sonarr lists one row per episode.
+  const rows: JsonObject[] = Array.from({ length: 42 * 24 }, (_, index) => ({
+    downloadId: String(Math.floor(index / 24)).padStart(40, '0'),
+    trackedDownloadState: 'importBlocked',
+    trackedDownloadStatus: 'warning',
+  }))
+  rows.push({
+    downloadId: hash.toUpperCase(),
+    trackedDownloadState: 'importBlocked',
+    trackedDownloadStatus: 'warning',
+    statusMessages: [{ title: 'Show S01', messages: ['Not an upgrade for existing episode file(s)'] }],
+  })
+  servesQueue(t, rows)
+  const { state, dependencies } = harness(Date.now())
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  for (const minutes of [3, 20, 5]) {
+    state.now += minutes * MINUTE
+    await followImports(config, { ...dependencies, readQueue: readArrQueue })
+  }
+  assert.deepEqual(
+    [tracking(download.id).state, tracking(download.id).message],
+    ['blocked', 'Not an upgrade for existing episode file(s)'],
+    'Sonarr still has the download in its queue and says why it does not import it',
+  )
+})
+
+test('a queue Sonarr does not return in full is an error, not a queue without the missing downloads', async t => {
+  const original = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  globalThis.fetch = async (input: RequestInfo | URL) =>
+    new URL(String(input)).pathname === '/api'
+      ? Response.json({ current: 'v3' })
+      : Response.json({ totalRecords: 3, records: [{ downloadId: hash }] })
+  await assert.rejects(readArrQueue(configuredArrInstances(config)[0]), /3 entries, but only 1/)
+})
+
+test('a finished download whose folder Sonarr cannot reach shows the reason Sonarr gives', async t => {
+  const reason = '[C:\\Downloads\\Show S01] is not a valid local path. You may need a Remote Path Mapping.'
+  servesQueue(t, [
+    {
+      downloadId: hash.toUpperCase(),
+      status: 'completed',
+      trackedDownloadState: 'downloading',
+      trackedDownloadStatus: 'warning',
+      statusMessages: [{ title: 'Show S01', messages: [reason] }],
+    },
+  ])
+  const { state, dependencies } = harness(Date.now())
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  for (let minute = 0; minute < 30; minute++) {
+    state.now += MINUTE
+    await followImports(config, { ...dependencies, readQueue: readArrQueue })
+  }
+  assert.deepEqual([tracking(download.id).state, tracking(download.id).message], ['blocked', reason])
+  assert.deepEqual(
+    state.problems.map(problem => problem.message),
+    [reason],
+  )
+  assert.equal(
+    queueProblem({ downloadId: hash, state: 'downloading', status: 'warning', messages: ['Stalled'] }, 'Sonarr'),
+    null,
+    'A torrent that is still downloading is not an import problem',
+  )
+})
+
+test('a reason Sonarr gives without details is shown in its own words', async t => {
+  const reason = 'One or more episodes expected in this release were not imported or missing from the release'
+  const row = {
+    downloadId: hash.toUpperCase(),
+    status: 'completed',
+    trackedDownloadState: 'importBlocked',
+    trackedDownloadStatus: 'warning',
+  }
+  servesQueue(t, [
+    { ...row, statusMessages: [{ title: reason, messages: [] }] },
+    { ...row, statusMessages: [{ title: 'Show - 01.mkv', messages: ['Not an upgrade'] }] },
+  ])
+  const { dependencies } = harness(Date.now())
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  await followImports(config, { ...dependencies, readQueue: readArrQueue })
+  assert.deepEqual([tracking(download.id).state, tracking(download.id).message], ['blocked', reason])
+  const [, detailed] = await readArrQueue(configuredArrInstances(config)[0])
+  assert.deepEqual(detailed.messages, ['Not an upgrade'], 'A title above details is only the name of a file')
 })
 
 test('settling the imports of several downloads writes the ledger once', async () => {
@@ -542,7 +664,339 @@ test('a download that left the queue is checked against the library, then report
   )
   assert.equal(settleImports([holdingBest(), holdingBest({ key: 'Sonarr:43:2:Best', season: 2 })], state.now), 1)
   assert.equal(tracking(download.id).state, 'imported')
-  assert.equal(importsToFollow(state.now), false)
+  assert.equal(importsToFollow(config, state.now), false)
+})
+
+const OTHER = 'b'.repeat(40)
+const twoTorrents = (
+  episodes: [number[], number[]] = [
+    [1, 2],
+    [1, 2],
+  ],
+) =>
+  [hash, OTHER].map(
+    (source_hash, index) =>
+      record({
+        source_hash,
+        library: [{ key: 'Sonarr:item10', season: 1, part: '', group: 'Best', episodes: episodes[index] }],
+      }).id,
+  )
+const holdingEpisodes = (held: number[]): ResultItem[] => [
+  result({
+    precise_part_ownership: true,
+    releases: [
+      {
+        ...result().releases[0],
+        ownership: 'partial',
+        episode_selection: { covered: [1, 2], held, target: [1, 2], wanted: [] },
+      },
+    ],
+  }),
+]
+
+const DAY = 24 * 60 * MINUTE
+
+function follower(t: TestContext, readProgress?: FollowDependencies['readProgress']) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const { state, dependencies } = harness(Date.now())
+  const pass = async (after: number) => {
+    t.mock.timers.tick(after)
+    state.now = Date.now()
+    await followImports(config, { ...dependencies, ...(readProgress ? { readProgress } : {}) })
+  }
+  return {
+    state,
+    pass,
+    async minutes(count: number) {
+      for (let minute = 0; minute < count; minute++) await pass(MINUTE)
+    },
+  }
+}
+
+const job = (phase: DownloadPhase): LiveJob => ({
+  phase,
+  state: phase,
+  progress: 0.5,
+  downloaded: 50,
+  total_size: 100,
+  speed: 0,
+  capabilities: { pause: false, resume: false, remove: true, remove_files: true },
+  active: true,
+})
+
+test('a finished torrent is not called unimported while another torrent of its release still downloads', async t => {
+  const { state, minutes } = follower(t)
+  const [first, second] = twoTorrents()
+  setDownloadPhase(first, 'complete')
+  setDownloadPhase(second, 'downloading')
+  await minutes(30)
+  assert.deepEqual(state.scans, ['sonarr:10'], 'The title is rescanned, so the card shows the imported episodes')
+  await minutes(26 * 60)
+  settleImports(holdingEpisodes([1]))
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['pending', 'waiting'])
+
+  setDownloadPhase(second, 'complete')
+  await minutes(10)
+  assert.equal(tracking(first).state, 'pending')
+  settleImports(holdingEpisodes([1, 2]))
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['imported', 'imported'])
+  assert.deepEqual(state.problems, [])
+})
+
+test('a release of several torrents that is never imported is reported once the last one had its time', async t => {
+  const { state, minutes } = follower(t)
+  const [first, second] = twoTorrents()
+  setDownloadPhase(first, 'complete')
+  await minutes(60)
+  setDownloadPhase(second, 'complete')
+  await minutes(20)
+  assert.deepEqual(state.problems, [])
+  await minutes(10)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['not_imported', 'not_imported'])
+  assert.equal(state.problems.length, 2)
+})
+
+for (const fate of ['still in its client', 'deleted from its client'])
+  test(`a finished torrent ${fate} is reported once another of its release has not finished in 30 days`, async t => {
+    const memory = memoryDownloadClients({ torrent: { endpointId: qbEndpointId(config) } })
+    const read = (current: Config) => collectDownloadProgress(current, memory.clients)
+    const { state, minutes, pass } = follower(t, read)
+    const [first, second] = twoTorrents()
+    memory.torrent.jobs.set(hash, job('complete')).set(OTHER, job('downloading'))
+    await pass(0)
+    if (fate === 'deleted from its client') memory.torrent.jobs.delete(hash)
+    await pass(29 * DAY)
+    await minutes(60)
+    assert.deepEqual([tracking(first).state, state.problems.length], ['pending', 0])
+    assert.equal((await read(config)).downloads[first].import?.state, 'pending', 'The card shows that it still waits')
+    await pass(DAY)
+    await minutes(30)
+    assert.deepEqual([tracking(first).state, tracking(second).state], ['not_imported', 'waiting'])
+    assert.equal(state.problems.length, 1)
+    assert.equal((await read(config)).downloads[first].import?.state, 'not_imported', 'The card shows the late report')
+    await pass(15 * DAY)
+    assert.equal((await read(config)).downloads[first]?.import, undefined, 'The report leaves the card after 14 days')
+    assert.equal(Boolean(findDownloadRecord(first)!.removed_at), fate === 'deleted from its client')
+  })
+
+test('a finished torrent that left its client is no longer tracked when its verdict was missed for 14 days', async t => {
+  const memory = memoryDownloadClients({ torrent: { endpointId: qbEndpointId(config) } })
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const [first, second] = twoTorrents()
+  setDownloadPhase(first, 'complete')
+  setDownloadPhase(second, 'complete')
+  memory.torrent.jobs.set(OTHER, job('complete'))
+  t.mock.timers.tick(15 * DAY)
+  await collectDownloadProgress(config, memory.clients)
+  assert.ok(findDownloadRecord(first)!.removed_at)
+})
+
+test('a deleted torrent stops holding back a resend even when its client then stops answering', async t => {
+  const memory = memoryDownloadClients()
+  const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
+  const { torrent, usenet } = memory
+  record({ endpoint: torrent.adapter.endpointId, native_id: hash })
+  torrent.jobs.set(hash, job('downloading'))
+  await minutes(5)
+  torrent.jobs.delete(hash)
+  await minutes(5)
+  const { client, endpointId: endpoint } = usenet.adapter
+  const resent = record({ protocol: 'usenet', client, endpoint, native_id: 'nzo-1' }).id
+  usenet.jobs.set('nzo-1', job('complete'))
+  torrent.readComplete = false
+  await minutes(30)
+  assert.equal(tracking(resent).state, 'not_imported')
+  assert.equal(state.problems.length, 1)
+})
+
+test('a deleted torrent does not hold back a resend after a restart while its client does not answer', async t => {
+  const { torrent, usenet, ...memory } = memoryDownloadClients()
+  const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
+  record({ endpoint: torrent.adapter.endpointId, native_id: hash })
+  torrent.jobs.set(hash, job('downloading'))
+  await minutes(5)
+  torrent.jobs.delete(hash)
+  await minutes(5)
+  const { client, endpointId: endpoint } = usenet.adapter
+  const resent = record({ protocol: 'usenet', client, endpoint, native_id: 'nzo-1' }).id
+  usenet.jobs.set('nzo-1', job('complete'))
+  torrent.readComplete = false
+  resetOwnedRuntime()
+  resetImportFollowRuntime()
+  await minutes(30)
+  assert.equal(tracking(resent).state, 'not_imported')
+  assert.equal(state.problems.length, 1)
+})
+
+test('a release whose last torrent was imported and left its client unseen is confirmed as a whole', async t => {
+  const memory = memoryDownloadClients({ torrent: { endpointId: qbEndpointId(config) } })
+  const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
+  const [first, second] = twoTorrents()
+  memory.torrent.jobs.set(hash, job('complete')).set(OTHER, job('downloading'))
+  await minutes(60)
+  memory.torrent.jobs.delete(OTHER)
+  await minutes(5)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['pending', 'waiting'])
+  assert.equal(settleImports(holdingEpisodes([1, 2])), 2)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['imported', 'imported'])
+  assert.deepEqual(state.problems, [])
+})
+
+test('an app off for days after the last torrent of a release finished checks the library once more', async t => {
+  const { state, minutes, pass } = follower(t)
+  const [first, second] = twoTorrents()
+  setDownloadPhase(first, 'complete')
+  setDownloadPhase(second, 'downloading')
+  await minutes(2 * 24 * 60)
+  assert.equal(state.scans.length, 1)
+  setDownloadPhase(second, 'complete')
+  await pass(2 * DAY)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['pending', 'pending'])
+  assert.equal(state.scans.length, 3, 'One last rescan for each')
+  await minutes(5)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['not_imported', 'not_imported'])
+  assert.equal(state.scans.length, 3)
+})
+
+test('a blocked import is reported while another torrent of its release still downloads', async t => {
+  const { state, minutes } = follower(t)
+  const [first, second] = twoTorrents()
+  setDownloadPhase(first, 'complete')
+  setDownloadPhase(second, 'downloading')
+  state.queue = [{ downloadId: hash, state: 'importBlocked', status: 'warning', messages: ['Not an upgrade'] }]
+  await minutes(10)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['blocked', 'waiting'])
+  assert.equal(state.problems.length, 1)
+})
+
+test('a torrent whose client does not answer still holds back the verdict on its release', async t => {
+  const memory = memoryDownloadClients()
+  const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
+  const { torrent, usenet } = memory
+  record({ endpoint: torrent.adapter.endpointId, native_id: hash })
+  torrent.jobs.set(hash, job('downloading'))
+  const { client, endpointId: endpoint } = usenet.adapter
+  const finished = record({ protocol: 'usenet', client, endpoint, native_id: 'nzo-1' }).id
+  usenet.jobs.set('nzo-1', job('complete'))
+  await minutes(5)
+  torrent.jobs.clear()
+  torrent.readComplete = false
+  await minutes(60)
+  assert.equal(tracking(finished).state, 'pending')
+  assert.deepEqual(state.problems, [])
+})
+
+test('a finished torrent is reported after another of its release is removed days later, also across a restart', async t => {
+  const { state, minutes, pass } = follower(t)
+  const [first, second] = twoTorrents()
+  setDownloadPhase(first, 'complete')
+  await pass(2 * DAY)
+  markDownloadRemoved(second)
+  resetImportFollowRuntime()
+  await minutes(15)
+  assert.equal(tracking(first).state, 'pending')
+  await minutes(15)
+  assert.equal(tracking(first).state, 'not_imported')
+  assert.equal(state.problems.length, 1)
+})
+
+for (const [gone, sentAgain] of [
+  ['torrent', 'usenet'],
+  ['usenet', 'torrent'],
+] as [DownloadProtocol, DownloadProtocol][])
+  for (const fate of ['deleted', 'left failed'])
+    test(`a ${gone} download that was ${fate} does not hold back the report of the same release sent over ${sentAgain}`, async t => {
+      const memory = memoryDownloadClients()
+      const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
+      const send = (protocol: DownloadProtocol) => {
+        const { adapter, jobs } = memory[protocol]
+        const native_id = protocol === 'torrent' ? hash : 'nzo-1'
+        jobs.set(native_id, job('downloading'))
+        const { id } = record({ protocol, client: adapter.client, endpoint: adapter.endpointId, native_id })
+        return { id, native_id, jobs }
+      }
+      const first = send(gone)
+      await minutes(5)
+      if (fate === 'deleted') first.jobs.delete(first.native_id)
+      else first.jobs.set(first.native_id, job('error'))
+
+      const second = send(sentAgain)
+      await minutes(5)
+      second.jobs.set(second.native_id, job('complete'))
+      await minutes(30)
+      assert.deepEqual([tracking(first.id).state, tracking(second.id).state], ['waiting', 'not_imported'])
+      assert.equal(state.problems.length, 1)
+    })
+
+test('a torrent missing from its client for a moment still holds back the verdict on its release', async t => {
+  const memory = memoryDownloadClients({ torrent: { endpointId: qbEndpointId(config) } })
+  const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
+  const [first, second] = twoTorrents()
+  memory.torrent.jobs.set(hash, job('complete')).set(OTHER, job('downloading'))
+  await minutes(60)
+  memory.torrent.jobs.delete(OTHER)
+  await minutes(5)
+  memory.torrent.jobs.set(OTHER, job('downloading'))
+  await minutes(60)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['pending', 'waiting'])
+  assert.deepEqual(state.problems, [])
+})
+
+test('a stuck import holds back the others of its release for a day', async t => {
+  const { state, minutes, pass } = follower(t)
+  const [first, second] = twoTorrents()
+  for (const id of [first, second]) setDownloadPhase(id, 'complete')
+  state.queue = [{ downloadId: OTHER, state: 'importBlocked', status: 'warning', messages: ['Not an upgrade'] }]
+  await minutes(23 * 60)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['pending', 'blocked'])
+  await pass(60 * MINUTE)
+  await minutes(30)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['not_imported', 'blocked'])
+})
+
+test('a stuck import is the only problem reported for the torrents of its release', async t => {
+  const { state, minutes } = follower(t)
+  const [first, second] = twoTorrents()
+  setDownloadPhase(first, 'complete')
+  setDownloadPhase(second, 'complete')
+  state.queue = [{ downloadId: OTHER, state: 'importBlocked', status: 'warning', messages: ['Not an upgrade'] }]
+  await minutes(60)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['pending', 'blocked'])
+  assert.deepEqual(
+    state.problems.map(problem => problem.state),
+    ['blocked'],
+  )
+})
+
+test('two stuck imports of one release that leave the queue without an import are both reported', async t => {
+  const { state, minutes } = follower(t)
+  const downloads = twoTorrents()
+  for (const id of downloads) setDownloadPhase(id, 'complete')
+  state.queue = [hash, OTHER].map(downloadId => ({
+    downloadId,
+    state: 'importBlocked',
+    status: 'warning',
+    messages: ['Not an upgrade'],
+  }))
+  await minutes(3)
+  assert.deepEqual(
+    downloads.map(id => tracking(id).state),
+    ['blocked', 'blocked'],
+  )
+  state.queue = []
+  await minutes(30)
+  assert.deepEqual(
+    downloads.map(id => tracking(id).state),
+    ['not_imported', 'not_imported'],
+  )
+})
+
+test('a download of other episodes does not hold back the report of one that was not imported', async t => {
+  const { minutes } = follower(t)
+  const [first] = twoTorrents([[1], [2]])
+  setDownloadPhase(first, 'complete')
+  await minutes(30)
+  assert.equal(tracking(first).state, 'not_imported')
 })
 
 test('each instance is asked about its own downloads, and failures wait instead of repeating', async () => {
@@ -591,7 +1045,7 @@ test('the queues of several instances are read together, and one failing leaves 
     uhd4k: [],
   }
   const dependencies: FollowDependencies = {
-    readProgress: async () => {},
+    readProgress: async () => ({ downloads: {} }),
     readQueue: async instance => {
       inFlight += 1
       mostInFlight = Math.max(mostInFlight, inFlight)
@@ -617,7 +1071,11 @@ test('the queues of several instances are read together, and one failing leaves 
   state.now += 6 * MINUTE
   mostInFlight = 0
   await followImports(config, dependencies)
-  assert.deepEqual(state.scans, ['uhd4k:7'], 'The failed instance is read again once its wait is over')
+  assert.deepEqual(
+    state.scans,
+    ['sonarr:10', 'uhd4k:7'],
+    'The failed instance is read again once its wait is over, and the blocked download is not rescanned again',
+  )
   assert.equal(tracking(sonarr.id).state, 'blocked')
 })
 
@@ -652,6 +1110,57 @@ test('import problems are only sent when that notification is enabled', async ()
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('a followed download is checked again a minute later after the system clock was set back', async t => {
+  let steady = 0
+  t.mock.method(performance, 'now', () => steady)
+  const { download, reports } = followedTorrent(t)
+  reports({ state: 'downloading', progress: 0.5 })
+  const timer = createImportFollowTimer()
+  t.after(() => createImportFollowTimer())
+  await timer.run(config)
+
+  reports(FINISHED)
+  t.mock.timers.setTime(Date.now() - 60 * MINUTE)
+  steady += MINUTE - 1
+  await timer.run(config)
+  assert.equal(tracking(download.id).state, 'waiting')
+  steady += 1
+  await timer.run(config)
+  assert.equal(tracking(download.id).state, 'pending')
+})
+
+test('a failed queue read is repeated after the system clock was set back', async () => {
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  const { state, tick } = harness(Date.now())
+  state.queueError = 'Sonarr is starting'
+  await tick()
+  state.queueError = ''
+  state.queue = [{ downloadId: hash, state: 'importPending', status: 'warning', messages: ['Unable to parse file'] }]
+  state.now += MINUTE
+  await tick()
+  assert.equal(tracking(download.id).state, 'pending', 'a failed read is not repeated within five minutes')
+  state.now -= 60 * MINUTE
+  await tick()
+  assert.equal(tracking(download.id).state, 'blocked')
+})
+
+test('a report Discord did not take is sent again after the system clock was set back', async () => {
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  const { state, dependencies } = harness(Date.now())
+  updateDownloadImport(download.id, { state: 'not_imported', message: 'Not imported' })
+  await followImports(config, { ...dependencies, notify: async () => false })
+  assert.equal(
+    importsToFollow(config, state.now + MINUTE),
+    false,
+    'a failed report is not repeated within five minutes',
+  )
+  state.now -= 60 * MINUTE
+  await followImports(config, dependencies)
+  assert.equal(state.problems.length, 1)
 })
 
 test('download progress reports the import state with the name of the instance', async () => {
@@ -835,7 +1344,7 @@ test('a near-exact download whose import shows a size mismatch rejects its candi
     ],
   )
 
-  assert.equal(importsToFollow(), true, 'The problem still has to be reported')
+  assert.equal(importsToFollow(config), true, 'The problem still has to be reported')
   await tick()
   await tick()
   assert.deepEqual(state.problems, [
@@ -848,7 +1357,7 @@ test('a near-exact download whose import shows a size mismatch rejects its candi
       message: 'The downloaded files are not the release SeaDex lists; their sizes differ.',
     },
   ])
-  assert.equal(importsToFollow(), false)
+  assert.equal(importsToFollow(config), false)
 
   const rejections: string[] = []
   const counting = { rejectCandidate: (_sourceId: string, entryId: string) => rejections.push(entryId) > 0 }
@@ -963,4 +1472,221 @@ test("a part whose library size is unknown cannot tell new files from old ones, 
   assert.equal(settleImports([cours], Date.now(), counting), 0)
   assert.equal(tracking(download.id).state, 'pending', 'Not judged a mismatch against the season size')
   assert.deepEqual(rejections, [])
+})
+
+// Sonarr reads all 12 episodes from the name of the pack, imports the 4 files there are and then blocks it.
+const PACK_MISSES_EPISODES: JsonObject = {
+  downloadId: hash.toUpperCase(),
+  status: 'completed',
+  trackedDownloadState: 'importBlocked',
+  trackedDownloadStatus: 'warning',
+  statusMessages: [
+    {
+      title: 'One or more episodes expected in this release were not imported or missing from the release',
+      messages: [],
+    },
+  ],
+}
+const REQUESTED = [1, 2, 3, 4]
+const COVERED = Array.from({ length: 12 }, (_, index) => index + 1)
+const REQUESTED_TARGET = { key: 'Sonarr:item10', season: 1, part: '', group: 'Best', episodes: REQUESTED }
+const REQUESTED_IMPORTED = result({
+  releases: [
+    {
+      ...result().releases[0],
+      ownership: 'partial',
+      episode_selection: { covered: COVERED, held: REQUESTED, target: COVERED, wanted: COVERED.slice(4) },
+    },
+  ],
+})
+
+test('requested episodes Sonarr imported from a season pack are confirmed though it misses the others', async t => {
+  servesQueue(t, [PACK_MISSES_EPISODES])
+  const { state, dependencies } = harness(Date.now())
+  const download = record({ library: [REQUESTED_TARGET] })
+  setDownloadPhase(download.id, 'complete')
+  for (let minute = 0; minute < 30; minute++) {
+    state.now += MINUTE
+    await followImports(config, {
+      ...dependencies,
+      readQueue: readArrQueue,
+      requestScan: () => void settleImports([REQUESTED_IMPORTED], state.now),
+    })
+  }
+  assert.equal(tracking(download.id).state, 'imported', 'The title is rescanned on its own')
+  assert.deepEqual(state.problems, [])
+})
+
+test('requested episodes Sonarr imports from a pack that was blocked for another reason are confirmed', async t => {
+  const unreachable = {
+    downloadId: hash,
+    status: 'completed',
+    trackedDownloadState: 'importPending',
+    trackedDownloadStatus: 'warning',
+    statusMessages: [{ title: 'Show S01 [Best]', messages: ['No files found are eligible for import'] }],
+  }
+  const rows: JsonObject[] = [unreachable]
+  servesQueue(t, rows)
+  const { state, dependencies } = harness(Date.now())
+  const download = record({ library: [REQUESTED_TARGET] })
+  setDownloadPhase(download.id, 'complete')
+  let library = result()
+  const minutes = async (count: number) => {
+    for (let minute = 0; minute < count; minute++) {
+      state.now += MINUTE
+      await followImports(config, {
+        ...dependencies,
+        readQueue: readArrQueue,
+        requestScan: (instance, itemId) => {
+          dependencies.requestScan(instance, itemId)
+          settleImports([library], state.now)
+        },
+      })
+    }
+  }
+  await minutes(10)
+  assert.equal(tracking(download.id).state, 'blocked')
+  assert.equal(state.problems.length, 1)
+  assert.equal(state.scans.length, 1)
+
+  library = REQUESTED_IMPORTED
+  rows[0] = PACK_MISSES_EPISODES
+  await minutes(10)
+  assert.equal(tracking(download.id).state, 'imported')
+  assert.equal(state.scans.length, 2)
+  assert.equal(state.problems.length, 1)
+})
+
+test('a blocked download is not reported while the scan that checks the library is running', async () => {
+  const { state, tick } = harness(Date.now())
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  state.queue = [{ downloadId: hash, state: 'importBlocked', status: 'warning', messages: ['No files found'] }]
+  state.scanning = true
+  for (let minute = 0; minute < 10; minute++) {
+    await tick()
+    state.now += MINUTE
+  }
+  assert.deepEqual([state.scans, state.problems], [['sonarr:10'], []])
+  state.scanning = false
+  await tick()
+  assert.equal(state.problems.length, 1)
+})
+
+test('an import a scan confirms while the queue is being read stays confirmed', async () => {
+  const { state, dependencies, tick } = harness(Date.now())
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  for (const minutes of [3, 20]) {
+    state.now += minutes * MINUTE
+    await tick()
+  }
+  assert.deepEqual(state.scans, ['sonarr:10', 'sonarr:10'])
+  // The rescan is still running when the pass starts, and saves its results while Sonarr answers.
+  state.now += 4 * MINUTE
+  state.scanning = true
+  await followImports(config, {
+    ...dependencies,
+    readQueue: async () => {
+      assert.equal(settleImports([holdingBest()], state.now), 1)
+      state.scanning = false
+      return []
+    },
+  })
+  assert.equal(tracking(download.id).state, 'imported', 'The library holds the release')
+  assert.deepEqual(state.problems, [])
+})
+
+test('a download left unimported while the app was off for more than a day is checked once more, then reported', async () => {
+  const { state, tick } = harness(Date.now())
+  const download = record()
+  const orphan = record({
+    source_hash: 'd'.repeat(40),
+    library: [{ key: 'Sonarr@gone:item7', season: 1, part: '', group: 'Best' }],
+  })
+  setDownloadPhase(download.id, 'complete')
+  setDownloadPhase(orphan.id, 'complete')
+  state.now += 3 * MINUTE
+  await tick()
+  assert.deepEqual(state.scans, ['sonarr:10'])
+  resetOwnedRuntime()
+  resetImportFollowRuntime()
+  state.now += 2 * 24 * 60 * MINUTE
+  await tick()
+  assert.equal(tracking(download.id).state, 'pending', 'Sonarr may have imported it while the app was off')
+  assert.deepEqual(state.scans, ['sonarr:10', 'sonarr:10'])
+  for (const minutes of [1, 5]) {
+    state.now += minutes * MINUTE
+    await tick()
+  }
+  assert.equal(tracking(download.id).state, 'not_imported')
+  assert.equal(state.scans.length, 2)
+  assert.equal(importsToFollow({ ...config, webhook: '' }, state.now), false, 'A removed instance keeps nothing going')
+
+  const old = record({ source_hash: 'e'.repeat(40) })
+  setDownloadPhase(old.id, 'complete')
+  state.now += 15 * 24 * 60 * MINUTE
+  assert.equal(importsToFollow(config, state.now), false, 'After two weeks a scan can no longer confirm the import')
+})
+
+test('an import problem Discord did not take for a quarter of an hour is still reported', async () => {
+  const { state, dependencies } = harness(Date.now())
+  let discordAnswers = false
+  let attempts = 0
+  const notify: FollowDependencies['notify'] = async (current, problem) => {
+    attempts += 1
+    return discordAnswers && dependencies.notify(current, problem)
+  }
+  const minutes = async (count: number) => {
+    for (let minute = 0; minute < count; minute++) {
+      state.now += MINUTE
+      await followImports(config, { ...dependencies, notify })
+    }
+  }
+  const download = record()
+  setDownloadPhase(download.id, 'complete')
+  await minutes(25)
+  assert.equal(tracking(download.id).state, 'not_imported')
+  await minutes(15)
+  assert.ok(attempts <= 4, 'Discord is not asked every minute while it fails')
+  discordAnswers = true
+  await minutes(5)
+  assert.deepEqual(
+    state.problems.map(problem => problem.state),
+    ['not_imported'],
+  )
+  assert.equal(importsToFollow(config, state.now), false)
+})
+
+test('a download that finished, was imported and left qBittorrent between two reads is confirmed', async t => {
+  const { download, torrents, minutes } = followedTorrent(t)
+  Object.assign(torrents[0], { state: 'downloading', progress: 0.99 })
+  await minutes(1)
+  assert.equal(settleImports([holdingBest()]), 0, 'A download still in its client is not an import yet')
+  // qBittorrent stops at the seeding goal, and Sonarr removes the torrent in the same pass that imports it.
+  torrents.pop()
+  await minutes(1)
+  assert.equal(tracking(download.id).state, 'waiting')
+  assert.equal(activeDownloads().count, 1, 'It may come back within a few minutes')
+  await minutes(10)
+  assert.equal(activeDownloads().count, 0)
+  assert.equal(settleImports([result()]), 0)
+  assert.equal(settleImports([holdingBest()]), 1)
+  assert.equal(tracking(download.id).state, 'imported', 'A rescan found the release in the library')
+})
+
+test('a removed download of a release the library already held is not taken for an import', async t => {
+  const { torrents, minutes } = followedTorrent(t)
+  const again = record({
+    source_hash: 'b'.repeat(40),
+    library: [{ key: 'Sonarr:item11', season: 1, part: '', group: 'Best', local_size: 900 }],
+  })
+  torrents.push({ hash: 'b'.repeat(40), size: 1_000, state: 'downloading', progress: 0.5 })
+  await minutes(1)
+  torrents.pop()
+  await minutes(1)
+  assert.equal(settleImports([holdingBest({ library_key: 'Sonarr:item11', local_size: 900 })]), 0)
+  assert.equal(tracking(again.id).state, 'waiting')
+  assert.equal(settleImports([holdingBest({ library_key: 'Sonarr:item11', local_size: 1_000 })]), 1)
+  assert.equal(tracking(again.id).state, 'imported')
 })

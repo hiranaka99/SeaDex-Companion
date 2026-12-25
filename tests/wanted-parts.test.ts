@@ -2,12 +2,16 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { unwantedReason, wantedParts, type UnwantedReason } from '../shared/download-plan.js'
 import { upgradeAvailable } from '../shared/season-status.js'
-import { autoNotifyNew, type NotifiedResult } from '../server/notifications.js'
+import { autoNotifyNew, discordMessageBody, type NotifiedResult } from '../server/notifications.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { groupResults } from '../frontend/src/utils.js'
+import { cardSizeDelta, groupResults } from '../frontend/src/utils.js'
 import { libraryTitles, libraryUpgradeSummary } from '../frontend/src/library-view.js'
-import { libraryResult } from '../server/results-view.js'
+import { libraryResult, libraryResults } from '../server/results-view.js'
+import { applyUserRulesToResults, exclusionRuleKey } from '../server/user-rules.js'
+import { assessTitle } from './support/assessment.js'
+import { GB, heldTitle, seasonCandidate, type HeldEpisodes } from './support/scanned-library.js'
+import { seadexEntry } from './support/seadex-entry.js'
 import { seasonResult, type PartFixture, type SeasonFields } from './support/results.js'
 import {
   baseConfig,
@@ -21,6 +25,7 @@ import { downloadClients } from '../server/download-clients.js'
 import { consumePlan } from '../server/download-plans.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
+import type { JsonObject, ReleaseCandidate } from '../server/types.js'
 
 const release = (fields: Partial<Release> = {}): Release => ({
   kind: 'best',
@@ -225,6 +230,42 @@ describe('notifications announce wanted parts', () => {
     assert.deepEqual(sent, ['split'])
   })
 
+  describe('and name only their releases', () => {
+    const message = (fields: SeasonFields) => {
+      const { content, embeds } = discordMessageBody(split(fields))
+      const values = Object.fromEntries(embeds[0].fields.map((field: JsonObject) => [field.name, field.value]))
+      return [String(content).split(' — ')[1], values['Upgrade to'], values.Alternatives]
+    }
+    const listed = (part: string, releaseGroup: string, fields: Partial<Release> = { target: true }) =>
+      release({ part, releaseGroup, quality: '1080p', ...fields })
+    const second = [listed('Cour 2', 'Second'), listed('Cour 2', 'Second Alt', { kind: 'alt' })]
+
+    test('not those of an ignored cour or of one the library settles', () => {
+      const season = {
+        best_group: 'First + Second',
+        releases: [
+          listed('Cour 1', 'First', { target: true, ownership: 'mismatched' }),
+          listed('Cour 1', 'First Alt', { kind: 'alt' }),
+          ...second,
+        ],
+      }
+      const expected = ['upgrade available: Second', 'Second · 1080p · Nyaa', 'Second Alt (1080p)']
+      assert.deepEqual(message({ ...season, parts: cours({ ignored: ['Cour 1'] }) }), expected)
+      assert.deepEqual(message({ ...season, parts: cours({ settled: ['Cour 1'] }) }), expected)
+    })
+
+    test('with the quality and tracker only where every cour shares it', () => {
+      const first = listed('Cour 1', 'First', { target: true, quality: '2160p' })
+      assert.deepEqual(message({ releases: [first, ...second] }), [
+        'upgrade available: First + Second',
+        'First + Second · Nyaa',
+        'Second Alt (1080p)',
+      ])
+      const both = ['Cour 1', 'Cour 2'].map(part => listed(part, 'Batch'))
+      assert.deepEqual(message({ releases: both }), ['upgrade available: Batch', 'Batch · 1080p · Nyaa', undefined])
+    })
+  })
+
   test('ignoring a part and restoring it does not announce the same upgrade again', async () => {
     const { sent, notify } = deliveries()
     await notify([cour1Held()])
@@ -245,6 +286,7 @@ describe('the library summary line follows wanted parts', () => {
         season: 1,
         local_size: 500,
         best_size: 2000,
+        parts: cours().map(part => ({ ...part, localSize: 250 })),
         ...fields,
       }),
     )
@@ -261,6 +303,98 @@ describe('the library summary line follows wanted parts', () => {
     assert.equal(summary.titles, 1)
     assert.equal(summary.download.bytes, 2000)
     assert.equal(summary.growth, 1500)
+  })
+})
+
+describe('the size change of a split season follows its wanted parts', () => {
+  const FIRST = [1, 2, 3, 4, 5, 6]
+  const SECOND = [7, 8, 9, 10, 11, 12]
+  const listed = (group: string, episodeGb: number, hash: string, episodes: number[]): ReleaseCandidate => {
+    const whole = seasonCandidate(group, episodeGb, hash)
+    return {
+      ...whole,
+      size: episodeGb * episodes.length * GB,
+      file_count: episodes.length,
+      source_files: episodes.map(episode => whole.source_files![episode - 1]),
+    }
+  }
+  const large = listed('Large', 9, 'a', FIRST)
+  const second = listed('Second', 3, 'b', SECOND)
+
+  function sizes(
+    releases: [ReleaseCandidate[], ReleaseCandidate[]],
+    { held = { Old: [...FIRST, ...SECOND] }, ignored = [] }: { held?: HeldEpisodes; ignored?: string[] } = {},
+  ) {
+    const item = heldTitle(1, 'Show', held)
+    item.seasons[1].sizes_by_episode = Object.fromEntries([...FIRST, ...SECOND].map(episode => [episode, 2 * GB]))
+    item.seasons[1].size = 24 * GB
+    const results = assessTitle({
+      item,
+      chain: [
+        { season: 1, id: 42, ids: [42, 43], parts: [42, 43].map(id => ({ id, episodeCount: 6 })), episodeCount: 12 },
+      ],
+      catalog: new Map(releases.flatMap((cour, index) => (cour.length ? [[42 + index, seadexEntry(cour)]] : []))),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    })
+    const exclusions = ignored.map(part => exclusionRuleKey('Sonarr:item1', 1, part))
+    const groups = groupResults(libraryResults(applyUserRulesToResults(results, { mappings: {}, exclusions })))
+    const summary = libraryUpgradeSummary(libraryTitles(groups))
+    return {
+      offered: groups[0].seasons.flatMap(season => wantedParts(season).map(({ part }) => part)),
+      card: cardSizeDelta(groups[0])! / GB,
+      growth: summary.growth! / GB,
+      download: summary.download.bytes / GB,
+    }
+  }
+
+  test('every cour counts when each has an upgrade', () => {
+    assert.deepEqual(sizes([[large], [second]]), {
+      offered: ['Cour 1', 'Cour 2'],
+      card: 54 + 18 - 24,
+      growth: 54 + 18 - 24,
+      download: 54 + 18,
+    })
+  })
+
+  const onlySecond = { offered: ['Cour 2'], card: 18 - 12, growth: 18 - 12, download: 18 }
+
+  test('an ignored cour is left out', () => {
+    assert.deepEqual(sizes([[large], [second]], { ignored: ['Cour 1'] }), onlySecond)
+  })
+
+  test('a cour SeaDex lists nothing for is left out', () => {
+    assert.deepEqual(sizes([[], [second]]), onlySecond)
+  })
+
+  test('a cour settled by a best release other than its target is left out', () => {
+    const small = listed('Small', 2, 'c', FIRST)
+    assert.deepEqual(sizes([[large, small], [second]], { held: { Small: FIRST, Old: SECOND } }), onlySecond)
+  })
+
+  test('a season whose files name no release group is sized by the files of its wanted cours', () => {
+    const held = {}
+    assert.deepEqual(sizes([[large], [second]], { held }), {
+      offered: ['Cour 1', 'Cour 2'],
+      card: 54 + 18 - 24,
+      growth: 54 + 18 - 24,
+      download: 54 + 18,
+    })
+    assert.deepEqual(sizes([[], [second]], { held }), onlySecond)
+    assert.deepEqual(sizes([[large], [second]], { held, ignored: ['Cour 1'] }), onlySecond)
+  })
+
+  test('a cour with a target for each stretch of its episodes is sized by the files each would replace', () => {
+    const start = listed('Start', 3, 'd', [1, 2, 3])
+    const rest = { ...listed('Rest', 2.5, 'e', [4, 5, 6]), is_best: false }
+    const upgrade = { offered: ['Cour 1', 'Cour 1', 'Cour 2'], card: 10.5, growth: 10.5, download: 34.5 }
+    assert.deepEqual(sizes([[start, rest], [second]]), upgrade)
+    assert.deepEqual(sizes([[start, rest], [second]], { held: {} }), upgrade)
+  })
+
+  test('a wanted cour whose files have no known size leaves the change unknown', () => {
+    const [card] = groupResults([libraryResult(split({ group_id: 1, local_size: 500, best_size: 2000 }))])
+    assert.equal(cardSizeDelta(card), null)
   })
 })
 
@@ -399,7 +533,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
       await completion
       assert.deepEqual(
         job.failures.map(failure => [failure.label, failure.code]),
-        [['show-1#1', 'owned']],
+        [['Show S01 · Cour 2 [Two]', 'owned']],
       )
       assert.ok(!state.calls.some(call => call.includes('/torrents/add')), 'nothing was sent to qBittorrent')
     } finally {

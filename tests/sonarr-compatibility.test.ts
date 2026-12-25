@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createServer, type RequestListener } from 'node:http'
 import { test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { localItems } from '../server/library.js'
+import { localItems, seriesEpisodes } from '../server/library.js'
 import { testIntegration } from '../server/integration-tests.js'
 
 async function serve(handler: RequestListener) {
@@ -160,7 +160,7 @@ for (const version of [4, 5]) {
   })
 }
 
-test('Sonarr redirects cannot send credentials to another origin', async () => {
+test('Sonarr and Radarr redirects cannot send credentials to another origin', async () => {
   let leakedRequests = 0
   const sink = await serve((_request, response) => {
     leakedRequests++
@@ -171,12 +171,58 @@ test('Sonarr redirects cannot send credentials to another origin', async () => {
   })
   try {
     const config = { ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'secret' }
+    const radarr = { ...DEFAULT_CONFIG, radarr_url: fixture.url, radarr_key: 'secret' }
     await assert.rejects(() => testIntegration(config, 'sonarr'), /HTTP 301/)
+    await assert.rejects(() => testIntegration(radarr, 'radarr'), /HTTP 301/)
     await assert.rejects(() => localItems(config), /HTTP 301/)
     assert.equal(leakedRequests, 0)
   } finally {
     await fixture.close()
     await sink.close()
+  }
+})
+
+for (const [service, name, apiVersion] of [
+  ['sonarr', 'Sonarr', 'v3'],
+  ['sonarr', 'Sonarr', 'v5'],
+  ['radarr', 'Radarr', 'v3'],
+] as const) {
+  test(`testing ${name} ${apiVersion} entered without its URL base names the address to enter`, async () => {
+    const fixture = await serve((request, response) => {
+      const { pathname } = new URL(request.url!, 'http://fixture')
+      if (!pathname.startsWith('/base/')) return void response.writeHead(307, { Location: `/base${pathname}` }).end()
+      if (request.headers['x-api-key'] !== 'key') return void response.writeHead(401).end()
+      if (pathname === '/base/api') return void response.end(JSON.stringify({ current: apiVersion }))
+      if (pathname !== `/base/api/${apiVersion}/system/status`) return void response.writeHead(404).end()
+      response.end(JSON.stringify({ appName: name, version: '4.0.0' }))
+    })
+    const test = (url: string) =>
+      testIntegration({ ...DEFAULT_CONFIG, [`${service}_url`]: url, [`${service}_key`]: 'key' }, service)
+    try {
+      for (const entered of [fixture.url, `${fixture.url}/`, `${fixture.url}/api/v3`])
+        await assert.rejects(test(entered), {
+          message: `Connected to ${name} 4.0.0, but only through a redirect. Enter ${fixture.url}/base as its Server URL.`,
+        })
+      assert.equal(await test(`${fixture.url}/base`), `Connected to ${name} 4.0.0`)
+    } finally {
+      await fixture.close()
+    }
+  })
+}
+
+test('a redirect that keeps the address passes the test of Sonarr, which scans follow, and fails that of Radarr', async () => {
+  const fixture = await serve((request, response) => {
+    const { pathname } = new URL(request.url!, 'http://fixture')
+    if (!pathname.endsWith('/')) return void response.writeHead(301, { Location: `${pathname}/` }).end()
+    response.end(JSON.stringify(pathname === '/api/' ? { current: 'v3' } : { version: '4.0.0' }))
+  })
+  try {
+    const url = fixture.url.replace('http', 'HTTP')
+    const config = { ...DEFAULT_CONFIG, sonarr_url: url, sonarr_key: 'key', radarr_url: url, radarr_key: 'key' }
+    assert.equal(await testIntegration(config, 'sonarr'), 'Connected to Sonarr 4.0.0')
+    await assert.rejects(testIntegration(config, 'radarr'), /only through a redirect to .*\/api\/v3\/system\/status\/$/)
+  } finally {
+    await fixture.close()
   }
 })
 
@@ -287,6 +333,24 @@ test('a series where some regular episodes lack an absolute number has them coun
   } finally {
     await fixture.close()
   }
+})
+
+test('episodes after the last numbered one are numbered on, past the specials, and every number Sonarr gives is kept', () => {
+  const numbered = [
+    { seasonNumber: 1, episodeNumber: 1, absoluteEpisodeNumber: 1 },
+    { seasonNumber: 0, episodeNumber: 1, absoluteEpisodeNumber: 2 },
+    { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 3 },
+    { seasonNumber: 0, episodeNumber: 2, absoluteEpisodeNumber: 4 },
+  ]
+  const placeholders = [
+    { seasonNumber: 2, episodeNumber: 1, title: 'TBA' },
+    { seasonNumber: 2, episodeNumber: 2, title: 'TBA' },
+  ]
+  assert.deepEqual(seriesEpisodes([...numbered, ...placeholders]), [
+    ...seriesEpisodes(numbered),
+    { season: 2, episode: 1, absolute: 5 },
+    { season: 2, episode: 2, absolute: 6 },
+  ])
 })
 
 test('episode files come inline with the episodes, and only a series with some left out asks for them separately', async () => {

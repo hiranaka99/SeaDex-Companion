@@ -21,6 +21,20 @@ export function candidateCount(row: UsenetAvailabilityResult): number {
   return row.hashes.reduce((total, hash) => total + (hash.candidate_count ?? hash.candidates?.length ?? 0), 0)
 }
 
+/** A total is null while one of the row's NZBs does not state its part, since a send takes them all. */
+export function usenetTotals(row: UsenetAvailabilityResult | undefined): {
+  bytes: number | null
+  files: number | null
+} {
+  const total = (amounts: (number | undefined)[]) =>
+    amounts.length && amounts.every(Boolean) ? amounts.reduce<number>((sum, amount) => sum + (amount || 0), 0) : null
+  const hashes = row?.hashes || []
+  return {
+    bytes: total(hashes.map(hash => hash.total_bytes)),
+    files: total(hashes.map(hash => (hash.files_known ? hash.file_count : undefined))),
+  }
+}
+
 export function rowProof(row: UsenetAvailabilityResult | undefined): UsenetProof | undefined {
   const proofs = (row?.hashes || []).filter(hash => hash.provider === 'prowlarr').map(hash => hash.proof)
   if (proofs.includes('near_exact')) return 'near_exact'
@@ -60,7 +74,10 @@ export function describeUsenet(
   prowlarr = false,
 ): UsenetInfo | null {
   if (!row) return null
-  const hash = row.hashes[0]
+  const { bytes, files } = usenetTotals(row)
+  const size = bytes ? ` · ~${formatBytes(bytes).replace(' ', ' ')}` : ''
+  const failed = row.hashes.filter(hash => hash.state === 'lookup_failed')
+  const indexerFailed = failed.some(hash => hash.provider && hash.provider !== 'prowlarr')
   if (!sabnzbdConfigured)
     return {
       usable: false,
@@ -79,7 +96,6 @@ export function describeUsenet(
   if (row.search === 'prowlarr') {
     const reason = row.hashes.find(item => item.state === row.aggregate && item.error)?.error
     if (row.aggregate === 'available') {
-      const size = hash?.total_bytes ? ` · ~${formatBytes(hash.total_bytes).replace(' ', ' ')}` : ''
       const proof = rowProof(row)
       return {
         usable: true,
@@ -103,7 +119,7 @@ export function describeUsenet(
         label: 'No matching copy on Usenet',
         detail: reason || 'No NZB found through Prowlarr has exactly this release’s files.',
       }
-    if (row.aggregate === 'lookup_failed')
+    if (row.aggregate === 'lookup_failed' && !indexerFailed)
       return {
         usable: false,
         label: 'Prowlarr search failed',
@@ -118,9 +134,7 @@ export function describeUsenet(
   }
   if (row.aggregate === 'available') {
     const foundOn = providerNames(row.hashes.map(item => item.provider))
-    const size = hash?.total_bytes ? ` · ~${formatBytes(hash.total_bytes).replace(' ', ' ')}` : ''
-    const extras =
-      hash?.files_known && hash.file_count ? ` · ${hash.file_count} file${hash.file_count === 1 ? '' : 's'}` : ''
+    const extras = files ? ` · ${count(files, 'file')}` : ''
     return {
       usable: true,
       label: `Usenet source found${foundOn.length ? ` on ${foundOn.join(' and ')}` : ''}${size}${extras}`,
@@ -156,7 +170,7 @@ export function describeUsenet(
     }
   }
   if (row.aggregate === 'lookup_failed') {
-    const providers = providerNames(hash?.providers_failed || [])
+    const providers = providerNames(failed.flatMap(hash => hash.providers_failed || []))
     return {
       usable: false,
       label: 'Usenet lookup failed',
@@ -352,15 +366,17 @@ export function limitValue(text: string, max: number): number {
 }
 
 export function expectedSearchesText(status: ProwlarrSearchStatus): string {
-  if (!status.usenet_indexers) return 'Prowlarr reports no Usenet indexer, so there is nothing to search.'
+  if (status.usenet_indexers === 0) return 'Prowlarr reports no Usenet indexer, so there is nothing to search.'
   if (!status.eligible_sources) return 'No release in the current library needs a Prowlarr search.'
   if (!status.pending_sources)
     return `All ${count(status.eligible_sources, 'release')} of the current library that Prowlarr can look for have recent search results.`
   const searches = count(status.pending_sources, 'search', 'searches')
   const where =
-    status.usenet_indexers > 1
-      ? `on each of your ${status.usenet_indexers} Usenet indexers, about ${status.pending_sources * status.usenet_indexers} in total`
-      : 'on your Usenet indexer'
+    status.usenet_indexers === null
+      ? 'on each Usenet indexer in Prowlarr'
+      : status.usenet_indexers > 1
+        ? `on each of your ${status.usenet_indexers} Usenet indexers, about ${status.pending_sources * status.usenet_indexers} in total`
+        : 'on your Usenet indexer'
   return `For the current library: about ${searches} ${where}. ${count(status.pending_sources, 'release')} of ${status.eligible_sources} still ${status.pending_sources === 1 ? 'needs' : 'need'} a search.`
 }
 

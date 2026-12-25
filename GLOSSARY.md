@@ -41,11 +41,11 @@ How one Sonarr season divides into parts: each part's SeaDex entry and the Sonar
 _Avoid_: season mapping (the user's manual match of a season), part boundaries (only one aspect of it)
 
 **Leading episode**:
-An episode AniList counts at the start of a season that Sonarr files as a special instead of numbering it in the season, usually an episode 0 (Mushoku Tensei Season 2's "Guardian Fitz"). Recognised from AniList and Sonarr alone: the Sonarr season is shorter than AniList's count, and Sonarr's absolute numbering puts as many specials directly before the season's first episode (Guardian Fitz is absolute 25, between Season 1's last episode at 24 and Season 2's first at 26). Most specials there are OVAs or movies AniList does not count, which the count tells apart. A special Sonarr gives no absolute number is never a leading episode. It belongs to the first part, whose Sonarr episodes are that many fewer than AniList counts, and the first part takes a release's file for it.
+An episode AniList counts at the start of a season that Sonarr files as a special instead of numbering it in the season, usually an episode 0 (Mushoku Tensei Season 2's "Guardian Fitz"). Recognised from AniList and Sonarr alone: the Sonarr season is shorter than AniList's count, and Sonarr's absolute numbering puts as many specials directly before the season's first episode (Guardian Fitz is absolute 25, between Season 1's last episode at 24 and Season 2's first at 26). Most specials there are OVAs or movies AniList does not count, which the count tells apart. A special Sonarr gives no absolute number is never a leading episode. It belongs to the first part, whose Sonarr episodes are that many fewer than AniList counts, and the first part takes a release's file for it; a download narrowed to some episodes takes it only with the season's first one.
 _Avoid_: episode 0 (a release may file it as a special instead), special (it is one only in Sonarr), prologue
 
 **Split season**:
-One of several Sonarr seasons that hold a single AniList entry between them, because TVDB cuts one continuous series into seasons where AniList does not (Bleach: one entry of 366 episodes in 16 Sonarr seasons). Recognised when those seasons' episodes add up exactly to the entry's episode count. Each split season lists the entry's releases that cover at least one of its episodes, each with its own season scope.
+One of several Sonarr seasons that hold a single AniList entry between them, because TVDB cuts one continuous series into seasons where AniList does not (Bleach: one entry of 366 episodes in 16 Sonarr seasons). Recognised when those seasons' episodes add up exactly to the entry's episode count, unless the first nearly fills the entry alone and AniList has another entry for the next. Each split season lists the entry's releases that cover at least one of its episodes, each with its own season scope.
 _Avoid_: mismatched season (a mismatch is a release whose files differ from the library's), part or cour (the opposite case: one Sonarr season holding several AniList entries), sub-season
 
 **Whole release**:
@@ -53,7 +53,7 @@ Every file of a release, including files outside the selected episodes or split 
 _Avoid_: full release, complete series, batch
 
 **Multi-series release**:
-A release whose files hold several series of one franchise, each numbered from 1, so one episode number names a file of each (Holomux's To LOVE-Ru release holds To LOVE-Ru, Motto To LOVE-Ru, To LOVE-Ru Darkness and Darkness 2nd). A season takes the files of the series named like its own.
+A release whose files hold several series of one franchise, each numbered from 1, so one episode number names a file of each (Holomux's To LOVE-Ru release holds To LOVE-Ru, Motto To LOVE-Ru, To LOVE-Ru Darkness and Darkness 2nd). A season takes the files of the series named like its own, and leaves those of a series named as another season that lists the release to that season, unless their labels or numbers show that the one name covers this season too.
 _Avoid_: batch, franchise batch
 
 **Multi-season batch**:
@@ -61,11 +61,15 @@ A release that numbers several seasons of a title in one run, without telling th
 _Avoid_: whole release (a split season's), multi-series release (each series is numbered from 1), season batch (one season's episodes)
 
 **Season scope**:
-The files of a listed release that one season, part or split season takes: its own episodes, found by looking each file up in Sonarr's episodes of the series, and its bundled specials, read the same way wherever they are counted, sized or downloaded. Sonarr's season of specials has no regular episodes to look its files up in and takes as many as it has of the first episodes the release numbers. A movie takes its own file of a release that holds several videos: the one named most like the movie, else the one with the movie's number ("3", "Part 2", "II" in its AniList titles), else, for a movie whose titles give it no number, the only one the release does not number beside its series' episodes. A movie whose file cannot be told apart takes the release whole (Pop in Q, whose release names nineteen videos after it). An episode takes one file, the latest version of it and its plain cut before a variant, and a file of two episodes fills both. Files in extras folders, creditless openings, endings and cuts, bonus material numbered like episodes (a menu, a preview, the fourth ending), the other series of a multi-series release and the other seasons of a multi-season batch are never in it; a release whose episode numbering does not fit the series' episode order takes none.
+The files of a listed release that one season, part or split season takes: its own episodes, found by looking each file up in Sonarr's episodes of the series, and its bundled specials, read the same way wherever they are counted, sized or downloaded. Sonarr's season of specials has no regular episodes to look its files up in and takes as many as it has of the first episodes the release numbers. A movie takes its own file of a release that holds several videos: the one named most like the movie, by all its titles where one file fits them all, else the one with the movie's number ("3", "Part 2", "II" in its AniList titles), else, for a movie whose titles give it no number, the only one the release does not number beside its series' episodes. A movie whose file cannot be told apart takes the release whole (Pop in Q, whose release names nineteen videos after it). An episode takes one file, the latest version of it and its plain cut before a variant, except that a split episode takes each of its files; a file of two episodes fills both. Files in extras folders, creditless openings, endings and cuts, bonus material numbered like episodes (a menu, a preview, the fourth ending), the other series of a multi-series release and the other seasons of a multi-season batch are never in it; a release whose episode numbering does not fit the series' episode order takes none.
 _Avoid_: selected files, scoping (for the concept), narrowing
 
+**Split episode**:
+An episode a release holds in several files, each a piece of it: named "Part 1" and "Part 2" directly after the episode number (WSE's Kare Kano "15 Part 1" and "15 Part 2"), or lettered "09a" and "09b". The season scope takes every piece and counts them as one episode of their combined size. Sonarr keeps one file per episode, the largest, so a library holding that piece holds the episode. Two lettered files that are each a whole episode are cuts of it instead (see **alternate cut**).
+_Avoid_: split season (several seasons of one entry), part (alone, since it is a piece of a season)
+
 **Alternate cut**:
-Another edit of an episode that a release holds beside the file the season scope takes for it, named as one: extended, director's cut, uncut, an edition, a TV or BD version (sam's Violet Evergarden release holds episode 13 and "13 (Extended)"). Holding its latest version counts as holding the release's file of that episode, and it is never among the season scope's files; the user can have a torrent download fetch it in place of that file (the **chosen cut**). An earlier version of the same cut is superseded, not an alternate cut. Known for Sonarr's regular seasons only.
+Another edit of an episode that a release holds beside the file the season scope takes for it, named as one: extended, director's cut, uncut, an edition, a TV or BD version (sam's Violet Evergarden release holds episode 13 and "13 (Extended)"), or told by a letter where each file is a whole episode (MD's Arpeggio of Blue Steel "09a" and "09b"). Holding its latest version counts as holding the release's file of that episode, and it is never among the season scope's files; the user can have a torrent download fetch it in place of that file (the **chosen cut**). An earlier version of the same cut is superseded, not an alternate cut. Known for Sonarr's regular seasons only.
 _Avoid_: variant, edition, version (a v2 replaces the v1 of one cut)
 
 **File summary**:
@@ -89,7 +93,7 @@ A listed release that the release preferences, a private tracker Prowlarr cannot
 _Avoid_: ignored release
 
 **Ignored**:
-A season or part the user has set aside: the upgrade plan leaves it out, no notification or upgrade tag is made for it, an Ignored season or movie is never unmonitored in Sonarr or Radarr (see ADR 0004), and it no longer puts its title among the upgrades, although release details still show that a better release exists, and a single review can still send one of its releases. It is ignored either until the user restores it, or until its targets change: a scan that finds a different target for it than when it was ignored (a new best release, a replaced torrent, or release preferences that now pick another release) ends the ignore, and the season or part comes back as an upgrade and is announced again.
+A season or part the user has set aside: the upgrade plan leaves it out, no notification or upgrade tag is made for it, an Ignored movie or season, or a season with any Ignored part, is never unmonitored in Sonarr or Radarr (see ADR 0004), and it no longer puts its title among the upgrades, although release details still show that a better release exists, and a single review can still send one of its releases. It is ignored either until the user restores it, or until its targets change: a scan that finds a different target for it than when it was ignored (a new best release, a replaced torrent, release preferences that now pick another release, or an episode Sonarr added that only another release has) ends the ignore, and the season or part comes back as an upgrade and is announced again.
 _Avoid_: excluded (that is a release ruled out as a download target), hidden (a removed feature), dismissed, snoozed
 
 **Covered episodes**:
@@ -104,7 +108,7 @@ Whether the library holds a listed release, and why, judged on the release's cov
 _Avoid_: owned (alone, when the reason matters), verified (for the whole concept)
 
 **Settled part**:
-A part whose every episode the library holds from a release that settles it, by bytes or by name (see **Ownership**); episodes no listed release covers are not judged. An episode is settled by a release that covers it and that the release preferences accept: SeaDex's best release among those covering it (or, when none of those is marked best, the one the preferences rank first), any listed release when alternatives are accepted, the episode's target even when it is an alternative, or in strict mode only that target. Episodes whose covering releases the preferences all rule out are not held against the part, as a part outside preferences is not. Several releases can settle one part between them (CloverKnights for Black Clover's episodes 1–51, iAHD, the only release past them, for 52–170). Settling is judged per release, never per group: holding a group's other release does not settle the episodes its target is wanted for. A settled part is never a wanted part.
+A part whose every episode the library holds from a release that settles it, by bytes or by name (see **Ownership**); episodes no listed release covers are not judged. An episode is settled by a release that covers it and that the release preferences accept: SeaDex's best release among those covering it (or, when none of those is marked best, the one the preferences rank first), any listed release when alternatives are accepted, the episode's target even when it is an alternative, or in strict mode only that target. Episodes whose covering releases the preferences all rule out are not held against the part, unless they are all the covered episodes: the part is then settled only when the library holds every one of them from SeaDex's best release (or any listed release when alternatives are accepted). Several releases can settle one part between them (CloverKnights for Black Clover's episodes 1–51, iAHD, the only release past them, for 52–170). Settling is judged per release, never per group: holding a group's other release does not settle the episodes its target is wanted for. A settled part is never a wanted part.
 _Avoid_: owned part, satisfied part
 
 **Upgrade available**:
@@ -127,7 +131,7 @@ How the library describes a title, from the statuses of its seasons: Match needs
 _Avoid_: card status, title state
 
 **Baseline scan**:
-A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under, the version of the season scope among them. It records no release changes or regressions; scan history still shows how statuses moved.
+A scan whose results are not compared with the previous ones for changes: the first scan, a scan after the results were cleared, or a scan whose assessment settings differ from those the previous results were judged under, the version of the season scope among them. Where an earlier scan could not reach an instance, that instance's results may have been judged under older settings than the others, and a scan can be a baseline for them alone. It records no release changes or regressions; scan history still shows how statuses moved.
 _Avoid_: reset scan, fresh scan
 
 ## Downloads
@@ -144,11 +148,11 @@ The server's check of releases chosen for download before they are sent, which t
 _Avoid_: preflight (for the concept), batch
 
 **Tracked download**:
-A download the app asked a client for and still follows, whether or not the client confirmed it. It **covers** a new send when it fetches every file that send asks for.
+A download the app asked a client for and still follows, whether or not the client confirmed it. It **covers** a new send when it fetches every file that send asks for, the library instance that asks imports it, and it did not fail in its client.
 _Avoid_: owned download (ownership is what the library holds), acquisition
 
 **Untracked torrent**:
-A torrent present in qBittorrent that is not a **tracked download**. The app never changes or starts it, and it **covers** a new send only when every file that send asks for is switched on in qBittorrent.
+A torrent present in qBittorrent that is not a **tracked download**. The app never changes or starts it, and it **covers** a new send only when every file that send asks for is switched on in qBittorrent and the torrent has not failed there.
 _Avoid_: external torrent, unowned torrent
 
 ## Usenet acquisition

@@ -3,12 +3,14 @@ import { test } from 'node:test'
 import { seriesEpisodes } from '../server/library.js'
 import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { normalizeResults } from '../server/result-model.js'
+import { applyUserRulesToResults } from '../server/user-rules.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { assessTitle, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
+import { replayTitle } from './support/seadex-replay.js'
 
 let created = 0
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
@@ -67,18 +69,19 @@ function sonarrEpisodes(
   ]
 }
 
-const localSeason = (count: number): LocalSeason => ({
-  groups: [],
+const localSeason = (count: number, holding?: string): LocalSeason => ({
+  groups: holding ? [holding] : [],
   size: 0,
   episode_count: count,
   episode_numbers: range(1, count),
+  ...(holding ? { groups_by_episode: { [holding]: range(1, count) } } : {}),
 })
 
-const entry = (season: number, id: number, ...partCounts: number[]): ChainEntry => ({
+const entry = (season: number, id: number, ...partCounts: (number | null)[]): ChainEntry => ({
   season,
   id,
   ids: partCounts.map((_, index) => id + index),
-  episodeCount: partCounts.reduce((sum, count) => sum + count, 0),
+  episodeCount: partCounts.includes(null) ? null : partCounts.reduce<number>((sum, count) => sum + (count ?? 0), 0),
   parts: partCounts.map((count, index) => ({ id: id + index, episodeCount: count })),
 })
 
@@ -89,11 +92,12 @@ function assess(options: {
   best: Map<number, SeaDexEntry>
   episodes?: ReturnType<typeof sonarrEpisodes>
   episodeOrder?: string
+  holding?: string
   preferences?: Partial<ReleasePreferences>
   trackers?: TrackerMode
 }): ResultItem {
   const seasons = Object.fromEntries(
-    Object.entries(options.seasons).map(([season, count]) => [season, localSeason(count)]),
+    Object.entries(options.seasons).map(([season, count]) => [season, localSeason(count, options.holding)]),
   )
   const item: LocalItem = {
     arr: 'Sonarr',
@@ -820,6 +824,29 @@ test('a file named only by number or by title is never a bundled special', () =>
   }
 })
 
+test('an ignored cour stays ignored while the cour after it is only announced, and once Sonarr lists it', () => {
+  const rules = { mappings: {}, exclusions: ['Sonarr:item1:1:Cour 1'] }
+  const cours = (episodes: number, secondCour: number | null) => {
+    const results = assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: localSeason(episodes) } },
+      chain: [entry(1, 100, 12, secondCour)],
+      catalog: new Map([[100, seadexEntry([release('Best', labelled('Best', 1, range(1, 12)))])]]),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    })
+    const [season] = applyUserRulesToResults(results, rules)
+    return [season.later_part_announced, season.parts?.map(part => [part.label, part.ignored])]
+  }
+  assert.deepEqual(cours(11, null), [true, [['Cour 1', true]]])
+  assert.deepEqual(cours(24, 12), [
+    undefined,
+    [
+      ['Cour 1', true],
+      ['Cour 2', false],
+    ],
+  ])
+})
+
 test("a split season's special goes with the split season whose stretch holds it, else the last", () => {
   const batch = release('Batch', [
     ...labelled('Batch', 1, range(1, 12)),
@@ -926,4 +953,119 @@ test('a release taken whole, whose episodes cannot be read, names the bundled sp
   assert.equal(takes(listed), 'whole torrent')
   assert.equal(listed.size, batch.size, 'the size is counted once')
   assert.deepEqual(listed.bundled_specials, [{ episode: 1, title: 'Extra Day', file: '[Whole] Anime - S00E01.mkv' }])
+})
+
+async function replayRelease(title: string, group: string, names: string[], episodes: number, own: string[] = []) {
+  const upload = {
+    releaseGroup: group,
+    tracker: 'Nyaa',
+    isBest: true,
+    dualAudio: false,
+    tags: [],
+    url: 'https://nyaa.si/view/1',
+    infoHash: nextHash(),
+    files: names.map(name => ({ name, length: 300 * 1024 ** 2 })),
+  }
+  const { results } = await replayTitle([{ alID: 100, notes: '', updated: '', expand: { trs: [upload] } }], {
+    chain: [[{ alid: 100, episodes, title }]],
+    sonarrEpisodes: range(1, episodes).map(episodeNumber => ({
+      seasonNumber: 1,
+      episodeNumber,
+      airDate: '2020-01-01',
+    })),
+    title,
+    own,
+  })
+  return results[0]
+}
+
+test('a season takes the one episode whose label lacks its E, as Twin Spica episode 7 labelled S0107', async () => {
+  const names = range(1, 20).map(
+    number => `[Crow] Futatsu no Spica - ${number === 7 ? 'S0107' : `S01E${pad(number)}`} [DVD 848x480 AC3].mkv`,
+  )
+  const season = await replayRelease('Twin Spica', 'Crow', names, 20)
+  assert.deepEqual(season.parts?.[0].uncovered_episodes ?? [], [])
+  assert.equal(season.status, 'upgrade')
+  assert.ok((season.releases[0].selected_files ?? names).includes(names[6]))
+})
+
+test('a release labelled S0101 to S0112 is cut to the episodes a library lacks', async () => {
+  const names = range(1, 12).map(number => `SANDA.S01${pad(number)}.1080p.Blu-ray.Opus.2.0.x265-Izumi067.mkv`)
+  const season = await replayRelease('SANDA', 'Izumi067', names, 12, ['Izumi067:1-6'])
+  assert.deepEqual(season.releases[0].selected_files, names.slice(6))
+})
+
+test('a release labelled 01E01 to 01E13 is cut to the episodes a library lacks, without its creditless videos', async () => {
+  const names = range(1, 13).map(
+    number => `[Starbez] Tomo-chan is a Girl - 01E${pad(number)} [BD 1080p x265 10bit FLAC].mkv`,
+  )
+  const extras = ['[Starbez] NCED01.mkv', '[Starbez] NCED02.mkv', '[Starbez] NCOP.mkv']
+  const season = await replayRelease('Tomo-chan Is a Girl!', 'Starbez', [...names, ...extras], 13, ['Starbez:1-6'])
+  assert.deepEqual(season.releases[0].selected_files, names.slice(6))
+})
+
+test('an announced season whose placeholder episode has no absolute number leaves the finished seasons as they were', () => {
+  const batch = release(
+    'DIY',
+    range(26, 37).map(number => `[DIY] Anime - ${number}.mkv`),
+  )
+  const bungo = (...announced: { seasonNumber: number; episodeNumber: number }[]) =>
+    assess({
+      seasons: { 1: 24, 2: 12 },
+      season: 2,
+      chain: [entry(1, 100, 12, 12), entry(2, 200, 12)],
+      best: new Map([[200, seadexEntry([batch])]]),
+      episodes: [
+        ...sonarrEpisodes(
+          { 1: 24, 2: 12 },
+          {
+            specials: [{ episodeNumber: 1, title: 'Walking Alone', absoluteEpisodeNumber: 25 }],
+            absoluteFrom: { 2: 26 },
+          },
+        ),
+        ...announced,
+      ],
+      holding: 'DIY',
+    })
+  const announced = bungo({ seasonNumber: 3, episodeNumber: 1 })
+  assert.equal(announced.status, 'best')
+  assert.equal(takes(row(announced, 'DIY')), 'whole torrent')
+  assert.deepEqual(announced.parts, bungo().parts)
+})
+
+test('a season held whole reads Best owned while its next part is only announced', () => {
+  const batch = release('MTBB', unlabelled('MTBB', range(1, 13)))
+  const result = assess({
+    seasons: { 1: 12 },
+    season: 1,
+    chain: [entry(1, 100, 13, null)],
+    best: new Map([[100, seadexEntry([batch])]]),
+    holding: 'MTBB',
+  })
+  assert.deepEqual([result.status, outcomes(result)], ['best', [['Cour 1', 'listed']]])
+})
+
+test('a part that is only the leading episode before the season lists the release labelled as that special', () => {
+  const special = release('Prologue', ['[Prologue] Anime - S00E02 - Inbound.mkv'])
+  const bonus = release('Bonus', ['[Bonus] Anime - S00E03 - Interview.mkv'])
+  const result = assess({
+    seasons: { 1: 12 },
+    season: 1,
+    chain: [entry(1, 100, 1, 12)],
+    best: new Map([
+      [100, seadexEntry([special, bonus])],
+      [101, seadexEntry([release('Batch', labelled('Batch', 1, range(1, 12)))])],
+    ]),
+    episodes: sonarrEpisodes(
+      { 1: 12 },
+      { specials: [{ episodeNumber: 2, title: 'Inbound', absoluteEpisodeNumber: 1 }], absoluteFrom: { 1: 2 } },
+    ),
+  })
+  assert.deepEqual(
+    result.releases.map(listed => [listed.part, listed.releaseGroup]),
+    [
+      ['Cour 1', 'Prologue'],
+      ['Cour 2', 'Batch'],
+    ],
+  )
 })

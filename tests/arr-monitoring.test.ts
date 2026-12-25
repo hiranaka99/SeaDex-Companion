@@ -228,13 +228,14 @@ test('a season is left monitored unless it is Best owned, not Ignored, a regular
     ['Best owned', season(0), {}],
     ['Best owned', season(8), { every_episode_has_file: false }],
     ['Best owned', season(9), { monitored: false }],
+    ['Best owned', season(10, { later_part_announced: true }), {}],
   ]
   assert.deepEqual(
     cases.map(([, result]) => seasonStatus(result).precise.label),
     cases.map(([label]) => label),
   )
   const calls: Call[] = []
-  await withFetch(fakeSonarr({ 'sonarr/10': sonarrSeries(10, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) }, calls), () =>
+  await withFetch(fakeSonarr({ 'sonarr/10': sonarrSeries(10, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) }, calls), () =>
     unmonitorBestOwned(
       config(),
       input(
@@ -243,7 +244,35 @@ test('a season is left monitored unless it is Best owned, not Ignored, a regular
       ),
     ),
   )
-  assert.deepEqual(calls, [], 'Ignored, season 0, a season with an episode without a file and an unmonitored one too')
+  assert.deepEqual(
+    calls,
+    [],
+    'Also not one Ignored, season 0, short of a file, unmonitored, or with a cour still to come',
+  )
+})
+
+test('a season with an ignored part stays monitored, whether one of its parts is ignored or each of them', async () => {
+  const parts = ['Cour 1', 'Cour 2']
+  const split = (number: number, ignored: string[]) =>
+    season(number, {
+      precise_part_ownership: true,
+      releases: parts.map(part => ({ ...bestRelease, part })),
+      parts: parts.map(key => ({ key, settled: true, holders: ['Best'], ignored: ignored.includes(key) })),
+    })
+  const results = [split(1, ['Cour 2']), split(2, parts), split(3, [])]
+  assert.deepEqual(
+    results.map(result => seasonStatus(result).precise.label),
+    ['Best owned', 'Best owned', 'Best owned'],
+  )
+  const calls: Call[] = []
+  await withFetch(fakeSonarr({ 'sonarr/10': sonarrSeries(10, [1, 2, 3]) }, calls), () =>
+    unmonitorBestOwned(config(), input([show(10, { 1: {}, 2: {}, 3: {} })], results)),
+  )
+  assert.deepEqual(
+    writes(calls).map(call => (call.body!.seasons as JsonObject[]).map(found => found.monitored)),
+    [[true, true, false]],
+    'Sonarr would unmonitor the episodes of the ignored part with the rest of its season',
+  )
 })
 
 test('a season the fresh read shows unmonitored already is not written or logged', async () => {
@@ -615,5 +644,33 @@ test('a Radarr instance that failed its scan is skipped, and one that rejects a 
     lines.some(line => line.includes('Unmonitored Movie 3 in Radarr') && !line.includes('4K')),
     false,
     'A rejected write is not logged as a change',
+  )
+})
+
+test('a movie deleted from Radarr during the scan does not keep the others from being unmonitored', async () => {
+  const known = [3, 4]
+  const unmonitored: number[] = []
+  // Radarr answers HTTP 500 and changes nothing when the movie editor is given an ID it does not know.
+  const radarr = (async (request: RequestInfo | URL, init?: RequestInit) => {
+    if (new URL(String(request)).pathname === '/api/v3/movie') return Response.json(known.map(id => ({ id })))
+    assert.equal(new URL(String(request)).pathname, '/api/v3/movie/editor')
+    const { movieIds } = JSON.parse(String(init?.body)) as { movieIds: number[] }
+    if (!movieIds.every(id => known.includes(id)))
+      return new Response('Expected query to return 3 rows', { status: 500 })
+    unmonitored.push(...movieIds)
+    return Response.json([], { status: 202 })
+  }) as typeof fetch
+  const ids = [3, 4, 5]
+  const loaded = input(
+    ids.map(id => movie(id)),
+    ids.map(id => movieResult(id)),
+  )
+  const before = recentLog().lines.length
+  await withFetch(radarr, () => unmonitorBestOwned(radarrConfig(), loaded))
+  assert.deepEqual(unmonitored, [3, 4])
+  assert.deepEqual(
+    logSince(before).map(line => line.replace(/^.*\] /, '')),
+    ['Unmonitored Movie 3 in Radarr', 'Unmonitored Movie 4 in Radarr'],
+    'The deleted movie is not logged as a change',
   )
 })

@@ -3,6 +3,7 @@ import type { DiskSpaceCheck, DownloadCapabilities, DownloadPhase } from '../sha
 import {
   qbAddTorrent,
   qbControlTorrents,
+  qbControlUntil,
   qbEnableTorrentFiles,
   qbGetDownloadStorage,
   qbReadFileSelection,
@@ -14,6 +15,7 @@ import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import {
+  failedJobs,
   spaceVerdict,
   unitSizing,
   type DownloadClientAdapter,
@@ -25,7 +27,12 @@ import {
 } from './download-client-types.js'
 import { planTorrentUnits } from './torrent-units.js'
 
-const QUEUED_STATES: Record<string, true> = { queuedDL: true, queuedUP: true, metaDL: true }
+const QUEUED_STATES: Record<string, true> = {
+  queuedDL: true,
+  queuedUP: true,
+  metaDL: true,
+  forcedMetaDL: true,
+}
 const DOWNLOADING_STATES: Record<string, true> = {
   downloading: true,
   stalledDL: true,
@@ -47,7 +54,9 @@ function qbCapabilities(state: string, progress: number): DownloadCapabilities {
   const complete = progress >= 1
   return {
     pause:
-      !paused && !complete && (Object.hasOwn(DOWNLOADING_STATES, state) || state === 'queuedDL' || state === 'metaDL'),
+      !paused &&
+      !complete &&
+      (Object.hasOwn(DOWNLOADING_STATES, state) || ['queuedDL', 'metaDL', 'forcedMetaDL'].includes(state)),
     resume: paused,
     remove: true,
     remove_files: true,
@@ -79,6 +88,14 @@ function liveTorrent(torrent: JsonObject): LiveJob {
     capabilities: qbCapabilities(state, progress),
     active: true,
   }
+}
+
+const liveTorrents = (torrents: readonly JsonObject[]): Map<string, LiveJob> =>
+  new Map(torrents.map(torrent => [torrentHash(torrent), liveTorrent(torrent)]))
+
+async function pauseOrResume(config: Config, hash: string, action: 'pause' | 'resume'): Promise<LiveJob | void> {
+  const torrent = await qbControlUntil(config, hash, action, read => !liveTorrent(read).capabilities[action])
+  return torrent && liveTorrent(torrent)
 }
 
 async function removeTorrents(config: Config, removals: JobRemoval[]): Promise<RemovalOutcome[]> {
@@ -190,7 +207,7 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
         config,
         records.map(record => record.native_id || record.source_hash),
       )
-      return { jobs: new Map(torrents.map(torrent => [torrentHash(torrent), liveTorrent(torrent)])), complete: true }
+      return { jobs: liveTorrents(torrents), complete: true }
     },
     async presence(records, sources) {
       const wanted = [
@@ -198,10 +215,11 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
         ...records.filter(record => record.protocol === 'torrent' && record.native_id).map(record => record.native_id),
       ]
       try {
-        return { ids: new Set((await qbReadTorrents(config, wanted)).map(torrentHash)), complete: true }
+        const jobs = liveTorrents(await qbReadTorrents(config, wanted))
+        return { ids: new Set(jobs.keys()), failed: failedJobs(jobs), complete: true }
       } catch (error) {
         log('WARNING', `qBittorrent existing-torrent check failed during preflight: ${errorMessage(error)}`)
-        return { ids: new Set(), complete: false }
+        return { ids: new Set(), failed: new Set(), complete: false }
       }
     },
     async fileSelection(nativeId) {
@@ -239,7 +257,7 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       error instanceof QbittorrentAmbiguousError
         ? `Submission status unknown. Check qBittorrent before retrying. ${errorMessage(error)}`
         : null,
-    control: (nativeId, action) => qbControlTorrents(config, [nativeId], action),
+    control: (nativeId, action) => pauseOrResume(config, nativeId, action),
     remove: (nativeId, removeFiles) => qbControlTorrents(config, [nativeId], 'remove', removeFiles),
     removeMany: removals => removeTorrents(config, removals),
     diskChecks: units => torrentDiskChecks(config, units),

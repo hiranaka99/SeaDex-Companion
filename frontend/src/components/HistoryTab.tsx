@@ -14,12 +14,15 @@ import {
   HISTORY_ROW_PAGE,
   historyDetails,
   historyQueryMatcher,
+  onlyUpdates,
   historyStatus,
   pluralize,
+  scanChangeTotal,
   scanStatusTotals,
   scanTimes,
   sectionRows,
   summarizeChanges,
+  summarizeScan,
   summaryJumpLimit,
   upgradeSeasonCount,
   visitDigest,
@@ -70,8 +73,7 @@ const needsAttention = (scan: ScanHistoryEntry) =>
   Boolean(scan.error) ||
   (scan.outcome !== undefined && scan.outcome !== 'success') ||
   Object.keys(scan.source_errors || {}).length > 0
-const isQuiet = (scan: ScanHistoryEntry) =>
-  !needsAttention(scan) && scan.changes.every(change => change.type === 'changed')
+const isQuiet = (scan: ScanHistoryEntry) => !needsAttention(scan) && onlyUpdates(scan)
 const triggerLabel = (scan: ScanHistoryEntry) =>
   scan.trigger === 'scheduled'
     ? 'Scheduled'
@@ -321,17 +323,20 @@ interface ChangeListProps {
 
 function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: ChangeListProps) {
   const counts = useMemo(
-    () => new Map(summarizeChanges(entry.changes).map(item => [item.type, item.count])),
-    [entry.changes],
+    () =>
+      new Map(
+        (narrowed ? summarizeChanges(entry.changes) : summarizeScan(entry.scan)).map(item => [item.type, item.count]),
+      ),
+    [narrowed, entry],
   )
+  const total = scanChangeTotal(entry.scan)
   const sections = useMemo(() => sectionRows(rows.slice(0, limit)), [rows, limit])
   const remaining = rows.length - limit
   return (
     <div id={id} className="border-t border-line">
       {narrowed && (
         <p className="m-0 border-b border-line px-4 py-2 text-xs text-muted">
-          Showing {entry.changes.length.toLocaleString()} of {entry.scan.changes.length.toLocaleString()} changes that
-          match your filters.
+          Showing {entry.changes.length.toLocaleString()} of {total.toLocaleString()} changes that match your filters.
         </p>
       )}
       {sections.map(section => (
@@ -367,6 +372,12 @@ function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: Chang
               : `Show ${HISTORY_ROW_PAGE} more · ${remaining.toLocaleString()} remaining`}
           </button>
         </div>
+      )}
+      {total > entry.scan.changes.length && (
+        <p className="m-0 border-t border-line px-4 py-2 text-xs text-muted">
+          Scan history lists only the {entry.scan.changes.length.toLocaleString()} most important of the{' '}
+          {total.toLocaleString()} changes this scan found.
+        </p>
       )}
     </div>
   )
@@ -491,7 +502,8 @@ const ScanCard = memo(function ScanCard({
         : outcome === 'cancelled'
           ? 'text-muted'
           : 'text-accent-bright'
-  const summary = useMemo(() => summarizeChanges(scan.changes), [scan.changes])
+  const summary = useMemo(() => summarizeScan(scan), [scan])
+  const listedTypes = useMemo(() => new Set<string>(changes.map(change => change.type)), [changes])
   const meta = [age, triggerLabel(scan), durationText(scan)].filter(Boolean).join(' · ')
   const rows = useMemo(() => (open && expandable ? groupChanges(changes) : []), [open, expandable, changes])
   const [jumpTo, setJumpTo] = useState<string | null>(null)
@@ -544,9 +556,9 @@ const ScanCard = memo(function ScanCard({
             {meta}
           </p>
           {summary.length > 0 ? (
-            <p className="relative z-10 m-0 mt-1 flex w-fit flex-wrap gap-x-5 text-[13px] max-[600px]:gap-x-3">
+            <p className="relative z-10 m-0 mt-1 flex w-fit flex-wrap items-center gap-x-5 text-[13px] max-[600px]:gap-x-3">
               {summary.map(item =>
-                expandable ? (
+                expandable && listedTypes.has(item.type) ? (
                   <button
                     key={item.type}
                     type="button"
@@ -652,7 +664,7 @@ const QuietScan = memo(function QuietScan({
   const expandable = changes.length > 0
   const rows = useMemo(() => (open && expandable ? groupChanges(changes) : []), [open, expandable, changes])
   const meta = [age, triggerLabel(scan), durationText(scan)].filter(Boolean).join(' · ')
-  const outcomeText = scan.changes.length ? `${pluralize(scan.changes.length, 'title')} updated` : 'No changes'
+  const outcomeText = scan.changes.length ? `${pluralize(scanChangeTotal(scan), 'title')} updated` : 'No changes'
   const line = (
     <>
       <time className="font-bold tabular-nums text-ink" title={stamp} dateTime={scan.run_at.replace(' ', 'T')}>
@@ -1118,11 +1130,11 @@ function HistoryTab({
       )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <label className="relative min-w-0 basis-48 flex-1">
-          <span className="sr-only">Search history by title or season</span>
+          <span className="sr-only">Search history by title, release group or season</span>
           <input
             className={cx(control, 'w-full')}
             type="search"
-            placeholder="Search titles or season (S02)"
+            placeholder="Search titles, release groups or S02"
             value={query}
             onChange={event => setQuery(event.target.value)}
           />

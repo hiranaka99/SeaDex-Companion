@@ -7,7 +7,14 @@ import type { Submission, SubmissionPort } from './bulk-review.js'
 import { protocolClientNames } from './download-entry.js'
 import type { Notify } from './release-actions.js'
 import type { ResultItem } from './types.js'
-import { changedPicks, samePickedFiles, type PlanChanges, type PlanPicks, type PlanStorage } from './upgrade-plan.js'
+import {
+  changedPicks,
+  currentPicks,
+  samePickedFiles,
+  type PlanChanges,
+  type PlanPicks,
+  type PlanStorage,
+} from './upgrade-plan.js'
 
 export type BulkAction = 'start' | 'cancel'
 
@@ -60,6 +67,7 @@ export interface BulkSession {
   submission: SubmissionPort
   /** `planned` counts the picks the library still offers; without any, the plan opens on the current results. */
   open(this: void, action: BulkAction, covered: BulkReviewSnapshot, planned?: number): void
+  /** Takes every new version of the library, also while no plan is open: saved picks follow their releases in it. */
   refresh(this: void, covered: BulkReviewSnapshot): void
   close(this: void): void
   setScope(this: void, scope: BulkScope): void
@@ -127,6 +135,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
   let listed = saved
   let unsaved = false
   let covered: BulkReviewSnapshot | null = null
+  let latest: BulkReviewSnapshot | null = null
   let jobStarted = false
   let job: DownloadJobStatus | null = null
   let submission: Submission = { job: null, busy: false }
@@ -169,16 +178,27 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
     tell(readers)
   }
 
+  const library = () => latest?.all ?? NO_RESULTS
   const adopt = (next: PlanPicks) => {
-    saved = next
+    saved = currentPicks(next, library())
     if (!scopeLocked()) {
-      picks = next
-      listed = extended(listed, next)
+      picks = saved
+      listed = extended(currentPicks(listed, library()), saved)
     }
   }
-  const remember = (change: (current: PlanPicks) => PlanPicks) => {
+  const take = (next: BulkReviewSnapshot) => {
+    latest = next
+    adopt(saved)
+  }
+  const showLatest = () => {
+    if (!latest || reviewing !== 'start' || covered === latest || scopeLocked()) return false
+    covered = latest
+    return true
+  }
+  /** `results` are those whose rows the change names. */
+  const remember = (change: (current: PlanPicks) => PlanPicks, results = library()) => {
     // Another tab may have changed the plan since this one last read it.
-    const next = change(unsaved ? saved : plans.read())
+    const next = change(currentPicks(unsaved ? saved : plans.read(), results))
     adopt(next)
     try {
       plans.write(next)
@@ -205,11 +225,19 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
     submit()
   }
 
+  const startOver = (next: BulkReviewSnapshot | null, opening: BulkScope) => {
+    picks = saved
+    listed = saved
+    scope = opening
+    covered = next
+  }
+
   const onOperation = () => {
     const request = operation.reviewRequest()
     if (request !== seenRequest) {
       seenRequest = request
       reviewing = 'start'
+      if (latest && covered !== latest && !scopeLocked()) startOver(latest, saved.size ? 'saved' : 'filtered')
       return changed()
     }
     if (view && !current(view)) changed()
@@ -228,6 +256,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
     } finally {
       busy = null
       adopt(saved)
+      showLatest()
       submit()
       changed()
     }
@@ -273,6 +302,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
       changed()
     },
     open(action, next, planned = saved.size) {
+      take(next)
       const resumeDraft = reviewing === null && covered === next && !jobStarted && (scope !== 'saved' || planned > 0)
       if (action === 'start' && (busy === 'start' || resumeDraft)) {
         reviewing = 'start'
@@ -280,10 +310,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
         return
       }
       if (!locked()) operation.resetReview()
-      picks = saved
-      listed = saved
-      scope = action === 'start' && planned ? 'saved' : 'filtered'
-      covered = action === 'start' ? next : null
+      startOver(action === 'start' ? next : null, action === 'start' && planned ? 'saved' : 'filtered')
       job = null
       jobStarted = false
       reviewing = action
@@ -291,9 +318,9 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
       changed()
     },
     refresh(next) {
-      if (reviewing !== 'start' || covered === next || scopeLocked()) return
-      covered = next
-      changed()
+      const before = saved
+      take(next)
+      if (showLatest() || saved !== before) changed()
     },
     close() {
       if (reviewing === null) return
@@ -319,7 +346,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
           return api.startDownloadJob(renewed, acknowledge)
         })
         jobStarted = true
-        remember(current => changedPicks(current, new Map(rows.map(id => [id, null]))))
+        remember(current => changedPicks(current, new Map(rows.map(id => [id, null]))), covered?.all)
         changed()
         const finished = await jobs.followDownloadJob(job_id, follow)
         const { message, tone } = batchMessage(finished)

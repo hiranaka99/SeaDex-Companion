@@ -90,8 +90,9 @@ Enable **On Series Add** / **On Movie Added**, **On File Import**, and **On File
 Sonarr keeps a season monitored after you have its best release, and Radarr a movie, and their RSS sync can replace it with a release your quality profile scores higher. Turn on **Unmonitor Best owned seasons and movies** under **Configuration → Automation** (off by default) to stop this. From the next scan on, every scan unmonitors each Sonarr season it scanned, and its episodes, when:
 
 - the season reads **Best owned** in its release details;
-- you have not ignored it;
+- you have not ignored it or any of its cours;
 - it is not the season of specials;
+- it has no further cour that is only announced, with no episode count on AniList yet;
 - every episode Sonarr lists for it has a file, including unaired ones.
 
 It also unmonitors each Radarr movie it scanned that reads **Best owned** and that you have not ignored.
@@ -102,7 +103,7 @@ The series stays monitored, so new seasons are still picked up. Every change is 
 
 When SeaDex lists a better release you don't want, open the title's **Details**, expand the season, cour or movie, and use its ignore button:
 
-- **Ignore until SeaDex changes** ends on its own when a scan finds a different target for it: a new best release, a replaced torrent, no target at all, or another release your preferences now pick.
+- **Ignore until SeaDex changes** ends on its own when a scan finds a different target for it: a new best release, a replaced torrent, no target at all, another release your preferences now pick, an episode Sonarr added that only another release has, or a changed AniList match.
 - **Ignore always** lasts until you choose **Restore**.
 
 You can switch between the two or restore at any time. An ignored season or cour stays out of **Upgrade plan**, gets no Discord notification or upgrade tag, is never unmonitored, and no longer counts as an upgrade: a title reads as its other seasons do, and a title whose every season is ignored moves to the **Ignored** section, which has its own status filter. Release details still say **Upgrade available · ignored**, and you can still download one of its releases there. When an ignore until SeaDex changes ends, the season comes back as an upgrade, is announced on Discord again, and scan history says why. See the [user guide](docs/user-guide.md#ignore-an-upgrade) for details.
@@ -115,7 +116,7 @@ Open a title’s **Details** and select **Add to plan** on an eligible release, 
 
 SeaDex Companion uses Sonarr's scheduled air time when counting missing episodes. If only the date is available, it uses that date. A new season appears on the first scan after an episode airs or Sonarr finds an episode file.
 
-- **SABnzbd** uses binary units for download sizes, speeds and free space. SeaDex Companion accounts for those units when showing progress and checking whether a download will fit.
+- **SABnzbd** uses binary units for download sizes and free space. SeaDex Companion accounts for those units when showing progress and checking whether a download will fit. SABnzbd reports one speed for its whole queue, so its downloads show no speed or time left; look those up in SABnzbd.
 - **AmeNZB** can find a release even when its only download link is the attached NZB. If an earlier check missed it, select **Re-check** in release details.
 - **qBittorrent** downloads that you force to keep sharing appear as **Seeding**.
 
@@ -123,7 +124,7 @@ If another download operation is running, wait for it to finish and try again. A
 
 ## Updating and backups
 
-Back up the whole `seadex-data` volume before upgrading or moving hosts. Its encryption key and data belong together, or your saved credentials become unusable.
+Back up the whole `seadex-data` volume before upgrading or moving hosts. Its encryption key, the hidden file `.seadex-key`, belongs with the data: without it your saved credentials cannot be read. The app then still starts and says so under **Configuration**. Put the right key file back to restore them, or enter all your passwords and API keys again.
 
 When a new version is out, the sidebar's version label says so. Most releases can be installed from the app with **Install and restart**. Releases that change the container itself are marked **Needs a new Docker image** and must be updated on the host:
 

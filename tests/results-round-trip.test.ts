@@ -8,9 +8,12 @@ import type {
   PrivateSource,
   Release,
   ResultItem,
+  SeaDexRelease,
 } from '../shared/contracts.js'
 import { beginScanResults, clearResults, currentResults } from '../server/current-results.js'
+import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { RESULTS_FILE } from '../server/paths.js'
+import { filesSourceId } from '../server/source-files.js'
 import { assessTitle } from './support/assessment.js'
 import { seasonParts } from '../shared/season-parts.js'
 import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
@@ -30,6 +33,7 @@ const RESULT_FIELDS: Record<OptionalKeys<ResultItem>, 'scan' | 'read'> = {
   instance: 'scan',
   instance_name: 'scan',
   split_seasons: 'scan',
+  later_part_announced: 'scan',
   match_status: 'scan',
   missing_episode_count: 'scan',
   upgrade_available: 'scan',
@@ -55,6 +59,7 @@ const RELEASE_FIELDS: Record<OptionalKeys<Release>, 'scan'> = {
   target: 'scan',
   episode_selection: 'scan',
   ownership: 'scan',
+  mismatched_sizes: 'scan',
   excluded_by: 'scan',
   whole_release: 'scan',
   excluded_kind: 'scan',
@@ -66,9 +71,11 @@ const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan' | 'read'> = {
   local_size: 'scan',
   notes: 'scan',
   uncovered_episodes: 'scan',
+  sonarr_episodes: 'scan',
   seadex_listing: 'scan',
 }
-const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { page: 'scan' }
+const SEADEX_RELEASE_FIELDS: Record<OptionalKeys<SeaDexRelease>, 'scan'> = { copies: 'scan' }
+const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { page: 'scan', episodes: 'scan' }
 const BUNDLED_SPECIAL_FIELDS: Record<OptionalKeys<BundledSpecial>, 'scan'> = { title: 'scan' }
 const EPISODE_MISFIT_FIELDS: Record<OptionalKeys<EpisodeMisfit>, 'scan'> = { episode_order: 'scan' }
 
@@ -125,6 +132,63 @@ function instanceTitle(): ResultItem[] {
   })
 }
 
+/** Two private uploads of one release, an older version of its first episode in the library, and an announced cour. */
+function mergedPrivateTitle(): ResultItem[] {
+  const files = [1, 2].map(number => ({ name: `Merged.S01E0${number}.mkv`, length: 100 + number }))
+  return assessTitle({
+    item: {
+      arr: 'Sonarr',
+      id: 8,
+      title: 'Merged',
+      seasons: {
+        1: {
+          groups: ['Vault'],
+          size: 90,
+          episode_count: 2,
+          episode_numbers: [1, 2],
+          groups_by_episode: { Vault: [1] },
+          sizes_by_episode: { 1: 90 },
+          files: [{ group: 'Vault', episodes: [1], size: 90 }],
+        },
+      },
+    },
+    chain: [
+      {
+        season: 1,
+        id: 101,
+        ids: [101, 102],
+        episodeCount: null,
+        parts: [
+          { id: 101, episodeCount: 2 },
+          { id: 102, episodeCount: null },
+        ],
+      },
+    ],
+    catalog: new Map([
+      [
+        101,
+        seadexEntry([
+          {
+            releaseGroup: 'Vault',
+            tracker: 'AB',
+            quality: '1080p',
+            tags: [],
+            size: 203,
+            file_count: 2,
+            info_hashes: [],
+            is_best: true,
+            source_files: files,
+            private_sources: files.map(file => ({ id: filesSourceId([file]), files: [file] })),
+          },
+        ]),
+      ],
+    ]),
+    libraryKey: 'Sonarr:item0',
+    arrUrl: null,
+    settings: { ...DEFAULT_ASSESSMENT, trackers: 'private' },
+  })
+}
+
 test('episodes past every release leave a settled season partially on SeaDex without an upgrade', () => {
   const [result] = instanceTitle()
   const [part] = seasonParts(result)
@@ -135,7 +199,7 @@ test('episodes past every release leave a settled season partially on SeaDex wit
 })
 
 async function scannedTitles(): Promise<ResultItem[][]> {
-  const titles: ResultItem[][] = [instanceTitle()]
+  const titles: ResultItem[][] = [instanceTitle(), mergedPrivateTitle()]
   for (const fixture of seadexCases())
     for (const replay of fixture.cases) {
       const { results } = await replayFixtureCase(fixture, replay)
@@ -168,6 +232,10 @@ test('a scanned title survives adding, saving and reloading unchanged, every fie
       result: missingFields(RESULT_FIELDS, results),
       release: missingFields(RELEASE_FIELDS, releases),
       part: missingFields(PART_FIELDS, parts),
+      seadex_release: missingFields(
+        SEADEX_RELEASE_FIELDS,
+        parts.flatMap(part => part.seadex_listing?.releases || []),
+      ),
       private_source: missingFields(
         PRIVATE_SOURCE_FIELDS,
         releases.flatMap(release => release.private_sources || []),
@@ -181,7 +249,15 @@ test('a scanned title survives adding, saving and reloading unchanged, every fie
         releases.flatMap(release => (release.episode_misfit ? [release.episode_misfit] : [])),
       ),
     },
-    { result: [], release: [], part: [], private_source: [], bundled_special: [], episode_misfit: [] },
+    {
+      result: [],
+      release: [],
+      part: [],
+      seadex_release: [],
+      private_source: [],
+      bundled_special: [],
+      episode_misfit: [],
+    },
     'the scanned titles carry every field a scan gives',
   )
 

@@ -122,7 +122,7 @@ export function sourceNameOf(ref: SourceRef): string {
   return typeof ref.instance_name === 'string' && ref.instance_name ? ref.instance_name : String(ref.arr || 'Unknown')
 }
 
-function instanceIdOf(ref: SourceRef): string {
+export function instanceIdOf(ref: SourceRef): string {
   return typeof ref.instance === 'string' && ref.instance
     ? ref.instance
     : ref.arr === 'Sonarr'
@@ -170,11 +170,18 @@ export function instanceFields(instance: Pick<ArrInstance, 'id' | 'name' | 'prim
   return instance.primary ? {} : { instance: instance.id, instance_name: instance.name }
 }
 
+/** The library instance a library key or a result key starts with. */
+export function keyInstance(key: string): { instanceId: string; arr: 'Sonarr' | 'Radarr' } | null {
+  const match = /^(Sonarr|Radarr)(?:@([a-z0-9]+))?:/.exec(key)
+  if (!match) return null
+  const arr = match[1] as 'Sonarr' | 'Radarr'
+  return { instanceId: match[2] || arr.toLowerCase(), arr }
+}
+
 export function parseLibraryKey(
   libraryKey: string,
 ): { instanceId: string; arr: 'Sonarr' | 'Radarr'; itemId: number } | null {
-  const match = /^(Sonarr|Radarr)(?:@([a-z0-9]+))?:item(\d+)$/.exec(libraryKey)
-  if (!match) return null
-  const arr = match[1] as 'Sonarr' | 'Radarr'
-  return { instanceId: match[2] || arr.toLowerCase(), arr, itemId: Number(match[3]) }
+  const instance = keyInstance(libraryKey)
+  const item = /^[^:]+:item(\d+)$/.exec(libraryKey)
+  return instance && item ? { ...instance, itemId: Number(item[1]) } : null
 }

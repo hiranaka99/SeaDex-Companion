@@ -23,9 +23,11 @@ export function untilCancelled<T>(work: Promise<T>, signal = scanRequests.getSto
 export const httpStatus = (response: Response): string => `HTTP ${response.status}`
 
 export class ApiStatusError extends Error {
+  readonly serverError: boolean
   readonly notFound: boolean
   constructor(response: Response, message = httpStatus(response)) {
     super(message)
+    this.serverError = response.status === 500
     this.notFound = response.status === 404
   }
 }
@@ -41,18 +43,27 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
 
 type ApiRequest = [url: string, key?: string, init?: RequestInit, followSameOriginRedirects?: boolean]
 
-export function api(...request: ApiRequest) {
-  return apiRequest(request, false)
+interface ApiAnswer {
+  data: unknown
+  url: string
 }
 
-export function apiResource(...request: ApiRequest) {
-  return apiRequest(request, true)
+export async function api(...request: ApiRequest): Promise<unknown> {
+  return (await apiRequest(request, false)).data
+}
+
+export async function apiResource(...request: ApiRequest): Promise<unknown> {
+  return (await apiRequest(request, true)).data
+}
+
+export function apiFollowed(url: string, key: string): Promise<ApiAnswer> {
+  return apiRequest([url, key, {}, true], false)
 }
 
 async function apiRequest(
   [url, key, init = {}, followSameOriginRedirects = false]: ApiRequest,
   missingIsNull: boolean,
-): Promise<unknown> {
+): Promise<ApiAnswer> {
   try {
     const headers = new Headers(init.headers)
     if (key) headers.set('X-Api-Key', key)
@@ -73,7 +84,7 @@ async function apiRequest(
     }
     if (missingIsNull && response.status === 404) {
       await response.body?.cancel()
-      return null
+      return { data: null, url }
     }
     if (!response.ok) {
       // The body goes unread; cancelling it lets Undici return the keep-alive socket to its pool.
@@ -81,7 +92,7 @@ async function apiRequest(
       log('ERROR', `API ${url} → HTTP ${response.status}`)
       throw new ApiStatusError(response)
     }
-    return await response.json()
+    return { data: await response.json(), url }
   } catch (error) {
     log('ERROR', `API request to ${url} failed: ${errorMessage(error)}`)
     throw error

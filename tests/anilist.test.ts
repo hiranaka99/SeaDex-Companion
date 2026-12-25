@@ -247,7 +247,7 @@ test('a refresh batches the known sequel graph, then follows only current links 
   const cache: JsonObject = {}
   const fetched_at = clock.now() - ANILIST_CACHE_TTL
   for (const id of ids) {
-    cache[`chain:v9:${id}`] = { chain: [{ id, ids: [id] }], fetched_at }
+    cache[`chain:v10:${id}`] = { chain: [{ id, ids: [id] }], fetched_at }
     cache[`media:v1:${id}`] = { media: media(id, id === 1 ? [81] : []), fetched_at }
   }
   cache['media:v1:81'] = { media: media(81, [82], { format: 'MOVIE' }), fetched_at }
@@ -565,7 +565,7 @@ test('derived entries inherit raw metadata age, refresh at the 24-hour boundary,
 
   const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject
   assert.equal(saved['season:v2:1'].fetched_at, 1_000_000)
-  assert.equal(saved['chain:v9:1'].fetched_at, 1_000_000)
+  assert.equal(saved['chain:v10:1'].fetched_at, 1_000_000)
 
   clock.advance(1)
   await env.runtime.resolveChain('Anime', { overrideId: 1 })
@@ -712,7 +712,7 @@ test('legacy anilist_cache.json files upgrade seamlessly, recheck OVA matches on
       'media:v1:101347': { media: media(101347, [], { format: 'TV' }), fetched_at: 999_000 },
       'lookup:v3:FailedCheck': { id: 1 },
       'media:v1:1': { media: media(1, [], { format: 'OVA' }), fetched_at: 999_000 },
-      'chain:v9:101347': {
+      'chain:v10:101347': {
         chain: [{ id: 101347, ids: [101347], season: 1, parts: [{ id: 101347, episodeCount: 12 }] }],
         fetched_at: 999_000,
       },
@@ -785,6 +785,10 @@ test('offlineMedia resolves chains without network calls and matches titles dete
   assert.equal(chain.length, 1)
   assert.deepEqual(chain[0].ids, [100, 101])
   assert.equal(chain[0].episodeCount, 25)
+  assert.deepEqual(
+    chain[0].parts.map(part => part.year),
+    [2022, 2022],
+  )
 })
 
 test('library posters keep the large AniList cover and the manual-match search shows medium thumbnails', async () => {
@@ -1251,6 +1255,54 @@ test('a rate-limited interactive search retries at the reset time AniList gives'
   await runtime.warm(manualMatch([1]))
   assert.equal((await runtime.search('Show'))[0]?.id, 1)
   assert.deepEqual(starts, [10_000, 10_000, 25_000])
+})
+
+test('a 429 waits its Retry-After when this machine’s clock is behind AniList’s', async t => {
+  const clock = clockFixture()
+  const starts: number[] = []
+  const anilistTime = () => (clock.now() + 60 * 60_000) / 1000
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      starts.push(clock.now())
+      if (starts.length === 1)
+        return new Response('', {
+          status: 429,
+          headers: { ...quotaHeaders(0, anilistTime() + 30), 'Retry-After': '30' },
+        })
+      return mediaResponse(parseGraphQL(init).pages, quotaHeaders(60))
+    },
+  })
+  await runtime.warm(manualMatch([1]))
+  assert.deepEqual(starts, [10_000, 41_000])
+})
+
+test('a system clock set back holds no request longer than its pacing or its Retry-After', async t => {
+  const HOUR = 60 * 60_000
+  const clock = clockFixture(3 * HOUR)
+  let limited = false
+  const { runtime } = testAniListRuntime(t, {
+    cacheFile: null,
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      const { pages: batch } = parseGraphQL(init)
+      if (!limited) return mediaResponse(batch, {})
+      limited = false
+      clock.advance(-HOUR)
+      return new Response('', { status: 429, headers: { ...quotaHeaders(0), 'Retry-After': '30' } })
+    },
+  })
+  await runtime.warm(manualMatch([1]))
+  clock.advance(-HOUR)
+  await runtime.warm(manualMatch([2]))
+  assert.deepEqual(clock.pauses, [2100])
+
+  limited = true
+  await runtime.warm(manualMatch([3]))
+  assert.deepEqual(clock.pauses, [2100, 2100, 31_000])
 })
 
 test('a scan title lookup and its relation fetches stay paced however much quota is left', async t => {

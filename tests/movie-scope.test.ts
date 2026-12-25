@@ -70,6 +70,25 @@ test('an unnumbered file is the movie only beside the episodes of its series', (
   )
 })
 
+test('a movie never takes a file named as bonus material, unless its title names it so', () => {
+  const titles = ['Eromanga Sensei OVA']
+  assert.equal(
+    takenOf(titles, [
+      'Eromanga-sensei - S00E01 (OVA 01) [BDRip 1920x1080 HEVC FLAC] [Exp] [8BCF0D65].mkv',
+      'Eromanga-sensei - S00E02 (OVA 02) [BDRip 1920x1080 HEVC FLAC] [Exp] [DE79AF4C].mkv',
+      'Eromanga-sensei OVA (BD menu) [BDRip 1920x1080 HEVC FLAC] [Exp] [D13747CE].mkv',
+    ]),
+    'whole torrent',
+    'The menu is the only file without an episode number',
+  )
+  const specials = episodes('Anime', 3)
+  for (const bonus of ['PV', 'Omake', 'Web Preview', 'BDMenu', 'Credits'])
+    assert.equal(takenOf(['Anime OVA'], [...specials, `Anime OVA - ${bonus}.mkv`]), 'whole torrent', bonus)
+  assert.deepEqual(takenOf(['Anime: The Interview'], [...specials, 'Anime - The Interview.mkv']), [
+    'Anime - The Interview.mkv',
+  ])
+})
+
 test('a number that a title gives a season, a cour, a volume or a special is not the movie’s', () => {
   const specials = ['Anime - 01.mkv', 'Anime - 02.mkv', 'Anime - 03.mkv']
   for (const title of ['Anime Season 2: Plan!', 'Anime Volume 1', 'Anime Special 2', 'Anime Episode 3'])
@@ -95,6 +114,17 @@ test("a number that names the series is not the movie's", () => {
     "The special beside the season's episodes carries no season number",
   )
   assert.deepEqual(takenOf(['Anime Part 2'], ['Anime - S01E01.mkv', 'Anime - S01E02.mkv']), ['Anime - S01E02.mkv'])
+})
+
+test('a series number written with dots or underscores is the series’, not the movie’s', () => {
+  const batch = (series: string) =>
+    ['Virgin.Flush', 'Virgin.Blood', 'Virgin.Dream'].map(
+      (title, index) => `${series}S01E0${index + 1}.${title}.1080p.BluRay.REMUX.AVC.FLAC.2.0-NAN0.mkv`,
+    )
+  const titles = ['Tekkaman Blade II', 'Uchuu no Kishi Tekkaman Blade II']
+  for (const series of ['Tekkaman Blade II ', 'Tekkaman.Blade.II.', 'Tekkaman_Blade_II_'])
+    assert.equal(takenOf(titles, batch(series)), 'whole torrent', series)
+  assert.deepEqual(takenOf(['Anime Part 2'], ['Anime.S01E01.mkv', 'Anime.S01E02.mkv']), ['Anime.S01E02.mkv'])
 })
 
 test("a number is the movie's when its titles agree on it, or one names it a part or a first movie", () => {

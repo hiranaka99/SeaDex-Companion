@@ -16,6 +16,7 @@ import {
   SabnzbdAmbiguousError,
   unknownSabCategories,
   type SabHistoryJob,
+  type SabnzbdSettings,
   type SabQueueJob,
 } from './sabnzbd.js'
 import { sabEndpoint, sabSettings } from './client-identity.js'
@@ -24,6 +25,7 @@ import { fetchUsenetNzb } from './usenet.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import {
+  failedJobs,
   OwnershipError,
   spaceVerdict,
   unitSizing,
@@ -71,7 +73,8 @@ function liveQueueJob(job: SabQueueJob): LiveJob {
     downloaded: job.downloaded_bytes,
     progress:
       job.total_bytes > 0 ? ratio(job.downloaded_bytes, job.total_bytes) : Math.floor(job.percentage * 100) / 10_000,
-    speed: job.speed_bytes_per_sec,
+    // SABnzbd reports one speed for its whole queue, and calls waiting jobs downloading too.
+    speed: 0,
     active: true,
     capabilities: { pause: phase !== 'paused', resume: phase === 'paused', remove: true, remove_files: true },
     ...(job.name ? { name: job.name } : {}),
@@ -110,6 +113,25 @@ const UNCONFIRMED_RETRY_MS = 60_000
 const unconfirmedAttempts = new Map<string, number>()
 
 const presenceSpace = new WeakMap<ClientPresence, SabSpace>()
+
+async function readQueueAndHistory(settings: SabnzbdSettings, records: OwnedDownloadRecord[]) {
+  const ids = records.map(record => record.native_id)
+  const [queue, history] = await Promise.all([sabQueueJobs(settings, ids), sabHistoryJobs(settings, ids)])
+  const jobs = new Map<string, LiveJob>(history.jobs.map(job => [job.nzo_id, liveHistoryJob(job)]))
+  for (const job of queue.jobs) jobs.set(job.nzo_id, liveQueueJob(job))
+  let complete = queue.read_complete && history.read_complete
+  // A job that left the queue for the history between the two answers is in neither.
+  const unseen = records.filter(record => !jobs.has(record.native_id) && record.last_phase !== 'complete')
+  if (complete && unseen.length) {
+    const moved = await sabHistoryJobs(
+      settings,
+      unseen.map(record => record.native_id),
+    )
+    for (const job of moved.jobs) jobs.set(job.nzo_id, liveHistoryJob(job))
+    complete = moved.read_complete
+  }
+  return { jobs, complete, queue }
+}
 
 export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit> {
   const { endpointId } = sabEndpoint(config)
@@ -228,11 +250,8 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
     notControllable: 'This job is not in the SABnzbd queue anymore.',
     async read(records) {
       if (!settings) return { jobs: new Map(), complete: false }
-      const ids = records.map(record => record.native_id)
-      const [queue, history] = await Promise.all([sabQueueJobs(settings, ids), sabHistoryJobs(settings, ids)])
-      const jobs = new Map<string, LiveJob>(history.jobs.map(job => [job.nzo_id, liveHistoryJob(job)]))
-      for (const job of queue.jobs) jobs.set(job.nzo_id, liveQueueJob(job))
-      return { jobs, complete: queue.read_complete && history.read_complete }
+      const { jobs, complete } = await readQueueAndHistory(settings, records)
+      return { jobs, complete }
     },
     async readActive(records) {
       if (!settings) return { jobs: new Map(), complete: false }
@@ -243,22 +262,17 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
       return { jobs: new Map(queue.jobs.map(job => [job.nzo_id, liveQueueJob(job)])), complete: queue.read_complete }
     },
     async presence(records) {
-      const ids = records
-        .filter(
-          record =>
-            record.protocol === 'usenet' &&
-            record.state === 'accepted' &&
-            record.endpoint === endpointId &&
-            record.native_id,
-        )
-        .map(record => record.native_id)
-      if (!ids.length) return { ids: new Set(), complete: true }
-      if (!settings) return { ids: new Set(), complete: false }
-      const [queue, history] = await Promise.all([sabQueueJobs(settings, ids), sabHistoryJobs(settings, ids)])
-      const answer: ClientPresence = {
-        ids: new Set([...queue.jobs, ...history.jobs].map(job => job.nzo_id)),
-        complete: queue.read_complete && history.read_complete,
-      }
+      const sent = records.filter(
+        record =>
+          record.protocol === 'usenet' &&
+          record.state === 'accepted' &&
+          record.endpoint === endpointId &&
+          record.native_id,
+      )
+      if (!sent.length) return { ids: new Set(), failed: new Set(), complete: true }
+      if (!settings) return { ids: new Set(), failed: new Set(), complete: false }
+      const { jobs, complete, queue } = await readQueueAndHistory(settings, sent)
+      const answer: ClientPresence = { ids: new Set(jobs.keys()), failed: failedJobs(jobs), complete }
       if (queue.incomplete_free_bytes !== null || queue.complete_free_bytes !== null)
         presenceSpace.set(answer, {
           incomplete_free_bytes: queue.incomplete_free_bytes,

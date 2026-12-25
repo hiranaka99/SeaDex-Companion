@@ -22,6 +22,21 @@ export function normalizeSourceId(value: unknown): string | null {
 
 export const rowKey = (ref: DownloadSelectionRef): string => `${ref.key}\u0000${ref.release}`
 
+/**
+ * A result key ends in the season's best group or its status, which any scan can change. What outlives a scan is kept
+ * under the rest of it: the library instance, AniList entry and season.
+ */
+export const lastingKey = (resultKey: string): string => /^([^:]+:[^:]+:\d+):/.exec(resultKey)?.[1] ?? resultKey
+
+/** Finds the result a saved key names, also after a scan gave that season another best group. */
+export function resultFinder<Result extends { key: string }>(
+  results: readonly Result[],
+): (key: string) => Result | undefined {
+  const byKey = new Map(results.map(result => [result.key, result]))
+  const byLastingKey = new Map(results.map(result => [lastingKey(result.key), result]))
+  return key => byKey.get(key) ?? byLastingKey.get(lastingKey(key))
+}
+
 export const seasonTag = (season: number): string => `S${String(season).padStart(2, '0')}`
 
 interface GroupedResult {

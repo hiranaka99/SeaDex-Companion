@@ -9,7 +9,7 @@ import { listingChanges } from '../server/seadex-listing.js'
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import type { LocalSeason, ReleaseCandidate, SonarrEpisode } from '../server/types.js'
 import { assessedSeason, assessTitle } from './support/assessment.js'
-import { seasonResult, withoutSeaDexListing } from './support/results.js'
+import { seasonResult, withoutComparedFields } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 const EPISODES = Array.from({ length: 12 }, (_, index) => index + 1)
@@ -519,9 +519,9 @@ test('a season saved without a listing is compared by its release rows, as is th
     )
   assert.deepEqual(changes(before, after), [])
   for (const [previous, current] of [
-    [withoutSeaDexListing(before), after],
-    [before, withoutSeaDexListing(after)],
-    [withoutSeaDexListing(before), withoutSeaDexListing(after)],
+    [withoutComparedFields(before), after],
+    [before, withoutComparedFields(after)],
+    [withoutComparedFields(before), withoutComparedFields(after)],
   ])
     assert.deepEqual(changes(previous, current), ['New best release: Batch (AB) · 1080p'])
 })
@@ -666,7 +666,7 @@ test('a selection of files is compared by the size and torrents SeaDex lists', (
 })
 
 const withoutListedSize = (result: ResultItem) => ({
-  ...withoutSeaDexListing(result),
+  ...withoutComparedFields(result),
   releases: result.releases.map(({ listed_size: _listed, ...row }) => row),
 })
 

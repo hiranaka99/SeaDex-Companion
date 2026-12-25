@@ -95,7 +95,7 @@ export function createEventHub({
   maxStreams = MAX_STREAMS,
   maxBufferedBytes = MAX_BUFFERED_BYTES,
 }: EventHubOptions): EventHub {
-  const streams = new Map<ServerResponse, { request: IncomingMessage; id: string }>()
+  const streams = new Map<ServerResponse, { request: IncomingMessage; id: string; largestFrame: number }>()
   const byId = new Map<string, ServerResponse>()
   const held = new Map<string | null, number>()
   const logStreams = new Set<ServerResponse>()
@@ -124,9 +124,13 @@ export function createEventHub({
   let recheck: NodeJS.Timeout | undefined
 
   const write = (response: ServerResponse, frame: string) => {
-    if (response.writableEnded || response.destroyed) return
+    const stream = streams.get(response)
+    if (!stream || response.writableEnded || response.destroyed) return
+    const waiting = response.writableLength
     response.write(frame)
-    if (response.writableLength <= maxBufferedBytes) return
+    // Node sends nothing before the next tick, so a frame just written counts as unsent however fast the client reads.
+    stream.largestFrame = Math.max(stream.largestFrame, response.writableLength - waiting)
+    if (response.writableLength - stream.largestFrame <= maxBufferedBytes) return
     drop(response)
     response.destroy()
   }
@@ -139,7 +143,7 @@ export function createEventHub({
   }
 
   const readSnapshot = (snapshot: Snapshot): { data: string; change: string } | undefined => {
-    snapshot.readAt = Date.now()
+    snapshot.readAt = performance.now()
     try {
       const revision = snapshot.revision?.()
       if (revision !== undefined && revision === snapshot.lastRevision && snapshot.sent !== undefined)
@@ -168,7 +172,7 @@ export function createEventHub({
   const changed = (snapshot: Snapshot) => {
     if (snapshot.stepped) return publish(snapshot)
     if (!streams.size || snapshot.timer) return
-    const wait = Math.max(0, snapshot.readAt + EVENT_SPACING_MS - Date.now())
+    const wait = Math.max(0, snapshot.readAt + EVENT_SPACING_MS - performance.now())
     snapshot.timer = setTimeout(() => {
       snapshot.timer = undefined
       publish(snapshot)
@@ -266,7 +270,7 @@ export function createEventHub({
       response.writeHead(200, STREAM_HEADERS)
       response.flushHeaders()
       const id = randomUUID()
-      streams.set(response, { request, id })
+      streams.set(response, { request, id, largestFrame: 0 })
       byId.set(id, response)
       held.set(session, holding + 1)
       write(response, frame('heartbeat', JSON.stringify({ interval_ms: LIVE_HEARTBEAT_MS, stream: id })))
@@ -315,7 +319,7 @@ function lastEventId(request: IncomingMessage): string | null {
 }
 
 export function downloadProgressTopic(
-  read: () => Promise<unknown> = () => {
+  read: () => Promise<unknown> = async () => {
     const config = readOnlyConfig()
     return progressSnapshot(config, downloadClients(config))
   },

@@ -11,6 +11,7 @@ import {
   type PartRecord,
   type Release,
   type ResultItem,
+  type SeaDexCopy,
   type SeaDexRelease,
 } from '../shared/contracts.js'
 import { needsFileSelection, torrentHashes } from '../shared/download-plan.js'
@@ -41,6 +42,7 @@ function privateSources(value: unknown): Release['private_sources'] {
       {
         id,
         ...(trackerUrl(source.page) ? { page: trackerUrl(source.page) } : {}),
+        ...(seasonList(source.episodes).length ? { episodes: seasonList(source.episodes) } : {}),
         files: files.map(file => ({ name: String(file.name), length: Number(file.length) })),
       },
     ]
@@ -131,6 +133,11 @@ const ownershipOf = (value: unknown): Pick<Release, 'ownership'> => {
   return ownership && ownership !== 'none' ? { ownership } : {}
 }
 
+const mismatchedSizes = (value: unknown): Pick<Release, 'mismatched_sizes'> => {
+  const sizes = Object.entries(asRecord(value)).filter((entry): entry is [string, number] => Number(entry[1]) > 0)
+  return sizes.length ? { mismatched_sizes: Object.fromEntries(sizes) } : {}
+}
+
 interface LegacyRelease {
   files_match: boolean
   satisfies?: boolean
@@ -189,26 +196,35 @@ const partSize = (value: unknown): number | undefined =>
 
 const partOutcome = (value: unknown): PartOutcome => PART_OUTCOMES.find(known => known === value) ?? 'no_releases'
 
+const savedTerms = (release: Record<string, unknown>): SeaDexCopy => ({
+  tracker: text(release.tracker) || '',
+  best: release.best === true,
+  dual_audio: release.dual_audio === true,
+  size: number(release.size),
+  torrents: torrentHashes({ info_hashes: strings(release.torrents) }),
+})
+
 function savedSeaDexListing(value: unknown): SeaDexPartListing | undefined {
   if (!isRecord(value) || !Array.isArray(value.releases)) return undefined
   const notes = text(value.notes)
   return {
     releases: value.releases.map((raw): SeaDexRelease => {
       const release = asRecord(raw)
+      const copies = Array.isArray(release.copies) ? release.copies.filter(isRecord).map(savedTerms) : []
       return {
+        ...savedTerms(release),
         group: text(release.group) || '',
-        tracker: text(release.tracker) || '',
-        best: release.best === true,
         quality: text(release.quality) || '',
         tags: strings(release.tags),
-        dual_audio: release.dual_audio === true,
-        size: number(release.size),
-        torrents: torrentHashes({ info_hashes: strings(release.torrents) }),
+        ...(copies.length ? { copies } : {}),
       }
     }),
     ...(notes ? { notes } : {}),
   }
 }
+
+const episodeNumbers = (value: unknown): number[] =>
+  Array.isArray(value) ? value.filter((episode): episode is number => Number.isSafeInteger(episode) && episode > 0) : []
 
 function savedParts(value: unknown[]): PartRecord[] {
   return value.flatMap(raw => {
@@ -217,9 +233,8 @@ function savedParts(value: unknown[]): PartRecord[] {
     const notes = text(raw.notes)
     const size = partSize(raw.local_size)
     const listing = savedSeaDexListing(raw.seadex_listing)
-    const uncovered = Array.isArray(raw.uncovered_episodes)
-      ? raw.uncovered_episodes.filter((episode): episode is number => Number.isSafeInteger(episode) && episode > 0)
-      : []
+    const uncovered = episodeNumbers(raw.uncovered_episodes)
+    const inSonarr = episodeNumbers(raw.sonarr_episodes)
     return [
       {
         label: raw.label,
@@ -230,6 +245,7 @@ function savedParts(value: unknown[]): PartRecord[] {
         holders: strings(raw.holders),
         partial_holders: strings(raw.partial_holders),
         ...(uncovered.length ? { uncovered_episodes: uncovered } : {}),
+        ...(inSonarr.length ? { sonarr_episodes: inSonarr } : {}),
         ...(size === undefined ? {} : { local_size: size }),
         ...(notes ? { notes } : {}),
         ...(listing ? { seadex_listing: listing } : {}),
@@ -362,6 +378,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
           ...bundledSpecials(source.bundled_specials),
           ...(source.target === true ? { target: true } : {}),
           ...ownershipOf(source.ownership),
+          ...mismatchedSizes(source.mismatched_sizes),
           ...(text(source.excluded_by) ? { excluded_by: String(source.excluded_by) } : {}),
           ...exclusionDetails(source),
           ...(Array.isArray(source.torrent_files)
@@ -423,6 +440,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
         title: text(item.title) || '',
         season: typeof item.season === 'number' ? item.season : null,
         ...(seasonList(item.split_seasons).length > 1 ? { split_seasons: seasonList(item.split_seasons) } : {}),
+        ...(item.later_part_announced === true ? { later_part_announced: true } : {}),
         status,
         have: strings(item.have),
         local_size: number(item.local_size),

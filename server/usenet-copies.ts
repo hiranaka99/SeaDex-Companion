@@ -49,7 +49,8 @@ import {
  * (2) Started work is reported through later snapshots; the answer never waits for it.
  * (3) Also for a source already `no_match` or `lookup_failed`.
  *
- * A chosen NZB (`nzb`) is read as it was checked and costs nothing. Submission fetches an NZB again only when
+ * A chosen NZB (`nzb`) is used for the sources that know it and have no proven copy of their own. It is read as it
+ * was checked and costs nothing. Submission fetches an NZB again only when
  * its stored bytes were evicted (`searchNzbBytes`); that is not a lookup and does not pass through here.
  */
 export type CopyIntent = 'look' | 'search' | 'check' | 'single_review' | 'bulk_review' | 'acceptance' | 'sweep'
@@ -95,6 +96,7 @@ export interface UsenetCopies {
   aggregate: UsenetUnitState
   prowlarr?: 'found' | 'searchable'
   fileListSources: PrivateSource[]
+  nzbUnknown?: true
 }
 
 export function prowlarrHasUsenet(config: Config): boolean | undefined {
@@ -191,7 +193,7 @@ async function prowlarrCopy(
   call: CallState,
 ): Promise<UsenetHashAvailability> {
   regradeSource(config, source)
-  if (request.nzb) {
+  if (request.nzb && searchSnapshot(config, source.id).availability.state !== 'available') {
     const chosen = chosenSearchCandidate(config, source.id, request.nzb)
     if (chosen) return chosen
   }
@@ -231,6 +233,13 @@ async function hashAnswers(
 }
 
 async function resolveCopies(config: Config, request: CopyRequest, call: CallState): Promise<UsenetCopies> {
+  const { release, nzb } = request
+  const copies = await sourceCopies(config, request, call)
+  if (!nzb || usenetSourceIds(config, release).some(id => chosenSearchCandidate(config, id, nzb))) return copies
+  return { ...copies, nzbUnknown: true }
+}
+
+async function sourceCopies(config: Config, request: CopyRequest, call: CallState): Promise<UsenetCopies> {
   const { release } = request
   const wanted = (id: string) => !request.only || request.only.includes(id)
   const privateSources = privateUsenetSources(release, call.lookups.fileList)

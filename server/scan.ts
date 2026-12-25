@@ -5,23 +5,30 @@ import { scanCoordinator, type AdmittedScan } from './scan-coordinator.js'
 import { scanRequests } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
-import { beginScanResults, committedResults, discardScanResults, loadResultSettings } from './current-results.js'
+import {
+  beginScanResults,
+  committedResults,
+  discardScanResults,
+  loadResultSettings,
+  type JudgedSettings,
+  type ResultSettings,
+} from './current-results.js'
 import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from './user-rules.js'
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
 import { compareScans, withEndedIgnores } from './scan-comparison.js'
 import { endIgnores, renewIgnores, reviewIgnores } from './ended-ignores.js'
 import { privateTrackers, seadexBest } from './catalog.js'
-import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
+import { loadLocalLibrary, arrItemUrl, firstSeasonYear, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
 
-import { autoNotifyNew } from './notifications.js'
-import { readLedger, usenetRuntime } from './usenet-runtime.js'
+import { autoNotifyNew, forgetEndedIgnores } from './notifications.js'
+import { sweepCommittedResults } from './usenet-runtime.js'
 import { syncArrTags } from './arr-tags.js'
 import { unmonitorBestOwned } from './arr-monitoring.js'
 import { runArrWriters } from './arr-writes.js'
 import { settleImports } from './import-follow.js'
-import { arrInstances, configuredArrInstances, instanceSourceKey, sourceNameOf } from '../shared/arr-instances.js'
+import { arrInstances, configuredArrInstances, instanceFinder, instanceSourceKey } from '../shared/arr-instances.js'
 import { SEASON_SCOPE_VERSION } from './season-scope.js'
 import {
   prowlarrIndexers,
@@ -56,7 +63,7 @@ function signedSettings(config: SignedSettings, coveredTrackers: readonly string
 
 /**
  * Results computed under another signature are not comparable. The season scope's version comes last, so the settings
- * keep the positions `signatureCoverage` reads.
+ * keep the positions `signatureCoverage` and `sameSignedPreferences` read.
  */
 export function assessmentSignature(config: SignedSettings, coveredTrackers: readonly string[] = []): string {
   return JSON.stringify([...signedSettings(config, coveredTrackers), { season_scope: SEASON_SCOPE_VERSION }])
@@ -76,6 +83,15 @@ function signatureCoverage(signature: string | undefined): string[] {
   if (trackers !== 'reachable' || !Array.isArray(covered)) return []
   return covered.filter((tracker): tracker is string => typeof tracker === 'string')
 }
+
+function sameSignedPreferences(left: string, right: string): boolean {
+  const [one, other] = [left, right].map(signature => {
+    const [preferences, , trackers] = signatureParts(signature)
+    return JSON.stringify([preferences, typeof trackers === 'string' ? trackers : 'private'])
+  })
+  return one === other
+}
+
 const DEFAULT_ASSESSMENT_SIGNATURE = JSON.stringify(
   signedSettings({ release_preferences: DEFAULT_RELEASE_PREFERENCES, verify_release_files: true }, []),
 )
@@ -84,14 +100,40 @@ export function librarySignature(config: Config): string {
   return JSON.stringify(configuredArrInstances(config).map(instance => [instance.id, instance.url, instance.scope]))
 }
 
-export function resultSettingsChanged(
-  config: Config,
-  saved: { count: number; settings?: { assessment?: string; library?: string } },
-): boolean {
+export function resultSettingsChanged(config: Config, saved: { count: number; settings?: ResultSettings }): boolean {
   if (!saved.count) return false
-  const assessment = saved.settings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE
-  if (assessment !== assessmentSignature(config, signatureCoverage(assessment))) return true
-  return saved.settings?.library !== undefined && saved.settings.library !== librarySignature(config)
+  const settings = saved.settings ?? {}
+  const library = librarySignature(config)
+  const reassessed = ({ assessment = DEFAULT_ASSESSMENT_SIGNATURE }: JudgedSettings) =>
+    assessment !== assessmentSignature(config, signatureCoverage(assessment))
+  if (reassessed(settings) || (settings.library !== undefined && settings.library !== library)) return true
+  return Object.entries(settings.kept ?? {}).some(
+    ([instance, judged]) => reassessed(judged) || instanceChanged(judged.library, library, instance),
+  )
+}
+
+function instanceChanged(saved: string | undefined, current: string, instance: string): boolean {
+  const settingsIn = (library: string) =>
+    JSON.stringify(signatureParts(library).find(entry => Array.isArray(entry) && entry[0] === instance) ?? null)
+  return saved !== undefined && settingsIn(saved) !== settingsIn(current)
+}
+
+function judgedUnder(saved: ResultSettings | undefined, instance: string | undefined): JudgedSettings {
+  return saved?.kept?.[instance ?? ''] ?? saved ?? {}
+}
+
+function settingsAfterFullScan(
+  saved: ResultSettings | undefined,
+  current: Required<JudgedSettings>,
+  keptInstances: ReadonlySet<string>,
+): ResultSettings {
+  const kept: Record<string, JudgedSettings> = {}
+  for (const instance of keptInstances) {
+    const { assessment, library } = judgedUnder(saved, instance)
+    if (assessment !== current.assessment || instanceChanged(library, current.library, instance))
+      kept[instance] = { assessment, library }
+  }
+  return Object.keys(kept).length ? { ...current, kept } : current
 }
 
 const CATALOG_REUSE_MS = 15 * 60_000
@@ -187,7 +229,10 @@ function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
   return {
     title: item.title,
     kind: item.arr === 'Radarr' ? 'movie' : 'series',
+    year: item.year,
+    otherTitles: item.other_titles,
     tvdbId: item.tvdb_id,
+    firstSeasonYear: firstSeasonYear(item.episodes),
     mappingId: rules.mappings[libraryKey],
     manualSeasons,
     requiredSeasons,
@@ -228,8 +273,9 @@ export interface ScanDependencies {
   anilist?: AniListScanner
   recordReleaseChanges?: typeof recordReleaseChanges
   autoNotifyNew?: typeof autoNotifyNew
+  forgetEndedIgnores?: typeof forgetEndedIgnores
   loadUserRules?: typeof loadUserRules
-  onScanFinished?: (config: Config, results: ResultItem[]) => void
+  onScanFinished?: () => void
   syncArrTags?: typeof syncArrTags
   unmonitorBestOwned?: typeof unmonitorBestOwned
   settleImports?: typeof settleImports
@@ -244,11 +290,11 @@ export function createScanService(overrides: ScanDependencies = {}) {
     now: Date.now,
     recordReleaseChanges,
     autoNotifyNew,
+    forgetEndedIgnores,
     loadUserRules,
     recordScanHistory,
     prowlarrIndexers,
-    onScanFinished: (config: Config, results: ResultItem[]) =>
-      usenetRuntime().resultsChanged(config, results, readLedger(), 'scan finished'),
+    onScanFinished: () => sweepCommittedResults('scan finished'),
     syncArrTags,
     unmonitorBestOwned,
     settleImports,
@@ -381,16 +427,22 @@ async function performScan(
       assessment: assessmentSignature(config, covered),
       library: librarySignature(config),
     }
-    const settingsChanged =
-      previousResults.length > 0 &&
-      (savedSettings?.assessment ?? DEFAULT_ASSESSMENT_SIGNATURE) !== signatures.assessment
+    const findInstance = instanceFinder(config)
+    const judgedAssessment = (result: LocalItem | ResultItem) =>
+      judgedUnder(savedSettings, findInstance(result)?.id).assessment ?? DEFAULT_ASSESSMENT_SIGNATURE
+    const settingsChanged = (result: LocalItem | ResultItem) =>
+      previousResults.length > 0 && judgedAssessment(result) !== signatures.assessment
+    const preferencesChanged = (title: LocalItem) =>
+      previousResults.length > 0 && !sameSignedPreferences(judgedAssessment(title), signatures.assessment)
     const scopedKeys = new Set(
       arrInstances(config).flatMap(instance =>
         (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
       ),
     )
+    // Found by instance, as a result keeps the name its instance had when it was scanned.
+    const unreachable = (result: ResultItem) => Boolean(sourceErrors[findInstance(result)?.name ?? ''])
     const scanResults = beginScanResults(result => {
-      if (sourceErrors[sourceNameOf(result)]) return true
+      if (unreachable(result)) return true
       if (scoped) return !scopedKeys.has(String(result.library_key || ''))
       return !['Sonarr', 'Radarr'].includes(String(result.arr || ''))
     })
@@ -419,14 +471,26 @@ async function performScan(
     // Compare the finished results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
     const finalResults = scanResults.results()
+    const compared = compareScans(previousResults, finalResults, season => ({
+      settingsChanged: settingsChanged(season),
+      publicOnly: trackers === 'public' || signatureParts(judgedAssessment(season))[2] === 'public',
+    }))
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
-    const ignores = reviewIgnores(finalResults, dependencies.loadUserRules(), items, settingsChanged)
-    const publicOnly = trackers === 'public' || signatureParts(savedSettings?.assessment)[2] === 'public'
-    const compared = compareScans(previousResults, finalResults, { settingsChanged, publicOnly })
+    const ignores = reviewIgnores(compared, dependencies.loadUserRules(), items, preferencesChanged)
+    // Every result was judged by this scan, but only a whole scan covers the whole library scope.
+    const firstSettings = { ...signatures, library: savedSettings?.library ?? signatures.library }
+    const keptInstances = new Set(previousResults.filter(unreachable).map(result => findInstance(result)!.id))
+    const scopedSettings = previousResults.length || !finalResults.length ? savedSettings : firstSettings
+    const nextSettings = scoped ? scopedSettings : settingsAfterFullScan(savedSettings, signatures, keptInstances)
     stage = 'saving scan results'
-    await dependencies.recordReleaseChanges(compared)
-    await scanResults.commit(lastRun, scoped ? savedSettings : signatures)
+    await scanResults.commit(lastRun, nextSettings)
+    // After the commit, as the next scan would find the changes of unsaved results again and record them twice.
+    try {
+      await dependencies.recordReleaseChanges(compared)
+    } catch (error) {
+      log('WARNING', `Could not save unseen release changes: ${errorMessage(error)}`)
+    }
     // Ended before what follows reads the results with the ignore rules applied; history and notifications read
     // which ended, and why, from the comparison.
     stage = 'ending ignores whose targets changed'
@@ -439,7 +503,7 @@ async function performScan(
     })
     const committed = committedResults().results
     try {
-      dependencies.onScanFinished(config, committed)
+      dependencies.onScanFinished()
     } catch (error) {
       log('WARNING', `Usenet prefetch after scan could not start: ${errorMessage(error)}`)
     }
@@ -470,11 +534,20 @@ async function performScan(
     )
     const partial = Object.keys(sourceErrors)
     if (partial.length) log('WARNING', `Notifications skipped after partial scan: ${partial.join(', ')} unavailable`)
+    // No later scan finds these ignores ended, so they are forgotten also when this scan sends nothing or is cancelled,
+    // but only after the last scan's notifications, which would save an older notified list over this one.
+    const forgotten = previousPostScan.notifications.then(() => {
+      try {
+        dependencies.forgetEndedIgnores(comparison)
+      } catch (error) {
+        log('WARNING', `Upgrades whose ignore ended may not be announced again: ${errorMessage(error)}`)
+      }
+    })
     const notified = partial.length
-      ? previousPostScan.notifications
+      ? forgotten
       : (async () => {
           try {
-            await waitFor(previousPostScan.notifications, signal)
+            await waitFor(forgotten, signal)
             await dependencies.autoNotifyNew(config, committed, comparison)
           } catch (error) {
             log(
@@ -482,9 +555,10 @@ async function performScan(
               `Scan results were saved, but notifications ${signal.aborted ? 'were cancelled' : `failed: ${errorMessage(error)}`}`,
             )
           }
+          await forgotten
         })()
     scan.afterScan({ arrWrites: arrWritten, notifications: notified })
-    const statusCounts = finalResults.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
+    const statusCounts = committed.reduce<Partial<Record<StatusKind, number>>>((counts, result) => {
       const { kind } = seasonStatus(result)
       counts[kind] = (counts[kind] || 0) + 1
       return counts
@@ -495,7 +569,7 @@ async function performScan(
       .join(', ')
     log(
       'INFO',
-      `Scan finished in ${((Date.now() - started) / 1000).toFixed(1)}s — ${finalResults.length} result${finalResults.length === 1 ? '' : 's'}${statusDetails ? ` (${statusDetails})` : ''}`,
+      `Scan finished in ${((Date.now() - started) / 1000).toFixed(1)}s — ${committed.length} result${committed.length === 1 ? '' : 's'}${statusDetails ? ` (${statusDetails})` : ''}`,
     )
   } catch (error) {
     const cancelled = signal.aborted || (error instanceof DOMException && error.name === 'AbortError')

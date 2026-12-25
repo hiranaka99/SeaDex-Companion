@@ -62,3 +62,13 @@ Movie: best · best Yoghurt · 2285180996 bytes
       target
   Movie · best -ZR- (AB) · whole torrent · 17755629056 bytes · 1 private source(s)
       ownership: verified
+
+## Nichijou Episode 0
+Movie: upgrade · best Datte13 · 968291112 bytes
+  Movie · best Datte13 (AnimeTosho) · "[Datte13] Nichijou ~ My Ordinary Life - S00E01 - Episode 0.mkv" · 968291112 bytes · 1 torrent
+      target
+
+## The Empire of Corpses
+Movie: upgrade · best 727 · 36045354495 bytes
+  Movie · best 727 (Nyaa) · "Shisha no Teikoku (2015) (The Empire of Corpses) (BD Remux 1080p FLAC Dual Audio) [727].mkv" · 36045354495 bytes · 1 torrent
+      target

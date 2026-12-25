@@ -583,8 +583,15 @@ export function downloadPathFromRef(settings: ProwlarrSettings, ref: ProwlarrDow
 
 const DOWNLOAD_REDIRECT_LIMIT = 3
 
-function downloadStatusFailure(response: Response, fromIndexer: boolean): ProwlarrError {
+function downloadStatusFailure(
+  response: Response,
+  protocol: ProwlarrRelease['protocol'],
+  fromIndexer: boolean,
+): ProwlarrError {
   if (!fromIndexer) {
+    // For a torrent, Prowlarr answers 410 also when the release itself is gone.
+    if (response.status === 410 && protocol === 'usenet')
+      return new ProwlarrError('invalid_config', 'The indexer is turned off in Prowlarr', undefined, 'indexer')
     const failure = failureFromStatus(response)
     // Prowlarr refuses a download itself while the indexer is at the grab limit set in Prowlarr or
     // disabled after failures, so its rate limit is about that indexer and not about Prowlarr.
@@ -611,7 +618,7 @@ function downloadStatusFailure(response: Response, fromIndexer: boolean): Prowla
  */
 async function download<T>(
   settings: ProwlarrSettings,
-  release: Pick<ProwlarrRelease, 'download_path'>,
+  release: Pick<ProwlarrRelease, 'download_path' | 'protocol'>,
   fetchImpl: typeof fetch,
   read: (response: Response) => Promise<T>,
 ): Promise<T> {
@@ -649,7 +656,7 @@ async function download<T>(
     }
     if (!response.ok) {
       await response.body?.cancel()
-      throw downloadStatusFailure(response, redirected)
+      throw downloadStatusFailure(response, release.protocol, redirected)
     }
     return await read(response)
   } catch (error) {
@@ -663,7 +670,7 @@ export async function prowlarrDownload(
   maxBytes: number,
   fetchImpl: typeof fetch,
 ): Promise<Uint8Array> {
-  return await download(settings, release, fetchImpl, async response => {
+  return await download(settings, { ...release, protocol: 'torrent' }, fetchImpl, async response => {
     const bytes = await readResponseCapped(response, maxBytes)
     // An indexer at its limit answers with HTTP 200 and a Newznab error document instead of the file,
     // whether Prowlarr fetched the body itself or redirected to the indexer.
@@ -678,7 +685,7 @@ export async function prowlarrGrabNzb(
   release: Pick<ProwlarrRelease, 'download_path'>,
   fetchImpl: typeof fetch,
 ): Promise<{ bytes: Uint8Array; files: NzbFile[] }> {
-  return await download(settings, release, fetchImpl, async response => {
+  return await download(settings, { ...release, protocol: 'usenet' }, fetchImpl, async response => {
     const nzb = await readNzb(response, DOWNLOAD_SOURCE)
     if (nzb.kind === 'failed') throw prowlarrError(nzb.failure)
     return { bytes: nzb.bytes, files: nzb.files }

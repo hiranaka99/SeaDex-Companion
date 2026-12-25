@@ -1,24 +1,33 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { after, test, type TestContext } from 'node:test'
 import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
-import { createEventHub, statusChanges, LOG_REPLAY_LINES, MAX_STREAMS_PER_SESSION } from '../server/event-stream.js'
+import {
+  createEventHub,
+  statusChanges,
+  DOWNLOADS_TICK_MS,
+  LOG_REPLAY_LINES,
+  MAX_STREAMS_PER_SESSION,
+} from '../server/event-stream.js'
 import { closeServer, makeServer } from '../server/index.js'
 import { beginScanResults, discardScanResults, resultsRevision } from '../server/current-results.js'
 import { downloadJobs } from '../server/download-jobs.js'
+import { addDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
 import { liveChanged } from '../server/live-changes.js'
 import { LOG_LINES_KEPT, log } from '../server/logging.js'
 import { arrWebhookEvent } from '../server/arr-webhook-events.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { createScanCoordinator, type AdmittedScan, type ScanStarter } from '../server/scan-coordinator.js'
 import { createScanService } from '../server/scan.js'
+import { CONFIG_FILE } from '../server/paths.js'
 import { shutDown } from '../server/shutdown.js'
 import { usenetParts } from '../server/usenet-runtime.js'
 import { LIVE_HEARTBEAT_MS, type Status } from '../shared/contracts.js'
 import type { DownloadJobStatus } from '../shared/download-contracts.js'
+import { HASH, purgeTestDataDir } from './support/download-fixtures.js'
 import { openEventStream, type OpenEventStream, type StreamedEvent } from './support/event-stream.js'
 import { resultItem } from './support/season-result.js'
 
@@ -26,11 +35,13 @@ const PASSWORD = 'correct horse battery staple'
 
 let sharedSession: string | undefined
 
-after(() => {
+function forgetAccount(): void {
   sharedSession = undefined
   rmSync(AUTH_FILE, { force: true })
   rmSync(AUTH_SESSIONS_FILE, { force: true })
-})
+}
+
+after(forgetAccount)
 
 async function serve(t: TestContext): Promise<{ baseUrl: string; session: string; server: Server }> {
   const server = makeServer()
@@ -41,8 +52,7 @@ async function serve(t: TestContext): Promise<{ baseUrl: string; session: string
   })
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   if (!sharedSession) {
-    rmSync(AUTH_FILE, { force: true })
-    rmSync(AUTH_SESSIONS_FILE, { force: true })
+    forgetAccount()
     const setup = await fetch(`${baseUrl}/api/auth/setup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -592,6 +602,72 @@ test('a stream whose client stops reading is ended once more than the hub allows
   assert.equal((await reading.next()).event, 'download_job', 'and a stream read as it arrives stays open')
 })
 
+test('a stream opens with an event larger than the hub lets wait and the log lines after it', async t => {
+  const line = { id: 'e.0.1', line: 'A line after the large event' }
+  const hub = createEventHub({
+    snapshots: { status: () => ({ padding: 'x'.repeat(4 * 1024) }) },
+    log: { since: () => ({ lines: [line], lastId: line.id }), onLine: () => () => undefined },
+    maxBufferedBytes: 1024,
+  })
+  const server = createServer((request, response) => hub.open(request, response))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const stream = await openEventStream(`http://127.0.0.1:${(server.address() as AddressInfo).port}/?opt_in=log`)
+  t.after(async () => {
+    hub.close()
+    stream.close()
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  })
+  assert.equal((await stream.next()).event, 'status')
+  assert.deepEqual(JSON.parse((await stream.next()).data), line)
+})
+
+test('a session that expires while the data folder cannot be written ends its stream and stops nothing else', async t => {
+  const { baseUrl, session } = await serve(t)
+  t.after(forgetAccount)
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
+  t.after(() => stream.close())
+  await nextStatus(stream)
+
+  const unwritable = `${AUTH_SESSIONS_FILE}.tmp`
+  mkdirSync(unwritable)
+  t.after(() => rmSync(unwritable, { recursive: true, force: true }))
+  const now = Date.now
+  t.mock.method(Date, 'now', () => now() + 8 * 24 * 60 * 60_000)
+  // An error thrown by an interval is caught by nothing, so it would end the server.
+  assert.doesNotThrow(() => t.mock.timers.tick(LIVE_HEARTBEAT_MS))
+  await stream.ended
+})
+
+test('a configuration that cannot be read while a download is on its way does not end the server', async t => {
+  const { baseUrl, session } = await serve(t)
+  t.after(() => {
+    rmSync(CONFIG_FILE, { force: true })
+    resetOwnedRuntime()
+    purgeTestDataDir()
+    forgetAccount()
+  })
+  addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint: 'http://qb.test:8080',
+    state: 'accepted',
+    source_hash: HASH,
+    category: 'sonarr-anime',
+  })
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
+  t.after(() => stream.close())
+  await nextStatus(stream)
+
+  writeFileSync(CONFIG_FILE, JSON.stringify({ sabnzbd_url: 'nas:8080' }))
+  // An error thrown by an interval is caught by nothing, so it would end the server.
+  assert.doesNotThrow(() => t.mock.timers.tick(DOWNLOADS_TICK_MS))
+  assert.equal((await fetch(`${baseUrl}/api/status`, { headers: { Cookie: session } })).status, 200)
+})
+
 async function nextLogEvent(stream: OpenEventStream, timeoutMs = 500): Promise<StreamedEvent> {
   for (;;) {
     const event = await stream.next(timeoutMs)
@@ -723,4 +799,20 @@ test('more lines since the last id than the Log page shows are answered with a l
   const event = await nextLogEvent(stream)
   assert.equal(event.event, 'log_reset', 'a read is the cheaper way to catch up')
   assert.equal(event.id, await lastLogId(baseUrl, session))
+})
+
+test('a status change is sent at once after the server clock was set back', async t => {
+  const { baseUrl, session } = await serve(t)
+  const coordinator = createScanCoordinator()
+  t.after(() => createScanCoordinator())
+  const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
+  t.after(() => stream.close())
+  await nextStatus(stream)
+  await coordinator.admit(async scan => scan.report({ message: 'Before the clock moved' }))
+  assert.equal((await nextStatus(stream)).message, 'Before the clock moved')
+
+  const clock = Date.now
+  t.mock.method(Date, 'now', () => clock() - 60 * 60_000)
+  await coordinator.admit(async scan => scan.report({ message: 'After the clock moved' }))
+  assert.equal(((await nextOf(stream, 'status', 5_000)) as Status).message, 'After the clock moved')
 })

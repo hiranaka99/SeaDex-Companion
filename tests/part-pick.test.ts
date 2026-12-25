@@ -234,6 +234,18 @@ test("copies of one release on several trackers are listed once, as the copy wit
   )
 })
 
+test('a release on an ignored tracker is listed and targeted from another tracker that has it too', () => {
+  const onNyaa = release('Headpatter', 3)
+  const onAB = privateRelease('Headpatter', 3)
+  const listed = (ignored_trackers: string[]) =>
+    pickedPart(pickWhole([onNyaa, onAB], 12, { settings: settings('private', { ignored_trackers }) }))
+      .rows()
+      .map(row => [row.tracker, row.target === true, row.excluded_by])
+  assert.deepEqual(listed(['Nyaa']), [['AB', true, undefined]])
+  assert.deepEqual(listed(['AB']), [['Nyaa', true, undefined]])
+  assert.deepEqual(listed(['Nyaa', 'AB']), [['Nyaa', false, 'Ignored tracker']], 'Both copies are excluded')
+})
+
 test('a release row keeps the files of every torrent of the release', () => {
   const files = [
     { name: 'Show.S01E01.mkv', length: 100 },

@@ -2,6 +2,7 @@ import { readOnlyConfig } from './config.js'
 import { currentGeneration } from './config-generation.js'
 import { downloadClients } from './download-clients.js'
 import { downloadJobs } from './download-jobs.js'
+import { claimOperation, requireNoOperation } from './download-operation.js'
 import { downloadSpace } from './download-space.js'
 import { consumePlan, planKind, type StoredPlan } from './download-plans.js'
 import { buildDownloadPlan, parseSelections } from './download-preflight.js'
@@ -9,7 +10,7 @@ import { cancelRecords, controlRecord, listCancelable, progressSnapshot } from '
 import { acceptDownloadPlan, receiptFromJob, type AcknowledgeFlags } from './download-submit.js'
 import { currentResults } from './current-results.js'
 import { HttpError } from './http-error.js'
-import { readJson, sendJson } from './http-response.js'
+import { LIBRARY_BODY_BYTES, readJson, sendJson } from './http-response.js'
 import { log } from './logging.js'
 import { route, type Route, type RouteContext } from './router.js'
 import { usenetAvailability } from './usenet-copies.js'
@@ -54,25 +55,10 @@ function acknowledgeFlags(body: JsonObject): AcknowledgeFlags {
   return { whole_source: acknowledge.whole_source === true, disk_space: acknowledge.disk_space === true }
 }
 
-// Submissions and cancellations change the same clients and ledger, so only one runs at a time.
-let operationRunning = false
-
-function requireIdle(message: string): void {
-  if (operationRunning || downloadJobs.active()) throw new HttpError(409, message, { ok: false })
-}
-
-function claimOperation(message: string): () => void {
-  requireIdle(message)
-  operationRunning = true
-  return () => {
-    operationRunning = false
-  }
-}
-
 const ANOTHER_RUNNING = 'Another download operation is already running'
 
 async function acceptReview(request: RouteContext['request'], kind: ReviewKind) {
-  requireIdle(ANOTHER_RUNNING)
+  requireNoOperation(ANOTHER_RUNNING)
   const body = await readJson(request)
   const release = claimOperation(ANOTHER_RUNNING)
   try {
@@ -116,7 +102,7 @@ function sendJob(id: string | undefined): Route['handle'] {
 
 export const downloadRoutes: Route[] = [
   route('POST', '/api/download_bulk/preflight', async ({ request, response }) => {
-    const body = await readJson(request)
+    const body = await readJson(request, LIBRARY_BODY_BYTES)
     const kind = reviewKind(body.review)
     const config = readOnlyConfig()
     const { review } = await buildDownloadPlan(config, parseSelections(body.selections), {

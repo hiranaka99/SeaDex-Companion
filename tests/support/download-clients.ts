@@ -1,4 +1,5 @@
 import {
+  failedJobs,
   spaceVerdict,
   unitSizing,
   type ClientPresence,
@@ -125,7 +126,7 @@ function createMemoryClient(
       return { jobs: new Map(state.jobs), complete: state.readComplete }
     },
     async presence(): Promise<ClientPresence> {
-      return { ids: new Set(state.jobs.keys()), complete: state.presenceComplete }
+      return { ids: new Set(state.jobs.keys()), failed: failedJobs(state.jobs), complete: state.presenceComplete }
     },
     ...(protocol === 'torrent'
       ? {

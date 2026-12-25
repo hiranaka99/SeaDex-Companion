@@ -36,6 +36,48 @@ const bestOwned = (season: number, fields: SeasonFields = {}) =>
   })
 const factsOf = (...seasons: ReturnType<typeof librarySeason>[]) => titleSummary(groupResults(seasons)[0]).facts
 
+test('an ignored season only partly on SeaDex is told by its ignored upgrade, not as a season to check', () => {
+  const partlyListed = (season: number, ignored: boolean, fields: SeasonFields = {}) =>
+    upgradable(season, {
+      status: 'partial',
+      upgrade_available: true,
+      excluded: ignored,
+      parts: [{ ignored, uncoveredEpisodes: [11, 12] }],
+      ...fields,
+    })
+  const headline = (...seasons: ReturnType<typeof librarySeason>[]) => {
+    const { overview, facts, walk } = titleSummary(groupResults(seasons)[0])
+    return [overview.title, facts, walk?.label]
+  }
+  const ignored = partlyListed(1, true)
+  assert.match(factsOf(partlyListed(1, false)), /1 partially on SeaDex/)
+  assert.deepEqual(headline(ignored), ['Upgrade ignored', '', undefined])
+  assert.deepEqual(headline(ignored, bestOwned(2)), ['Best release owned for 1 season', '1 ignored', undefined])
+
+  const needsCheck = 'Some releases still need checking'
+  const settledInPart = bestOwned(2, {
+    status: 'partial',
+    parts: [{ settled: true, holders: ['Group A'], uncoveredEpisodes: [12] }],
+  })
+  assert.deepEqual(
+    headline(ignored, settledInPart),
+    [needsCheck, '1 partially on SeaDex · 1 ignored', 'Check season'],
+    'Only the season that is not ignored waits for a check',
+  )
+  const otherCourUncovered = partlyListed(1, false, {
+    precise_part_ownership: true,
+    parts: [
+      { key: 'Cour 1', ignored: true },
+      { key: 'Cour 2', settled: true, holders: ['Group A'], uncoveredEpisodes: [12] },
+    ],
+    releases: [
+      { ...release, part: 'Cour 1' },
+      { ...release, part: 'Cour 2', ownership: 'named' },
+    ],
+  })
+  assert.deepEqual(headline(otherCourUncovered).slice(0, 2), [needsCheck, '1 partially on SeaDex · 1 ignored'])
+})
+
 test('the episodes a title is missing are counted in words that follow their number', () => {
   const upgradeMissing = (missing: number) => factsOf(upgradable(1), bestOwned(2, { missing_episode_count: missing }))
   assert.equal(upgradeMissing(1), '1 episode missing · 1 with missing episodes')

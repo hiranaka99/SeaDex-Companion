@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { jobResult } from '../shared/download-contracts.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { refreshedCancelList, remainingCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
@@ -16,6 +16,7 @@ import {
   type DownloadProgress,
   type SelectionInput,
   type UsenetAvailabilityResult,
+  SubmissionError,
 } from '../frontend/src/api.js'
 import type { ResultItem, Status } from '../frontend/src/types.js'
 import { keepUnchangedStatus } from '../frontend/src/status-store.js'
@@ -434,11 +435,13 @@ test('a second control on the same download keeps showing until it is answered, 
 
 test('a refused second control returns the download to what the first control answered', async () => {
   const live = controlled('usenet:live')
-  await withControlledStore([live], async (port, store) => {
+  const rows = [live]
+  await withControlledStore(rows, async (port, store) => {
     const pause = store.controlDownload(live.record_id, 'pause')
     const resume = store.controlDownload(live.record_id, 'resume')
     await settle()
     const paused = controlled(live.record_id, { phase: 'paused', state: 'Paused', speed: 0, downloaded: 51 })
+    rows[0] = paused
     port.answer({ ok: true, download: paused })
     await pause
     port.refuse('This job is not in the SABnzbd queue anymore.')
@@ -570,6 +573,42 @@ test('shared records attach to all covered current releases without duplicate as
     currentDownloadAssociations({ ...progress, protocol: 'usenet', scope: undefined }, seasons),
     associations.slice(0, 2),
   )
+})
+
+test('a download stays on its release after a scan changes the season’s best group or the order of its releases', () => {
+  const source_hash = 'a'.repeat(40)
+  const release = (part: string, file: string, hash = source_hash) => ({
+    part,
+    info_hashes: [hash],
+    selected_files: [file],
+  })
+  const other = release('Cour 1', '01.mkv', 'b'.repeat(40))
+  const seasonNamed = (key: string, releases: unknown[]) => ({ key, releases }) as ResultItem
+  const cours = [release('Cour 1', '01.mkv'), release('Cour 2', '13.mkv')]
+  const attached = (scope: string[], refs: number[], seasons: ResultItem[]) =>
+    currentDownloadAssociations(
+      {
+        protocol: 'torrent',
+        source_hash,
+        scope,
+        associations: refs.map(index => ({ key: 'Sonarr:42:1:Old', release: index })),
+      } as unknown as DownloadProgress,
+      seasons,
+    )
+  const both = ['01.mkv', '13.mkv']
+  const renamed = seasonNamed('Sonarr:42:1:New', [other, ...cours])
+  assert.deepEqual(attached(['13.mkv'], [1], [renamed]), [{ key: renamed.key, release: 2 }])
+  assert.deepEqual(attached(both, [0, 1], [renamed]), [
+    { key: renamed.key, release: 1 },
+    { key: renamed.key, release: 2 },
+  ])
+  const reordered = seasonNamed('Sonarr:42:1:Old', [other, ...cours])
+  assert.deepEqual(attached(['13.mkv'], [1], [reordered]), [{ key: reordered.key, release: 2 }])
+  assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:1:Old', cours)]), [
+    { key: 'Sonarr:42:1:Old', release: 0 },
+  ])
+  assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:1:New', [other])]), [], 'The torrent was replaced')
+  assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:2:Old', cours)]), [], 'Another season')
 })
 
 const availabilitySelection = (key: string): SelectionInput => ({ key, release: 0, identity: `identity:${key}` })
@@ -1086,6 +1125,8 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
   const { store } = downloadTab(async () => progressOf(rows))
   const results = [
     { key: 'zeta-1', title: 'Zeta', season: 1 },
+    { key: 'Sonarr:42:2:New', title: 'Rescanned', season: 2 },
+    { key: 'Sonarr:43:1:New', title: 'Renamed', season: 1 },
     { key: 'movie', title: 'Alpha movie', season: null },
   ] as ResultItem[]
   await store.reloadDownloads()
@@ -1099,6 +1140,15 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
     cancelRow('zeta', { title: 'Zeta', associations: [{ key: 'zeta-1', release: 0 }] }),
     cancelRow('alpha', { title: 'Alpha movie', season: null, phase: 'queued', labels: ['Alpha (label)'] }),
     cancelRow('done', { title: 'Beta', phase: 'complete', progress: 1 }),
+    cancelRow('moved', {
+      title: 'Omega',
+      associations: ['Old', 'New'].map(group => ({ key: `Sonarr:42:2:${group}`, release: 0 })),
+    }),
+    cancelRow('renamed', {
+      title: 'Sigma',
+      associations: [{ key: 'Sonarr:43:1:Old', release: 0 }],
+      labels: ['Sigma (label)'],
+    }),
     cancelRow('fixed', {
       title: 'Gamma',
       capabilities: { pause: false, resume: false, remove: false, remove_files: false },
@@ -1111,11 +1161,17 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
     seeded.items.map(item => [item.record_id, item.associations, item.phase]),
     [
       ['alpha', ['Alpha (label)'], 'queued'],
+      ['moved', ['Rescanned S02'], 'downloading'],
+      ['renamed', ['Renamed S01'], 'downloading'],
       ['zeta', ['Zeta S01'], 'downloading'],
     ],
     'Only cancelable downloads are listed, by title, with their library titles or else their labels',
   )
-  assert.deepEqual(seeded.enabled, { alpha: true, zeta: true }, 'Every listed download starts checked')
+  assert.deepEqual(
+    seeded.enabled,
+    { alpha: true, moved: true, renamed: true, zeta: true },
+    'Every listed download starts checked',
+  )
 })
 
 test('a background refresh updates the bulk-cancel list in place and keeps the selection of rows still listed', async () => {
@@ -1280,7 +1336,8 @@ test('the bulk-job store follows the job a status names, switching from one it f
 
 test('download polling backs off while nothing downloads and returns to its fast pace when the status reports one', async () => {
   let rows: DownloadProgress[] = [controlled('idle:done', { phase: 'complete', progress: 1, speed: 0 })]
-  const tab = downloadTab(async () => progressOf(rows))
+  let revision = 'r1'
+  const tab = downloadTab(async () => progressOf(rows, revision))
   const { feed, store, page } = tab
   const unsubscribe = store.subscribeDownloads(() => {})
   try {
@@ -1294,6 +1351,7 @@ test('download polling backs off while nothing downloads and returns to its fast
     assert.deepEqual(page.delays(), [30_000])
 
     rows = [...rows, controlled('idle:sent')]
+    revision = 'r2'
     feed.report({ active_downloads: { count: 1, revision: 'r2', finished: '' } })
     await settle()
     assert.equal(tab.reads, 2, 'A download reported active is read at once')
@@ -1304,12 +1362,14 @@ test('download polling backs off while nothing downloads and returns to its fast
     assert.deepEqual(page.delays(), [3000])
 
     rows = [rows[0], controlled('idle:sent', { phase: 'complete', progress: 1, speed: 0 })]
+    revision = 'r3'
     feed.report({ active_downloads: { count: 0, revision: 'r3', finished: '' } })
     await settle()
     assert.equal(tab.reads, 4, 'A changed ledger is read at once')
     assert.deepEqual(page.delays(), [30_000], 'Once nothing downloads, polling backs off again')
 
     rows = [rows[0]]
+    revision = 'r4'
     feed.report({ active_downloads: { count: 0, revision: 'r4', finished: '' } })
     await settle()
     assert.equal(tab.reads, 5, 'A removed download is noticed at once')
@@ -1327,7 +1387,7 @@ test('a download reported active while a progress read is on its way waits for t
   const answers: (() => void)[] = []
   const tab = downloadTab(async () => {
     await new Promise<void>(resolve => answers.push(resolve))
-    return progressOf([controlled('sent:one')])
+    return progressOf([controlled('sent:one')], 'r1')
   })
   const { feed, store, page } = tab
   const unsubscribe = store.subscribeDownloads(() => {})
@@ -1423,4 +1483,199 @@ test('a ledger change the store made itself by reading is not read again when th
   } finally {
     unsubscribe()
   }
+})
+
+function liveDownloadTab(t: TestContext, shown: DownloadProgress, reachable = true) {
+  const { page, events, stream } = fakeLiveEvents()
+  const feed = fakeStatusFeed()
+  const server = { progress: progressOf([shown], 'boot:5'), held: null as Promise<void> | null, reachable }
+  let refuse!: (error: Error) => void
+  const store = createDownloadStore({
+    events,
+    statuses: feed,
+    page: page.page,
+    read: async () => {
+      const { progress, held, reachable } = server
+      await held
+      if (!reachable) throw new TypeError('Failed to fetch')
+      return progress
+    },
+    control: () => new Promise<DownloadControlResult>((_resolve, reject) => (refuse = reject)),
+  })
+  t.after(store.subscribeDownloads(() => {}))
+  return {
+    store,
+    page,
+    stream,
+    server,
+    refuse: (error: Error) => refuse(error),
+    async status(count = 0) {
+      const { revision = '' } = server.progress
+      feed.report({ active_downloads: { count, revision, finished: 'boot:1' } })
+      await settle()
+    },
+  }
+}
+
+const pausedJob = controlled('job', {
+  phase: 'paused',
+  state: 'Paused',
+  speed: 0,
+  capabilities: { pause: false, resume: true, remove: true, remove_files: true },
+})
+
+test('a refused Pause shows the download as the server last reported it, not as it was before the click', async t => {
+  const tab = liveDownloadTab(t, controlled('job', { progress: 0.99 }))
+  await settle()
+  tab.stream().open()
+  await tab.status(1)
+  const pausing = tab.store.controlDownload('job', 'pause')
+
+  tab.server.progress = progressOf([controlled('job', { phase: 'complete', progress: 1, speed: 0 })], 'boot:6')
+  tab.stream().send('downloads', tab.server.progress)
+  await tab.status()
+  tab.refuse(new Error('This job is not in the SABnzbd queue anymore.'))
+  await assert.rejects(pausing)
+  await settle()
+  assert.equal(tab.store.getDownloadSnapshot().job.phase, 'complete')
+})
+
+test('a refused control does not lose the read of a download removed in another tab', async t => {
+  const tab = liveDownloadTab(t, pausedJob)
+  await settle()
+  tab.stream().open()
+  await tab.status()
+
+  const answer = Promise.withResolvers<void>()
+  tab.server.progress = progressOf([], 'boot:6')
+  tab.server.held = answer.promise
+  await tab.status()
+  const resuming = tab.store.controlDownload('job', 'resume')
+  tab.refuse(new Error('Download record not found.'))
+  await assert.rejects(resuming)
+  answer.resolve()
+  await settle()
+  await tab.status()
+  assert.equal(tab.store.getDownloadSnapshot().job, undefined)
+})
+
+test('a download removed in another tab as this page loads leaves it once the first status names the change', async t => {
+  const tab = liveDownloadTab(t, pausedJob)
+  await settle()
+  tab.stream().open()
+  assert.deepEqual(Object.keys(tab.store.getDownloadSnapshot()), ['job'])
+  tab.server.progress = progressOf([], 'boot:6')
+  await tab.status()
+  assert.deepEqual(tab.store.getDownloadSnapshot(), {})
+})
+
+test('a first status from before the phases the starting read saved asks for no second read', async () => {
+  const answers: (() => void)[] = []
+  const tab = downloadTab(async () => {
+    await new Promise<void>(resolve => answers.push(resolve))
+    return progressOf([pausedJob], 'boot:6')
+  })
+  const unsubscribe = tab.store.subscribeDownloads(() => {})
+  try {
+    tab.feed.report({ active_downloads: { count: 0, revision: 'boot:5', finished: 'boot:1' } })
+    answers.shift()!()
+    await settle()
+    assert.equal(tab.reads, 1)
+  } finally {
+    unsubscribe()
+  }
+})
+
+test('download progress that failed to load is read again although the event stream connected meanwhile', async t => {
+  const tab = liveDownloadTab(t, pausedJob, false)
+  await settle()
+  assert.equal(tab.store.downloadsLoaded(), false)
+  tab.server.reachable = true
+  tab.stream().open(60_000)
+  tab.page.run(30_000)
+  await settle()
+  assert.equal(tab.store.downloadsLoaded(), true)
+})
+
+const batchJob = (id: string, finished: boolean): DownloadJobStatus => ({
+  id,
+  existing: [],
+  targets: [{ key: 'show-1', release: 0 }],
+  ok: true,
+  finished,
+  pending: finished ? [] : [unit],
+  added: finished ? [unit] : [],
+  failures: [],
+})
+
+/** A batch followed in a tab that is then hidden, while the batch ends and another tab sends one release. */
+async function overtakenBatch(t: TestContext) {
+  const { page, events, stream } = fakeLiveEvents()
+  const feed = fakeStatusFeed()
+  const jobs = new Map([['batch', batchJob('batch', false)]])
+  let answers: Promise<void> | null = null
+  const store = createBulkJobStore({
+    events,
+    statuses: feed,
+    page: page.page,
+    read: async id => {
+      const job = id ? jobs.get(id) : [...jobs.values()].at(-1)
+      await answers
+      if (!job) throw new SubmissionError('Download job not found', null, 404)
+      return job
+    },
+  })
+  const watched: string[] = []
+  t.after(store.watchDownloadJob(job => watched.push(`${job.id}:${job.finished}`)))
+  stream().open()
+  await settle()
+  const followed = store.followDownloadJob('batch')
+  await settle()
+  page.hide()
+  jobs.set('batch', batchJob('batch', true))
+  jobs.set('single', batchJob('single', false))
+  const { promise, resolve } = Promise.withResolvers<void>()
+  answers = promise
+  watched.length = 0
+  return {
+    page,
+    stream,
+    feed,
+    jobs,
+    followed,
+    watched,
+    async release() {
+      answers = null
+      resolve()
+      await settle()
+    },
+  }
+}
+
+test('a batch that finished while its tab was hidden settles although the status names a newer send first', async t => {
+  const tab = await overtakenBatch(t)
+  tab.page.show()
+  tab.feed.report({ active_download_job_id: 'single' })
+  await tab.release()
+  assert.equal((await tab.followed).id, 'batch')
+  assert.deepEqual(tab.watched, ['single:false'], 'the banner goes on with the newest job')
+})
+
+test("a batch that finished while its tab was hidden settles although a newer send's event overtakes its read", async t => {
+  const tab = await overtakenBatch(t)
+  tab.page.show()
+  tab.stream().open()
+  tab.stream().send('download_job', batchJob('single', false))
+  await tab.release()
+  assert.equal((await tab.followed).id, 'batch')
+  assert.deepEqual(tab.watched, ['single:false'])
+})
+
+test('a followed batch the server no longer keeps ends as a failure', async t => {
+  const tab = await overtakenBatch(t)
+  tab.jobs.delete('batch')
+  tab.page.show()
+  await tab.release()
+  tab.page.run(700)
+  await assert.rejects(tab.followed, /no longer keeps the outcome of this batch/)
 })

@@ -61,6 +61,31 @@ test('a title re-added to Sonarr under a new item ID is matched by its source, t
   assert.deepEqual(comparison.removed, [], 'The old item is the same title, not a removed one')
 })
 
+test('a re-added title is matched across case, punctuation and accents, and never to a title that differs', () => {
+  const matched = (before: string, after: string) => {
+    const comparison = compareScans(
+      [season({ title: before })],
+      [season({ title: after, library_key: 'Sonarr:item99' })],
+    )
+    return comparison.seasons[0].previous !== null
+  }
+  for (const [before, after] of [
+    ['Frieren: Beyond Journey’s End', "FRIEREN - Beyond Journey's End"],
+    ['Pokémon', 'Pokemon'],
+    ['千と千尋の神隠し', '千と千尋の神隠し'],
+    ['【推しの子】', '推しの子'],
+    ['☆', '☆'],
+  ])
+    assert.equal(matched(before, after), true, `${before} and ${after}`)
+  for (const [before, after] of [
+    ['千と千尋の神隠し', 'もののけ姫'],
+    ['Мой сосед Тоторо', 'Ходячий замок'],
+    ['ハハ', 'パパ'],
+    ['☆', '♪'],
+  ])
+    assert.equal(matched(before, after), false, `${before} and ${after}`)
+})
+
 test('the same title in two library instances is matched within its own instance only', () => {
   const main = season({ library_key: 'Sonarr:item10' })
   const uhd = season({ library_key: 'Sonarr@uhd:item10', instance: 'uhd', instance_name: 'Sonarr 4K' })
@@ -122,14 +147,14 @@ test('a season compares its releases with the previous season', () => {
     libraryChanges: ['Newly added to your library'],
     regression: null,
     endedIgnores: [],
+    baseline: true,
   })
   assert.equal(added.firstScan, true, 'Without previous results the scan is the first one')
-  assert.equal(added.baseline, true, 'A first scan is a baseline scan')
 })
 
 test('a baseline scan keeps its release changes but reports no regressions', () => {
   const comparison = compareScans([season()], [replaced()], { settingsChanged: true })
-  assert.equal(comparison.baseline, true)
+  assert.equal(comparison.seasons[0].baseline, true)
   assert.equal(comparison.seasons[0].previous?.status, 'best')
   assert.equal(comparison.seasons[0].regression, null)
   const changed = compareScans([season()], [season({ best_group: 'Newer', releases: [release('Newer')] })], {

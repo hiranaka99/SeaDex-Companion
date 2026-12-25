@@ -11,7 +11,7 @@ function reading(name: string): string {
   const episode = episodeFromFilename(name)
   if (!episode) return '∅'
   const season = episode.season === null ? '-' : `S${episode.season}`
-  return `${season}:${episode.episode}${episode.last ? `-${episode.last}` : ''}${episode.explicit ? '' : '?'}`
+  return `${season}:${episode.episode}${episode.last ? `-${episode.last}` : ''}${episode.piece ? `/${episode.piece}` : ''}${episode.explicit ? '' : '?'}`
 }
 
 test('every file name of the catalog sample reads as tests/fixtures/file-names.txt records', () => {

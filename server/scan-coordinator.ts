@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { errorMessage } from '../shared/errors.js'
 import { nextScanTime } from '../shared/scan-schedule.js'
-import { libraryConnected, type ArrInstance } from '../shared/arr-instances.js'
+import { arrInstances, libraryConnected, type ArrInstance } from '../shared/arr-instances.js'
 import type { ArrSource, ArrWebhookEvent } from './arr-webhook-events.js'
 import type { Status } from '../shared/contracts.js'
+import { credentialsProblem } from './config.js'
 import { isScopedScan } from './library.js'
+import { updateInstalling } from './lifecycle.js'
 import { liveChanged } from './live-changes.js'
 import { log } from './logging.js'
 import { DATA_DIR } from './paths.js'
@@ -21,8 +23,13 @@ export function nextScheduledTime(schedule: ScanSchedule, after: number): number
   return next === null ? null : next / 1000
 }
 
+/** A library whose key cannot be read right now is not disconnected, so its next and pending runs are kept. */
+function hasLibrary(config: Config): boolean {
+  return libraryConnected(config) || (arrInstances(config).some(({ url }) => url) && credentialsProblem() !== null)
+}
+
 function scheduleActive(config: Config): boolean {
-  return config.scan_schedule.enabled && libraryConnected(config)
+  return config.scan_schedule.enabled && hasLibrary(config)
 }
 
 export type ScanProgress = Omit<ScanState, 'running'>
@@ -67,7 +74,13 @@ export interface ScanCoordinator {
   runDue(readConfig: () => Config, start: ScanStarter, now?: number): Promise<void>
   scheduleChanged(config: Config, now?: number): void
   restoreSchedule(config: Config | null, now?: number): void
+  saveQueue(): void
   clearProgress(): void
+}
+
+interface SavedQueue {
+  sources: ArrSource[]
+  titles: { instance: string; ids: number[] }[]
 }
 
 const IDLE: ScanProgress = {
@@ -111,7 +124,10 @@ function buildScanCoordinator(): ScanCoordinator {
     repeat: false,
     running: false,
   }
+  let savedQueue: SavedQueue | null = null
   let scheduleUnsaved = false
+
+  const held = (): boolean => active !== null || updateInstalling()
 
   const report = (values: Partial<ScanProgress>): void => {
     progress = { ...progress, ...values }
@@ -124,6 +140,10 @@ function buildScanCoordinator(): ScanCoordinator {
     queue.sonarrIds.clear()
     queue.radarrIds.clear()
     queue.instanceIds.clear()
+    if (savedQueue) {
+      savedQueue = null
+      persistSchedule()
+    }
     liveChanged('status')
   }
 
@@ -131,6 +151,14 @@ function buildScanCoordinator(): ScanCoordinator {
     if (instanceId === 'sonarr') queue.sonarrIds.add(id)
     else if (instanceId === 'radarr') queue.radarrIds.add(id)
     else queue.instanceIds.set(instanceId, (queue.instanceIds.get(instanceId) || new Set<number>()).add(id))
+  }
+
+  function restoreQueue(saved: SavedQueue, now: number): void {
+    for (const source of saved.sources) queue.sources.add(source)
+    for (const { instance, ids } of saved.titles) for (const id of ids) queueItem(instance, id)
+    queue.dueAt = now
+    savedQueue = saved
+    liveChanged('status')
   }
 
   function queueTrigger(): ScanTrigger {
@@ -146,6 +174,7 @@ function buildScanCoordinator(): ScanCoordinator {
         next: schedule.next,
         pending: schedule.pending,
         ...(schedule.running ? { running: true } : {}),
+        ...(savedQueue ? { queued: savedQueue } : {}),
       })
       scheduleUnsaved = false
     } catch (error) {
@@ -175,7 +204,7 @@ function buildScanCoordinator(): ScanCoordinator {
     if (!scheduleActive(config)) {
       // Reconnecting a library leaves the signature as it was, so the next run must be worked out again.
       schedule.workedOut = false
-      const signatureToSave = libraryConnected(config) && schedule.signature !== signature
+      const signatureToSave = hasLibrary(config) && schedule.signature !== signature
       // An idle inactive schedule writes nothing, so NAS drives can spin down.
       if (!signatureToSave && schedule.next === null && !schedule.pending) return
       schedule.signature = signature
@@ -213,7 +242,7 @@ function buildScanCoordinator(): ScanCoordinator {
     refreshSchedule(config, now)
     if (!scheduleActive(config)) return
     const due = schedule.next !== null && now >= schedule.next
-    const busy = active !== null || queue.dueAt !== null
+    const busy = held() || queue.dueAt !== null
     if (due) {
       workOutNext(config, now)
       if (busy) {
@@ -223,7 +252,11 @@ function buildScanCoordinator(): ScanCoordinator {
     }
     if (!due && !schedule.pending) return
     if (busy) {
-      if (due && active) log('INFO', 'Automatic scan due while another scan is running — queued one scan')
+      if (due && held())
+        log(
+          'INFO',
+          `Automatic scan due while ${active ? 'another scan is running' : 'an update installs'} — queued one scan`,
+        )
       return
     }
     log('INFO', `Automatic scan triggered (${config.scan_schedule.mode} schedule)`)
@@ -231,7 +264,7 @@ function buildScanCoordinator(): ScanCoordinator {
   }
 
   async function runQueued(config: Config, now: number, start: ScanStarter): Promise<void> {
-    if (queue.dueAt === null || now < queue.dueAt || active) return
+    if (queue.dueAt === null || now < queue.dueAt || held()) return
     if (schedule.pending) {
       emptyQueue()
       log('INFO', 'Webhook debounce elapsed; starting full scheduled scan')
@@ -272,7 +305,7 @@ function buildScanCoordinator(): ScanCoordinator {
       await Promise.all([postScan.arrWrites, postScan.notifications])
     },
     admit(work) {
-      if (active) return null
+      if (held()) return null
       const controller = new AbortController()
       active = controller
       admissions.bump()
@@ -305,7 +338,7 @@ function buildScanCoordinator(): ScanCoordinator {
       return true
     },
     startManual(config, scope, start) {
-      if (active) return false
+      if (held()) return false
       if (!isScopedScan(scope)) {
         emptyQueue()
         if (schedule.pending) {
@@ -355,6 +388,7 @@ function buildScanCoordinator(): ScanCoordinator {
           schedule.repeat = stored.running === true
           schedule.pending = stored.pending === true || schedule.repeat
         }
+        if (stored.queued) restoreQueue(stored.queued, now)
       } catch {
         /* A missing or damaged state file starts a fresh schedule. */
       }
@@ -369,8 +403,17 @@ function buildScanCoordinator(): ScanCoordinator {
       workOutNext(config, now)
       persistSchedule()
     },
+    saveQueue() {
+      if (queue.dueAt === null) return
+      const titles = [['sonarr', queue.sonarrIds], ['radarr', queue.radarrIds], ...queue.instanceIds] as const
+      savedQueue = {
+        sources: [...queue.sources],
+        titles: titles.map(([instance, ids]) => ({ instance, ids: [...ids] })),
+      }
+      persistSchedule()
+    },
     clearProgress() {
-      report({ progress: 0, total: 0, message: 'Idle', error: null })
+      report({ ...IDLE })
     },
   }
 }

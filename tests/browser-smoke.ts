@@ -562,13 +562,17 @@ data: ${JSON.stringify(bulkState)}
 const sendDownloadJobEvent = () => {
   for (const stream of eventStreams) sendOnStream(stream, downloadJobEvent())
 }
+const fixtureProgress = (): AllDownloadProgress => ({
+  ok: true,
+  downloads: fixtureDownloads(),
+  revision: activeFixtureDownloads().revision,
+})
 const sendDownloadsEvent = () => {
-  const progress = { ok: true, downloads: fixtureDownloads(), revision: activeFixtureDownloads().revision }
   for (const stream of eventStreams)
     sendOnStream(
       stream,
       `event: downloads
-data: ${JSON.stringify(progress satisfies AllDownloadProgress)}
+data: ${JSON.stringify(fixtureProgress())}
 
 `,
     )
@@ -582,7 +586,7 @@ const activeFixtureDownloads = (): ActiveDownloads => {
   const downloads = Object.values(fixtureDownloads())
   return {
     count: downloads.filter(item => MOVING_PHASES.has(item.phase)).length,
-    revision: downloads.map(item => `${item.record_id}:${item.phase}`).join(' '),
+    revision: ['fixture', ...downloads.map(item => `${item.record_id}:${item.phase}`)].join(' '),
     finished: downloads
       .filter(item => item.phase === 'complete' || item.phase === 'seeding')
       .map(item => item.record_id)
@@ -906,8 +910,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           results_revision: String(revision),
         } satisfies IgnoreRuleChange
       }
-    } else if (path === '/api/downloads')
-      response = { ok: true, downloads: fixtureDownloads() } satisfies AllDownloadProgress
+    } else if (path === '/api/downloads') response = fixtureProgress()
     else if (path === '/api/logs') {
       if (logFailure) {
         res.statusCode = 503
@@ -5181,6 +5184,10 @@ try {
       await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('Radarr movie')`),
       'Unmonitoring says it covers Radarr movies',
     )
+    assert.ok(
+      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('in part')`),
+      'Unmonitoring says a season with an ignored part stays monitored',
+    )
     await evaluate(`document.querySelector('[aria-labelledby="arr-unmonitor-best-label"]').click()`)
     await wait(`document.querySelector('input[name=arr_tag_best]')`)
     assert.equal(await evaluate(`document.querySelector('input[name=arr_tag_best]').placeholder`), 'seadex-best')
@@ -5262,7 +5269,7 @@ try {
     await wait(`document.querySelector('input[name=sonarr_url]')`)
     await click('Library')
     await wait(
-      `[...document.querySelectorAll('[role=status]')].some(notice => notice.getClientRects().length && notice.textContent.includes('These results still reflect the earlier settings'))`,
+      `[...document.querySelectorAll('[role=status]')].some(notice => notice.getClientRects().length && notice.textContent.includes('Results not scanned since then still reflect the earlier settings'))`,
     )
     statusOverrides = overridesBefore
     await reload()
@@ -5377,20 +5384,19 @@ try {
         key: key.placeholder,
       }
     }
+    const storedInstance = {
+      id: 'aaaa1111',
+      kind: 'sonarr' as const,
+      name: 'Sonarr 4K',
+      url: 'http://sonarr-4k.local',
+      key: 'instance key',
+      category: 'sonarr-4k',
+      sabnzbd_category: 'sonarr-4k',
+      scope: EMPTY_LIBRARY_SCOPE,
+    }
     const removeTestedInstance = async () => {
       await openSavedConfig({
-        arr_instances: [
-          {
-            id: 'aaaa1111',
-            kind: 'sonarr',
-            name: 'Sonarr 4K',
-            url: 'http://sonarr-4k.local',
-            key: 'instance key',
-            category: 'sonarr-4k',
-            sabnzbd_category: 'sonarr-4k',
-            scope: EMPTY_LIBRARY_SCOPE,
-          },
-        ],
+        arr_instances: [storedInstance],
       })
       await evaluate(`document.querySelector('#instance-aaaa1111 header ~ div:last-of-type button').click()`)
       await wait(`document.querySelector('#instance-aaaa1111 header').textContent.includes('Connected')`)
@@ -5439,6 +5445,26 @@ try {
       { badge: 'Not configured', key: 'Enter the Sonarr API key' },
       'Undoing a removal while it is being saved brings the instance back once the save is through',
     )
+
+    await openSavedConfig()
+    config = {
+      ...config,
+      sonarr_key_configured: false,
+      arr_instances: [{ ...storedInstance, key: '', key_configured: false }],
+      credentials_problem: 'The encryption key file /app/data/.seadex-key is missing.',
+    }
+    await reload(`location.hash='config'`)
+    const notice = `document.body.textContent.includes('Your saved credentials cannot be read')`
+    await wait(`${notice} && document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    assert.equal(
+      await evaluate(`document.querySelector('section[aria-label="Connection checklist"]') === null`),
+      true,
+      'Credentials that cannot be read do not start the guided setup again',
+    )
+    await fill('input[name=sonarr_key]', 'entered again')
+    await saveChanges()
+    assert.equal(storedConfig.sonarr_key, 'entered again', 'One key can be saved while another instance has none')
+    await wait(`!${notice}`)
 
     const tagSwitch = `document.querySelector('[aria-labelledby="arr-status-tags-label"]')`
     const tagField = 'input[name=arr_tag_best]'
@@ -5688,6 +5714,7 @@ try {
         run_at: '2026-11-18 10:00:00',
         trigger: 'scheduled',
         counts: { best: 3 },
+        change_counts: { upgrade: 1, removed: 9 },
         changes: [
           {
             key: 'u1',
@@ -5756,7 +5783,13 @@ try {
     )
     assert.ok(
       await evaluate(
-        `${historyRoot}.textContent.includes('1upgrade available') && ${historyRoot}.textContent.includes('6removed') && ${historyRoot}.textContent.includes('Fixture catalog failure')`,
+        `${historyRoot}.textContent.includes('Scan history lists only the 7 most important of the 10 changes this scan found.')`,
+      ),
+      'A scan with more changes than history keeps says so',
+    )
+    assert.ok(
+      await evaluate(
+        `${historyRoot}.textContent.includes('1upgrade available') && ${historyRoot}.textContent.includes('9removed') && ${historyRoot}.textContent.includes('Fixture catalog failure')`,
       ),
       'Scan headers summarize change types and keep failure reasons visible',
     )
@@ -5770,11 +5803,11 @@ try {
       `[...${historyRoot}.querySelectorAll('button')].find(button => button.textContent.includes('Show 4 older scans')).click()`,
     )
     await wait(`${historyCards}.length === 14`)
-    await fill('[placeholder^="Search titles or season"]', 's02')
+    await fill('[placeholder^="Search titles, release groups"]', 's02')
     await wait(`${historyCards}.length === 1`)
     assert.ok(
       await evaluate(
-        `${historyCards}[0].textContent.includes('Upgrade target') && ${historyRoot}.textContent.includes('Showing 1 of 7 changes')`,
+        `${historyCards}[0].textContent.includes('Upgrade target') && ${historyRoot}.textContent.includes('Showing 1 of 10 changes')`,
       ),
       'A season search narrows scans and rows',
     )
@@ -5843,6 +5876,7 @@ try {
         run_at: '2026-11-19 08:00:00',
         trigger: 'manual',
         counts: { best: 3 },
+        change_counts: { upgrade: 1, removed: 2 },
         changes: [historyChange('other', 'Other steady', 'upgrade')],
       },
     ]
@@ -5874,6 +5908,13 @@ try {
       ),
       'The rest of the scan stays behind "Show more"',
     )
+    assert.deepEqual(
+      await evaluate(
+        `(() => { const header = ${historyScan('big-2')}.querySelector('header'); return [header.textContent.includes('2 removed'), [...header.querySelectorAll('p button')].map(button => button.textContent)] })()`,
+      ),
+      [true, ['1upgrade available']],
+      'A count whose changes were all left out of the list is plain text, as there is no section to jump to',
+    )
     const steadyToggle = `${historyScan('big-1')}.querySelector('[aria-expanded]')`
     const expandRenders = await recordRenders(async () => {
       await evaluate(`${steadyToggle}.click()`)
@@ -5893,7 +5934,7 @@ try {
     )
     await evaluate(`${steadyGroup}.querySelector('summary').click()`)
     await wait(`${steadyGroup}.open && ${steadyGroup}.querySelectorAll('li').length === 6`)
-    await evaluate(`document.querySelector('[placeholder^="Search titles or season"]').focus()`)
+    await evaluate(`document.querySelector('[placeholder^="Search titles, release groups"]').focus()`)
     const hashBeforeTyping = await evaluate<string>(`location.hash`)
     assert.equal(hashBeforeTyping, '#history')
     for (const character of 'Steady') {
@@ -8073,6 +8114,48 @@ try {
     console.log(
       'PASS season-specific selection, cour ordering, save/rescan, reset, and responsive dialogs at 320/1440px',
     )
+    {
+      const resultsBefore = fixtureResults
+      fixtureResults = [
+        { ...example, title: 'Example anime', arr_url: 'http://sonarr.local/series/example' },
+        {
+          ...example,
+          key: 'Radarr:1:0:Example',
+          library_key: 'Radarr:item7',
+          arr: 'Radarr',
+          season: 0,
+          title: 'Example film',
+          mapping_override: true,
+          arr_url: 'http://radarr.local/movie/7',
+        },
+      ]
+      await reload(`location.hash = 'anime?source=Radarr'`)
+      await wait(`document.querySelectorAll('article').length === 1`)
+      await click('Details')
+      const film = `document.querySelector('[aria-label="Anime links"] [aria-label="Example film · Radarr"]')`
+      await wait(film)
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll('[aria-label="Anime links"] [role="group"]')].map(group => [group.getAttribute('aria-label'), group.querySelector('a').getAttribute('href'), group.querySelector('button').textContent])`,
+        ),
+        [
+          ['Example anime · Sonarr', 'http://sonarr.local/series/example', 'Correct match'],
+          ['Example film · Radarr', 'http://radarr.local/movie/7', 'Change manual match'],
+        ],
+        'Each title of a shared card has its own library link and match control',
+      )
+      await capture('shared-card-details')
+      await evaluate(`${film}.querySelector('button').click()`)
+      await wait(`document.querySelector('input[placeholder="Anime title"]')?.value === 'Example film'`)
+      await click('Use automatic match')
+      await wait(`document.querySelectorAll('dialog[open]').length === 1`)
+      assert.deepEqual(mappingRequests.at(-1), { library_key: 'Radarr:item7', anilist_id: null })
+      assert.deepEqual(scanRequests.at(-1), { library_key: 'Radarr:item7' })
+      await key('Escape')
+      await evaluate(`location.hash = 'anime'`)
+      fixtureResults = resultsBefore
+      console.log('PASS each title of a shared card is found by its source and corrected on its own')
+    }
     {
       const bulkBefore = bulkState
       bulkState = {

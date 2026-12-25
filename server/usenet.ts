@@ -1,4 +1,5 @@
 import type { Config } from './types.js'
+import { credentialsProblem } from './config.js'
 import { HttpError } from './http-error.js'
 import { log } from './logging.js'
 import { torrentHashes } from '../shared/download-plan.js'
@@ -15,7 +16,7 @@ import type { SourceFile } from './source-files.js'
 import { searchNzbBytes, usenetSearchPauses } from './usenet-search.js'
 import { LOOKUP_TIMEOUT_MS } from './indexer-http.js'
 import type { ProviderLookup, ProviderSettings } from './usenet-provider-types.js'
-import { PersistentUsenetCache, providerFingerprint, usenetCacheKey } from './usenet-cache.js'
+import { PersistentUsenetCache, providerFingerprint, usenetCacheKey, type UsenetCacheRecord } from './usenet-cache.js'
 import { providerSettings, USENET_PROVIDER_IDS, USENET_PROVIDERS } from './usenet-providers.js'
 import { usenetParts } from './usenet-runtime.js'
 import { FlightTable, LookupEpoch, WarningThrottle, type Flight, type Running } from './lookup-flights.js'
@@ -71,7 +72,7 @@ export class HashLookupParts {
   invalidate(previous: Config | undefined, config: Config): void {
     this.epoch.invalidate()
     const fingerprints = connectionFingerprints(config)
-    this.cache.retainCompatible(fingerprints)
+    if (!credentialsProblem()) this.cache.retainCompatible(fingerprints)
     const before = previous && connectionFingerprints(previous)
     for (const provider of USENET_PROVIDER_IDS)
       if (!USENET_PROVIDERS[provider].usable(config) || before?.[provider] !== fingerprints[provider])
@@ -194,7 +195,7 @@ async function sharedLookup(
     const running = parts().lookups.join(key, background)
     if (running) return running.promise
     const hit = parts().cache.get(key)
-    if (hit?.failure && parts().now() < hit.retryAt) return { kind: 'settled', lookup: hit.failure, checkedAt: 0 }
+    if (hit?.failure && !retryDue(hit, parts().now())) return { kind: 'settled', lookup: hit.failure, checkedAt: 0 }
     if (hit?.lookup && !hit.failure && parts().now() - hit.checkedAt < ttlFor(hit.lookup, hit.negativeStreak))
       return { kind: 'settled', lookup: hit.lookup, checkedAt: hit.checkedAt }
   }
@@ -244,6 +245,10 @@ async function sharedLookup(
     }),
   ).promise
 }
+
+/** An attempt later than now was dated before the system clock was set back, and its retry time with it. */
+const retryDue = (record: UsenetCacheRecord, now: number): boolean =>
+  now >= record.retryAt || now < record.lastAttemptAt
 
 function hashState(provider: UsenetProvider, lookup: ProviderLookup): UsenetHashAvailability {
   switch (lookup.kind) {
@@ -417,7 +422,7 @@ function hashSnapshot(config: Config, hash: string): { result: UsenetHashAvailab
     const stale = Boolean(
       record?.lookup && (record.failure || now - record.checkedAt >= ttlFor(record.lookup, record.negativeStreak)),
     )
-    if (!record || ((stale || !record.lookup) && now >= record.retryAt)) needsRefresh = true
+    if (!record || ((stale || !record.lookup) && retryDue(record, now))) needsRefresh = true
     if (!record?.lookup && !record?.failure) unknown = true
     const observed = record?.lookup ?? record?.failure
     const state: UsenetHashAvailability = {

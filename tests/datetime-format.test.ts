@@ -26,6 +26,11 @@ test('custom patterns render dates with the user’s separators and widths', () 
   assert.equal(formatDateTime(sample, 'DD-MM-YYYY'), '21-11-2026')
 })
 
+test('a single Y in a date format prints the full year', () => {
+  const format = applyConfigUpdate(DEFAULT_CONFIG, { datetime_format: 'D.M.Y HH:mm' }).datetime_format
+  assert.equal(formatDateTime(sample, format), '21.11.2026 18:40')
+})
+
 test('format validation accepts token patterns and rejects prose', () => {
   assert.ok(isValidDateTimeFormat('DD.MM.YYYY HH:mm:ss'))
   assert.ok(isValidDateTimeFormat('YYYY-MM-DD HH:mm'))
@@ -132,6 +137,16 @@ test('minute-precision timestamps drop the seconds of whichever format is set', 
     ['DD.MM.YYYY HH:mm:ss', '21.11.2026 18:40:29', '21.11.2026 18:40'],
     ['YYYY-MM-DD HH.mm.ss', '2026-11-21 18.40.29', '2026-11-21 18.40'],
     ['D.M.YY H:mm', '21.11.26 18:40', '21.11.26 18:40'],
+    ['YYYY-MM-DD HH-mm-ss', '2026-11-21 18-40-29', '2026-11-21 18-40'],
+    ['HH mm ss', '18 40 29', '18 40'],
+    ['HH:mm:ss DD.MM.YYYY', '18:40:29 21.11.2026', '18:40 21.11.2026'],
+    ['ss:mm:HH', '29:40:18', '40:18'],
+    ['HH-ssDD', '18-2921', '18-21'],
+    ['[HH:mm:ss] DD/MM', '[18:40:29] 21/11', '[18:40] 21/11'],
+    ['DD (ss:mm)', '21 (29:40)', '21 (40)'],
+    ['HH:mm (ss)', '18:40 (29)', '18:40'],
+    ['HH:mm (ss) DD.MM', '18:40 (29) 21.11', '18:40 21.11'],
+    ['(ss)', '(29)', '(29)'],
     ['ss', '29', '29'],
     ['next week maybe', '2026-11-21 18:40:29', '2026-11-21 18:40'],
   ]

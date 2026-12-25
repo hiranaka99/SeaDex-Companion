@@ -89,7 +89,7 @@ export async function lookupAnimeTosho(
     void response.body?.cancel().catch(() => undefined)
     return { kind: 'no_match' }
   }
-  const status = httpStatusFailure(response, 'AnimeTosho')
+  const status = httpStatusFailure(response, 'AnimeTosho', { keyed: false })
   if (status) return failedLookup(status.code, status.message, status.retryAfterMs)
 
   let bytes: Uint8Array
@@ -160,7 +160,7 @@ export async function testAnimeTosho(settings: ProviderSettings, fetchImpl: type
   } catch (error) {
     throw new Error(lookupFailure(error, settings).message, { cause: error })
   }
-  const status = httpStatusFailure(response, 'AnimeTosho')
+  const status = httpStatusFailure(response, 'AnimeTosho', { keyed: false })
   if (status) throw new Error(status.message)
 
   let bytes: Uint8Array

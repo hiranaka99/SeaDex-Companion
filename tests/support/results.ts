@@ -7,7 +7,7 @@ export {
   partRecord,
   resultItem,
   seasonResult,
-  withoutSeaDexListing,
+  withoutComparedFields,
   type PartFixture,
   type SeasonFields,
 } from './season-result.js'

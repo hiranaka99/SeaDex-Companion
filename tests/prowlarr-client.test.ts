@@ -386,6 +386,12 @@ test("Prowlarr's own refusal of a download keeps its retry time and names the in
     )
     assert.deepEqual([refused.code, refused.scope], ['unauthorized', 'prowlarr'])
   }
+
+  const gone = () => recorder(() => new Response('gone', { status: 410 })).fetchImpl
+  const nzb = await failureOf(prowlarrGrabNzb(SETTINGS, RELEASE, gone()))
+  assert.deepEqual([nzb.code, nzb.scope], ['invalid_config', 'indexer'], 'the indexer is switched off')
+  const torrent = await failureOf(prowlarrDownload(SETTINGS, RELEASE, MIB, gone()))
+  assert.equal(torrent.code, 'invalid_response', 'the torrent itself may be gone')
 })
 
 test("Timeouts and network failures are the indexer's after the redirect and Prowlarr's before it", async () => {

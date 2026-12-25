@@ -9,6 +9,8 @@ export interface ProwlarrCoverage {
 export interface PrivateSource {
   id: string
   page?: string
+  /** Listed only for a release merged from several sources. */
+  episodes?: number[]
   files: { name: string; length: number }[]
 }
 
@@ -93,6 +95,8 @@ export interface Release {
   target?: boolean
   episode_selection?: EpisodeSelection
   ownership?: Ownership
+  /** The library's bytes per episode, for the episodes that make the release `mismatched`. */
+  mismatched_sizes?: Record<string, number>
   excluded_by?: string
   whole_release?: WholeRelease
   excluded_kind?: ExclusionKind
@@ -151,7 +155,11 @@ export interface SeaDexRelease {
   dual_audio: boolean
   size: number
   torrents: string[]
+  /** The same release on other trackers, left out when there are none. */
+  copies?: SeaDexCopy[]
 }
+
+export type SeaDexCopy = Pick<SeaDexRelease, 'tracker' | 'best' | 'dual_audio' | 'size' | 'torrents'>
 
 export interface SeaDexPartListing {
   releases: SeaDexRelease[]
@@ -167,6 +175,7 @@ export interface PartRecord {
   holders: string[]
   partial_holders: string[]
   uncovered_episodes?: number[]
+  sonarr_episodes?: number[]
   local_size?: number
   notes?: string
   seadex_listing?: SeaDexPartListing
@@ -187,6 +196,7 @@ export interface ResultItem {
   title: string
   season: number | null
   split_seasons?: number[]
+  later_part_announced?: boolean
   status: 'upgrade' | 'best' | 'missing' | 'partial' | 'uncovered'
   match_status?: 'matched' | 'unmatched'
   missing_episode_count?: number
@@ -228,9 +238,21 @@ export interface ReleaseChange extends ReleaseChangeDetail {
 
 export type ScanTrigger = 'manual' | 'scheduled' | 'sonarr' | 'radarr' | 'sonarr+radarr' | 'import'
 
+export type ScanChangeType = 'regression' | 'upgrade' | 'resolved' | 'changed' | 'new' | 'removed'
+
+/** Most important first: a scan with more changes than its history entry holds loses the last ones. */
+export const SCAN_CHANGE_TYPES: readonly ScanChangeType[] = [
+  'regression',
+  'upgrade',
+  'resolved',
+  'changed',
+  'new',
+  'removed',
+]
+
 export interface ScanHistoryChange {
   library_key?: string
-  type: 'new' | 'upgrade' | 'resolved' | 'changed' | 'removed' | 'regression'
+  type: ScanChangeType
   key: string
   title: string
   arr: string
@@ -252,6 +274,8 @@ export interface ScanHistoryEntry {
   source_errors?: Record<string, string>
   error?: string
   counts: Record<string, number>
+  /** Every change the scan found, also those left out of `changes`. Absent in scans saved by 3.6.3 or earlier. */
+  change_counts?: Partial<Record<ScanChangeType, number>>
   changes: ScanHistoryChange[]
 }
 
@@ -332,6 +356,7 @@ export type SecretConfigKey = (typeof SECRET_CONFIG_KEYS)[number]
 
 export type PublicConfig = Omit<Config, 'arr_instances'> & {
   arr_instances: PublicArrInstance[]
+  credentials_problem: string | null
 } & { [Key in SecretConfigKey as `${Key}_configured`]: boolean }
 export type ConfigUpdate = Partial<Config> & { clear_secrets?: SecretConfigKey[] }
 
@@ -347,7 +372,7 @@ export interface LibraryRelease extends Omit<Release, 'torrent_files' | 'private
 
 export interface LibraryResult extends Omit<ResultItem, 'releases' | 'parts' | 'search_titles'> {
   releases: LibraryRelease[]
-  parts?: Omit<PartRecord, 'seadex_listing'>[]
+  parts?: Omit<PartRecord, 'seadex_listing' | 'sonarr_episodes'>[]
 }
 
 export type AnyRelease = Release | LibraryRelease
@@ -441,7 +466,7 @@ export interface UsenetSearchSummary {
 export interface ProwlarrSearchStatus {
   eligible_sources: number
   pending_sources: number
-  usenet_indexers: number
+  usenet_indexers: number | null
   summary?: UsenetSearchSummary
 }
 

@@ -4,10 +4,11 @@ import { setImmediate as settle } from 'node:timers/promises'
 import type { DownloadCancelResult, DownloadJobStatus } from '../shared/download-contracts.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { createBulkOperation } from '../frontend/src/bulk-operation.js'
-import { browserPlanStorage, type PlanPicks } from '../frontend/src/upgrade-plan.js'
+import { browserPlanStorage, planPick, planRows, type PlanPicks } from '../frontend/src/upgrade-plan.js'
 import { createBulkSession, type BulkReviewSnapshot } from '../frontend/src/bulk-session.js'
 import type { ResultItem } from '../frontend/src/types.js'
 import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
+import { librarySeason, type SeasonFields } from './support/results.js'
 
 function unit(name: string) {
   return {
@@ -221,6 +222,116 @@ test('two tabs add to one plan, and neither undoes what the other changed', () =
   assert.deepEqual([...first.view().saved.keys()], ['three::all', 'four::all'], 'A tab that heard nothing reads first')
 })
 
+test('a plan saved under a season’s best group is read under the season alone', () => {
+  const storage = browserStorage()
+  const plans = storage.forTab()
+  const pick = { identity: 'release', label: 'Show' }
+  const parts = '["Cour 2",[13,14]]'
+  const saved = [
+    'Sonarr:42:1:SubsPlease::all',
+    'Sonarr@uhd4k:42:1:Knights + iAHD::Cour 1',
+    `Sonarr:42:2:SubsPlease::${parts}`,
+    'Show::all',
+  ]
+  plans.write(new Map(saved.map(id => [id, pick])))
+  const read = plans.read()
+  assert.deepEqual(
+    [...read.keys()],
+    ['Sonarr:42:1::all', 'Sonarr@uhd4k:42:1::Cour 1', `Sonarr:42:2::${parts}`, 'Show::all'],
+  )
+  plans.write(read)
+  assert.deepEqual([...plans.read().keys()], [...read.keys()], 'A plan saved again reads the same')
+})
+
+const seasonRelease = (releaseGroup: string, wanted?: number[]) => ({
+  kind: 'best',
+  releaseGroup,
+  tracker: 'Nyaa',
+  info_hashes: ['a'.repeat(40)],
+  torrent_available: true,
+  episode_selection: wanted && { covered: wanted, held: [], target: wanted, wanted },
+})
+const covering = (...releases: ReturnType<typeof seasonRelease>[]): BulkReviewSnapshot => {
+  const all = [
+    librarySeason({ key: 'Sonarr:42:1:Best', status: 'upgrade', upgrade_available: true, releases } as SeasonFields),
+  ]
+  return { filtered: all, all, counts: { filtered: 1, all: 1 }, description: '' }
+}
+const [season, episodes] = ['Sonarr:42:1::all', 'Sonarr:42:1::["",[1,2]]']
+const pickIds = (picks: PlanPicks | undefined) => [...(picks ?? [])].map(([id]) => id)
+
+test('a pick follows its release to the row that offers it, in the plan and out of it once sent', async () => {
+  const whole = covering(seasonRelease('Planned'))
+  const split = covering(seasonRelease('Planned', [1, 2]))
+  const picked = planRows(whole.all[0])[0]
+  const pick = planPick(whole.all[0], picked, picked.options[0])
+  const browser = browserStorage()
+  const t = tab(browser.stored, browser.forTab())
+  const other = tab(browser.stored, browser.forTab())
+  try {
+    other.session.refresh(whole)
+    t.session.refresh(whole)
+    t.session.save(new Map([[season, pick]]))
+    t.session.open('start', whole)
+    t.session.refresh(split)
+    assert.deepEqual(
+      [pickIds(t.view().saved), pickIds(t.view().picks), pickIds(t.view().listed)],
+      [[episodes], [episodes], [episodes]],
+    )
+    assert.deepEqual(
+      pickIds(other.view().saved),
+      [season],
+      'A tab that still shows the earlier scan keeps the row it shows',
+    )
+
+    t.session.save(new Map([[episodes, { ...pick, protocol: 'usenet' }]]))
+    assert.deepEqual(pickIds(other.view().saved), [season])
+    assert.equal(other.view().saved.get(season)?.protocol, 'usenet')
+
+    t.jobs.current = job('job-1', { pending: [unit('a')] })
+    let accept = () => {}
+    t.answerStart(() => new Promise(resolve => (accept = () => resolve({ job_id: 'job-1' }))))
+    const started = t.session.start('plan-1', {}, [episodes])
+    t.session.refresh(whole)
+    assert.deepEqual(
+      [pickIds(t.view().saved), pickIds(t.view().picks)],
+      [[season], [episodes]],
+      'A started batch keeps its rows',
+    )
+    accept()
+    await settle()
+    await settle()
+    await t.finish(job('job-1', { finished: true, added: [unit('a')] }))
+    await started
+    assert.deepEqual([pickIds(t.view().saved), pickIds(other.view().saved)], [[], []])
+  } finally {
+    t.stop()
+    other.stop()
+  }
+})
+
+test('an open plan shows results that arrived while a batch was refused, with the picks that name their rows', async () => {
+  const whole = covering(seasonRelease('Planned'))
+  const split = covering(seasonRelease('Planned', [1, 2]))
+  const picked = planRows(whole.all[0])[0]
+  const t = tab()
+  try {
+    t.session.refresh(whole)
+    t.session.save(new Map([[season, planPick(whole.all[0], picked, picked.options[0])]]))
+    t.session.open('start', whole)
+    let refuse = () => {}
+    t.answerStart(() => new Promise((_, reject) => (refuse = () => reject(new Error('Settings changed')))))
+    const started = t.session.start('plan-1', {}, [season])
+    t.session.refresh(split)
+    assert.deepEqual([t.view().library, pickIds(t.view().picks)], [whole.all, [season]])
+    refuse()
+    await started
+    assert.deepEqual([t.view().library, pickIds(t.view().picks)], [split.all, [episodes]])
+  } finally {
+    t.stop()
+  }
+})
+
 test('storage is isolated by account, and an unreadable plan is empty', () => {
   const stored = new Map<string, string>()
   const storage = {
@@ -388,6 +499,41 @@ test('a batch the server refuses to start says so, and the banner shows the erro
     assert.equal(t.operation.getSnapshot().reviewAvailable, true, 'The review can be reopened from the banner')
     assert.deepEqual([t.view().busy, t.view().reviewing, t.view().locked], [null, 'start', false])
     assert.equal(t.counts.invalidated, 0)
+  } finally {
+    t.stop()
+  }
+})
+
+test('Review batch opens the plan of a batch that did not start on the library as it is now', async () => {
+  const t = tab()
+  t.answerStart(async () => {
+    throw new Error('Settings changed after this review')
+  })
+  try {
+    await settle()
+    t.session.save(planOf('one'))
+    t.session.open('start', SNAPSHOT)
+    await t.session.start('plan-1', {}, ['one::all'])
+    t.session.setScope('all')
+    t.session.close()
+    t.operation.requestReview()
+    assert.equal(t.view().scope, 'all', 'Nothing changed, so the plan opens as it was left')
+
+    t.session.close()
+    t.session.save(planOf('two'))
+    assert.equal(t.operation.getSnapshot().reviewAvailable, true, 'The banner still offers Review batch')
+    t.operation.requestReview()
+    const { reviewing, scope, results, library, picks, listed } = t.view()
+    assert.deepEqual([reviewing, scope], ['start', 'saved'])
+    assert.deepEqual([results, library], [SNAPSHOT.all, SNAPSHOT.all])
+    assert.deepEqual([...picks.keys()], ['one::all', 'two::all'])
+    assert.deepEqual([...listed!.keys()], ['one::all', 'two::all'])
+
+    t.session.close()
+    const rescanned = { ...SNAPSHOT, all: [result('one'), result('two')] }
+    t.session.refresh(rescanned)
+    t.operation.requestReview()
+    assert.equal(t.view().library, rescanned.all, 'Results that arrived while the plan was closed are the ones shown')
   } finally {
     t.stop()
   }

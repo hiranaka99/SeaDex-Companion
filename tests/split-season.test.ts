@@ -230,12 +230,12 @@ test('a split entry whose release labels its own season number is still counted 
     name: `Show - S02E${String(index + 1).padStart(2, '0')}.mkv`,
     length: 1,
   }))
-  const anchored = (season: number, alsoListedFor: number) =>
+  const anchored = (season: number, other: number) =>
     mapEpisodes({
       files,
       episodes,
       anchor: { season, episodes: Array.from({ length: 12 }, (_, index) => index + 1), entryStart: 25 },
-      alsoListedFor: [alsoListedFor],
+      alsoListedFor: [{ season: other }],
     }).taken
   assert.deepEqual(anchored(3, 4), files.slice(0, 12))
   assert.deepEqual(anchored(4, 3), files.slice(12))

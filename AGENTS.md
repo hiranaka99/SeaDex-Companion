@@ -50,7 +50,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ### Replaying SeaDex entries
 
-When a title's releases, scoping, targets or season match look wrong, replay real SeaDex entries with `npm run replay:seadex` and read its listing. When a change touches how file names are read, the episode map, the season layout, season assessment or target picking, run `npm run audit:catalog` before and after it. See `docs/development.md`.
+When a title's releases, scoping, targets or season match look wrong, replay real SeaDex entries with `npm run replay:seadex` and read its listing. When a change touches how file names are read, the episode map, the season layout, season assessment, which file a movie takes or target picking, run `npm run audit:catalog` before and after it. See `docs/development.md`.
 
 ### Running tests
 

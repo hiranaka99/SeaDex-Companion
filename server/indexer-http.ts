@@ -127,11 +127,15 @@ export function statusFailure(
   return { code, message: messages[code] ?? detail, ...(retryAfter ? { retryAfterMs: retryAfter } : {}) }
 }
 
-export function httpStatusFailure(response: Response, indexer: string): RequestFailure | null {
+export function httpStatusFailure(
+  response: Response,
+  indexer: string,
+  { keyed }: { keyed: boolean },
+): RequestFailure | null {
   if (response.ok) return null
   const detail = `${indexer} returned HTTP ${response.status}`
   return statusFailure(response, detail, {
-    unauthorized: `${detail} — check the API key and pinned API IP`,
+    ...(keyed ? { unauthorized: `${detail} — check the API key and pinned API IP` } : {}),
     rate_limited: `${indexer} rate limited the request`,
   })
 }

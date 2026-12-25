@@ -466,10 +466,10 @@ test('a ledger batch commits changes to several records in one atomic write', as
   const third = addDownloadRecord({ ...input, source_hash: h3 })
   const { result: changed, writes } = await countLedgerWrites(() => {
     const batch = beginLedgerBatch()
-    batch.setPhase(first.id, 'seeding')
-    batch.markRemoved(second.id)
-    batch.updateImport(third.id, { state: 'blocked', message: 'Stuck' })
-    batch.markRemoved('t:unknown')
+    batch.setPhase(first, 'seeding')
+    batch.markRemoved(second)
+    batch.updateImport(third, { state: 'blocked', message: 'Stuck' })
+    batch.markRemoved({ ...second, id: 't:unknown' })
     return batch.commit()
   })
   assert.equal(writes, 1)
@@ -484,11 +484,35 @@ test('a ledger batch commits changes to several records in one atomic write', as
 
   const empty = await countLedgerWrites(() => {
     const batch = beginLedgerBatch()
-    batch.setPhase(first.id, 'seeding')
+    batch.setPhase(first, 'seeding')
     return batch.commit()
   })
   assert.equal(empty.writes, 0, 'A batch that changes nothing writes nothing')
   assert.deepEqual(empty.result, [])
+})
+
+test('changes staged for a torrent are not applied to the one that was sent again in its place', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  cleanLedger()
+  const input: NewDownloadRecord = {
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint,
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+    library: [{ key: 'sonarr:main:1', season: 1, part: '', group: 'Group' }],
+  }
+  const seen = addDownloadRecord(input)
+  const batch = beginLedgerBatch()
+  batch.setPhase(seen, 'complete')
+  batch.updateImport(seen, { state: 'blocked', message: 'Stuck' })
+  batch.markRemoved(seen)
+  t.mock.timers.tick(1_000)
+  const again = addDownloadRecord(input)
+  assert.equal(again.id, seen.id)
+  assert.deepEqual(batch.commit(), [])
+  assert.deepEqual(findDownloadRecord(seen.id), again)
 })
 
 test('lookups by record ID follow migrations, adds, widenings, native bindings and removals', () => {
@@ -594,8 +618,8 @@ test('a ledger batch whose write fails publishes none of its changes', () => {
   const before = allDownloadRecords()
   const beforeFile = readFileSync(ledgerFile, 'utf8')
   const batch = beginLedgerBatch()
-  batch.setPhase(first.id, 'downloading')
-  batch.markRemoved(second.id)
+  batch.setPhase(first, 'downloading')
+  batch.markRemoved(second)
   mkdirSync(`${ledgerFile}.tmp`)
   try {
     assert.throws(() => batch.commit())
@@ -622,6 +646,34 @@ test('migration retries after a failed durable write without half-applied owners
   assert.equal(JSON.parse(readFileSync(ledgerFile, 'utf8')).records.length, 1)
 })
 
+test('a migration that could not be written keeps its torrents and is saved with the next download', () => {
+  cleanLedger()
+  writeFileSync(ownedFile, JSON.stringify([h1]), 'utf8')
+  mkdirSync(`${ledgerFile}.tmp`)
+  try {
+    assert.throws(() => migrateOwnedDownloads(endpoint))
+    assert.equal(findTorrentRecord(h1)?.endpoint, endpoint, 'Readers see the earlier torrent meanwhile')
+  } finally {
+    rmSync(`${ledgerFile}.tmp`, { recursive: true, force: true })
+  }
+  addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint,
+    state: 'accepted',
+    source_hash: h2,
+    category: 'anime',
+  })
+  resetOwnedRuntime()
+  migrateOwnedDownloads(endpoint)
+  assert.deepEqual(
+    downloadRecords()
+      .map(record => record.source_hash)
+      .sort(),
+    [h1, h2],
+  )
+})
+
 const progressConfig = () => ({
   ...DEFAULT_CONFIG,
   qbittorrent_url: 'http://qb-ledger.test',
@@ -643,10 +695,13 @@ interface ProgressRouter {
   malformedHistory?: boolean
   controls: { url: string; body: string }[]
   sabReads?: string[]
+  /** How many torrent reads after a stop or start still show the old state, as qBittorrent does until it refreshes. */
+  staleQbReads?: number
 }
 
 function installProgressRouter(state: ProgressRouter): () => void {
   const original = globalThis.fetch
+  let refresh: { state: string; staleReads: number } | undefined
   resetQbRuntime()
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
@@ -655,9 +710,16 @@ function installProgressRouter(state: ProgressRouter): () => void {
       if (url.pathname === '/api/v2/torrents/info') {
         if (state.qbReadError) throw new TypeError('qBittorrent offline')
         if (state.malformedTorrents) return Response.json([{ hash: 'invalid-native-id' }])
+        if (refresh && refresh.staleReads-- <= 0) {
+          for (const torrent of state.torrents || []) torrent.state = refresh.state
+          refresh = undefined
+        }
         return Response.json(state.torrents || [])
       }
       state.controls.push({ url: url.href, body: String(init?.body || '') })
+      const control = url.pathname.split('/').at(-1)
+      if (control === 'stop' || control === 'start')
+        refresh = { state: control === 'stop' ? 'stoppedDL' : 'downloading', staleReads: state.staleQbReads ?? 0 }
       return new Response('Ok.')
     }
     if (url.hostname === 'sab-ledger.test') {
@@ -1223,6 +1285,7 @@ test('unfinished forced, queued, and metadata torrent states expose pause', asyn
       ['forcedDL', 'downloading'],
       ['queuedDL', 'queued'],
       ['metaDL', 'queued'],
+      ['forcedMetaDL', 'queued'],
     ] as const) {
       state.torrents = [{ hash: h1, state: nativeState, progress: 0.2 }]
       const view = (await collectDownloadProgress(config, downloadClients(config))).downloads[record.id]
@@ -1234,6 +1297,100 @@ test('unfinished forced, queued, and metadata torrent states expose pause', asyn
       (await collectDownloadProgress(config, downloadClients(config))).downloads[record.id].capabilities.pause,
       false,
     )
+  } finally {
+    restore()
+  }
+})
+
+function followedTorrent(config: ReturnType<typeof progressConfig>) {
+  return addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    endpoint: qbEndpointId(config),
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+  })
+}
+
+test('qBittorrent pause and resume answer with the state they lead to, not the one it still reports', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    torrents: [{ hash: h1, state: 'downloading', progress: 0.5, size: 1000 }],
+    controls: [],
+    staleQbReads: 2,
+  }
+  const restore = installProgressRouter(state)
+  try {
+    const record = followedTorrent(config)
+    const clients = downloadClients(config)
+    assert.equal((await controlRecord(config, record.id, 'pause', false, clients)).download?.phase, 'paused')
+    assert.equal(activeDownloads().count, 0)
+    assert.equal((await controlRecord(config, record.id, 'resume', false, clients)).download?.phase, 'downloading')
+    assert.equal(activeDownloads().count, 1, 'A resumed download is followed again')
+
+    const [paused, resumed] = await Promise.all([
+      controlRecord(config, record.id, 'pause', false, clients),
+      controlRecord(config, record.id, 'resume', false, clients),
+    ])
+    assert.deepEqual([paused.download?.phase, resumed.download?.phase], ['paused', 'downloading'])
+  } finally {
+    restore()
+  }
+})
+
+test('a pause that never shows is given up on by time, however slowly qBittorrent answers', async t => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    torrents: [{ hash: h1, state: 'downloading', progress: 0.5, size: 1000 }],
+    controls: [],
+    staleQbReads: Infinity,
+  }
+  const restore = installProgressRouter(state)
+  const routed = globalThis.fetch
+  const now = performance.now.bind(performance)
+  let answering = 0
+  let reads = 0
+  t.mock.method(performance, 'now', () => now() + answering)
+  globalThis.fetch = async (input, init) => {
+    if (state.controls.length && String(input).includes('/torrents/info')) {
+      answering += 3_000
+      reads++
+    }
+    return routed(input, init)
+  }
+  try {
+    const record = followedTorrent(config)
+    const { download } = await controlRecord(config, record.id, 'pause', false, downloadClients(config))
+    assert.equal(download?.phase, 'downloading')
+    assert.equal(reads, 2, 'The second answer comes after the time is up')
+  } finally {
+    restore()
+  }
+})
+
+test('a pause qBittorrent accepted stands when the torrent cannot be read back', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = {
+    torrents: [{ hash: h1, state: 'downloading', progress: 0.5, size: 1000 }],
+    controls: [],
+  }
+  const restore = installProgressRouter(state)
+  const routed = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const response = await routed(input, init)
+    if (String(input).endsWith('/torrents/stop')) state.qbReadError = true
+    return response
+  }
+  try {
+    const record = followedTorrent(config)
+    setDownloadPhase(record.id, 'downloading')
+    const { download } = await controlRecord(config, record.id, 'pause', false, downloadClients(config))
+    assert.match(download?.error || '', /could not be reached/)
+    assert.equal(download?.phase, 'downloading', 'The last known state is shown')
   } finally {
     restore()
   }
@@ -1271,6 +1428,81 @@ test('SABnzbd pause and resume read only the queue and answer with the updated d
     assert.equal(findDownloadRecord(record.id)?.last_phase, 'downloading', 'The confirmed phase is saved')
     const removed = await controlRecord(config, record.id, 'remove', false, downloadClients(config))
     assert.equal(removed.download, null, 'A removed download is no longer followed')
+  } finally {
+    restore()
+  }
+})
+
+/** The history answers just before the job arrives there, and the queue just after the job left it. */
+async function whileJobMoves(run: (config: ReturnType<typeof progressConfig>, state: ProgressRouter) => Promise<void>) {
+  cleanLedger()
+  const job = { nzo_id: 'moving-nzo', status: 'Downloading' }
+  const state: ProgressRouter = { queue: [job], history: [], controls: [] }
+  const restore = installProgressRouter(state)
+  const routed = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const { searchParams } = new URL(String(input))
+    if (searchParams.get('mode') === 'queue' && !searchParams.has('name')) {
+      await new Promise(resolve => setImmediate(resolve))
+      state.queue = []
+      state.history = [{ ...job, status: 'Verifying', bytes: 1000 }]
+    }
+    return routed(input, init)
+  }
+  try {
+    await run(progressConfig(), state)
+  } finally {
+    restore()
+  }
+}
+
+const followedJob = (config: ReturnType<typeof progressConfig>) =>
+  addDownloadRecord({
+    protocol: 'usenet',
+    client: 'sabnzbd',
+    endpoint: sabEndpoint(config).endpointId,
+    native_id: 'moving-nzo',
+    state: 'accepted',
+    source_hash: h1,
+    category: 'anime',
+  })
+
+test('a job that moves from the SABnzbd queue to its history during a read is still followed', async () => {
+  await whileJobMoves(async config => {
+    const record = followedJob(config)
+    const { downloads } = await collectDownloadProgress(config, downloadClients(config))
+    assert.equal(downloads[record.id].phase, 'verifying')
+  })
+  await whileJobMoves(async config => {
+    const presence = await downloadClients(config).usenet.presence([followedJob(config)], [])
+    assert.deepEqual([[...presence.ids], presence.complete], [['moving-nzo'], true])
+  })
+})
+
+test('a job that moves during a cancellation is not called removed while SABnzbd still has it', async () => {
+  await whileJobMoves(async (config, state) => {
+    const record = followedJob(config)
+    const result = await cancelRecords(config, [record.id], false, downloadClients(config))
+    assert.equal(state.controls.length, 1, 'SABnzbd is asked to delete it')
+    assert.deepEqual([result.removed.length, result.failures.length], [0, 1])
+    assert.ok(findDownloadRecord(record.id) && !findDownloadRecord(record.id)?.removed_at, 'It stays tracked')
+  })
+})
+
+test('a job SABnzbd no longer has costs one more history read, and none once it was complete', async () => {
+  cleanLedger()
+  const config = progressConfig()
+  const state: ProgressRouter = { controls: [], sabReads: [] }
+  const restore = installProgressRouter(state)
+  try {
+    const record = followedJob(config)
+    const view = (await collectDownloadProgress(config, downloadClients(config))).downloads[record.id]
+    assert.equal(view.phase, 'missing')
+    assert.deepEqual(state.sabReads, ['queue', 'history', 'history', 'history', 'history'])
+    setDownloadPhase(record.id, 'complete')
+    state.sabReads = []
+    await collectDownloadProgress(config, downloadClients(config))
+    assert.deepEqual(state.sabReads, ['queue', 'history', 'history'])
   } finally {
     restore()
   }

@@ -2,6 +2,7 @@ const HEADERS = { 'User-Agent': 'seadex-companion-audit', Accept: 'application/j
 const SEADEX = 'https://seadex.moe/api/collections/entries/records'
 const ANILIST = 'https://graphql.anilist.co'
 const SKYHOOK = 'https://skyhook.sonarr.tv/v1/tvdb/shows/en'
+const RADARR = 'https://api.radarr.video/v1'
 const FRIBB = 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json'
 
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
@@ -89,4 +90,47 @@ export async function fetchTvdbSeries(tvdbId) {
 
 export async function fetchFribb() {
   return getJson(FRIBB)
+}
+
+const radarrMovie = movie => ({
+  tmdbId: movie.TmdbId,
+  title: movie.Title,
+  year: movie.Year,
+  otherTitles: [movie.OriginalTitle, ...(movie.AlternativeTitles || []).map(other => other.Title)].filter(Boolean),
+  released: [movie.InCinema, movie.DigitalRelease, movie.PhysicalRelease].filter(Boolean),
+})
+
+const sameTitle = title =>
+  title
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+
+/** The movies Radarr's metadata service has under these TMDB IDs. */
+export async function fetchRadarrMovies(tmdbIds) {
+  const found = await getJson(`${RADARR}/movie/bulk`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(tmdbIds),
+  })
+  return found.map(radarrMovie)
+}
+
+/** The one movie that carries a title of the AniList entry within a year of it, or none where several do. */
+export async function searchRadarrMovie({ title, seasonYear }) {
+  const titles = [...new Set([title.english, title.romaji].filter(Boolean))]
+  const wanted = new Set([...titles, title.native].filter(Boolean).map(sameTitle))
+  for (const query of titles) {
+    const answers = await getJson(`${RADARR}/search?${new URLSearchParams({ q: query, year: seasonYear ?? '' })}`)
+    const found = answers.filter(
+      movie =>
+        Math.abs(movie.Year - seasonYear) <= 1 &&
+        [movie.Title, movie.OriginalTitle, ...(movie.AlternativeTitles || []).map(other => other.Title)].some(
+          name => name && wanted.has(sameTitle(name)),
+        ),
+    )
+    if (found.length) return found.length === 1 ? found.map(radarrMovie) : []
+    await pause(250)
+  }
+  return []
 }

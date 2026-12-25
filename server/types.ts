@@ -87,6 +87,7 @@ export interface BundledSpecialFile {
 export interface ChainPart {
   id: number
   episodeCount: number | null
+  year?: number
   title?: string
   titles?: string[]
   cover?: string
@@ -134,6 +135,8 @@ export interface LocalItem {
   id: number
   tvdb_id?: number
   title: string
+  year?: number
+  other_titles?: string[]
   slug?: string
   tags?: number[]
   alternate_titles?: { title: string; season: number | null }[]

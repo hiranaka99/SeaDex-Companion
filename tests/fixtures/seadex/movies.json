@@ -1265,6 +1265,266 @@
         "chp7gruh3p1c7tk"
       ],
       "updated": "2025-11-17 07:15:19.272Z"
+    },
+    {
+      "alID": 8857,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "",
+      "created": "2024-01-01 19:02:50.026Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-01-01 19:02:49.630Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 968291112,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S00E01 - Episode 0.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "xlv1fre4w4so1v1",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Datte13",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2026-01-13 21:07:34.683Z",
+            "url": "/torrents.php?id=6697&torrentid=927847"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-01-01 19:01:58.545Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 2012256792,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E19.mkv"
+              },
+              {
+                "length": 1700602837,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E02.mkv"
+              },
+              {
+                "length": 1541633419,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E03.mkv"
+              },
+              {
+                "length": 1435266553,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E04.mkv"
+              },
+              {
+                "length": 1586942790,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E05.mkv"
+              },
+              {
+                "length": 1668034579,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E06.mkv"
+              },
+              {
+                "length": 1554623007,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E07.mkv"
+              },
+              {
+                "length": 1563843520,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E08.mkv"
+              },
+              {
+                "length": 1516575910,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E09.mkv"
+              },
+              {
+                "length": 1604224562,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E10.mkv"
+              },
+              {
+                "length": 1656191076,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E11.mkv"
+              },
+              {
+                "length": 1623171998,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E12.mkv"
+              },
+              {
+                "length": 1552141233,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E13.mkv"
+              },
+              {
+                "length": 1682674572,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E14.mkv"
+              },
+              {
+                "length": 1673302431,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E15.mkv"
+              },
+              {
+                "length": 1596814903,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E16.mkv"
+              },
+              {
+                "length": 1667038169,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E17.mkv"
+              },
+              {
+                "length": 1490301725,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E18.mkv"
+              },
+              {
+                "length": 1647472719,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E01.mkv"
+              },
+              {
+                "length": 1772166626,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E20.mkv"
+              },
+              {
+                "length": 1607456183,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E21.mkv"
+              },
+              {
+                "length": 1631105034,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E22.mkv"
+              },
+              {
+                "length": 1633576418,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E23.mkv"
+              },
+              {
+                "length": 1637180911,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E24.mkv"
+              },
+              {
+                "length": 1855364638,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E25.mkv"
+              },
+              {
+                "length": 1385131326,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S01E26.mkv"
+              },
+              {
+                "length": 968291112,
+                "name": "[Datte13] Nichijou ~ My Ordinary Life - S00E01 - Episode 0.mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "7vqd37ns8u2u5dr",
+            "infoHash": "619e842a5f64c356c8240336e125cd04060d1a9a",
+            "isBest": false,
+            "releaseGroup": "Datte13",
+            "tags": [],
+            "tracker": "AnimeTosho",
+            "updated": "2026-12-03 20:32:59.520Z",
+            "url": "https://animetosho.net/view/298170"
+          }
+        ]
+      },
+      "id": "6po5b4ppsgnrm4k",
+      "incomplete": false,
+      "notes": "Datte13 is VCB-Studio+Doki, and Underwater/Commie/DESS",
+      "theoreticalBest": "JPN BD+Datte13",
+      "trs": [
+        "xlv1fre4w4so1v1",
+        "7vqd37ns8u2u5dr"
+      ],
+      "updated": "2026-01-13 21:07:34.948Z"
+    },
+    {
+      "alID": 20965,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/dZWbDPvv",
+      "created": "2024-01-30 19:44:20.618Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-01-30 19:44:20.068Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 180542283,
+                "name": "[Beatrice-Raws] The Empire of Corpses (BD menu) [BDRip 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 123053085,
+                "name": "[Beatrice-Raws] The Empire of Corpses PV1 [BDRip 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 211207670,
+                "name": "[Beatrice-Raws] The Empire of Corpses PV2 [BDRip 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 226205972,
+                "name": "[Beatrice-Raws] The Empire of Corpses PV3 [BDRip 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 36045354495,
+                "name": "Shisha no Teikoku (2015) (The Empire of Corpses) (BD Remux 1080p FLAC Dual Audio) [727].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "zqrszxt1830dect",
+            "infoHash": "52488d51061912b2f9dc1461ca29e49cf88cafaf",
+            "isBest": true,
+            "releaseGroup": "727",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2024-01-30 19:44:20.068Z",
+            "url": "https://nyaa.si/view/1556717"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-01-30 19:44:20.436Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 180542283,
+                "name": "[Beatrice-Raws] The Empire of Corpses (BD menu) [BDRip 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 123053085,
+                "name": "[Beatrice-Raws] The Empire of Corpses PV1 [BDRip 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 211207670,
+                "name": "[Beatrice-Raws] The Empire of Corpses PV2 [BDRip 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 226205972,
+                "name": "[Beatrice-Raws] The Empire of Corpses PV3 [BDRip 1920x1080 x264 FLAC].mkv"
+              },
+              {
+                "length": 36045354495,
+                "name": "Shisha no Teikoku (2015) (The Empire of Corpses) (BD Remux 1080p FLAC Dual Audio) [727].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "wyonz3jvqj5jkvc",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "727",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2024-01-30 19:44:20.436Z",
+            "url": "/torrents.php?id=26992&torrentid=998235"
+          }
+        ]
+      },
+      "id": "s0yjes9l3awg2s7",
+      "incomplete": false,
+      "notes": "727 is BDRemux + Kametsu",
+      "theoreticalBest": "",
+      "trs": [
+        "zqrszxt1830dect",
+        "wyonz3jvqj5jkvc"
+      ],
+      "updated": "2024-01-30 19:44:20.618Z"
     }
   ]
 }

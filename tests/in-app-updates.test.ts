@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import {
+import { once } from 'node:events'
+import fs, {
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -11,27 +12,39 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import { createServer, request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
+import { json } from 'node:stream/consumers'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { afterEach, beforeEach, describe, test } from 'node:test'
+import { afterEach, beforeEach, describe, mock, test, type TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { configRoutes } from '../server/config-routes.js'
 import { HttpError } from '../server/http-error.js'
+import { sendJson } from '../server/http-response.js'
 import {
   activeFile,
   bundleDir,
+  compareVersions,
   failureFile,
   readActiveBundle,
   updatesDir,
   writeJsonAtomic,
 } from '../server/launcher.js'
+import { claimOperation } from '../server/download-operation.js'
+import { endInstallHold, onRestartRequest, updateInstalling } from '../server/lifecycle.js'
 import { DATA_DIR } from '../server/paths.js'
+import { routeTable } from '../server/router.js'
 import {
   UPDATE_MANIFEST_ASSET,
   bundleAssetName,
   runtimeDifferences,
   type RuntimeIdentity,
 } from '../server/runtime-identity.js'
+import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import { packTarGz, unpackTarGz } from '../server/tar.js'
 import {
   APP_VERSION,
@@ -82,6 +95,26 @@ describe('update bundle archives', () => {
     await assert.rejects(unpackTarGz(Buffer.from('not gzip')), /incorrect header check/)
     assert.throws(() => packTarGz([{ path: '../escape', data: Buffer.alloc(0) }]), /Unsafe archive path/)
   })
+})
+
+test('versions are ordered with each prerelease before its finished version', () => {
+  const ordered = [
+    '3.9.10',
+    '4.0.0-alpha',
+    '4.0.0-alpha.1',
+    '4.0.0-alpha.beta',
+    '4.0.0-beta.2',
+    '4.0.0-beta.11',
+    '4.0.0-rc.1',
+    '4.0.0-rc-1',
+    '4.0.0',
+    '4.0.1-rc.1',
+    '4.0.1',
+    '4.0.10',
+  ]
+  for (const [a, left] of ordered.entries())
+    for (const [b, right] of ordered.entries())
+      assert.equal(Math.sign(compareVersions(left, right)), Math.sign(a - b), `${left} against ${right}`)
 })
 
 describe('deciding how a release installs', () => {
@@ -157,6 +190,7 @@ describe('installing an update from a release', () => {
       withManifest?: boolean
       extra?: boolean
       packageVersion?: string
+      bundleArrives?: () => Promise<void>
     } = {},
   ) {
     const version = '9.9.9'
@@ -188,6 +222,7 @@ describe('installing an update from a release', () => {
       assets.push({ name: UPDATE_MANIFEST_ASSET, browser_download_url: 'https://github.com/download/manifest' })
     globalThis.fetch = async (input: string | URL | Request) => {
       const url = String(input instanceof Request ? input.url : input)
+      if (url.endsWith('/bundle')) await options.bundleArrives?.()
       const body = url.endsWith('/latest')
         ? JSON.stringify({ tag_name: `v${version}`, html_url: 'https://github.com/release', assets })
         : url.endsWith('/manifest')
@@ -207,6 +242,7 @@ describe('installing an update from a release', () => {
   beforeEach(() => {
     writeFileSync(join(imageRoot, 'package.json'), JSON.stringify({ version: APP_VERSION }))
     writeFileSync(join(imageRoot, 'runtime.json'), JSON.stringify(runtime))
+    mkdirSync(join(imageRoot, 'node_modules'), { recursive: true })
     process.env.SEADEX_LAUNCHER = '1'
     process.env.SEADEX_IMAGE_ROOT = imageRoot
     rmSync(updatesDir(DATA_DIR), { recursive: true, force: true })
@@ -233,6 +269,50 @@ describe('installing an update from a release', () => {
     assert.equal(active?.pending, true)
     assert.equal(active?.previous, null, 'The image app is the fallback')
     assert.equal(readFileSync(join(bundleDir(DATA_DIR, '9.9.9'), 'dist', 'server', 'index.js'), 'utf8'), '// server\n')
+    assert.ok(
+      existsSync(join(bundleDir(DATA_DIR, '9.9.9'), 'node_modules')),
+      'The link to the image packages is in place',
+    )
+  })
+
+  test('refuses an update when the data folder cannot hold symbolic links, leaving nothing behind', async () => {
+    release()
+    const symlink = mock.method(fs, 'symlinkSync', () => {
+      throw Object.assign(new Error('ENOTSUP: operation not supported on socket, symlink'), { code: 'ENOTSUP' })
+    })
+    syncBuiltinESMExports()
+    try {
+      await assert.rejects(installUpdate(), (error: unknown) => {
+        assert.ok(error instanceof HttpError)
+        assert.equal(
+          error.message,
+          'Could not install the update: the data folder cannot hold the symbolic link it needs (ENOTSUP). Pull the new Docker image instead.',
+        )
+        return true
+      })
+    } finally {
+      symlink.mock.restore()
+      syncBuiltinESMExports()
+    }
+    assert.equal(existsSync(activeFile(DATA_DIR)), false)
+    assert.deepEqual(staged(), [])
+  })
+
+  test('installing again before the restart keeps the running update as the version to return to', async () => {
+    const olderImage = mkdtempSync(join(tmpdir(), 'seadex-older-image-'))
+    try {
+      writeFileSync(join(olderImage, 'package.json'), JSON.stringify({ version: '0.0.1' }))
+      writeFileSync(join(olderImage, 'runtime.json'), JSON.stringify(runtime))
+      process.env.SEADEX_IMAGE_ROOT = olderImage
+      release()
+      writeJsonAtomic(activeFile(DATA_DIR), { version: APP_VERSION, previous: null, pending: false, installed_at: '' })
+      await installUpdate()
+      assert.equal(readActiveBundle(DATA_DIR)?.previous, APP_VERSION)
+      await installUpdate()
+      assert.equal(readActiveBundle(DATA_DIR)?.previous, APP_VERSION)
+    } finally {
+      rmSync(olderImage, { recursive: true, force: true })
+    }
   })
 
   test('refuses a bundle whose checksum does not match, leaving nothing behind', async () => {
@@ -292,6 +372,30 @@ describe('installing an update from a release', () => {
     assert.equal(readFileSync(join(bundleDir(DATA_DIR, '9.9.9'), 'static', 'index.html'), 'utf8'), '<!doctype html>')
   })
 
+  test('says GitHub could not be checked, not that the app is up to date, and keeps offering the release', async () => {
+    release()
+    assert.equal((await checkForUpdates()).latest, '9.9.9')
+    globalThis.fetch = async () => new Response('rate limited', { status: 403 })
+    await assert.rejects(installUpdate(), (error: unknown) => {
+      assert.ok(error instanceof HttpError)
+      assert.equal(error.status, 502)
+      assert.equal(error.message, 'Could not check GitHub for the latest release: HTTP 403')
+      return true
+    })
+    const info = await checkForUpdates()
+    assert.equal(info.latest, '9.9.9')
+    assert.deepEqual(info.install, { mode: 'in_app', reasons: [] })
+  })
+
+  test('reports no update while GitHub has never answered, and finds one five minutes later', async t => {
+    globalThis.fetch = async () => new Response('unavailable', { status: 503 })
+    assert.equal((await checkForUpdates()).latest, null)
+    release()
+    assert.equal((await checkForUpdates()).latest, null)
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 5 * 60_000 })
+    assert.equal((await checkForUpdates()).latest, '9.9.9')
+  })
+
   test('requires a new image when the release needs a different runtime', async () => {
     release({ runtime: { ...runtime, node: '26', image: 'c'.repeat(64) } })
     const info = await checkForUpdates()
@@ -308,6 +412,158 @@ describe('installing an update from a release', () => {
   test('requires a new image when a release has no update package', async () => {
     release({ withManifest: false })
     assert.equal((await checkForUpdates()).install?.mode, 'image_required')
+  })
+
+  const answerOf = async (sent: ClientRequest) => {
+    sent.end()
+    const [response] = (await once(sent, 'response')) as [IncomingMessage]
+    return { status: response.statusCode, body: (await json(response)) as { error?: string } }
+  }
+
+  async function installRequest(t: TestContext) {
+    let restarts = 0
+    onRestartRequest(() => void (restarts += 1))
+    createScanCoordinator()
+    const { route } = routeTable(configRoutes).match('POST', '/api/update/install')!
+    const url = new URL('http://companion.test/api/update/install')
+    const server = createServer((request, response) => {
+      void (async () => route.handle({ request, response, url, params: [] }))().catch((error: unknown) => {
+        assert.ok(error instanceof HttpError)
+        sendJson(response, error.status, { error: error.message })
+      })
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(async () => {
+      onRestartRequest(null)
+      endInstallHold()
+      server.close()
+      server.closeAllConnections()
+      await once(server, 'close')
+    })
+    const { port } = server.address() as AddressInfo
+    const request = () => httpRequest({ host: '127.0.0.1', port, method: 'POST' })
+    const restarted = async () => {
+      for (let attempt = 0; attempt < 500 && !restarts; attempt += 1) await delay(10)
+      await delay(300)
+      return restarts
+    }
+    return { server, sent: request(), another: request, restarted }
+  }
+
+  test('restarts once into the update it installed, after answering the browser', async t => {
+    release()
+    const { sent, restarted } = await installRequest(t)
+    sent.end()
+    const [response] = await once(sent, 'response')
+    response.resume()
+    assert.equal(response.statusCode, 202)
+    assert.equal(await restarted(), 1)
+  })
+
+  test('restarts into the update it installed although the browser left during the download', async t => {
+    const downloading = Promise.withResolvers<void>()
+    const downloaded = Promise.withResolvers<void>()
+    release({
+      bundleArrives: () => {
+        downloading.resolve()
+        return downloaded.promise
+      },
+    })
+    const { server, sent, restarted } = await installRequest(t)
+    const connected = once(server, 'connection')
+    sent.on('error', () => undefined)
+    sent.end()
+    await downloading.promise
+    const [connection] = await connected
+    const left = once(connection, 'close')
+    sent.destroy()
+    await left
+    downloaded.resolve()
+    assert.equal(await restarted(), 1)
+    assert.equal(readActiveBundle(DATA_DIR)?.version, '9.9.9')
+  })
+
+  test('starts no scan or send while the update downloads or until the restart', async t => {
+    const downloading = Promise.withResolvers<void>()
+    const downloaded = Promise.withResolvers<void>()
+    release({
+      bundleArrives: () => {
+        downloading.resolve()
+        return downloaded.promise
+      },
+    })
+    const { sent, another, restarted } = await installRequest(t)
+    const answer = answerOf(sent)
+    await downloading.promise
+    const startsNothing = () => {
+      assert.equal(
+        scanCoordinator().admit(async () => {}),
+        null,
+      )
+      assert.throws(() => claimOperation('busy'), /An update is being installed/)
+    }
+    startsNothing()
+    assert.deepEqual(await answerOf(another()), {
+      status: 409,
+      body: { error: 'An update is already being installed' },
+    })
+    startsNothing()
+    downloaded.resolve()
+    assert.equal((await answer).status, 202)
+    startsNothing()
+    assert.equal(await restarted(), 1)
+    startsNothing()
+  })
+
+  test('waits for the last scan to finish its Sonarr and Radarr writes before it installs', async t => {
+    const steps: string[] = []
+    release({ bundleArrives: async () => void steps.push('download') })
+    const { sent } = await installRequest(t)
+    const writes = Promise.withResolvers<void>()
+    await scanCoordinator().admit(async scan =>
+      scan.afterScan({ arrWrites: writes.promise, notifications: Promise.resolve() }),
+    )
+    const answer = answerOf(sent)
+    while (!updateInstalling()) await delay(5)
+    await delay(100)
+    steps.push('writes done')
+    writes.resolve()
+    assert.equal((await answer).status, 202)
+    assert.deepEqual(steps, ['writes done', 'download'])
+  })
+
+  test('lets scans and sends start again when no restart can be asked for', async t => {
+    release()
+    const { sent } = await installRequest(t)
+    onRestartRequest(null)
+    assert.equal((await answerOf(sent)).status, 202)
+    for (let attempt = 0; attempt < 500 && updateInstalling(); attempt += 1) await delay(10)
+    assert.equal(updateInstalling(), false)
+  })
+
+  test('lets scans and sends start again once an install fails', async t => {
+    release({ corrupt: true })
+    const { sent } = await installRequest(t)
+    assert.equal((await answerOf(sent)).status, 502)
+    assert.equal(updateInstalling(), false)
+    await scanCoordinator().admit(async () => {})
+    claimOperation('busy')()
+  })
+
+  test('refuses to install during a scan, a send or a cancellation, and holds nothing back afterwards', async t => {
+    release()
+    const { sent, another } = await installRequest(t)
+    const gate = Promise.withResolvers<void>()
+    const scan = scanCoordinator().admit(() => gate.promise)
+    assert.match((await answerOf(sent)).body.error!, /Wait for the current scan/)
+    gate.resolve()
+    await scan
+    const finish = claimOperation('busy')
+    assert.match((await answerOf(another())).body.error!, /Wait for the current downloads/)
+    finish()
+    assert.equal(updateInstalling(), false)
+    assert.equal(existsSync(activeFile(DATA_DIR)), false)
   })
 
   test('cannot install outside the Docker launcher', async () => {
@@ -363,9 +619,10 @@ setTimeout(() => process.exit(0), 50)
     copyFileSync(compiledLauncher, join(imageRoot, 'dist', 'server', 'launcher.js'))
     app(bundleDir(dataDir, '2.0.0'), '2.0.0')
     writeFileSync(join(dataDir, 'script.json'), JSON.stringify(script))
-    const run = () =>
+    const run = (preload?: string) =>
       new Promise<{ code: number | null; runs: string[] }>((resolve, reject) => {
-        const child = spawn(process.execPath, [join(imageRoot, 'dist', 'server', 'launcher.js')], {
+        const preloaded = preload ? ['--import', pathToFileURL(preload).href] : []
+        const child = spawn(process.execPath, [...preloaded, join(imageRoot, 'dist', 'server', 'launcher.js')], {
           env: { ...process.env, DATA_DIR: dataDir },
           stdio: ['ignore', 'pipe', 'inherit'],
           windowsHide: true,
@@ -385,7 +642,7 @@ setTimeout(() => process.exit(0), 50)
       rmSync(imageRoot, { recursive: true, force: true })
       rmSync(dataDir, { recursive: true, force: true })
     }
-    return { dataDir, run, cleanup }
+    return { imageRoot, dataDir, run, cleanup }
   }
 
   test('restarts into an installed update and keeps it once it is ready', async () => {
@@ -420,6 +677,17 @@ setTimeout(() => process.exit(0), 50)
     }
   })
 
+  test('runs the finished version installed on a prerelease image', async () => {
+    const { imageRoot, dataDir, run, cleanup } = setup({ '2.0.0-rc.1': ['ready'], '2.0.0': ['ready'] })
+    try {
+      app(imageRoot, '2.0.0-rc.1')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: true }))
+      assert.deepEqual(await run(), { code: 0, runs: ['2.0.0'] })
+    } finally {
+      cleanup()
+    }
+  })
+
   test('ignores and removes an update that is not newer than the image', async () => {
     const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '2.0.0': ['ready'] })
     try {
@@ -430,6 +698,119 @@ setTimeout(() => process.exit(0), 50)
       assert.equal(existsSync(activeFile(dataDir)), false)
       assert.equal(existsSync(bundleDir(dataDir, '0.9.0')), false)
       assert.equal(existsSync(bundleDir(dataDir, '2.0.0')), false, 'Unreferenced bundles are removed')
+    } finally {
+      cleanup()
+    }
+  })
+
+  function failing(dataDir: string, name: 'symlinkSync' | 'renameSync', code: string, when = 'true') {
+    const preload = join(dataDir, 'failing.mjs')
+    writeFileSync(
+      preload,
+      `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const original = fs.${name}
+fs.${name} = (from, to, ...rest) => {
+  if (${when}) throw Object.assign(new Error('${code}: ${name}'), { code: '${code}' })
+  return original(from, to, ...rest)
+}
+syncBuiltinESMExports()
+`,
+    )
+    return preload
+  }
+
+  test('returns to the image app when the data folder cannot hold symbolic links', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      assert.deepEqual(await run(failing(dataDir, 'symlinkSync', 'EPERM')), { code: 0, runs: ['1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
+      const failure = JSON.parse(readFileSync(failureFile(dataDir), 'utf8'))
+      assert.equal(failure.version, '2.0.0')
+      assert.equal(failure.restored, '1.0.0')
+      assert.match(failure.reason, /^could not start because the data folder cannot hold the symbolic link .*EPERM/)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('returns to the previous update when only the new one cannot be linked to the image packages', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      mkdirSync(join(bundleDir(dataDir, '1.5.0'), 'node_modules'))
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      assert.deepEqual(await run(failing(dataDir, 'symlinkSync', 'EPERM')), { code: 0, runs: ['1.5.0'] })
+      assert.equal(readActiveBundle(dataDir)?.version, '1.5.0')
+      assert.equal(JSON.parse(readFileSync(failureFile(dataDir), 'utf8')).restored, '1.5.0')
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('starts the image app when an update that ran before can no longer be linked', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: false }))
+      assert.deepEqual(await run(failing(dataDir, 'symlinkSync', 'ENOTSUP')), { code: 0, runs: ['1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('keeps a new update running when its successful start cannot be saved', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: true }))
+      const preload = failing(dataDir, 'renameSync', 'ENOSPC', "to.endsWith('active.json')")
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0'] })
+      assert.equal(readActiveBundle(dataDir)?.version, '2.0.0')
+      assert.equal(existsSync(failureFile(dataDir)), false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('starts the image app when the link to the image packages has become an ordinary file', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '2.0.0': ['ready'] })
+    try {
+      writeFileSync(join(bundleDir(dataDir, '2.0.0'), 'node_modules'), 'XSym')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: false }))
+      assert.deepEqual(await run(), { code: 0, runs: ['1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('returns to the previous update on a full disk by removing the failed one first', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['ready', 'crash'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      const full = `to.endsWith('.json') && fs.existsSync(${JSON.stringify(bundleDir(dataDir, '2.0.0'))})`
+      const preload = failing(dataDir, 'renameSync', 'ENOSPC', full)
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0'] })
+      assert.equal(readActiveBundle(dataDir)?.pending, true)
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0', '2.0.0', '1.5.0'] })
+      assert.equal(readActiveBundle(dataDir)?.version, '1.5.0')
+      assert.equal(JSON.parse(readFileSync(failureFile(dataDir), 'utf8')).restored, '1.5.0')
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('returns to the image app when nothing can be saved after an update fails', async () => {
+    const { dataDir, run, cleanup } = setup({ '1.0.0': ['ready'], '1.5.0': ['ready'], '2.0.0': ['crash'] })
+    try {
+      app(bundleDir(dataDir, '1.5.0'), '1.5.0')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: '1.5.0', pending: true }))
+      const preload = failing(dataDir, 'renameSync', 'ENOSPC', "to.endsWith('.json')")
+      assert.deepEqual(await run(preload), { code: 0, runs: ['2.0.0', '1.0.0'] })
+      assert.equal(existsSync(activeFile(dataDir)), false)
     } finally {
       cleanup()
     }
