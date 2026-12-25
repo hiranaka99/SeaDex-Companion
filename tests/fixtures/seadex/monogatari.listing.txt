@@ -14,7 +14,7 @@ Season 3: upgrade · best smol · 41878363977 bytes
 Season 4: upgrade · best smol · 46131579037 bytes
   Season · best smol (Nyaa) · never downloaded · 46131579037 bytes · 1 torrent
       excluded (episode_order): Doesn't fit your episode order: smol numbers Season 4 as 20 episodes, but your series has 12. Sonarr would import its files onto the wrong episodes.
-  Season · alt MTBB (Nyaa) · 12 files, Eps 1–12 · 7409557678 bytes · 1 torrent
+  Season · alt MTBB (Nyaa) · 13 files, Eps 1–13 · 7954051417 bytes · 1 torrent
 Season 5: upgrade · best smol · 46131579037 bytes
   Season · best smol (Nyaa) · never downloaded · 46131579037 bytes · 1 torrent
       excluded (episode_order): Doesn't fit your episode order: smol numbers Season 5 as 20 episodes, but your series has 7. Sonarr would import its files onto the wrong episodes.
