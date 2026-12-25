@@ -7,9 +7,10 @@ import Icon from './Icons'
 import Modal from './Modal'
 import { useToast } from './Toast'
 import { UPDATED_FLAG } from '../update-flag'
+import { runInstall } from '../update-install'
 
 const UPDATE_GUIDE = 'https://github.com/hiranaka99/SeaDex-Companion#updating-and-backups'
-const RESTART_TIMEOUT_MS = 3 * 60_000
+const later = (milliseconds: number) => new Promise(resolve => window.setTimeout(resolve, milliseconds))
 
 const COMMANDS = {
   compose: 'docker compose pull\ndocker compose up -d',
@@ -20,7 +21,7 @@ type Phase =
   | { step: 'idle' }
   | { step: 'installing' }
   | { step: 'restarting'; version: string }
-  | { step: 'error'; message: string }
+  | { step: 'error'; title: string; message: string }
 
 interface Props {
   open: boolean
@@ -101,6 +102,7 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
   const id = useId()
   const [phase, setPhase] = useState<Phase>({ step: 'idle' })
   const closeRef = useRef<HTMLButtonElement>(null)
+  const mountedRef = useRef(new AbortController())
   const mode = info.install?.mode ?? 'unavailable'
   const latest = info.latest ?? ''
   const busy = phase.step === 'installing' || phase.step === 'restarting'
@@ -113,62 +115,27 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
   }, [open])
 
   useEffect(() => {
-    if (phase.step !== 'restarting') return
-    let active = true
-    const deadline = Date.now() + RESTART_TIMEOUT_MS
-    let timer = 0
-    const poll = async () => {
-      try {
-        const status = await api.getUpdateStatus()
-        if (!active) return
-        if (status.current === phase.version) {
-          try {
-            sessionStorage.setItem(UPDATED_FLAG, phase.version)
-          } catch {
-            /* The toast after reload is a convenience. */
-          }
-          window.location.reload()
-          return
-        }
-        if (status.last_failure?.version === phase.version) {
-          setPhase({
-            step: 'error',
-            message: `v${phase.version} ${status.last_failure.reason}, so SeaDex Companion returned to v${status.last_failure.restored}. The Server log has details.`,
-          })
-          return
-        }
-      } catch {
-        /* The server is restarting. */
-      }
-      if (!active) return
-      if (Date.now() > deadline) {
-        setPhase({
-          step: 'error',
-          message:
-            'The restart is taking longer than expected. Reload this page in a minute, or check the container logs if SeaDex Companion does not come back.',
-        })
-        return
-      }
-      timer = window.setTimeout(() => void poll(), 2_000)
-    }
-    timer = window.setTimeout(() => void poll(), 2_000)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [phase])
+    const mounted = new AbortController()
+    mountedRef.current = mounted
+    return () => mounted.abort()
+  }, [])
 
   const install = async () => {
+    const mounted = mountedRef.current
     setPhase({ step: 'installing' })
-    try {
-      const result = await api.installUpdate()
-      setPhase({ step: 'restarting', version: result.version })
-    } catch (error) {
-      setPhase({
-        step: 'error',
-        message: error instanceof Error ? error.message : 'The update could not be installed.',
-      })
+    const ports = { install: api.installUpdate, readStatus: api.getUpdateStatus, wait: later, now: Date.now }
+    const outcome = await runInstall(info, ports, version => setPhase({ step: 'restarting', version }), mounted.signal)
+    if (mounted.signal.aborted || !outcome) return
+    if ('title' in outcome) {
+      setPhase({ step: 'error', ...outcome })
+      return
     }
+    try {
+      sessionStorage.setItem(UPDATED_FLAG, outcome.updated)
+    } catch {
+      /* The toast after reload is a convenience. */
+    }
+    window.location.reload()
   }
 
   const title =
@@ -226,7 +193,7 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
         )}
 
         {phase.step === 'error' && (
-          <Callout tone="bad" title="Update not applied">
+          <Callout tone="bad" title={phase.title}>
             <p className="m-0 text-muted">{phase.message}</p>
           </Callout>
         )}

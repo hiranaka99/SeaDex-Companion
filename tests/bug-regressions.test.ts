@@ -670,10 +670,10 @@ test('notification failure preserves the completed scan instead of restoring sta
 })
 
 test('notifications delivered before interruption remain marked as delivered', async () => {
-  const results = ['one', 'two'].map(key =>
+  const results = ['one', 'two'].map((title, index) =>
     seasonResult({
-      key,
-      title: key,
+      key: `Sonarr:${index}:1:Best`,
+      title,
       status: 'upgrade',
       releases: [
         {
@@ -689,21 +689,23 @@ test('notifications delivered before interruption remain marked as delivered', a
       ],
     }),
   )
-  let saved: string[] = []
-  await assert.rejects(
+  let saved = new Set<string>()
+  const sent: string[][] = []
+  const interrupted = () =>
     autoNotifyNew({ ...DEFAULT_CONFIG, webhook: 'https://fixture.test' }, results, compareScans([], results), {
-      load: () => new Set(),
+      load: () => new Set(saved),
       save: values => {
-        saved = [...values]
+        saved = new Set(values)
       },
       send: async (_webhook, results, onSent) => {
+        sent.push(results.map(result => result.title))
         onSent?.(results[0])
         throw new Error('Interrupted')
       },
-    }),
-    /Interrupted/,
-  )
-  assert.deepEqual(saved, ['one'])
+    })
+  await assert.rejects(interrupted(), /Interrupted/)
+  await assert.rejects(interrupted(), /Interrupted/)
+  assert.deepEqual(sent, [['one', 'two'], ['two']])
 })
 
 test('qBittorrent reports forced uploads as seeding and stopped uploads as complete', () => {

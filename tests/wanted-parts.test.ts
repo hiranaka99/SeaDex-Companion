@@ -46,7 +46,7 @@ const cours = (which: { settled?: string[]; ignored?: string[] } = {}) => parts(
 
 const split = (fields: SeasonFields = {}): ResultItem =>
   seasonResult({
-    key: 'split',
+    key: 'Sonarr:1:1:One + Two',
     status: 'upgrade',
     parts: cours(),
     releases: [
@@ -227,7 +227,7 @@ describe('notifications announce wanted parts', () => {
     const { sent, notify } = deliveries()
     await notify([split({ parts: cours({ ignored: ['Cour 2'] }) })])
     await notify([split({ parts: cours({ ignored: ['Cour 2'] }) })])
-    assert.deepEqual(sent, ['split'])
+    assert.deepEqual(sent, [split().key])
   })
 
   describe('and name only their releases', () => {
@@ -271,7 +271,7 @@ describe('notifications announce wanted parts', () => {
     await notify([cour1Held()])
     await notify([ignoredRemainder()])
     await notify([cour1Held()])
-    assert.deepEqual(sent, ['split'])
+    assert.deepEqual(sent, [split().key])
   })
 })
 

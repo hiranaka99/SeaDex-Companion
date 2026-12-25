@@ -3,12 +3,13 @@ import { loadStringSet, writeJsonAtomic } from './persistence.js'
 import type { ScanComparison, SeasonComparison } from './scan-comparison.js'
 import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
 import { log } from './logging.js'
+import { offeredUpgrades, stillOffered, wantedUpgrades } from './notified-upgrades.js'
 import { errorMessage } from '../shared/errors.js'
 import { hasUnignoredUnavailablePart, releaseIgnored, wantedParts } from '../shared/download-plan.js'
 import { episodeNumbersLabel } from '../shared/releases.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
-import { seasonStatus, upgradeAvailable, type StatusKind } from '../shared/season-status.js'
-import { lastingKey, seasonTag } from '../shared/ids.js'
+import { seasonStatus, type StatusKind } from '../shared/season-status.js'
+import { seasonTag } from '../shared/ids.js'
 import { groupKey, seasonPart } from '../shared/season-parts.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import type { ImportProblem } from './import-follow.js'
@@ -228,15 +229,24 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
   }
 }
 
+const sameEntries = (left: ReadonlySet<string>, right: ReadonlySet<string>): boolean =>
+  left.size === right.size && [...left].every(entry => right.has(entry))
+
 export function forgetEndedIgnores(
   comparison: ScanComparison,
   dependencies: Pick<NotificationDependencies, 'load' | 'save'> = {},
 ): void {
   const ended = comparison.seasons.filter(season => season.endedIgnores.length)
   if (!ended.length) return
-  const notified = (dependencies.load || loadNotified)()
-  const forgotten = ended.filter(({ current }) => notified.delete(current.key))
-  if (forgotten.length) (dependencies.save || saveNotified)(notified)
+  const saved = (dependencies.load || loadNotified)()
+  const notified = stillOffered(
+    saved,
+    comparison.seasons.map(({ current }) => current),
+  )
+  for (const { current, endedIgnores } of ended)
+    for (const { key, part } of offeredUpgrades(current))
+      if (endedIgnores.some(ignore => !ignore.part || ignore.part === part)) notified.delete(key)
+  if (!sameEntries(saved, notified)) (dependencies.save || saveNotified)(notified)
 }
 
 export async function autoNotifyNew(
@@ -245,19 +255,10 @@ export async function autoNotifyNew(
   comparison: ScanComparison,
   dependencies: NotificationDependencies = {},
 ): Promise<number> {
-  const notified = (dependencies.load || loadNotified)()
+  const saved = (dependencies.load || loadNotified)()
   const save = dependencies.save || saveNotified
-  const currentByKey = new Map(results.filter(result => result.key).map(result => [result.key, result]))
-  const currentSeasons = new Set([...currentByKey.keys()].map(lastingKey))
-  let notificationStateChanged = false
-  for (const key of [...notified]) {
-    const current = currentByKey.get(key)
-    // Forgotten only once the upgrade is gone, so ignoring a part and restoring it announces nothing new.
-    if (current ? !upgradeAvailable(current) : currentSeasons.has(lastingKey(key))) {
-      notified.delete(key)
-      notificationStateChanged = true
-    }
-  }
+  const notified = stillOffered(saved, results)
+  const notificationStateChanged = !sameEntries(saved, notified)
   const skip = (level: 'INFO' | 'WARNING', reason: string): number => {
     if (notificationStateChanged) save(notified)
     log(level, reason)
@@ -266,9 +267,9 @@ export async function autoNotifyNew(
   if (!config.notify_enabled) return skip('INFO', 'Discord notifications skipped: disabled in configuration')
   if (!config.webhook) return skip('WARNING', 'Discord notifications skipped: no webhook is configured')
   const announces = (result: ResultItem) =>
-    wantedParts(result).length > 0 ||
+    wantedUpgrades(result).some(({ key }) => !notified.has(key)) ||
     Boolean(comparison.seasonOf(result)?.regression && hasUnignoredUnavailablePart(result))
-  const fresh = results.filter(result => result.key && !notified.has(result.key) && announces(result))
+  const fresh = results.filter(result => result.key && announces(result))
   if (!fresh.length) return skip('INFO', 'Discord notifications: no new upgrades to send')
   const payload: NotifiedResult[] = fresh.map(result => {
     const season = comparison.seasonOf(result)
@@ -285,7 +286,7 @@ export async function autoNotifyNew(
   try {
     return await (dependencies.send || sendToDiscord)(config.webhook, payload, result => delivered.push(result))
   } finally {
-    for (const result of delivered) notified.add(result.key)
+    for (const { key } of delivered.flatMap(wantedUpgrades)) notified.add(key)
     if (notificationStateChanged || delivered.length) save(notified)
   }
 }

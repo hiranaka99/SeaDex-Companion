@@ -216,8 +216,16 @@ export const checkForUpdates = () => api<UpdateInfo>('/api/update-check')
 
 export const getUpdateStatus = () => api<UpdateStatus>('/api/update/status', {}, 5_000)
 
-export const installUpdate = () =>
-  api<{ ok: boolean; version: string; restarting: boolean }>('/api/update/install', { method: 'POST' }, 6 * 60_000)
+export const installUpdate = (attempt: string) =>
+  api<{ ok: boolean; version: string; restarting: boolean }>(
+    `/api/update/install?attempt=${encodeURIComponent(attempt)}`,
+    { method: 'POST' },
+    6 * 60_000,
+  )
+
+/** Every refusal of the server names its reason; an answer without one comes from a proxy in between. */
+export const refusedByServer = (error: unknown): error is SubmissionError =>
+  error instanceof SubmissionError && typeof error.detail?.error === 'string'
 
 export const getResults = () => api<ResultsResponse>('/api/results')
 

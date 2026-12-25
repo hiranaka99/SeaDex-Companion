@@ -290,6 +290,7 @@ export function scannedLibrary(
       assert.equal(scanCoordinator().statusFields().error, 'The disk is full', 'The scan failed')
     },
     announced: (): NotifiedResult[] => announced.flat(),
+    notified,
     recordedChanges(title: string): ReleaseChangeDetail[] {
       return comparisons[0].seasons
         .filter(({ current }) => current.title === title)

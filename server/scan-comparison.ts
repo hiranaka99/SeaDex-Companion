@@ -1,4 +1,5 @@
 import { sourceKeyOf } from '../shared/arr-instances.js'
+import { NEWLY_ADDED } from '../shared/release-changes.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
 import { groupKey, preferencesBlockAPart, relabelledParts, seasonPart, seasonParts } from '../shared/season-parts.js'
@@ -20,7 +21,7 @@ export interface SeasonComparison {
   newBest: string[]
   libraryChanges: string[]
   regression: ReleaseChangeDetail | null
-  endedIgnores: string[]
+  endedIgnores: { part: string; description: string }[]
   baseline: boolean
 }
 
@@ -77,7 +78,7 @@ export function compareScans(
         previous: null,
         releaseChanges: [],
         newBest: [],
-        libraryChanges: ['Newly added to your library'],
+        libraryChanges: [NEWLY_ADDED],
         regression: null,
         endedIgnores: [],
         baseline,
@@ -110,14 +111,14 @@ function comparisonOf(firstScan: boolean, seasons: SeasonComparison[], removed: 
 
 export function withEndedIgnores(
   comparison: ScanComparison,
-  ended: readonly Pick<EndedIgnore, 'season' | 'description'>[],
+  ended: readonly (Pick<EndedIgnore, 'season' | 'description'> & { ignore: Pick<EndedIgnore['ignore'], 'part'> })[],
 ): ScanComparison {
-  const lines = new Map<ResultItem, string[]>()
-  for (const { season, description } of ended)
-    if (season) lines.set(season, [...(lines.get(season) ?? []), description])
-  if (!lines.size) return comparison
+  const endedIn = new Map<ResultItem, SeasonComparison['endedIgnores']>()
+  for (const { season, description, ignore } of ended)
+    if (season) endedIn.set(season, [...(endedIn.get(season) ?? []), { part: ignore.part, description }])
+  if (!endedIn.size) return comparison
   const seasons = comparison.seasons.map(season =>
-    lines.has(season.current) ? { ...season, endedIgnores: lines.get(season.current)! } : season,
+    endedIn.has(season.current) ? { ...season, endedIgnores: endedIn.get(season.current)! } : season,
   )
   return comparisonOf(comparison.firstScan, seasons, comparison.removed)
 }

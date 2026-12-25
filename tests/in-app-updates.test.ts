@@ -425,7 +425,7 @@ describe('installing an update from a release', () => {
     onRestartRequest(() => void (restarts += 1))
     createScanCoordinator()
     const { route } = routeTable(configRoutes).match('POST', '/api/update/install')!
-    const url = new URL('http://companion.test/api/update/install')
+    const url = new URL('http://companion.test/api/update/install?attempt=tab')
     const server = createServer((request, response) => {
       void (async () => route.handle({ request, response, url, params: [] }))().catch((error: unknown) => {
         assert.ok(error instanceof HttpError)
@@ -479,8 +479,10 @@ describe('installing an update from a release', () => {
     const left = once(connection, 'close')
     sent.destroy()
     await left
+    assert.deepEqual(updateStatus().install_run, { attempt: 'tab', state: 'installing' })
     downloaded.resolve()
     assert.equal(await restarted(), 1)
+    assert.deepEqual(updateStatus().install_run, { attempt: 'tab', state: 'restarting', version: '9.9.9' })
     assert.equal(readActiveBundle(DATA_DIR)?.version, '9.9.9')
   })
 
@@ -545,7 +547,9 @@ describe('installing an update from a release', () => {
   test('lets scans and sends start again once an install fails', async t => {
     release({ corrupt: true })
     const { sent } = await installRequest(t)
-    assert.equal((await answerOf(sent)).status, 502)
+    const { status, body } = await answerOf(sent)
+    assert.equal(status, 502)
+    assert.deepEqual(updateStatus().install_run, { attempt: 'tab', state: 'failed', message: body.error })
     assert.equal(updateInstalling(), false)
     await scanCoordinator().admit(async () => {})
     claimOperation('busy')()

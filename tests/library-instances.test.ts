@@ -1116,7 +1116,7 @@ describe('settings changed before a scan that cannot reach one instance', () => 
     assert.equal(library.additional().baseline, true)
     assert.equal(library.additional().current.best_group, 'Encode')
     assert.deepEqual(library.additional().endedIgnores, [
-      'S01 no longer ignored: your preferences now pick another release',
+      { part: '', description: 'S01 no longer ignored: your preferences now pick another release' },
     ])
     assert.equal(outdated(smallest), false)
     await library.scan(smallest)

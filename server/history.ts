@@ -46,7 +46,8 @@ export function buildScanHistoryEntry(
     ...comparison.seasons.filter(season => !season.endedIgnores.length),
   ]
   for (const season of endedFirst) {
-    const { current: result, previous: old, releaseChanges, libraryChanges, regression, endedIgnores } = season
+    const { current: result, previous: old, releaseChanges, libraryChanges, regression } = season
+    const endedIgnores = season.endedIgnores.map(({ description }) => description)
     const to = seasonHistoryStatus(result)
     if (!old) {
       const details = [...endedIgnores, ...libraryChanges]
