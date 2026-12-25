@@ -267,14 +267,18 @@ export interface PartSeries {
   episodes: number[]
 }
 
+export interface ListingSeason {
+  season: number
+  titles?: string[]
+}
+
 export interface EpisodeMapInput {
   files: ListedFile[]
   episodes: SonarrEpisode[]
   anchor: EpisodeAnchor
   titles?: string[]
   partSeries?: PartSeries[]
-  alsoListedFor?: number[]
-  otherTitles?: string[]
+  alsoListedFor?: ListingSeason[]
   /** 0 when AniList gives no count, as while the entry airs. */
   anilistEpisodes?: number
   episodeOrder?: string
@@ -659,14 +663,18 @@ function leadingFiles(
 function primarySeason(
   numbered: EpisodeFile[],
   { season, entryStart }: EpisodeAnchor,
-  listed: Set<number>,
+  alsoListedFor: ListingSeason[],
 ): { primary: number | null; ownLabel?: number } {
   const frequency = new Map<number, number>()
   for (const { episode } of numbered)
     if (episode.season !== null) frequency.set(episode.season, (frequency.get(episode.season) || 0) + 1)
   if (frequency.has(season)) return { primary: season, ownLabel: season }
   const labels = [...frequency.keys()].sort((left, right) => left - right)
-  const seasons = [season, ...listed].sort((left, right) => left - right)
+  const unlabelled = bySeries(numbered.filter(({ episode }) => episode.season === null))
+  const namedAlone = ({ titles = [] }: ListingSeason) =>
+    [...unlabelled.keys()].some(series => mostAlike(series, titles.map(seriesWords)) === 1)
+  const labelledFor = alsoListedFor.filter(other => !namedAlone(other)).map(other => other.season)
+  const seasons = [...new Set([season, ...labelledFor])].sort((left, right) => left - right)
   if (entryStart === undefined && labels.length === seasons.length) {
     const ownLabel = labels[seasons.indexOf(season)]
     return { primary: ownLabel, ownLabel }
@@ -689,7 +697,6 @@ export function mapEpisodes({
   titles = [],
   partSeries = [],
   alsoListedFor = [],
-  otherTitles = [],
   anilistEpisodes,
   episodeOrder,
 }: EpisodeMapInput): EpisodeMap {
@@ -697,8 +704,9 @@ export function mapEpisodes({
   const episodeFiles = numberedEpisodes(files)
   const numbered = episodeFiles.filter(({ episode }) => episode.season !== 0)
   const target = new Set(anchor.episodes.map(episode => episodeKey({ season: anchor.season, episode })))
-  const listed = new Set(alsoListedFor)
-  const { primary, ownLabel } = primarySeason(numbered, anchor, listed)
+  const listed = new Set(alsoListedFor.map(other => other.season))
+  const otherTitles = alsoListedFor.flatMap(other => other.titles ?? [])
+  const { primary, ownLabel } = primarySeason(numbered, anchor, alsoListedFor)
   const ownSeries: OwnSeries = (from, thisSeason, episodeOf) =>
     seriesFiles(from, titles, episodeOf, { otherTitles, thisSeason })
   const labelledOwn = numbered.filter(({ episode }) => episode.season !== null && episode.season === ownLabel)
@@ -799,10 +807,11 @@ export function mapEpisodes({
 const FIT_ALLOWANCE = 2
 
 /**
- * The release misfits when it labels more than `FIT_ALLOWANCE` episodes beyond those the season holds, or when it
- * numbers exactly AniList's count from the start, without a gap and well short of the season's, so each file combines
- * episodes. An unlabelled number never misfits the first way. It also misfits when it labels as many episodes as the
- * anchor holds, from past the anchor's first to past the season's end, as it then counts specials Sonarr does not.
+ * The release misfits when it labels more than `FIT_ALLOWANCE` episodes beyond those the season holds, or any beyond
+ * several seasons its labels run through, or when it numbers exactly AniList's count from the start, without a gap and
+ * well short of the season's, so each file combines episodes. An unlabelled number never misfits the first way. It also
+ * misfits when it labels as many episodes as the anchor holds, from past the anchor's first to past the season's end, as
+ * it then counts specials Sonarr does not.
  */
 function episodeMisfit(
   index: EpisodeIndex,
@@ -840,7 +849,12 @@ function episodeMisfit(
     fromStart &&
     highest - Math.min(...numbers) < count &&
     count < Math.min(anchor.episodes.length, seriesEpisodes) - FIT_ALLOWANCE
-  if (beyond.size > FIT_ALLOWANCE || combined) return { release_episodes: count, series_episodes: seriesEpisodes }
+  const labelledSeasons = new Set(
+    own.flatMap(({ file, episode }) => (episode.season === null ? [] : (placed.get(file)?.season ?? []))),
+  )
+  const overrunsBatch = beyond.size > 0 && labelledSeasons.size > 1
+  if (beyond.size > FIT_ALLOWANCE || combined || overrunsBatch)
+    return { release_episodes: count, series_episodes: seriesEpisodes }
   const shifted = beyond.size > 0 && count === anchor.episodes.length && Math.min(...numbers) > anchor.episodes[0]
   return shifted ? { release_episodes: highest, series_episodes: seriesEpisodes } : undefined
 }

@@ -641,6 +641,7 @@ function mediaPart(id: number, data: JsonObject, fallback: JsonObject = {}): Cha
     cover: cover.large || fallback.cover,
     banner: data.bannerImage || fallback.banner,
     episodeCount: data.episodes ?? null,
+    ...(data.seasonYear ? { year: data.seasonYear } : {}),
     title: titles.english || titles.romaji,
     titles: [...new Set([titles.english, titles.romaji].filter((title): title is string => Boolean(title)))],
   }
@@ -936,7 +937,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       ? { id: chainOptions.overrideId }
       : await lookupTitle(title, chainOptions.kind ?? 'series')
     if (!base) return []
-    const chainKey = `chain:v9:${base.id}`
+    const chainKey = `chain:v10:${base.id}`
     const currentNow = now()
     const cached = cache[chainKey]
     const requiredSeason = Math.max(0, ...(chainOptions.requiredSeasons || []))
@@ -1004,7 +1005,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       const addChainIds = (id: unknown) => {
         if (!validId(id)) return
         collected.push(id)
-        const cached = cache[`chain:v9:${id}`]
+        const cached = cache[`chain:v10:${id}`]
         if (Array.isArray(cached?.chain)) {
           collected.push(...chainIds(cached.chain))
           if (!freshCache(cached, started)) collected.push(...cachedSequelIds(id, cache))
@@ -1042,7 +1043,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       const expired = collected.filter(id => !freshCache(cache[`media:v1:${id}`], currentNow))
       const refreshIds: number[] = []
       const walked = [...roots].filter(([id, requiredSeason]) => {
-        const cached = cache[`chain:v9:${id}`]
+        const cached = cache[`chain:v10:${id}`]
         if (freshCache(cached, started) && !freshCache(cached, currentNow)) expired.push(...cachedSequelIds(id, cache))
         if (!freshCache(cached, currentNow) || !Array.isArray(cached.chain)) return true
         if (chainCovers(cached, requiredSeason)) return false

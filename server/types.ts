@@ -87,6 +87,7 @@ export interface BundledSpecialFile {
 export interface ChainPart {
   id: number
   episodeCount: number | null
+  year?: number
   title?: string
   titles?: string[]
   cover?: string

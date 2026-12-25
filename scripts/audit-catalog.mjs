@@ -195,7 +195,13 @@ for (const tvdbId of series) {
   counts.series++
   const anilist = await anilistOffline.resolveChain(show.title, { overrideId: base.id, requiredSeasons: shown })
   const chain = anilist.map(entry =>
-    entry.parts.map(part => ({ alid: part.id, episodes: part.episodeCount, title: part.title, titles: part.titles })),
+    entry.parts.map(part => ({
+      alid: part.id,
+      episodes: part.episodeCount,
+      year: part.year,
+      title: part.title,
+      titles: part.titles,
+    })),
   )
   const {
     results,

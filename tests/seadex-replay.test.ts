@@ -399,16 +399,27 @@ test("replaying the real Gatchaman Crowds catalog, UnHoly's Season 2 is Best own
   assert.equal(seasonStatus(season).label, 'Best owned')
 })
 
-test('replaying the real Monogatari catalog gives Seasons 5 and 6 the entries of exactly their episodes', async () => {
-  const taken = async (number: number) => {
-    const season = await replayedSeason('monogatari.json', number)
-    return [seasonAnilistIds(season), episodeRangeLabel(selectedNames(season, 'MTBB'))]
+test('replaying the real Monogatari catalog gives every season the files of its own series', async () => {
+  const { results } = await replayCase('monogatari.json', 'every season')
+  const taken = results.map(season => {
+    const names = releaseRow(season, 'MTBB').selected_files ?? []
+    return [seasonAnilistIds(season), names.length, ...new Set(names.map(name => name.replace(/ - \d.*/, '')))]
+  })
+  assert.deepEqual(taken, [
+    [[5081], 0],
+    [[11597], 11, '[MTBB] Nisemonogatari'],
+    [[17074], 23, '[MTBB] Monogatari Series Second Season'],
+    [[21262], 12, '[MTBB] Owarimonogatari S1'],
+    [[21745], 7, '[MTBB] Owarimonogatari S2'],
+    [[173533], 14, '[MTBB] Monogatari Series Off & Monster Season'],
+  ])
+})
+
+test("smol's Monogatari batch of 20 episodes for Seasons 4 and 5 of 19 fits neither", async () => {
+  for (const season of [4, 5]) {
+    const smol = releaseRow(await replayedSeason('monogatari.json', season), 'smol')
+    assert.equal(smol.excluded_kind, 'episode_order')
   }
-  assert.deepEqual(await taken(5), [[21745], 'Eps 1–7'])
-  assert.deepEqual(await taken(6), [[173533], 'Eps 1–14'])
-  const fourth = releaseRow(await replayedSeason('monogatari.json', 4), 'smol')
-  assert.equal(fourth.excluded_by, undefined)
-  assert.equal(fourth.target, true)
 })
 
 test('replaying both Panty & Stocking entries in aired order keeps the 2025 series on Season 2', async () => {
@@ -416,8 +427,8 @@ test('replaying both Panty & Stocking entries in aired order keeps the 2025 seri
   const { results } = await replayTitle(cases.flatMap(fixtureItems), {
     title: 'Panty & Stocking with Garterbelt',
     chain: [
-      [{ alid: 8795, episodes: 13, titles: ['Panty & Stocking with Garterbelt'] }],
-      [{ alid: 151799, episodes: 13, titles: ['New PANTY & STOCKING with GARTERBELT'] }],
+      [{ alid: 8795, episodes: 13, year: 2010, titles: ['Panty & Stocking with Garterbelt'] }],
+      [{ alid: 151799, episodes: 13, year: 2025, titles: ['New PANTY & STOCKING with GARTERBELT'] }],
     ],
     sonarrEpisodes: sonarrEpisodeList('panty-stocking-episodes.json'),
     episodeOrder: 'official',

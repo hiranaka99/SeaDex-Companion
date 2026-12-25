@@ -705,7 +705,7 @@
   {
     "fixture": "monogatari.json",
     "fetched": "2026-12-24",
-    "about": "Monogatari, TVDB seasons 4–6 (12, 7 and 14 episodes): Owarimonogatari (AniList 21262), its second season (21745, 7 episodes) and Off & Monster Season (173533, 14), with the four-episode Tsukimonogatari (20918), which TVDB files as specials, between the first two. MTBB's 103-file torrent holds every series. The Sonarr episodes are TVDB's, saved on the same day.",
+    "about": "Monogatari, whose TVDB seasons 4–6 (12, 7 and 14 episodes) are Owarimonogatari (AniList 21262), its second season (21745, 7 episodes) and Off & Monster Season (173533, 14). The four-episode Tsukimonogatari (20918), which TVDB files as specials, comes between the first two. MTBB's 103-file torrent is listed for every season but the first and the last, and names two of its series \"Owarimonogatari S1\" and \"Owarimonogatari S2\". The Sonarr episodes are TVDB's, saved on the same day.",
     "cases": [
       {
         "name": "every season",
@@ -713,7 +713,7 @@
           [
             {
               "alid": 5081,
-              "episodes": 15,
+              "episodes": 15, "year": 2009,
               "titles": [
                 "Bakemonogatari"
               ]
@@ -722,7 +722,7 @@
           [
             {
               "alid": 11597,
-              "episodes": 11,
+              "episodes": 11, "year": 2012,
               "titles": [
                 "Nisemonogatari"
               ]
@@ -731,7 +731,7 @@
           [
             {
               "alid": 17074,
-              "episodes": 26,
+              "episodes": 26, "year": 2013,
               "titles": [
                 "Monogatari Series Second Season",
                 "Monogatari Series: Second Season"
@@ -741,7 +741,7 @@
           [
             {
               "alid": 21262,
-              "episodes": 12,
+              "episodes": 12, "year": 2015,
               "titles": [
                 "Owarimonogatari"
               ]
@@ -750,7 +750,7 @@
           [
             {
               "alid": 20918,
-              "episodes": 4,
+              "episodes": 4, "year": 2014,
               "titles": [
                 "Tsukimonogatari"
               ]
@@ -759,7 +759,7 @@
           [
             {
               "alid": 21745,
-              "episodes": 7,
+              "episodes": 7, "year": 2017,
               "titles": [
                 "Owarimonogatari Second Season",
                 "Owarimonogatari (Ge)"
@@ -769,7 +769,7 @@
           [
             {
               "alid": 20593,
-              "episodes": 5,
+              "episodes": 5, "year": 2014,
               "titles": [
                 "Hanamonogatari"
               ]
@@ -778,7 +778,7 @@
           [
             {
               "alid": 173533,
-              "episodes": 14,
+              "episodes": 14, "year": 2024,
               "titles": [
                 "MONOGATARI Series: OFF & MONSTER Season",
                 "Monogatari Series: Off & Monster Season"
@@ -787,6 +787,7 @@
           ]
         ],
         "sonarrEpisodes": "monogatari-episodes.json",
+        "trackers": "public",
         "now": "2026-12-24",
         "title": "Monogatari"
       }

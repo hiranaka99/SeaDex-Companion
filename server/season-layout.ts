@@ -92,6 +92,7 @@ const FAR = 10
 const WITH_LEADING = 95
 const NEAR_EPISODES = 2
 const SPECIALS_EPISODES = 6
+const NEAR_YEARS = 1
 
 /**
  * Of all alignments that keep seasons and entries in order, the one that explains most episode counts is kept: exact
@@ -102,6 +103,7 @@ function alignSeasons(
   counts: number[],
   chain: ChainEntry[],
   leading: (season: number, anilistEpisodes: number) => number,
+  airedTogether: (season: number, part: ChainPart) => boolean,
 ): Map<number, AlignedSeason> {
   const steps: ChainStep[] = chain.flatMap(entry =>
     entryParts(entry).map((part, index) => ({ part, entry, count: part.episodeCount ?? null, continues: index > 0 })),
@@ -123,21 +125,11 @@ function alignSeasons(
         : Math.abs(season - anilist) <= NEAR_EPISODES
           ? NEAR
           : FAR
-  const matchesExactly = ({ score, seasons, next }: Plan): boolean => {
-    if (!next) return false
-    return seasons === 0 ? matchesExactly(next) : score - next.score >= EXACT
-  }
-  const filedAsSpecials = (season: number, step: number, skipped: boolean): boolean => {
-    const count = counts[season]
-    const short = steps[step].count
-    if (season === 0 || short === null || short > SPECIALS_EPISODES) return false
-    if (short * 2 < count) return true
-    return (
-      count - short > NEAR_EPISODES &&
-      steps[step + 1]?.count === count &&
-      matchesExactly(plan(season + 1, step + 2, skipped))
-    )
-  }
+  const filedAsSpecials = (season: number, { count, part }: ChainStep): boolean =>
+    season > 0 &&
+    count !== null &&
+    count <= SPECIALS_EPISODES &&
+    (count * 2 < counts[season] || !airedTogether(season + 1, part))
   const plan = (season: number, step: number, skipped = false): Plan => {
     if (season >= counts.length) return skipped && step < steps.length ? refused : done
     const key = `${season}:${step}:${skipped}`
@@ -151,7 +143,7 @@ function alignSeasons(
     const current = steps[step]
     if (current) {
       const fit = closeness(count, current.count)
-      const maySkip = filedAsSpecials(season, step, skipped)
+      const maySkip = filedAsSpecials(season, current)
       const continuous =
         fit === FAR &&
         current.count !== null &&
@@ -165,12 +157,13 @@ function alignSeasons(
       )
       let total = current.count
       let grouped = true
+      let aired = airedTogether(season + 1, current.part)
       for (let length = 2; step + length <= steps.length; length++) {
         const added = steps[step + length - 1]
         grouped &&= added.continues
         total = total === null || added.count === null ? null : total + added.count
-        const usesUpChain = step + length === steps.length
-        if (!grouped && usesUpChain && season + 1 < counts.length) break
+        aired &&= airedTogether(season + 1, added.part)
+        if (!grouped && !aired) break
         const over = total === null ? 0 : total - count
         const onlySpecials = current.count !== null && current.count <= over && maySkip
         const score =
@@ -337,9 +330,20 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   const count = (season: number) => ownEpisodes(season).length
   const leadingOf = (season: number, anilistEpisodes: number) =>
     item.arr === 'Sonarr' ? leadingSpecials(specialsByAbsolute, ownEpisodes(season), anilistEpisodes).length : 0
+  const airYears = new Map(
+    [...bySeason].map(([season, own]) => {
+      const years = own.flatMap(({ air_date: date }) => Number(date?.slice(0, 4)) || [])
+      return [season, { first: Math.min(...years), last: Math.max(...years) }]
+    }),
+  )
+  const airedTogether = (season: number, { year }: ChainPart): boolean => {
+    const aired = airYears.get(season)
+    if (!year || !aired || aired.first > aired.last) return true
+    return year >= aired.first - NEAR_YEARS && year <= aired.last + NEAR_YEARS
+  }
   const alignments = new Map<ChainEntry[], Map<number, AlignedSeason>>()
   const alignment = (entries: ChainEntry[]) =>
-    getOrCreate(alignments, entries, () => alignSeasons(unbroken.map(count), entries, leadingOf))
+    getOrCreate(alignments, entries, () => alignSeasons(unbroken.map(count), entries, leadingOf, airedTogether))
   const resolve = (season: number, entries: ChainEntry[]) =>
     resolveSeason(shown, unbroken, count, season, entries, alignment)
   const automatic = shownSeasons.every(season => matches.has(season))

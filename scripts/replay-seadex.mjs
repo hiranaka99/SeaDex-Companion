@@ -267,7 +267,13 @@ async function replaySeries() {
     )
   const replay = await replayTitle(items, {
     chain: chain.map(entry =>
-      entry.parts.map(part => ({ alid: part.id, episodes: part.episodeCount, title: part.title, titles: part.titles })),
+      entry.parts.map(part => ({
+        alid: part.id,
+        episodes: part.episodeCount,
+        year: part.year,
+        title: part.title,
+        titles: part.titles,
+      })),
     ),
     sonarrEpisodes,
     ...(values.order ? { episodeOrder: values.order } : {}),

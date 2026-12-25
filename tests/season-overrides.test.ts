@@ -253,7 +253,7 @@ test('a newly discovered sequel from the refreshed cache resolves during the sam
       cacheFile,
       JSON.stringify({
         'lookup:v3:Cyberpunk: Edgerunners': { id: 100, format: 'TV' },
-        'chain:v9:100': { chain: [entry(100)], fetched_at: Date.now() },
+        'chain:v10:100': { chain: [entry(100)], fetched_at: Date.now() },
       }),
     )
     const anilist = createAniList({

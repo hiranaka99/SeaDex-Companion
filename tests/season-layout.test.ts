@@ -5,7 +5,7 @@ import type { ChainEntry, LocalItem, LocalSeason, SonarrEpisode } from '../serve
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
 
-type Run = { season: number; episodes: number } | { special: number; title: string; numbered?: boolean }
+type Run = { season: number; episodes: number; year?: number } | { special: number; title: string; numbered?: boolean }
 
 function series(...runs: Run[]): SonarrEpisode[] {
   let absolute = 0
@@ -16,7 +16,9 @@ function series(...runs: Run[]): SonarrEpisode[] {
       episodes.push({ season: 0, episode: run.special, title: run.title, ...numbered })
       continue
     }
-    for (const episode of range(1, run.episodes)) episodes.push({ season: run.season, episode, absolute: ++absolute })
+    const aired = run.year ? { air_date: `${run.year}-10-02` } : {}
+    for (const episode of range(1, run.episodes))
+      episodes.push({ season: run.season, episode, absolute: ++absolute, ...aired })
   }
   return episodes.sort((left, right) => left.season - right.season || left.episode - right.episode)
 }
@@ -56,6 +58,11 @@ function entry(season: number, id: number, ...counts: (number | null)[]): ChainE
     parts: counts.map((count, index) => ({ id: id + index, episodeCount: count, title: `Part ${index + 1}` })),
   }
 }
+
+const ofYear = (year: number | undefined, entry: ChainEntry): ChainEntry => ({
+  ...entry,
+  parts: entry.parts.map(part => ({ ...part, ...(year ? { year } : {}) })),
+})
 
 function season(layout: SeasonLayout[], number: number): SeasonLayout {
   const found = layout.find(laid => laid.season === number)
@@ -255,9 +262,13 @@ test('the last part takes the Sonarr episodes the earlier parts leave', () => {
 
 const aligned = (layout: SeasonLayout[]) => layout.map(laid => laid.parts.map(part => part.id))
 
-const alignedWith = (counts: number[], ...chain: ChainEntry[]) =>
-  layoutSeasons({ item: title(series(...counts.map((episodes, index) => ({ season: index + 1, episodes })))), chain })
-    .seasons
+const alignedWith = (counts: (number | { episodes: number; year: number })[], ...chain: ChainEntry[]) => {
+  const runs = counts.map((count, index) => ({
+    season: index + 1,
+    ...(typeof count === 'number' ? { episodes: count } : count),
+  }))
+  return layoutSeasons({ item: title(series(...runs)), chain }).seasons
+}
 
 test('a short entry TVDB files as specials takes no season, so the seasons after it keep their own entries', () => {
   const sins = alignedWith(
@@ -275,37 +286,38 @@ test('a short entry TVDB files as specials takes no season, so the seasons after
   ])
 })
 
-test('a short entry of half a season or more takes no season when two seasons in a row then match exactly', () => {
-  const monogatari = alignedWith(
-    [15, 11, 23, 12, 7, 14],
-    entry(1, 100, 15),
-    entry(2, 200, 11),
-    entry(3, 300, 26),
-    entry(4, 400, 12),
-    entry(5, 500, 4),
-    entry(6, 600, 7),
-    entry(7, 700, 5),
-    entry(8, 800, 14),
-  )
-  assert.deepEqual(aligned(monogatari), [[100], [200], [300], [400], [600], [800]])
-  assert.deepEqual(aligned(alignedWith([12, 6, 6], entry(1, 100, 12), entry(2, 200, 5), entry(3, 300, 6))), [
-    [100],
-    [200],
-    [300],
-  ])
+test('a short entry of half a season or more takes no season that aired years after it', () => {
+  const monogatari = (year?: number) =>
+    aligned(
+      alignedWith(
+        [15, 11, 23, 12, { episodes: 7, year: 2017 }, { episodes: 14, year: 2024 }],
+        entry(1, 100, 15),
+        entry(2, 200, 11),
+        entry(3, 300, 26),
+        entry(4, 400, 12),
+        ofYear(year, entry(5, 500, 4)),
+        entry(6, 600, 7),
+        entry(7, 700, 5),
+        entry(8, 800, 14),
+      ),
+    )
+  assert.deepEqual(monogatari(2014), [[100], [200], [300], [400], [600], [800]])
+  for (const year of [2016, undefined]) assert.deepEqual(monogatari(year), [[100], [200], [300], [400], [500], [600]])
   // Yuuki Yuuna is a Hero: TVDB's Season 2 of 12 holds AniList's six episodes and six it files elsewhere.
-  const yuuna = [entry(1, 100, 12), entry(2, 200, 6), entry(3, 300, 12)]
-  assert.deepEqual(aligned(alignedWith([12, 12], ...yuuna)), [[100], [200]])
-  assert.deepEqual(aligned(alignedWith([12, 12, 3], ...yuuna)), [[100], [200], [300]])
-  assert.deepEqual(aligned(alignedWith([12, 12, 12], ...yuuna, entry(4, 400, null))), [[100], [200], [300]])
+  const yuuna = [entry(1, 100, 12), ofYear(2017, entry(2, 200, 6)), ofYear(2021, entry(3, 300, 12)), entry(4, 400, 12)]
+  const seasons = [12, { episodes: 12, year: 2017 }, { episodes: 12, year: 2021 }, 1]
+  assert.deepEqual(aligned(alignedWith(seasons, ...yuuna)), [[100], [200], [300], [400]])
 })
 
-test('separate entries that add up to a season leave the last of them to a later season', () => {
-  const [first, second] = [entry(1, 100, 13), entry(2, 200, 13)]
-  assert.deepEqual(aligned(alignedWith([26, 30], first, second)), [[100], [200]])
+test('separate entries that add up to a season share it only when they aired by the time it did', () => {
+  const [first, second] = [ofYear(2010, entry(1, 100, 13)), ofYear(2025, entry(2, 200, 13))]
+  const original = { episodes: 26, year: 2010 }
+  assert.deepEqual(aligned(alignedWith([original, { episodes: 30, year: 2025 }], first, second)), [[100], [200]])
+  assert.deepEqual(aligned(alignedWith([original], first, second)), [[100]])
   assert.deepEqual(aligned(alignedWith([26], first, second)), [[100, 200]])
-  assert.deepEqual(aligned(alignedWith([26, 30], first, second, entry(3, 300, 13))), [[100, 200], [300]])
-  assert.deepEqual(aligned(alignedWith([26, 30], entry(1, 100, 13, 13))), [[100, 101], []])
+  assert.deepEqual(aligned(alignedWith([original], first, entry(2, 200, 13))), [[100, 200]])
+  const nextCour = ofYear(2011, entry(2, 200, 13))
+  assert.deepEqual(aligned(alignedWith([original, { episodes: 1, year: 2027 }], first, nextCour)), [[100, 200], []])
 })
 
 test('a one-episode entry Sonarr files as the special before a season is no part of that season', () => {

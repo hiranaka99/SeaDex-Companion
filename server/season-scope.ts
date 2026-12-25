@@ -25,6 +25,7 @@ import {
   type EpisodeAnchor,
   type EpisodeFile,
   type ListedFile,
+  type ListingSeason,
   type PlacedFile,
 } from './episode-map.js'
 
@@ -225,11 +226,6 @@ interface MappedPart {
   candidates: ReleaseCandidate[]
 }
 
-interface ListingSeason {
-  season: number
-  titles: string[]
-}
-
 interface MappedSeason {
   episodes: SonarrEpisode[]
   parts: MappedPart[]
@@ -292,7 +288,6 @@ function mappedSeasonScopes({
       ...(listing[0].anchor.entryStart === undefined ? {} : { entryStart: listing[0].anchor.entryStart }),
       ...(leading ? { leading } : {}),
     }
-    const others = members.flatMap(({ candidate }) => alsoListedFor(candidate))
     const map = mapEpisodes({
       files: uniqueFiles(
         members.flatMap(({ candidate }) => listedFiles(candidate)),
@@ -302,8 +297,7 @@ function mappedSeasonScopes({
       anchor,
       titles: [...new Set(listing.flatMap(part => part.titles))],
       partSeries: listing.map(part => ({ titles: part.titles, episodes: part.anchor.episodes })),
-      alsoListedFor: [...new Set(others.map(other => other.season))],
-      otherTitles: [...new Set(others.flatMap(other => other.titles))],
+      alsoListedFor: [...new Set(members.flatMap(({ candidate }) => alsoListedFor(candidate)))],
       anilistEpisodes: listing.reduce((sum, part) => sum + part.anilistEpisodes, 0),
       ...(episodeOrder ? { episodeOrder } : {}),
     })
@@ -491,7 +485,7 @@ function seasonsAlsoListing(
   laid: SeasonLayout,
   catalog: Map<number, SeaDexEntry>,
 ): (release: ReleaseCandidate) => ListingSeason[] {
-  const split = (laid.split?.seasons || []).flatMap(season => (season === laid.season ? [] : [{ season, titles: [] }]))
+  const split = (laid.split?.seasons || []).flatMap(season => (season === laid.season ? [] : [{ season }]))
   let listedSources: (ListingSeason & { sources: Set<string> })[] | undefined
   return release => {
     listedSources ??= laid.otherSeasons.map(other => ({

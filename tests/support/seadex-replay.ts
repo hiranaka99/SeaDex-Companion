@@ -22,6 +22,7 @@ import { listingViolations } from './listing-invariants.js'
 export interface ReplayPart {
   alid: number
   episodes: number | null
+  year?: number
   title?: string
   titles?: string[]
 }
@@ -50,6 +51,7 @@ function chainSeason(season: number, parts: ReplayPart[]): ChainEntry {
     parts: parts.map(part => ({
       id: part.alid,
       episodeCount: part.episodes,
+      ...(part.year ? { year: part.year } : {}),
       ...(part.title ? { title: part.title } : {}),
       ...(part.titles?.length ? { titles: part.titles } : {}),
     })),

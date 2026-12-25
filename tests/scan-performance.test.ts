@@ -855,7 +855,7 @@ test('AniList metadata is written when a scan ends instead of after every title'
   await service.run(DEFAULT_CONFIG)
   assert.equal(scanCoordinator().statusFields().error, null)
   const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject
-  assert.ok(saved['chain:v9:1'], 'The finished scan left its metadata on disk')
+  assert.ok(saved['chain:v10:1'], 'The finished scan left its metadata on disk')
 })
 
 test('Sonarr series are read eight at a time and keep the library order', async () => {
