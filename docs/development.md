@@ -143,7 +143,7 @@ npm run replay:seadex -- --series "Tokyo Revengers" --tvdb 393478
 
 Without `--tvdb`, `--series` replays one Sonarr season of each of AniList's seasons, which is not always how TVDB cuts the title: TVDB keeps Black Lagoon's two AniList seasons as one season of 24. Where they differ, replay the season by hand with `--alid`, the parts TVDB puts in it and `--sonarr` or `--tvdb`.
 
-For a Radarr movie, start from its title with `--movie`, which looks it up on AniList as a scan does for a movie and prints the file the movie takes of each release, or `whole torrent`. Radarr's year and other titles, which a scan also goes by, are not known here: where two films share a title, add the year (`"The Girl from the Other Side (2019)"`):
+For a Radarr movie, start from its title with `--movie`, which looks it up on AniList as a scan does for a movie and prints the file the movie takes of each release, or `whole torrent`. Radarr's year and other titles, which a scan also goes by, are not known here, so the title can lead to another film: "The Girl from the Other Side" finds the 2022 one, with or without a year. For the 2019 one, give a title only it has on AniList (`"Totsukuni no Shoujo"`), or its AniList ID with `--alid 108354`, as below. Adding the year (`"<title> (2019)"`) helps only where both films have that title on AniList:
 
 ```sh
 npm run replay:seadex -- --movie "Broken Blade 3" --files
