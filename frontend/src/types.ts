@@ -19,6 +19,13 @@ export interface LibraryFilterRequest {
   statusFilter: '' | StatusKind
 }
 
+export interface CardTitle {
+  title: string
+  source: string
+  arr_url: string | null
+  seasons: ResultItem[]
+}
+
 export interface GroupedCard {
   key: string
   title: string
@@ -31,5 +38,6 @@ export interface GroupedCard {
   anilist_id: number | string | null
   arr_url: string | null
   seasons: ResultItem[]
+  titles: CardTitle[]
   titleStatus: TitleStatus
 }

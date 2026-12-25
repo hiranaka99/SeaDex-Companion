@@ -42,17 +42,23 @@ export interface ResultsEditsPorts {
   keepFocus: () => void
 }
 
+export interface MatchCorrection {
+  card: string
+  result: ResultItem
+  season: number | null
+}
+
 export interface ResultsEditsSnapshot {
   ignoring: { season: string; part: string } | null
   markingReviewed: boolean
-  correction: { card: string; season: ResultItem | null } | null
+  correction: MatchCorrection | null
 }
 
 export type ResultsEditCommand =
   | { type: 'ignore'; season: ResultItem; part: string; ignored: boolean; kind?: IgnoreKind }
   | { type: 'mark-reviewed'; ids: readonly string[] }
-  | { type: 'correct-match'; card: string; season: ResultItem | null }
-  | { type: 'apply-match'; seasons: readonly ResultItem[]; anilistIds: number[] | null }
+  | ({ type: 'correct-match' } & MatchCorrection)
+  | { type: 'apply-match'; anilistIds: number[] | null }
   | { type: 'close-match'; card?: string }
 
 export interface ResultsEdits {
@@ -136,17 +142,17 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
     }
   }
 
-  async function applyMatch(seasons: readonly ResultItem[], anilistIds: number[] | null) {
+  async function applyMatch(anilistIds: number[] | null) {
     const { correction } = snapshot
     if (!correction) return
-    const { season } = correction
-    const libraryKey = season?.library_key || seasons[0]?.library_key
+    const { result, season } = correction
+    const libraryKey = result.library_key
     if (!libraryKey) throw new Error('Run a new scan before correcting this match')
-    if (season?.season) await ports.api.setSeasonMappingOverride(libraryKey, season.season, anilistIds)
+    if (season) await ports.api.setSeasonMappingOverride(libraryKey, season, anilistIds)
     else await ports.api.setMappingOverride(libraryKey, anilistIds?.[0] ?? null)
     update({ correction: null })
     const saved = anilistIds
-      ? `AniList match saved${season ? ` for ${detailsSeasonName(season)}` : ''}`
+      ? `AniList match saved${season ? ` for ${detailsSeasonName(result)}` : ''}`
       : 'Automatic AniList matching restored'
     const later = `${saved}; the new match shows after the next scan`
     try {
@@ -165,9 +171,9 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
         case 'mark-reviewed':
           return markReviewed(command.ids)
         case 'correct-match':
-          return update({ correction: { card: command.card, season: command.season } })
+          return update({ correction: { card: command.card, result: command.result, season: command.season } })
         case 'apply-match':
-          return applyMatch(command.seasons, command.anilistIds)
+          return applyMatch(command.anilistIds)
         case 'close-match': {
           const open = snapshot.correction
           if (open && (!command.card || command.card === open.card)) update({ correction: null })

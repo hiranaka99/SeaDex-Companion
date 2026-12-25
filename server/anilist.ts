@@ -861,6 +861,8 @@ export function createAniList(options: AniListOptions = {}): AniList {
     )
   }
 
+  const entryRemoved = (id: unknown): boolean => store.data()[`media:v1:${String(id)}`]?.media === null
+
   function settledLookup(key: string): JsonObject | undefined {
     const cache = store.data()
     const cached = cache[key]
@@ -907,7 +909,14 @@ export function createAniList(options: AniListOptions = {}): AniList {
         throw error
       }
       if (results === NOT_FOUND) answered = false
-      const data = pickAniListSearchResult(results, title, kind)
+      // AniList's search can name an entry an earlier metadata answer left out, so only a new answer rules it out.
+      const removed = results.map(result => Number(result.id)).filter(entryRemoved)
+      if (removed.length) await loadMedia(removed, removed)
+      const data = pickAniListSearchResult(
+        results.filter(result => !entryRemoved(result.id)),
+        title,
+        kind,
+      )
       if (data) {
         const entry = lookupEntry(data)
         cache[cacheKey] = entry
@@ -1026,14 +1035,27 @@ export function createAniList(options: AniListOptions = {}): AniList {
       for (const key of lookups.keys()) addChainIds(cache[key]?.id)
       const unsettled = () =>
         new Map([...lookups].filter(([key, { title, kind }]) => !settledLookup(key) && !knownUnmatched(title, kind)))
-      const matched = await idMatches(unsettled())
-      for (const id of matched.values()) addChainIds(id)
-      if (collected.length) await loadMedia(collected)
-      for (const [key, id] of matched) {
-        const media = cache[`media:v1:${id}`]?.media
-        if (!media || !SEASON_FORMATS.has(media.format)) continue
-        cache[key] = lookupEntry(media)
+      const matchById = async (titles: ReadonlyMap<string, TitleLookup>) => {
+        const matched = await idMatches(titles)
+        for (const id of matched.values()) addChainIds(id)
+        if (collected.length) await loadMedia(collected)
+        for (const [key, id] of matched) {
+          const media = cache[`media:v1:${id}`]?.media
+          if (!media || !SEASON_FORMATS.has(media.format)) continue
+          cache[key] = lookupEntry(media)
+          store.markDirty()
+        }
+      }
+      await matchById(unsettled())
+      const removedMatches = () => new Map([...lookups].filter(([key]) => cache[key] && entryRemoved(cache[key].id)))
+      // A dropped match can end on another entry for good, so one incomplete answer must not drop it.
+      const missing = [...removedMatches().keys()].map(key => Number(cache[key].id))
+      if (missing.length) await loadMedia(missing, missing)
+      const removed = removedMatches()
+      if (removed.size) {
+        for (const key of removed.keys()) delete cache[key]
         store.markDirty()
+        await matchById(removed)
       }
 
       const roots = new Map<number, number>()

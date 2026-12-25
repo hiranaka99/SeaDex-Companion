@@ -8,6 +8,7 @@ import {
   type ResultsEditsPorts,
 } from '../frontend/src/results-edits.js'
 import type { ResultItem } from '../frontend/src/types.js'
+import { groupResults } from '../frontend/src/utils.js'
 import { librarySeason, type SeasonFields } from './support/results.js'
 
 interface Pending {
@@ -294,11 +295,15 @@ test("correcting a season's match opens on that season, saves it for that season
   const second = season({ key: 'show-2', season: 2 })
   const { edits, last, notices, rescans } = library([first, second])
 
-  await edits.send({ type: 'correct-match', card: 'card', season: second })
-  assert.deepEqual(edits.getSnapshot().correction, { card: 'card', season: second })
-  const saved = edits.send({ type: 'apply-match', seasons: [first, second], anilistIds: [42, 43] })
+  await edits.send({ type: 'correct-match', card: 'card', result: second, season: 2 })
+  assert.deepEqual(edits.getSnapshot().correction, { card: 'card', result: second, season: 2 })
+  const saved = edits.send({ type: 'apply-match', anilistIds: [42, 43] })
   assert.deepEqual([last().name, last().args], ['setSeasonMappingOverride', ['Sonarr:show', 2, [42, 43]]])
-  assert.deepEqual(edits.getSnapshot().correction, { card: 'card', season: second }, 'Open while it is saved')
+  assert.deepEqual(
+    edits.getSnapshot().correction,
+    { card: 'card', result: second, season: 2 },
+    'Open while it is saved',
+  )
   last().answer({ ok: true, season: 2, anilist_ids: [42, 43] })
   await saved
   assert.equal(edits.getSnapshot().correction, null)
@@ -310,12 +315,12 @@ test("correcting the title's match saves its first AniList entry for the title; 
   const first = season()
   const { edits, sent, notices, rescans } = library([first])
 
-  await edits.send({ type: 'correct-match', card: 'card', season: null })
-  const saved = edits.send({ type: 'apply-match', seasons: [first], anilistIds: [42, 43] })
+  await edits.send({ type: 'correct-match', card: 'card', result: first, season: null })
+  const saved = edits.send({ type: 'apply-match', anilistIds: [42, 43] })
   sent.at(-1)!.answer({ ok: true, anilist_id: 42 })
   await saved
-  await edits.send({ type: 'correct-match', card: 'card', season: null })
-  const cleared = edits.send({ type: 'apply-match', seasons: [first], anilistIds: null })
+  await edits.send({ type: 'correct-match', card: 'card', result: first, season: null })
+  const cleared = edits.send({ type: 'apply-match', anilistIds: null })
   sent.at(-1)!.answer({ ok: true, anilist_id: null })
   await cleared
   assert.deepEqual(
@@ -332,10 +337,38 @@ test("correcting the title's match saves its first AniList entry for the title; 
   assert.deepEqual(rescans, ['Sonarr:show', 'Sonarr:show'])
 })
 
+test('titles that share a card each have their match saved, rescanned and restored under their own library key', async () => {
+  const shared = { group_id: 42, anilist_id: 42 }
+  const series = season({ ...shared, library_key: 'Sonarr:item3' })
+  const movie = (id: number) =>
+    season({ ...shared, key: `movie-${id}`, library_key: `Radarr:item${id}`, arr: 'Radarr', season: 0 })
+  const cards = groupResults([series, movie(7), movie(8)])
+  assert.deepEqual(
+    cards.map(card => card.key),
+    ['42'],
+  )
+  const { edits, sent, rescans } = library(cards[0].seasons)
+  for (const { seasons } of cards[0].titles)
+    for (const anilistIds of [[9], null]) {
+      await edits.send({ type: 'correct-match', card: '42', result: seasons[0], season: null })
+      const saved = edits.send({ type: 'apply-match', anilistIds })
+      sent.at(-1)!.answer()
+      await saved
+    }
+  assert.deepEqual(
+    sent.map(request => [request.name, request.args]),
+    ['Sonarr:item3', 'Radarr:item7', 'Radarr:item8'].flatMap(key => [
+      ['setMappingOverride', [key, 9]],
+      ['setMappingOverride', [key, null]],
+    ]),
+  )
+  assert.deepEqual([...new Set(rescans)], ['Sonarr:item3', 'Radarr:item7', 'Radarr:item8'])
+})
+
 async function applyMatches(edits: ResultsEdits, last: () => Pending, first: ResultItem) {
   for (const anilistIds of [[42], null]) {
-    await edits.send({ type: 'correct-match', card: 'card', season: first })
-    const saved = edits.send({ type: 'apply-match', seasons: [first], anilistIds })
+    await edits.send({ type: 'correct-match', card: 'card', result: first, season: 1 })
+    const saved = edits.send({ type: 'apply-match', anilistIds })
     last().answer()
     await saved
     assert.equal(edits.getSnapshot().correction, null, 'The match is saved, so its correction closes')
@@ -373,15 +406,19 @@ test('a match stays saved when the server refuses to rescan its title, and the n
 test('a match the server refuses stays open and rejects with the reason, and nothing is rescanned', async () => {
   const first = season()
   const { edits, last, notices, rescans } = library([first])
-  await edits.send({ type: 'correct-match', card: 'card', season: first })
-  const saved = edits.send({ type: 'apply-match', seasons: [first], anilistIds: [42] })
+  await edits.send({ type: 'correct-match', card: 'card', result: first, season: 1 })
+  const saved = edits.send({ type: 'apply-match', anilistIds: [42] })
   last().refuse(new Error('AniList entry not found'))
   await assert.rejects(saved, /AniList entry not found/)
-  assert.deepEqual(edits.getSnapshot().correction, { card: 'card', season: first })
+  assert.deepEqual(edits.getSnapshot().correction, { card: 'card', result: first, season: 1 })
   assert.deepEqual([notices, rescans], [[], []])
 
   await edits.send({ type: 'close-match', card: 'another card' })
-  assert.deepEqual(edits.getSnapshot().correction, { card: 'card', season: first }, "Another card's closing keeps it")
+  assert.deepEqual(
+    edits.getSnapshot().correction,
+    { card: 'card', result: first, season: 1 },
+    "Another card's closing keeps it",
+  )
   await edits.send({ type: 'close-match' })
   assert.equal(edits.getSnapshot().correction, null)
 })
@@ -389,9 +426,9 @@ test('a match the server refuses stays open and rejects with the reason, and not
 test('a title saved before results named their library item asks for a new scan before its match is corrected', async () => {
   const first = season({ library_key: undefined })
   const { edits, sent } = library([first])
-  await edits.send({ type: 'correct-match', card: 'card', season: null })
+  await edits.send({ type: 'correct-match', card: 'card', result: first, season: null })
   await assert.rejects(
-    edits.send({ type: 'apply-match', seasons: [first], anilistIds: [42] }),
+    edits.send({ type: 'apply-match', anilistIds: [42] }),
     /Run a new scan before correcting this match/,
   )
   assert.equal(sent.length, 0)

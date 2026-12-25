@@ -1,5 +1,5 @@
 import { Suspense, useLayoutEffect, useRef, type RefObject } from 'react'
-import { type GroupedCard } from '../types'
+import { type CardTitle, type GroupedCard } from '../types'
 import { detailsSeasonName } from '../utils'
 import { displayDateTimeMinutes } from '../datetime'
 import { buttonBase, cx } from '../styles'
@@ -74,51 +74,91 @@ interface Props {
   dispatch: Dispatch
 }
 
-export function TitleLinks({ group, titleId }: Pick<Props, 'group' | 'titleId'>) {
-  const [, sendEdit] = useResultsEdits(() => null)
-  const manualMatch = group.seasons.some(season => season.mapping_override)
-  const titleLink =
-    'touch-target inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-accent-bright hover:bg-panel-raised hover:no-underline'
+const TITLE_LINK =
+  'touch-target inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-accent-bright hover:bg-panel-raised hover:no-underline'
 
+function LibraryLink({ title }: { title: CardTitle }) {
+  if (!title.arr_url) return null
   return (
-    <nav className="anime-details-links" aria-label="Anime links">
-      {group.arr_url && (
-        <a className={titleLink} href={group.arr_url} target="_blank" rel="noopener">
-          <Icon name="server" size={14} />
-          Open in {group.source}
-          <span className="sr-only"> (new tab)</span>
-        </a>
-      )}
-      {typeof group.anilist_id === 'number' && (
-        <a className={titleLink} href={`https://anilist.co/anime/${group.anilist_id}`} target="_blank" rel="noopener">
-          AniList
-          <Icon name="chevron-right" size={14} />
-          <span className="sr-only"> (new tab)</span>
-        </a>
-      )}
+    <a className={TITLE_LINK} href={title.arr_url} target="_blank" rel="noopener">
+      <Icon name="server" size={14} />
+      Open in {title.source}
+      <span className="sr-only"> (new tab)</span>
+    </a>
+  )
+}
+
+function MatchControl({ title, card, hintId }: { title: CardTitle; card: string; hintId: string }) {
+  const [, sendEdit] = useResultsEdits(() => null)
+  const [result] = title.seasons
+  const blocked = !result.library_key
+  return (
+    <>
       <button
         type="button"
         className={cx(
-          titleLink,
+          TITLE_LINK,
           'cursor-pointer text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-60',
         )}
-        onClick={() => void sendEdit({ type: 'correct-match', card: group.key, season: null })}
+        onClick={() => void sendEdit({ type: 'correct-match', card, result, season: null })}
         {...preloadOnIntent(MappingDialog.preload)}
-        disabled={!group.seasons[0]?.library_key}
-        aria-describedby={!group.seasons[0]?.library_key ? `${titleId}-match-hint` : undefined}
+        disabled={blocked}
+        aria-describedby={blocked ? hintId : undefined}
       >
         <Icon name="refresh" size={14} />
-        {manualMatch ? 'Change manual match' : 'Correct match'}
+        {result.mapping_override ? 'Change manual match' : 'Correct match'}
       </button>
-      {manualMatch && (
+      {result.mapping_override && (
         <span className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-panel-raised px-2 py-0.5 text-xs font-semibold text-ink">
           Manual match
         </span>
       )}
-      {!group.seasons[0]?.library_key && (
-        <span id={`${titleId}-match-hint`} className="basis-full text-xs text-muted">
+      {blocked && (
+        <span id={hintId} className="basis-full text-xs text-muted">
           Run a new scan to enable manual matching.
         </span>
+      )}
+    </>
+  )
+}
+
+export function TitleLinks({ group, titleId }: Pick<Props, 'group' | 'titleId'>) {
+  const { key, titles } = group
+  const anilistLink = typeof group.anilist_id === 'number' && (
+    <a className={TITLE_LINK} href={`https://anilist.co/anime/${group.anilist_id}`} target="_blank" rel="noopener">
+      AniList
+      <Icon name="chevron-right" size={14} />
+      <span className="sr-only"> (new tab)</span>
+    </a>
+  )
+
+  return (
+    <nav className="anime-details-links" aria-label="Anime links">
+      {titles.length > 1 ? (
+        <>
+          {anilistLink}
+          {titles.map((title, index) => {
+            const name = `${title.title} · ${title.source}`
+            return (
+              <div
+                key={title.seasons[0].library_key ?? title.source}
+                role="group"
+                aria-label={name}
+                className="flex basis-full flex-wrap items-center gap-x-1.5 gap-y-0.5"
+              >
+                <span className="px-1.5 text-xs text-muted wrap-anywhere">{name}</span>
+                <LibraryLink title={title} />
+                <MatchControl title={title} card={key} hintId={`${titleId}-match-hint-${index}`} />
+              </div>
+            )
+          })}
+        </>
+      ) : (
+        <>
+          <LibraryLink title={titles[0]} />
+          {anilistLink}
+          <MatchControl title={titles[0]} card={key} hintId={`${titleId}-match-hint`} />
+        </>
       )}
     </nav>
   )

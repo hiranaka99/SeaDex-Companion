@@ -110,7 +110,7 @@ export function libraryView(
   }
   for (const title of ordered) {
     const { group, missingEpisodes } = title
-    if (source && group.source !== source) continue
+    if (source && !group.titles.some(title => title.source === source)) continue
     if (query && !searchText(group).includes(query)) continue
     const status = group.titleStatus
     const matchesStatus =

@@ -47,6 +47,34 @@ const season = (overrides: SeasonFields = {}): LibraryResult =>
     ...overrides,
   })
 
+test('a card that holds titles of two sources is shown for either source, and lists each title with its own', () => {
+  const cards = groupResults([
+    season({ library_key: 'Sonarr:item3', arr_url: 'http://sonarr/series/show' }),
+    season({ key: 'two', library_key: 'Sonarr:item3', season: 2, arr_url: 'http://sonarr/series/show' }),
+    season({ key: 'film', library_key: 'Radarr:item7', arr: 'Radarr', season: 0, title: 'Example film' }),
+  ])
+  assert.deepEqual(
+    cards.map(({ key, source, titles }) => ({
+      key,
+      source,
+      titles: titles.map(title => [title.title, title.source, title.arr_url, title.seasons.map(own => own.season)]),
+    })),
+    [
+      {
+        key: '1',
+        source: 'Sonarr',
+        titles: [
+          ['Example', 'Sonarr', 'http://sonarr/series/show', [1, 2]],
+          ['Example film', 'Radarr', null, [0]],
+        ],
+      },
+    ],
+  )
+  const shown = (source: string) =>
+    libraryView(libraryTitles(cards), { ...DEFAULT_LIBRARY_FILTERS, source }).groups.map(group => group.key)
+  assert.deepEqual([shown('Sonarr'), shown('Radarr'), shown('Sonarr 4K')], [['1'], ['1'], []])
+})
+
 test('the download estimate counts each torrent once and reports unknown sizes', () => {
   const shared = release({ info_hashes: ['b'.repeat(40)], size: 5000 })
   const summary = libraryUpgradeSummary(

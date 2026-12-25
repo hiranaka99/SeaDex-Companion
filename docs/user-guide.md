@@ -46,6 +46,8 @@ Use **Add Sonarr instance** or **Add Radarr instance** for a second library, suc
 
 The same anime in two instances appears as two cards, and the card of an additional instance shows that instance's name. The **source** filter in the library lists your instances by name. Matching corrections and ignored seasons or cours belong to one instance and do not affect the other. Removing an instance removes its titles from the library with the next scan.
 
+Within one instance, or between your first Sonarr and your first Radarr, titles matched to the same AniList entry share a card: for example an anime you have both as a series and as a movie. The **source** filter shows such a card under each of its sources, and its details list every title with its own match control.
+
 qBittorrent holds a torrent once, under one category. A torrent therefore goes to the first instance you download it for, and only that instance imports it. Downloading the same torrent for another instance is blocked, and the review says which instance has it. If you have removed that instance from the settings, remove the torrent from qBittorrent before you download it for another one; if you have also changed the qBittorrent address since, set the old one again first. Over Usenet each instance gets its own copy, together or later, and also when the other instance has the release as a torrent.
 
 ## Review your library
@@ -110,7 +112,7 @@ If Sonarr groups seasons differently from AniList, open the anime's details and 
 
 Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library, also while downloads are being sent. If a scan is already running, the new match shows after the next scan. Your matching corrections and exclusions survive clearing scanned data.
 
-A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it the same way.
+A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it with the match control at the top of its details. When several titles share a card because they are matched to the same AniList entry, each has its own match control there, beside its name. Once a title has another match, it gets a card of its own.
 
 ### Ignore an upgrade
 
@@ -321,7 +323,7 @@ On a new install, automatic scans are on and run every 24 hours, counted from wh
 
 Set an interval, daily times, or weekdays, or turn automatic scans off, under **Configuration → Automation**. Choose the timezone and what should happen if a scan was missed while SeaDex Companion was offline.
 
-Scans reuse recent AniList information and refresh known titles together to reduce waiting while respecting API limits. Titles with manual matches skip unnecessary automatic searches. New Sonarr series are matched by their TVDB ID where possible, using the community-kept [anime-lists](https://github.com/Fribb/anime-lists), which SeaDex Companion downloads from GitHub at most once a week. The rest, and all movies, are searched on AniList one at a time, about two seconds each, so your first scan and scans with many new titles can take longer. A title AniList does not know is searched again after three days. Season information refreshes after 24 hours, on the next scan; newly added seasons are checked sooner. You can cancel a scan at any time.
+Scans reuse recent AniList information and refresh known titles together to reduce waiting while respecting API limits. Titles with manual matches skip unnecessary automatic searches. New Sonarr series are matched by their TVDB ID where possible, using the community-kept [anime-lists](https://github.com/Fribb/anime-lists), which SeaDex Companion downloads from GitHub at most once a week. The rest, and all movies, are searched on AniList one at a time, about two seconds each, so your first scan and scans with many new titles can take longer. A title AniList does not know is searched again after three days. When AniList removes or merges the entry a title was matched to, the next scan that finds out looks the title up again; a match you chose yourself stays. Season information refreshes after 24 hours, on the next scan; newly added seasons are checked sooner. You can cancel a scan at any time.
 
 Temporary SeaDex connection problems are retried automatically. If a scan still fails, your previous results remain available. Check **Scan history** or **Server log** for details before trying again later.
 

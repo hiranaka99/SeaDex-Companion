@@ -188,16 +188,14 @@ export function useTitleDetails(group: GroupedCard, config: Config | null, { act
       {correction && (
         <MappingDialog
           open
-          title={group.title}
-          season={correction.season?.season || undefined}
-          currentAniListId={correction.season ? correction.season.anilist_id : group.anilist_id}
-          currentAniListIds={correction.season ? seasonAnilistIds(correction.season) : undefined}
-          hasOverride={
-            correction.season
-              ? Boolean(correction.season.season_mapping_override)
-              : group.seasons.some(season => season.mapping_override)
-          }
-          onApply={anilistIds => sendEdit({ type: 'apply-match', seasons: group.seasons, anilistIds })}
+          title={correction.result.title}
+          season={correction.season ?? undefined}
+          currentAniListId={correction.season ? correction.result.anilist_id : group.anilist_id}
+          currentAniListIds={correction.season ? seasonAnilistIds(correction.result) : undefined}
+          hasOverride={Boolean(
+            correction.season ? correction.result.season_mapping_override : correction.result.mapping_override,
+          )}
+          onApply={anilistIds => sendEdit({ type: 'apply-match', anilistIds })}
           onClose={() => void sendEdit({ type: 'close-match' })}
         />
       )}
