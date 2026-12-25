@@ -172,6 +172,7 @@ function assessSeason(
       holders: held.named,
       partial_holders: held.partial,
       ...(pick.picked && pick.uncoveredEpisodes.length ? { uncovered_episodes: pick.uncoveredEpisodes } : {}),
+      ...(part.episodeNumbers?.length ? { sonarr_episodes: part.episodeNumbers } : {}),
       local_size: held.size,
       ...(notes ? { notes } : {}),
       seadex_listing: seadexPartListing(catalog.get(part.id)),

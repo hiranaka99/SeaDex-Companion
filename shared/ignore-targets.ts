@@ -68,6 +68,19 @@ export function sameIgnoreTargets(left: readonly IgnoredTarget[], right: readonl
   return a.length === b.length && a.every((key, index) => key === b[index])
 }
 
+export function changedTargets(
+  previous: TargetSeason,
+  current: TargetSeason,
+  part: string,
+): { lost: IgnoredTarget[]; gained: IgnoredTarget[] } {
+  const [before, after] = [previous, current].map(season => currentTargets(season, part))
+  const missingFrom = (targets: readonly CurrentTarget[], others: readonly CurrentTarget[]) => {
+    const keys = new Set(others.map(targetKey))
+    return targets.filter(target => !keys.has(targetKey(target)))
+  }
+  return { lost: missingFrom(before, after), gained: missingFrom(after, before) }
+}
+
 function holdsTarget(stored: IgnoredTarget, current: CurrentTarget): boolean {
   if (targetKey(stored) === targetKey(current)) return true
   return (

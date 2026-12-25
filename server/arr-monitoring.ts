@@ -5,12 +5,14 @@ import { log } from './logging.js'
 import { withArrApi } from './library.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
 import { libraryItemKey } from './user-rules.js'
-import { seasonIgnored } from '../shared/download-plan.js'
+import { anyPartIgnored } from '../shared/download-plan.js'
 import { seasonStatus } from '../shared/season-status.js'
 import type { Config, JsonObject, LocalItem, LocalSeason, ResultItem } from './types.js'
 
 function monitoredBestOwned(result: ResultItem, loaded: LocalSeason | undefined): loaded is LocalSeason {
-  return !!loaded && !seasonIgnored(result) && loaded.monitored === true && seasonStatus(result).precise.kind === 'best'
+  return (
+    !!loaded && !anyPartIgnored(result) && loaded.monitored === true && seasonStatus(result).precise.kind === 'best'
+  )
 }
 
 export function seasonToUnmonitor(result: ResultItem, season: LocalSeason | undefined): boolean {

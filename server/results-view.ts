@@ -53,7 +53,7 @@ export function libraryResult(result: ResultItem): LibraryResult {
   return {
     ...rest,
     releases: releases.map(release => libraryRelease(release, !result.library_key)),
-    ...(parts ? { parts: parts.map(({ seadex_listing: _listing, ...part }) => part) } : {}),
+    ...(parts ? { parts: parts.map(({ seadex_listing: _listing, sonarr_episodes: _episodes, ...part }) => part) } : {}),
   }
 }
 

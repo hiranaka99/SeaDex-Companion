@@ -246,6 +246,30 @@ test('a season is left monitored unless it is Best owned, not Ignored, a regular
   assert.deepEqual(calls, [], 'Ignored, season 0, a season with an episode without a file and an unmonitored one too')
 })
 
+test('a season with an ignored part stays monitored, whether one of its parts is ignored or each of them', async () => {
+  const parts = ['Cour 1', 'Cour 2']
+  const split = (number: number, ignored: string[]) =>
+    season(number, {
+      precise_part_ownership: true,
+      releases: parts.map(part => ({ ...bestRelease, part })),
+      parts: parts.map(key => ({ key, settled: true, holders: ['Best'], ignored: ignored.includes(key) })),
+    })
+  const results = [split(1, ['Cour 2']), split(2, parts), split(3, [])]
+  assert.deepEqual(
+    results.map(result => seasonStatus(result).precise.label),
+    ['Best owned', 'Best owned', 'Best owned'],
+  )
+  const calls: Call[] = []
+  await withFetch(fakeSonarr({ 'sonarr/10': sonarrSeries(10, [1, 2, 3]) }, calls), () =>
+    unmonitorBestOwned(config(), input([show(10, { 1: {}, 2: {}, 3: {} })], results)),
+  )
+  assert.deepEqual(
+    writes(calls).map(call => (call.body!.seasons as JsonObject[]).map(found => found.monitored)),
+    [[true, true, false]],
+    'Sonarr would unmonitor the episodes of the ignored part with the rest of its season',
+  )
+})
+
 test('a season the fresh read shows unmonitored already is not written or logged', async () => {
   const calls: Call[] = []
   const before = recentLog().lines.length

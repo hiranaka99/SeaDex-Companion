@@ -4997,6 +4997,10 @@ try {
       await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('Radarr movie')`),
       'Unmonitoring says it covers Radarr movies',
     )
+    assert.ok(
+      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('in part')`),
+      'Unmonitoring says a season with an ignored part stays monitored',
+    )
     await evaluate(`document.querySelector('[aria-labelledby="arr-unmonitor-best-label"]').click()`)
     await wait(`document.querySelector('input[name=arr_tag_best]')`)
     assert.equal(await evaluate(`document.querySelector('input[name=arr_tag_best]').placeholder`), 'seadex-best')

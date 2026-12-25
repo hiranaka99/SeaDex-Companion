@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { assessTitle, assessedSeason } from './support/assessment.js'
-import { withoutSeaDexListing } from './support/results.js'
+import { withoutComparedFields } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { seasonToUnmonitor } from '../server/arr-monitoring.js'
 import { downloadClients } from '../server/download-clients.js'
@@ -441,7 +441,7 @@ test('a season outside the preferences is not Best owned for one held episode of
 
 test("a single-part season records its one part: the season's link, size and groups, and no notes when SeaDex gives none", () => {
   const result = assess([remux, encode], prefs(), ['Old'])
-  assert.deepEqual(withoutSeaDexListing(result).parts, [
+  assert.deepEqual(withoutComparedFields(result).parts, [
     {
       label: '',
       anilist_id: 42,
@@ -948,7 +948,7 @@ test('results saved before seasons carried part records work without a scan, and
     resetRuntimeForTests()
     assert.deepEqual(
       currentResults().results.map(result => result.parts),
-      scanned.map(result => withoutSeaDexListing(result).parts),
+      scanned.map(result => withoutComparedFields(result).parts),
       'The saved results read as the scan wrote them',
     )
     await service.run(DEFAULT_CONFIG)

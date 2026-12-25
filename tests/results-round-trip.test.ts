@@ -8,6 +8,7 @@ import type {
   PrivateSource,
   Release,
   ResultItem,
+  SeaDexRelease,
 } from '../shared/contracts.js'
 import { beginScanResults, clearResults, currentResults } from '../server/current-results.js'
 import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
@@ -69,8 +70,10 @@ const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan' | 'read'> = {
   local_size: 'scan',
   notes: 'scan',
   uncovered_episodes: 'scan',
+  sonarr_episodes: 'scan',
   seadex_listing: 'scan',
 }
+const SEADEX_RELEASE_FIELDS: Record<OptionalKeys<SeaDexRelease>, 'scan'> = { copies: 'scan' }
 const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { page: 'scan', episodes: 'scan' }
 const BUNDLED_SPECIAL_FIELDS: Record<OptionalKeys<BundledSpecial>, 'scan'> = { title: 'scan' }
 const EPISODE_MISFIT_FIELDS: Record<OptionalKeys<EpisodeMisfit>, 'scan'> = { episode_order: 'scan' }
@@ -217,6 +220,10 @@ test('a scanned title survives adding, saving and reloading unchanged, every fie
       result: missingFields(RESULT_FIELDS, results),
       release: missingFields(RELEASE_FIELDS, releases),
       part: missingFields(PART_FIELDS, parts),
+      seadex_release: missingFields(
+        SEADEX_RELEASE_FIELDS,
+        parts.flatMap(part => part.seadex_listing?.releases || []),
+      ),
       private_source: missingFields(
         PRIVATE_SOURCE_FIELDS,
         releases.flatMap(release => release.private_sources || []),
@@ -230,7 +237,15 @@ test('a scanned title survives adding, saving and reloading unchanged, every fie
         releases.flatMap(release => (release.episode_misfit ? [release.episode_misfit] : [])),
       ),
     },
-    { result: [], release: [], part: [], private_source: [], bundled_special: [], episode_misfit: [] },
+    {
+      result: [],
+      release: [],
+      part: [],
+      seadex_release: [],
+      private_source: [],
+      bundled_special: [],
+      episode_misfit: [],
+    },
     'the scanned titles carry every field a scan gives',
   )
 

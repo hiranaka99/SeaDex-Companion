@@ -87,6 +87,9 @@ export const partIgnored = (
   part: Pick<SeasonPart, 'ignored'> | undefined,
 ): boolean => seasonIgnored(season) || part?.ignored === true
 
+export const anyPartIgnored = (season: RecommendationSeason): boolean =>
+  seasonIgnored(season) || seasonParts(season).some(part => part.ignored)
+
 export const releaseIgnored = (season: RecommendationSeason, release: Pick<RecommendationRelease, 'part'>): boolean =>
   partIgnored(season, seasonPart(season, release.part))
 
