@@ -1,5 +1,6 @@
 import type { IgnoreKind } from '../../shared/contracts.js'
 import { ignoreKindOf } from '../../shared/ignore-kinds.js'
+import { samePart } from '../../shared/season-parts.js'
 import type { ResultItem } from './types.js'
 
 export interface IgnoreRule {
@@ -21,9 +22,11 @@ export function withIgnoreRule(results: ResultItem[], rule: IgnoreRule): ResultI
   let changed = false
   const next = results.map(result => {
     if (result.library_key !== rule.libraryKey || (result.season || 0) !== season) return result
-    const seasonRecord = rule.part ? null : covered(result, result.excluded, 'excluded')
     const parts = result.parts || []
-    const partRecords = parts.map(part => (part.label === rule.part ? covered(part, part.ignored, 'ignored') : null))
+    const unnamed = parts.length === 1 && !parts[0].label && samePart(rule.part, '')
+    const rulePart = unnamed ? '' : rule.part
+    const seasonRecord = rulePart ? null : covered(result, result.excluded, 'excluded')
+    const partRecords = parts.map(part => (part.label === rulePart ? covered(part, part.ignored, 'ignored') : null))
     if (!seasonRecord && partRecords.every(part => !part)) return result
     changed = true
     return {

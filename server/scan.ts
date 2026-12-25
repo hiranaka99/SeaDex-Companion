@@ -17,7 +17,7 @@ import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from 
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
 import { compareScans, withEndedIgnores } from './scan-comparison.js'
-import { endIgnores, renewIgnores, reviewIgnores } from './ended-ignores.js'
+import { endIgnores, learnIgnoredEntries, renewIgnores, reviewIgnores } from './ended-ignores.js'
 import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, firstSeasonYear, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
@@ -477,6 +477,8 @@ async function performScan(
       settingsChanged: settingsChanged(season),
       publicOnly: trackers === 'public' || signatureParts(judgedAssessment(season))[2] === 'public',
     }))
+    // The results before this scan may be the last ones with the label an ignore was saved under.
+    await learnIgnoredEntries(previousResults)
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
     const ignores = reviewIgnores(compared, dependencies.loadUserRules(), items, preferencesChanged)

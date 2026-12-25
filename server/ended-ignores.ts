@@ -132,14 +132,22 @@ export function reviewIgnores(
   return { ending, outdated }
 }
 
-export async function renewIgnores(outdated: readonly OutdatedIgnore[], results: readonly ResultItem[]): Promise<void> {
+async function saveAgain(change: () => Promise<void>): Promise<void> {
   try {
-    if (outdated.length) await renewTargetIgnores(outdated.map(({ ignore, current }) => ({ ...ignore, current })))
-    await nameIgnoredEntries(results)
+    await change()
   } catch (error) {
     log('WARNING', `Ignores saved by an earlier version could not be saved again: ${errorMessage(error)}`)
   }
 }
+
+export const learnIgnoredEntries = (results: readonly ResultItem[]): Promise<void> =>
+  saveAgain(() => nameIgnoredEntries(results))
+
+export const renewIgnores = (outdated: readonly OutdatedIgnore[], results: readonly ResultItem[]): Promise<void> =>
+  saveAgain(async () => {
+    if (outdated.length) await renewTargetIgnores(outdated.map(({ ignore, current }) => ({ ...ignore, current })))
+    await nameIgnoredEntries(results)
+  })
 
 export async function endIgnores(ending: readonly EndedIgnore[]): Promise<EndedIgnore[]> {
   if (!ending.length) return []

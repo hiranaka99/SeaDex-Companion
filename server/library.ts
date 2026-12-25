@@ -350,7 +350,8 @@ export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
     const title = typeof episode.title === 'string' ? episode.title.trim().slice(0, 200) : ''
     if (season > 0) {
       const parts = titleParts(title)
-      return [{ season, episode: number, ...numbered, ...(parts ? { title_parts: parts } : {}), ...aired }]
+      const finale = ['season', 'series'].includes(String(episode.finaleType).toLowerCase()) ? { finale: true } : {}
+      return [{ season, episode: number, ...numbered, ...(parts ? { title_parts: parts } : {}), ...aired, ...finale }]
     }
     return [{ season, episode: number, ...numbered, ...(title ? { title } : {}), ...aired }]
   })
