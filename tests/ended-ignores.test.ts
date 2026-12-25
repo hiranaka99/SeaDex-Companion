@@ -5,7 +5,7 @@ import { historyDetails } from '../frontend/src/history.js'
 import { reviewIgnores } from '../server/ended-ignores.js'
 import { RESULTS_FILE } from '../server/paths.js'
 import { compareScans } from '../server/scan-comparison.js'
-import { loadUserRules, setExclusion } from '../server/user-rules.js'
+import { loadUserRules, saveUserRules, setExclusion } from '../server/user-rules.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
 import { seasonIgnoreKind, seasonParts } from '../shared/season-parts.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
@@ -364,6 +364,41 @@ describe('an ignore until SeaDex changes', () => {
         if (episodes === 12) assert.deepEqual(show.recordedChanges('Show'), [], at)
         assert.equal(show.ignored('Show') !== null, counts.length === 1, `The season is ignored whole: ${at}`)
       }
+    }
+  })
+
+  test('is announced again when it ended after its cour lost its name', async () => {
+    const show = library([remux], {}, { cours: { counts: [12, 12], secondReleases: [second] } })
+    show.listEpisodes('Show', 12)
+    await show.scan()
+    await show.ignorePart('Show', 'Cour 1')
+    show.countCours('Show', [12])
+    await show.scan()
+    assert.deepEqual([seasonParts(show.season('Show'))[0].key, show.ignored('Show')], ['', 'until_targets_change'])
+    assert.deepEqual(show.announced(), [])
+    show.list('Show', [replacedRemux])
+    await show.scan()
+    assert.equal(show.ignored('Show'), null)
+    assert.deepEqual(
+      show.announced().map(result => result.title),
+      ['Show'],
+    )
+  })
+
+  test('saved by 3.6.3 for a first cour holds when the cour has no name at the first scan after the update', async () => {
+    for (const until of [true, false]) {
+      const show = library([remux], {}, { cours: { counts: [12, 12], secondReleases: [second] } })
+      show.listEpisodes('Show', 12)
+      await show.scan()
+      if (until) await show.ignorePart('Show', 'Cour 1')
+      else await setExclusion('Sonarr:item1', 1, 'Cour 1', true)
+      const { ignored_entries: _entries, ...rules } = loadUserRules()
+      await saveUserRules(rules)
+      show.countCours('Show', [12])
+      await show.scan()
+      assert.equal(seasonParts(show.season('Show'))[0].key, '')
+      assert.equal(show.ignored('Show'), until ? 'until_targets_change' : 'always')
+      assert.deepEqual([show.endedLines(), show.announced()], [[], []])
     }
   })
 

@@ -408,6 +408,16 @@ test("a season that is an ignored cour alone reads ignored, and restoring it rem
   assert.deepEqual(shown(), [false, false, undefined])
   await seedResults([seasonOf('Cour 1', 500)])
   assert.equal(seasonParts(currentResults().results[0])[0].ignored, false, 'No rule is left')
+
+  // The page asked under the name the part had before the last scan.
+  await seedResults([seasonOf('', 500)])
+  for (const ignored of [true, false]) {
+    const rule = { libraryKey: 'Sonarr:item20', season: 1, part: 'Cour 1', ignored, kind: 'always' as const }
+    const patched = withIgnoreRule(libraryResults(currentResults().results), rule)
+    await ignore('Sonarr:item20', 1, 'Cour 1', 'always', ignored)
+    assert.deepEqual(shown(), ignored ? [true, true, 'always'] : [false, false, undefined])
+    assert.deepEqual(patched, libraryResults(currentResults().results))
+  }
 })
 
 test('a movie can be ignored either way', async () => {

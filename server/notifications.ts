@@ -10,7 +10,7 @@ import { episodeNumbersLabel } from '../shared/releases.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import { seasonStatus, type StatusKind } from '../shared/season-status.js'
 import { seasonTag } from '../shared/ids.js'
-import { groupKey, seasonPart } from '../shared/season-parts.js'
+import { groupKey, samePart, seasonPart } from '../shared/season-parts.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import type { ImportProblem } from './import-follow.js'
 import type { Release } from '../shared/contracts.js'
@@ -245,7 +245,7 @@ export function forgetEndedIgnores(
   )
   for (const { current, endedIgnores } of ended)
     for (const { key, part } of offeredUpgrades(current))
-      if (endedIgnores.some(ignore => !ignore.part || ignore.part === part)) notified.delete(key)
+      if (endedIgnores.some(ignore => !ignore.part || samePart(ignore.part, part))) notified.delete(key)
   if (!sameEntries(saved, notified)) (dependencies.save || saveNotified)(notified)
 }
 
