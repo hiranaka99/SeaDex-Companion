@@ -32,7 +32,7 @@ A review is a single review or a bulk review (see **Review** in `GLOSSARY.md`). 
 
 `planDownloads` is pure planning; `buildDownloadPlan` additionally stores the expiring plan a review is confirmed with, so accepting a plan re-plans without storing another one.
 
-Both send routes call `acceptReview` in `server/download-routes.ts`. It checks for a busy operation before reading the request body and claims the operation slot afterwards, before consuming the plan. A send that loses the slot while its body is arriving can retry with the same plan. A rejected plan releases the slot immediately. An accepted job holds it until completion, even when the bulk route has already answered.
+Both send routes call `acceptReview` in `server/download-routes.ts`. It checks for a busy operation or an update being installed (`server/download-operation.ts`) before reading the request body and claims the operation slot afterwards, before consuming the plan. A send that loses the slot while its body is arriving can retry with the same plan. A rejected plan releases the slot immediately. An accepted job holds it until completion, even when the bulk route has already answered.
 
 Bulk review retains its selected result snapshot. Acceptance checks current identities, client presence, and acknowledgements again before writing intents. Provider-backed reviews are cancellable and rely on bounded provider requests rather than a fixed aggregate frontend deadline. Expired or consumed single plans require an explicit fresh review with acknowledgements reset.
 

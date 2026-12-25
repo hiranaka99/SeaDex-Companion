@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { arrWebhookEvent } from '../server/arr-webhook-events.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { onLiveChange } from '../server/live-changes.js'
+import { endInstallHold, holdForInstall } from '../server/lifecycle.js'
 import { onLogLine } from '../server/logging.js'
 import { DATA_DIR } from '../server/paths.js'
 import { createScanCoordinator, type ScanCoordinator } from '../server/scan-coordinator.js'
@@ -470,6 +471,44 @@ test('a queued scheduled scan survives a restart', async () => {
   const { calls, start } = recordStarts()
   await restarted.runDue(() => config, start, 2_810)
   assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
+})
+
+test('manual, scheduled and webhook scans wait while an update installs, and run once the install failed', async () => {
+  const coordinator = freshCoordinator()
+  const config = withSchedule({ interval_minutes: 30 })
+  coordinator.scheduleChanged(config, 1_000)
+  holdForInstall()
+  try {
+    assert.equal(coordinator.startManual(config, {}, neverScan), false)
+    await coordinator.runDue(() => config, neverScan, 2_800)
+    coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_800)
+    await coordinator.runDue(() => config, neverScan, 2_900)
+  } finally {
+    endInstallHold()
+  }
+  const { calls, start } = recordStarts()
+  await coordinator.runDue(() => config, start, 2_900)
+  assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }], 'One full scan covers both')
+})
+
+test('webhook and import scans still queued at a restart run once after it', async () => {
+  const coordinator = freshCoordinator()
+  coordinator.queueWebhook(arrWebhookEvent('radarr', 'MovieAdded'), 21, 1_000)
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 1_000)
+  coordinator.queueImport({ id: 'abc' }, 3, 1_000)
+  coordinator.saveQueue()
+  const config = withSchedule({ enabled: false, missed_run: 'skip' })
+  const restarted = createScanCoordinator()
+  restarted.restoreSchedule(config, 1_005)
+  assert.deepEqual(restarted.statusFields().webhook_scan.sources, ['radarr', 'sonarr'])
+  const { calls, start } = recordStarts()
+  await restarted.runDue(() => config, start, 1_005)
+  assert.deepEqual(calls, [
+    { trigger: 'sonarr+radarr', scope: { sonarrIds: [10], radarrIds: [21], instances: { abc: [3] } } },
+  ])
+  const again = createScanCoordinator()
+  again.restoreSchedule(config, 1_010)
+  await again.runDue(() => config, neverScan, 1_010)
 })
 
 test('a scheduled scan a manual scan dropped stays dropped after a restart', async () => {

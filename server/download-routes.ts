@@ -2,6 +2,7 @@ import { readOnlyConfig } from './config.js'
 import { currentGeneration } from './config-generation.js'
 import { downloadClients } from './download-clients.js'
 import { downloadJobs } from './download-jobs.js'
+import { claimOperation, requireNoOperation } from './download-operation.js'
 import { downloadSpace } from './download-space.js'
 import { consumePlan, planKind, type StoredPlan } from './download-plans.js'
 import { buildDownloadPlan, parseSelections } from './download-preflight.js'
@@ -54,25 +55,10 @@ function acknowledgeFlags(body: JsonObject): AcknowledgeFlags {
   return { whole_source: acknowledge.whole_source === true, disk_space: acknowledge.disk_space === true }
 }
 
-// Submissions and cancellations change the same clients and ledger, so only one runs at a time.
-let operationRunning = false
-
-function requireIdle(message: string): void {
-  if (operationRunning || downloadJobs.active()) throw new HttpError(409, message, { ok: false })
-}
-
-function claimOperation(message: string): () => void {
-  requireIdle(message)
-  operationRunning = true
-  return () => {
-    operationRunning = false
-  }
-}
-
 const ANOTHER_RUNNING = 'Another download operation is already running'
 
 async function acceptReview(request: RouteContext['request'], kind: ReviewKind) {
-  requireIdle(ANOTHER_RUNNING)
+  requireNoOperation(ANOTHER_RUNNING)
   const body = await readJson(request)
   const release = claimOperation(ANOTHER_RUNNING)
   try {

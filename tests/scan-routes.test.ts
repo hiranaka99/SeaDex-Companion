@@ -12,6 +12,7 @@ import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinat
 import type { ScanScope, ScanTrigger } from '../server/types.js'
 import { seasonResult, seedResults } from './support/results.js'
 import { addDownloadRecord, markDownloadRemoved, setDownloadPhase } from '../server/download-store.js'
+import { endInstallHold, holdForInstall } from '../server/lifecycle.js'
 import { downloadJobs } from '../server/download-jobs.js'
 import type { Status } from '../shared/contracts.js'
 import { loadConfig } from '../server/config.js'
@@ -86,6 +87,18 @@ test('a malformed or unknown library key is refused and starts no scan', async (
     assert.match(answer.error?.message ?? '', /library key/i)
     assert.deepEqual(answer.started, [], `${libraryKey} starts no scan`)
     assert.equal(answer.running, false)
+  }
+})
+
+test('a manual scan request while an update installs is refused with that reason', async () => {
+  holdForInstall()
+  try {
+    const answer = await postScan()
+    assert.equal(answer.error?.status, 409)
+    assert.equal(answer.error?.message, 'An update is being installed. Try again when it is done.')
+    assert.deepEqual(answer.started, [])
+  } finally {
+    endInstallHold()
   }
 })
 

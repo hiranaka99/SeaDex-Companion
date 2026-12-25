@@ -22,6 +22,7 @@ import { committedResults } from './current-results.js'
 import { routeTable } from './router.js'
 import { scanRoutes } from './scan-routes.js'
 import { shutDown } from './shutdown.js'
+import { scanCoordinator } from './scan-coordinator.js'
 import { startScheduler } from './scheduler.js'
 import { APP_VERSION, reportUpdateState } from './updates.js'
 import { staticFiles } from './static-files.js'
@@ -142,6 +143,7 @@ function main(): void {
       {
         close: done => closeServer(server, done),
         flush: () => {
+          scanCoordinator().saveQueue()
           try {
             downloadJobs.flush()
           } catch (error) {
