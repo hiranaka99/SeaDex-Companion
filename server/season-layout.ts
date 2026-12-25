@@ -394,7 +394,9 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   const unbroken = shown.filter((number, index) => number === index + 1)
   const count = (season: number) => ownEpisodes(season).length
   const lastSeason = Math.max(...bySeason.keys())
-  const airingSeason = ownEpisodes(lastSeason).at(-1)?.finale ? undefined : lastSeason
+  const lastListed = ownEpisodes(lastSeason).at(-1)
+  const finished = lastListed?.finale || Date.parse(lastListed?.air_date ?? '') < Date.now() - BREAK_MS
+  const airingSeason = finished ? undefined : lastSeason
   const leadingOf = (season: number, parts: ChainPart[]) =>
     item.arr === 'Sonarr' ? leadingSpecials(specials, ownEpisodes(season), parts).length : 0
   const airYears = new Map(

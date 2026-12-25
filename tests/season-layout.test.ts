@@ -410,6 +410,20 @@ test('the first part keeps its name and its episodes at every episode count Sona
   assert.deepEqual(parts(season(seasons, 1)), [[null, 100, '1–13', []]], 'Sonarr lists a later season')
 })
 
+test('a season reaches into the next part only until four weeks after its last episode', () => {
+  const chain = [entry(1, 100, 12, 12)]
+  const airedAgo = (days: number) => {
+    const air_date = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)
+    const episodes = series({ season: 1, episodes: 13 }).map(episode => ({ ...episode, air_date }))
+    return parts(season(layoutSeasons({ item: title(episodes), chain }).seasons, 1)).map(([, id, own]) => [id, own])
+  }
+  assert.deepEqual(airedAgo(3), [
+    [100, '1–12'],
+    [101, '13–13'],
+  ])
+  assert.deepEqual(airedAgo(60), [[100, '1–13']])
+})
+
 test('a season with a season after it does not reach into the part that season is', () => {
   const chain = [entry(1, 100, 12, 12), entry(3, 300, 12)]
   const twoOfThree = (episodes: number[], shown?: number[]) =>
