@@ -1,5 +1,5 @@
 import { errorMessage } from '../shared/errors.js'
-import { credentialsProblem, readOnlyConfig, retryFailedCredentialsRead } from './config.js'
+import { credentialsProblem, loadConfig, readOnlyConfig, retryFailedCredentialsRead } from './config.js'
 import { requireReadableCredentials } from './config-service.js'
 import { scanCoordinator } from './scan-coordinator.js'
 import { runScan } from './scan.js'
@@ -62,21 +62,25 @@ export function createImportFollowTimer(): ImportFollowTimer {
 
 export function startScheduler(): NodeJS.Timeout {
   let config: Config | null = null
-  try {
-    config = readOnlyConfig()
-  } catch (error) {
-    log('ERROR', `Scheduler initialization failed: ${errorMessage(error)}`)
+  const restoreSchedule = () => {
+    try {
+      config = loadConfig()
+    } catch (error) {
+      log('ERROR', `Scheduler initialization failed: ${errorMessage(error)}`)
+    }
+    try {
+      scanCoordinator().restoreSchedule(config)
+    } catch (error) {
+      log('ERROR', `Scheduler initialization failed: ${errorMessage(error)}`)
+    }
   }
-  try {
-    scanCoordinator().restoreSchedule(config)
-  } catch (error) {
-    log('ERROR', `Scheduler initialization failed: ${errorMessage(error)}`)
-  }
+  restoreSchedule()
   return setInterval(() => {
     void (async () => {
       try {
         retryFailedCredentialsRead()
         if (credentialsProblem()) return
+        if (!config) restoreSchedule()
         void importFollowTimer().run(readOnlyConfig())
         const readConfig = () => {
           requireReadableCredentials()
