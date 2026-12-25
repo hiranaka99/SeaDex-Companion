@@ -434,6 +434,6 @@ Back up the complete volume before upgrading or moving to another host. Keep the
 If the key file is missing or does not match, the app still starts, and **Configuration** says that your saved credentials cannot be read. Scans wait until they can, and a scheduled scan that came due in the meantime then runs. You have two ways out:
 
 - **Put the right key file back** and reload the page. Every credential returns, and settings you saved in the meantime stay.
-- **Enter your passwords and API keys again.** The first one you save replaces all the unreadable ones, so the old key no longer brings them back.
+- **Enter all your passwords and API keys again, then save.** The first one you save replaces all the unreadable ones, so the old key no longer brings them back. Do not leave out the qBittorrent password: without it the app keeps trying to sign in, and qBittorrent may block it for a while.
 
 Keep the volume and its backups private. Besides credentials, `usenet_search.json`, its journal and `nzb_store/` hold download references for your Usenet indexers and the NZBs fetched from them.

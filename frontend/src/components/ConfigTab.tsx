@@ -531,8 +531,8 @@ function ConfigTab({
           <strong className="block text-bad">Your saved credentials cannot be read</strong>
           <p className="mt-1 mb-0 wrap-anywhere">{config.credentials_problem}</p>
           <p className="mt-1 mb-0">
-            Put back the key file they were saved with and reload this page, or enter your passwords and API keys again.
-            Saving a new one replaces all the saved ones. Scans wait until then.
+            Put back the key file they were saved with and reload this page, or enter all your passwords and API keys
+            again and then save. Saving a new one replaces all the saved ones. Scans wait until then.
           </p>
         </div>
       )}

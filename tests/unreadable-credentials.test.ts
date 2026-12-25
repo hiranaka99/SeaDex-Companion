@@ -84,6 +84,22 @@ function loseKey(t: TestContext, { stored = {} }: { stored?: object } = {}): { r
   return { restoreKey: () => writeFileSync(SECRETS_KEY_FILE, key) }
 }
 
+function failNextRead(t: TestContext, file: string): { stopFailing: () => void } {
+  const read = fs.readFileSync
+  let failures = 1
+  fs.readFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
+    if (path === file && failures-- > 0) throw new Error('EIO: i/o error, read')
+    return Reflect.apply(read, fs, [path, ...args])
+  }) as typeof fs.readFileSync
+  syncBuiltinESMExports()
+  const stopFailing = () => {
+    fs.readFileSync = read
+    syncBuiltinESMExports()
+  }
+  t.after(stopFailing)
+  return { stopFailing }
+}
+
 async function signUp(baseUrl: string): Promise<(path: string, body?: unknown) => Promise<Response>> {
   const setup = await fetch(`${baseUrl}/api/auth/setup`, {
     method: 'POST',
@@ -141,7 +157,9 @@ for (const { state, keyFile, legacy, problem } of [
 
 test('saving settings while the credentials cannot be read keeps every one of them', t => {
   const { restoreKey } = loseKey(t)
+  const { stopFailing } = failNextRead(t, CONFIG_FILE)
   saveSettings({ sonarr_url: 'http://moved.test', prowlarr_url: '', clear_secrets: ['sonarr_key'] })
+  stopFailing()
   migrateConfig()
   assert.equal(readOnlyConfig().sonarr_url, 'http://moved.test')
   assert.equal(existsSync(SECRETS_KEY_FILE), false, 'No other key takes the place of the lost one')
@@ -346,17 +364,7 @@ for (const { file, legacy } of [
       writeFileSync(CONFIG_FILE, JSON.stringify(settings))
     }
     restoreKey()
-    const read = fs.readFileSync
-    let failures = 1
-    fs.readFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
-      if (path === file && failures-- > 0) throw new Error('EIO: i/o error, read')
-      return Reflect.apply(read, fs, [path, ...args])
-    }) as typeof fs.readFileSync
-    syncBuiltinESMExports()
-    t.after(() => {
-      fs.readFileSync = read
-      syncBuiltinESMExports()
-    })
+    failNextRead(t, file)
 
     assert.match(credentialsProblem() ?? '', /cannot be read: EIO/)
     saveSettings({ notify_enabled: false })

@@ -101,6 +101,8 @@ export function sabnzbdApiUrl(config: Config): string {
 interface CredentialsProblem {
   reason: string
   readFailed: boolean
+  /** As it is in config.json; undefined when the former separate secrets file holds the credentials. */
+  payload: StoredConfig['_secrets']
 }
 
 interface LoadedConfig {
@@ -194,7 +196,11 @@ function readConfig(): Omit<LoadedConfig, 'version'> {
   try {
     secrets = readSecrets(stored)
   } catch (error) {
-    problem = { reason: errorMessage(error), readFailed: error instanceof CredentialFileReadError }
+    problem = {
+      reason: errorMessage(error),
+      readFailed: error instanceof CredentialFileReadError,
+      payload: stored._secrets,
+    }
   }
   return { config: configFrom(stored, secrets), problem }
 }
@@ -267,8 +273,8 @@ export function saveConfig(config: Config): void {
   const { config: before, problem } = currentConfig()
   if (problem && !entersCredentials(before, config)) {
     // The encrypted credentials stay as they are, so their key can still open them.
-    const { _secrets } = readStoredConfig()
-    return writeConfig({ ...config, ...(_secrets === undefined ? {} : { _secrets }) }, {}, problem)
+    const { payload } = problem
+    return writeConfig({ ...config, ...(payload === undefined ? {} : { _secrets: payload }) }, {}, problem)
   }
   // The saved credentials may be fine, so a new one must not replace them.
   if (problem?.readFailed) throw new Error(problem.reason)
