@@ -1563,18 +1563,18 @@ const pastedText = async () => {
 }
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
 const asked = (path: string) => apiRequests.filter(request => request.path === path)
+const toldHidden = (hidden: boolean) =>
+  `(() => { ${hidden ? "Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })" : 'delete document.hidden; delete document.visibilityState'}; document.dispatchEvent(new Event('visibilitychange')) })()`
+const setPageHidden = (hidden: boolean) => evaluate(toldHidden(hidden))
+// Hidden first, as a real tab is: a tab merely told that it is shown reads nothing more while a read is on its way.
 const pollStatusNow = async () => {
   const before = apiRequests.length
   const answered = () => apiRequests.slice(before).some(request => request.path === '/api/status' && request.answered)
-  await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+  await evaluate(`${toldHidden(true)}; ${toldHidden(false)}`)
   for (let attempt = 0; attempt < 500 && !answered(); attempt++) await pause(10)
   assert.ok(answered(), 'Showing the tab polls the status')
   await evaluate(nextFrames)
 }
-const setPageHidden = (hidden: boolean) =>
-  evaluate(
-    `(() => { ${hidden ? "Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })" : 'delete document.hidden; delete document.visibilityState'}; document.dispatchEvent(new Event('visibilitychange')) })()`,
-  )
 // React reports every commit to a DevTools hook, in production builds too; this one lists the components that rendered
 // while a recording runs.
 const renderRecorder = `(() => {
@@ -3037,7 +3037,7 @@ try {
       progressMode = 'absent'
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
-      await evaluate(nextFrames)
+      await pollStatusNow()
       assert.deepEqual(
         await recordRenders(pollStatusNow),
         [],
