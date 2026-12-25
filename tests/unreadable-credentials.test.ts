@@ -14,7 +14,6 @@ import {
   loadConfig,
   migrateConfig,
   readOnlyConfig,
-  retryFailedCredentialsRead,
 } from '../server/config.js'
 import { encryptSecretValues, type SecretValues } from '../server/config-secrets.js'
 import { saveSettings } from '../server/config-service.js'
@@ -360,10 +359,17 @@ for (const { file, legacy } of [
     })
 
     assert.match(credentialsProblem() ?? '', /cannot be read: EIO/)
-    const revision = configRevision()
     saveSettings({ notify_enabled: false })
     assert.throws(() => saveSettings({ sonarr_key: 'entered' }), /cannot be read: EIO/)
-    retryFailedCredentialsRead()
+    const revision = configRevision()
+    t.mock.timers.enable({ apis: ['setInterval'] })
+    const scheduler = startScheduler()
+    t.after(() => {
+      clearInterval(scheduler)
+      rmSync(SCHEDULE_FILE, { force: true })
+      resetRuntimeForTests()
+    })
+    t.mock.timers.tick(5_000)
     assert.equal(credentialsProblem(), null)
     assert.notEqual(configRevision(), revision, 'A reload of the page is not answered from its cache')
     assert.deepEqual(savedCredentials(), CREDENTIALS)
