@@ -190,13 +190,13 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
     const recent = categoryLists.get(endpointId)
     if (
       recent &&
-      Date.now() - recent.readAt < CATEGORY_LIST_TTL_MS &&
+      performance.now() - recent.readAt < CATEGORY_LIST_TTL_MS &&
       !unknownSabCategories(recent.categories, categories).length
     )
       return []
     const known = await sabCategories(settings)
     if (!known) return null
-    categoryLists.set(endpointId, { categories: known, readAt: Date.now() })
+    categoryLists.set(endpointId, { categories: known, readAt: performance.now() })
     return unknownSabCategories(known, categories)
   }
 
@@ -206,13 +206,13 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
    */
   async function adoptUnconfirmed(records: readonly OwnedDownloadRecord[]): Promise<boolean> {
     if (!settings) return false
-    const now = Date.now()
+    const now = performance.now()
     const pending = records.filter(
       record =>
         record.state === 'acceptance_unknown' &&
         !record.native_id &&
         record.endpoint === endpointId &&
-        now - (unconfirmedAttempts.get(record.id) || 0) >= UNCONFIRMED_RETRY_MS,
+        now - (unconfirmedAttempts.get(record.id) ?? -Infinity) >= UNCONFIRMED_RETRY_MS,
     )
     if (!pending.length) return false
     const owned = new Set(
