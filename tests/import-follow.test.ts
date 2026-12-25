@@ -6,6 +6,7 @@ import { DATA_DIR } from '../server/paths.js'
 import {
   addDownloadRecord,
   findDownloadRecord,
+  linkDownloadRecord,
   markDownloadRemoved,
   resetOwnedRuntime,
   setDownloadPhase,
@@ -864,6 +865,61 @@ for (const fate of ['is not imported', 'is removed before it finished'])
     assert.equal(tracking(second).state, fate === 'is not imported' ? 'not_imported' : 'waiting')
     assert.equal(state.problems.length, fate === 'is not imported' ? 1 : 0)
   })
+
+const FOUR_K = 'Sonarr@uhd4k:item7'
+const forBothInstances = () =>
+  record({ library: ['Sonarr:item10', FOUR_K].map(key => ({ key, season: 1, part: '', group: 'Best' })) }).id
+
+test('a torrent two instances import is confirmed and reported for each by its own library and queue', async t => {
+  const { state, minutes } = follower(t)
+  const id = forBothInstances()
+  setDownloadPhase(id, 'complete')
+  await minutes(3)
+  assert.deepEqual(state.scans, ['sonarr:10', 'uhd4k:7'], 'Each instance rescans its own title')
+  settleImports([holdingBest(), result({ key: 'Sonarr@uhd4k:42:1:Best', library_key: FOUR_K })])
+  assert.equal(findDownloadRecord(id)!.import?.state, 'imported')
+  assert.equal(findDownloadRecord(id)!.other_imports?.uhd4k.state, 'pending')
+
+  resetOwnedRuntime()
+  await minutes(30)
+  assert.equal(findDownloadRecord(id)!.import?.state, 'imported')
+  assert.equal(findDownloadRecord(id)!.other_imports?.uhd4k.state, 'not_imported')
+  assert.deepEqual(
+    state.problems.map(problem => [problem.state, problem.app]),
+    [['not_imported', 'Sonarr 4K']],
+  )
+  settleImports([holdingBest({ library_key: FOUR_K })])
+  assert.equal(findDownloadRecord(id)!.other_imports?.uhd4k.state, 'imported')
+})
+
+test('the card names the instance whose import of a shared torrent needs attention, then both', async () => {
+  const id = forBothInstances()
+  setDownloadPhase(id, 'complete')
+  const { clients } = memoryDownloadClients({
+    torrent: { endpointId: qbEndpointId(config), jobs: new Map([[hash, job('complete')]]) },
+  })
+  const shown = async () => {
+    const { state, app } = (await collectDownloadProgress(config, clients)).downloads[id].import!
+    return [state, app]
+  }
+  assert.deepEqual(await shown(), ['pending', 'Sonarr and Sonarr 4K'])
+  settleImports([holdingBest()])
+  assert.deepEqual(await shown(), ['pending', 'Sonarr 4K'])
+  settleImports([holdingBest({ library_key: FOUR_K })])
+  assert.deepEqual(await shown(), ['imported', 'Sonarr and Sonarr 4K'])
+})
+
+test('a torrent another instance starts to import later is followed for that one alone', () => {
+  const { id } = record()
+  updateDownloadImport(id, { state: 'imported' })
+  linkDownloadRecord(id, {
+    rows: [],
+    library: [{ key: FOUR_K, season: 1, part: '', group: 'Best' }],
+    labels: [],
+  })
+  const { import: home, other_imports: others } = findDownloadRecord(id)!
+  assert.deepEqual([home?.state, others?.uhd4k.state], ['imported', 'waiting'])
+})
 
 test('a torrent of a result saved without the episodes of each waits for the whole release', async () => {
   const season = seasonOfTwoTorrents([])

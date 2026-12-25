@@ -6,6 +6,8 @@ Records in `owned_downloads.json` created with known library seasons carry `libr
 
 The move back to `waiting` matters after files are added to a finished torrent: qBittorrent refreshes a torrent's state about every 1.5 seconds and not when file priorities change, so the first read after a send can still say finished. An `imported` or `mismatch` state is final until files are added, and a torrent being checked (`verifying`, which includes the `checkingResumeData` of a qBittorrent restart) changes nothing, as a finished torrent passes through it with nothing left to download.
 
+Two instances that watch the same category both import a download. Each has its own import state: `import` is that of the instance the download was sent for, and `other_imports` holds the others by instance ID. `importTracks` pairs each state with the library targets of its instance, and everything below decides per pair. Library targets of an instance without an entry of its own, as in a record of an earlier version, belong to `import`. A download shows the state that most needs attention, naming its instance, and is settled once every instance has imported it.
+
 A `waiting` download is followed for 30 days, counted from the start of its import state (`since`) and not from the record's date, so a torrent widened long after it was first sent is followed from the widening.
 
 A download can finish, be imported and leave its client between two reads, or while the app is off. A complete read that no longer finds an unfinished download records the phase `missing`, and `settleImports` confirms such a `waiting` download when the library holds the release and its files changed since the send, so a download the user removed is not confirmed by files that were there before.

@@ -12,6 +12,7 @@ import { jobResult } from '../shared/download-contracts.js'
 import { currentGeneration } from './config-generation.js'
 import type { StoredPlan, StoredPlanSelection } from './download-plans.js'
 import { planDownloads, selectionLabel } from './download-preflight.js'
+import { instanceImports } from './download-filing.js'
 import { downloadJobs } from './download-jobs.js'
 import { invalidateProgressSnapshot } from './download-progress.js'
 import {
@@ -22,6 +23,7 @@ import {
   setDownloadNative,
   widenDownloadRecord,
   type LibraryTarget,
+  type OwnedDownloadRecord,
 } from './download-store.js'
 import {
   CLIENT_FOR_PROTOCOL,
@@ -130,30 +132,44 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
   return (own.length ? own : [...targets]).map(([, target]) => target)
 }
 
-/** One instance imports a download, so a season of another is not followed: that import would never be confirmed. */
-const sameInstance = (home: string, libraryKey: string): boolean =>
-  parseLibraryKey(home)?.instanceId === parseLibraryKey(libraryKey)?.instanceId
-
-function followedTargets(unit: SubmissionUnit, resultsById: Map<string, ResultItem>): LibraryTarget[] {
-  const library = libraryTargets(unit, resultsById)
-  const held = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id)?.library : undefined
-  const home = (held?.[0] ?? library[0])?.key
-  return home ? library.filter(target => sameInstance(home, target.key)) : library
+/** An instance that does not watch the download's category never imports it, so its seasons are not followed. */
+function importedBy(
+  config: Config,
+  download: Pick<OwnedDownloadRecord, 'protocol' | 'category'>,
+  home: string,
+): (libraryKey: string) => boolean {
+  const instanceId = parseLibraryKey(home)?.instanceId ?? ''
+  return libraryKey => instanceImports(config, libraryKey, { ...download, instanceId })
 }
 
-function linkCovered(unit: SubmissionUnit, clients: DownloadClients, resultsById: Map<string, ResultItem>): void {
+function followedTargets(config: Config, unit: SubmissionUnit, resultsById: Map<string, ResultItem>): LibraryTarget[] {
+  const library = libraryTargets(unit, resultsById)
+  const held = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id) : null
+  const home = (held?.library?.[0] ?? library[0])?.key
+  if (!home) return library
+  const imported = importedBy(config, held ?? unit, home)
+  return library.filter(target => imported(target.key))
+}
+
+function linkCovered(
+  config: Config,
+  unit: SubmissionUnit,
+  clients: DownloadClients,
+  resultsById: Map<string, ResultItem>,
+): void {
   const download = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id) : null
   if (!download || !unit.selections.length) return
   const home = download.library?.[0]?.key
+  const imported = home && importedBy(config, download, home)
   const rows = [...unit.selections, ...(unit.links || [])].filter(row => {
     const libraryKey = resultsById.get(row.key)?.library_key
-    return !home || !libraryKey || sameInstance(home, libraryKey)
+    return !imported || !libraryKey || imported(libraryKey)
   })
   if (!rows.length) return
   const followed = home && download.endpoint === clients[download.protocol].endpointId
   linkDownloadRecord(download.id, {
     rows,
-    library: followed ? followedTargets(unit, resultsById) : [],
+    library: followed ? followedTargets(config, unit, resultsById) : [],
     labels: unit.labels,
   })
 }
@@ -255,10 +271,10 @@ export async function acceptDownloadPlan(
 
   const completion = serialized(async () => {
     try {
-      for (const unit of covered) linkCovered(unit, clients, resultsByKey)
+      for (const unit of covered) linkCovered(config, unit, clients, resultsByKey)
       if (covered.length) invalidateProgressSnapshot()
       await sendConcurrently(newUnits, unit => {
-        const library = followedTargets(unit, resultsByKey)
+        const library = followedTargets(config, unit, resultsByKey)
         return unit.widens && unit.existing_record_id
           ? widenUnit(clients[unit.protocol], job.id, unit, library)
           : submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey, targetByRow), library)

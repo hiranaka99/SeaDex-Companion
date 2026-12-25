@@ -8,7 +8,9 @@ import {
   allDownloadRecords,
   beginLedgerBatch,
   downloadRecords,
+  importTracks,
   updateDownloadImport,
+  type ImportTrack,
   type ImportTracking,
   type LibraryTarget,
   type OwnedDownloadRecord,
@@ -112,29 +114,29 @@ function noteStopped({ downloads }: ProgressViews, now: number): void {
  * How long ago the last download of the same release finished or was given up, and 0 while one is unfinished or stuck.
  * Those that wait for the same episode cannot be judged before each of them had its time.
  */
-export function releaseAges(now: number): (record: OwnedDownloadRecord) => number {
-  const bySeason = new Map<string, OwnedDownloadRecord[]>()
+export function releaseAges(now: number): (track: ImportTrack) => number {
+  const bySeason = new Map<string, ImportTrack[]>()
   // A removed download still tells when it stopped holding back the others.
   for (const record of allDownloadRecords())
-    if (record.import && record.state === 'accepted')
-      for (const key of new Set(record.library?.map(target => seasonKey(target.key, target.season))))
-        addToList(bySeason, key, record)
+    if (record.state === 'accepted')
+      for (const track of importTracks(record))
+        for (const key of new Set(track.library.map(target => seasonKey(target.key, target.season))))
+          addToList(bySeason, key, track)
   const finished = ({ since, completed_at }: ImportTracking) => elapsed(now, completed_at || since)
-  return record => {
-    const own = record.import!
+  return ({ record, library, tracking: own }) => {
     // Two stuck ones do not hold each other back, or neither would ever be judged once its queue entry is gone.
     const heldFor = ({ state }: ImportTracking) =>
       state === 'waiting' ? WAITING_WINDOW_MS : state === 'blocked' && own.state !== state ? QUEUE_WINDOW_MS : 0
-    const age = (other: OwnedDownloadRecord) =>
+    const age = ({ record: other, tracking }: ImportTrack) =>
       Math.max(
         0,
-        finished(other.import!) - heldFor(other.import!),
+        finished(tracking) - heldFor(tracking),
         other.removed_at ? elapsed(now, other.removed_at) : 0,
         now - (stoppedSince.get(other.id) ?? now),
       )
-    const others = record.library!.flatMap(target =>
+    const others = library.flatMap(target =>
       (bySeason.get(seasonKey(target.key, target.season)) || []).filter(
-        other => other.id !== record.id && other.library!.some(each => sharesTarget(target, each)),
+        other => other.record.id !== record.id && other.library.some(each => sharesTarget(target, each)),
       ),
     )
     return Math.min(finished(own), ...others.map(age))
@@ -160,7 +162,7 @@ const settleDefaults: SettleDependencies = {
 }
 
 /**
- * Counts as imported only once the library holds the release for every season it was sent for: the queue of Sonarr or
+ * Counts as imported by an instance only once its library holds the release for every season it was sent for: the queue of Sonarr or
  * Radarr explains delays, but only the files prove the outcome. A mismatch is final.
  */
 export function settleImports(
@@ -172,16 +174,16 @@ export function settleImports(
   const bySeason = seasonResults(results)
   const batch = beginLedgerBatch()
   const ageOf = releaseAges(now)
-  for (const record of downloadRecords()) {
-    const tracking = record.import
-    if (!tracking || !record.library?.length) continue
+  for (const track of downloadRecords().flatMap(importTracks)) {
+    const { record, library, tracking } = track
+    if (!library.length) continue
     if (tracking.state === 'imported' || tracking.state === 'mismatch') continue
     // A download can finish, be imported and leave its client between two reads.
     const leftUnseen = tracking.state === 'waiting' && record.last_phase === 'missing'
     if (tracking.state === 'waiting' && !leftUnseen) continue
-    if (leftUnseen && !record.library.some(target => filesChanged(bySeason, target))) continue
-    if (ageOf(record) > RECHECK_WINDOW_MS) continue
-    if (!leftUnseen && unprovenNzb(record) && record.library.some(target => targetMismatched(bySeason, target))) {
+    if (leftUnseen && !library.some(target => filesChanged(bySeason, target))) continue
+    if (ageOf(track) > RECHECK_WINDOW_MS) continue
+    if (!leftUnseen && unprovenNzb(record) && library.some(target => targetMismatched(bySeason, target))) {
       try {
         if (record.entry_id && !dependencies.rejectCandidate(record.source_hash, record.entry_id))
           log('INFO', 'The search result of a mismatched download is no longer known; nothing to reject')
@@ -189,7 +191,7 @@ export function settleImports(
         log('WARNING', `Could not reject the search result of a mismatched download: ${errorMessage(error)}`)
         continue
       }
-      batch.updateImport(record, {
+      batch.updateImport(track, {
         state: 'mismatch',
         message: MISMATCH_MESSAGE,
         notified: undefined,
@@ -202,11 +204,11 @@ export function settleImports(
       )
       continue
     }
-    const known = record.library
+    const known = library
       .map(target => targetOwned(bySeason, target))
       .filter((owned): owned is boolean => owned !== null)
     if (!known.length || !known.every(Boolean)) continue
-    batch.updateImport(record, { state: 'imported', message: undefined })
+    batch.updateImport(track, { state: 'imported', message: undefined })
     settled += 1
     log(
       'INFO',
@@ -314,15 +316,15 @@ function queueByDownload(queue: ArrQueueItem[]): Map<string, ArrQueueItem> {
   return byDownload
 }
 
-function instanceOfRecord(instances: ArrInstance[], record: OwnedDownloadRecord): ArrInstance | undefined {
-  const target = parseLibraryKey(record.library?.[0]?.key || '')
+function instanceOfTrack(instances: ArrInstance[], { library }: ImportTrack): ArrInstance | undefined {
+  const target = parseLibraryKey(library[0]?.key || '')
   return target ? instances.find(instance => instance.id === target.instanceId) : undefined
 }
 
 type ProblemTracking = ImportTracking & { state: ImportProblem['state'] }
 
-const problemToReport = (tracking: ImportTracking | undefined, now: number): tracking is ProblemTracking =>
-  (tracking?.state === 'blocked' || tracking?.state === 'not_imported' || tracking?.state === 'mismatch') &&
+const problemToReport = (tracking: ImportTracking, now: number): tracking is ProblemTracking =>
+  (tracking.state === 'blocked' || tracking.state === 'not_imported' || tracking.state === 'mismatch') &&
   !tracking.notified &&
   elapsed(now, tracking.since) < QUEUE_WINDOW_MS
 
@@ -334,13 +336,13 @@ export function importsToFollow(config: Config, now = Date.now()): boolean {
   const instances = configuredArrInstances(config)
   const reporting = reportsProblems(config, now)
   const ageOf = releaseAges(now)
-  return downloadRecords().some(record => {
-    const tracking = record.import
-    if (!tracking || record.state !== 'accepted') return false
+  const accepted = downloadRecords().filter(record => record.state === 'accepted')
+  return accepted.flatMap(importTracks).some(track => {
+    const { library, tracking } = track
     if (tracking.state === 'waiting') return elapsed(now, tracking.since) < WAITING_WINDOW_MS
     if (tracking.state === 'pending')
-      return Boolean(instanceOfRecord(instances, record)) && ageOf(record) < RECHECK_WINDOW_MS
-    if (tracking.state === 'blocked' && record.library?.length && ageOf(record) < QUEUE_WINDOW_MS) return true
+      return Boolean(instanceOfTrack(instances, track)) && ageOf(track) < RECHECK_WINDOW_MS
+    if (tracking.state === 'blocked' && library.length && ageOf(track) < QUEUE_WINDOW_MS) return true
     return reporting && problemToReport(tracking, now)
   })
 }
@@ -359,45 +361,39 @@ export async function followImports(config: Config, dependencies: FollowDependen
   }
 
   const instances = configuredArrInstances(config)
-  const open = downloadRecords().filter(
-    record =>
-      record.import &&
-      record.library?.length &&
-      (record.import.state === 'pending' || record.import.state === 'blocked'),
-  )
+  const open = downloadRecords()
+    .flatMap(importTracks)
+    .filter(({ library, tracking }) => library.length && (tracking.state === 'pending' || tracking.state === 'blocked'))
   const batch = beginLedgerBatch()
   const ageOf = releaseAges(now)
-  const afterWrite: [string, () => void][] = []
-  const decide = (record: OwnedDownloadRecord, change: Partial<ImportTracking>, then: () => void = () => {}) => {
-    batch.updateImport(record, change)
-    afterWrite.push([record.id, then])
-  }
-  const requestRescan = (instance: ArrInstance, record: OwnedDownloadRecord) => {
-    const itemIds = record.library!.flatMap(target => parseLibraryKey(target.key)?.itemId ?? [])
+  const requestRescan = (instance: ArrInstance, { library }: ImportTrack) => {
+    const itemIds = library.flatMap(target => parseLibraryKey(target.key)?.itemId ?? [])
     for (const itemId of new Set(itemIds)) dependencies.requestScan(instance, itemId)
   }
   const rescanned = { rescan_at: new Date(now).toISOString() }
-  const rescan = (instance: ArrInstance, record: OwnedDownloadRecord) =>
-    decide(record, { ...rescanned, rescans: (record.import!.rescans || 0) + 1 }, () => requestRescan(instance, record))
+  const rescan = (instance: ArrInstance, track: ImportTrack) =>
+    batch.updateImport(track, { ...rescanned, rescans: (track.tracking.rescans || 0) + 1 }, () =>
+      requestRescan(instance, track),
+    )
   const rescanDone = (tracking: ImportTracking) =>
     elapsed(now, tracking.rescan_at) > RESCAN_SETTLE_MS && !dependencies.scanRunning()
-  const byInstance = new Map<ArrInstance, OwnedDownloadRecord[]>()
-  for (const record of open) {
-    const instance = instanceOfRecord(instances, record)
+  const byInstance = new Map<ArrInstance, ImportTrack[]>()
+  for (const track of open) {
+    const instance = instanceOfTrack(instances, track)
     if (!instance) continue
-    addToList(byInstance, instance, record)
+    addToList(byInstance, instance, track)
   }
-  const watchedBy = new Map<ArrInstance, OwnedDownloadRecord[]>()
-  for (const [instance, records] of byInstance) {
-    const watched: OwnedDownloadRecord[] = []
-    for (const record of records) {
-      const tracking = record.import!
-      const age = ageOf(record)
-      if (age < QUEUE_WINDOW_MS) watched.push(record)
+  const watchedBy = new Map<ArrInstance, ImportTrack[]>()
+  for (const [instance, tracks] of byInstance) {
+    const watched: ImportTrack[] = []
+    for (const track of tracks) {
+      const { tracking } = track
+      const age = ageOf(track)
+      if (age < QUEUE_WINDOW_MS) watched.push(track)
       else if (tracking.state === 'pending' && age < RECHECK_WINDOW_MS) {
-        if (age - elapsed(now, tracking.rescan_at) < QUEUE_WINDOW_MS) rescan(instance, record)
+        if (age - elapsed(now, tracking.rescan_at) < QUEUE_WINDOW_MS) rescan(instance, track)
         else if (rescanDone(tracking))
-          decide(record, {
+          batch.updateImport(track, {
             state: 'not_imported',
             message: `${instance.name} did not import this download within a day.`,
           })
@@ -423,8 +419,8 @@ export async function followImports(config: Config, dependencies: FollowDependen
     }
     queueRetryAt.delete(instance.id)
     const queued = queueByDownload(read.queue)
-    for (const record of watched) {
-      const tracking = record.import!
+    for (const track of watched) {
+      const { record, tracking } = track
       const item = record.native_id ? queued.get(record.native_id.toLowerCase()) : undefined
       if (item) {
         const problem = queueProblem(item, instance.name)
@@ -432,8 +428,8 @@ export async function followImports(config: Config, dependencies: FollowDependen
         if (problem && (newlyBlocked || !tracking.rescan_at || tracking.message !== problem)) {
           // Sonarr also blocks a season pack for the episodes that were not requested, once it has imported the others,
           // and the pack can have been blocked for another reason until then.
-          decide(record, { state: 'blocked', message: problem, rescans: undefined, ...rescanned }, () => {
-            requestRescan(instance, record)
+          batch.updateImport(track, { state: 'blocked', message: problem, rescans: undefined, ...rescanned }, () => {
+            requestRescan(instance, track)
             if (newlyBlocked)
               log(
                 'WARNING',
@@ -441,16 +437,16 @@ export async function followImports(config: Config, dependencies: FollowDependen
               )
           })
         } else if (!problem && !newlyBlocked) {
-          decide(record, { state: 'pending', message: undefined })
+          batch.updateImport(track, { state: 'pending', message: undefined })
         }
         continue
       }
       if (elapsed(now, tracking.completed_at || tracking.since) < GRACE_MS) continue
-      const age = ageOf(record)
-      if (!tracking.rescans || (age > GIVE_UP_MS && tracking.rescans < 2)) rescan(instance, record)
+      const age = ageOf(track)
+      if (!tracking.rescans || (age > GIVE_UP_MS && tracking.rescans < 2)) rescan(instance, track)
       else if (age > GIVE_UP_MS && rescanDone(tracking)) {
         const message = `${instance.name} is not handling this download and the library files did not change. Check that ${instance.name} watches the "${record.category}" category and can reach the download folder.`
-        decide(record, { state: 'not_imported', message }, () =>
+        batch.updateImport(track, { state: 'not_imported', message }, () =>
           log(
             'WARNING',
             `Download finished but was not imported: ${record.card?.title || record.source_hash.slice(0, 12)} (${instance.name})`,
@@ -460,16 +456,15 @@ export async function followImports(config: Config, dependencies: FollowDependen
     }
   }
 
-  const written = new Set(batch.commit().map(record => record.id))
-  for (const [id, then] of afterWrite) if (written.has(id)) then()
+  batch.commit()
 
   if (!reportsProblems(config, now)) return
-  for (const record of downloadRecords()) {
-    const tracking = record.import
+  for (const track of downloadRecords().flatMap(importTracks)) {
+    const { record, tracking } = track
     if (!problemToReport(tracking, now)) continue
     if (tracking.state === 'blocked' && (elapsed(now, tracking.since) < BLOCKED_NOTIFY_MS || !rescanDone(tracking)))
       continue
-    const instance = instanceOfRecord(instances, record)
+    const instance = instanceOfTrack(instances, track)
     const sent = await dependencies.notify(config, {
       title: record.card?.title || record.labels[0] || record.source_hash,
       season: record.card?.season ?? null,
@@ -478,7 +473,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
       state: tracking.state,
       message: tracking.message || '',
     })
-    if (sent) updateDownloadImport(record.id, { notified: true }, record)
+    if (sent) updateDownloadImport(record.id, { notified: true }, track)
     else notifyRetryAt = now + NOTIFY_RETRY_MS
   }
 }

@@ -46,5 +46,15 @@ export function recordFiling(config: Config, record: OwnedDownloadRecord, asking
   return { protocol, instanceId, category, ...(importing ? { name: importing.name } : {}) }
 }
 
+export function instanceImports(
+  config: Config,
+  libraryKey: string,
+  { protocol, instanceId, category }: Pick<Filing, 'protocol' | 'instanceId' | 'category'>,
+): boolean {
+  const id = keyInstance(libraryKey)?.instanceId
+  const instance = id && findArrInstance(config, id)
+  return id === instanceId || Boolean(instance && instanceCategory(instance, protocol) === category)
+}
+
 export const importsFiling = (config: Config, result: ResultItem, filing: Filing): boolean =>
   instanceIdOf(result) === filing.instanceId || downloadCategory(config, result, filing.protocol) === filing.category

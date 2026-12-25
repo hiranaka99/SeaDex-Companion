@@ -12,6 +12,7 @@ const {
   addDownloadRecord,
   allDownloadRecords,
   beginLedgerBatch,
+  importTracks,
   downloadRecords,
   downloadRows,
   findDownloadRecord,
@@ -468,7 +469,7 @@ test('a ledger batch commits changes to several records in one atomic write', as
     const batch = beginLedgerBatch()
     batch.setPhase(first, 'seeding')
     batch.markRemoved(second)
-    batch.updateImport(third, { state: 'blocked', message: 'Stuck' })
+    batch.updateImport(importTracks(third)[0], { state: 'blocked', message: 'Stuck' })
     batch.markRemoved({ ...second, id: 't:unknown' })
     return batch.commit()
   })
@@ -506,7 +507,7 @@ test('changes staged for a torrent are not applied to the one that was sent agai
   const seen = addDownloadRecord(input)
   const batch = beginLedgerBatch()
   batch.setPhase(seen, 'complete')
-  batch.updateImport(seen, { state: 'blocked', message: 'Stuck' })
+  batch.updateImport(importTracks(seen)[0], { state: 'blocked', message: 'Stuck' })
   batch.markRemoved(seen)
   t.mock.timers.tick(1_000)
   const again = addDownloadRecord(input)
