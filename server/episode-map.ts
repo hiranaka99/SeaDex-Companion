@@ -296,8 +296,17 @@ function fileOfEach<File extends EpisodeFile>(
   const contentOf = (item: File) =>
     [keys.get(item), cutLabel(item.file.name), item.episode.piece ?? '', besideVersion(item.file.name)].join('\0')
   const latest = preferredEach(files, contentOf, cutVersion)
-  const chosen = preferredEach(latest, item => keys.get(item)!, fileVersion)
   const split = splitEpisodes(latest, keyOf, cutsByLetter)
+  const isPiece = (item: File) => split.has(item) || letteredPiece(item.episode.piece)
+  const whole = latest.filter(item => !isPiece(item))
+  const heldWhole = (item: File) =>
+    whole.some(
+      other =>
+        keys.get(other) === keys.get(item) &&
+        (!split.has(item) || cutLabel(other.file.name) === cutLabel(item.file.name)),
+    )
+  const unsplit = latest.filter(item => !isPiece(item) || !heldWhole(item))
+  const chosen = preferredEach(unsplit, item => keys.get(item)!, fileVersion)
   const chosenSplits = new Set(chosen.flatMap(item => split.get(item) ?? []))
   const pieces = preferredEach(
     latest.filter(item => chosenSplits.has(split.get(item) ?? '')),
@@ -609,10 +618,10 @@ function numberings(
   const labelSeasons = new Set(numbered.map(({ episode }) => episode.season))
   const countsSeasonBefore = (item: EpisodeFile) => {
     const to = absoluteUnderLabel(item)
-    return to !== null && (to.season === item.episode.season || !labelSeasons.has(to.season))
+    return to !== null && !labelSeasons.has(to.season)
   }
   // Beside labels that do name episodes of their season, a number past its end may count a special or belong to the next
-  // season, unless the release counts from 1 through listed seasons before that it does not label.
+  // season, unless the release counts from 1 and all those labels fall in listed seasons before that it does not label.
   const labelsAbsolutely =
     !runsOn &&
     numbered.some(item => {

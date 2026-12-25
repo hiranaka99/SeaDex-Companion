@@ -258,6 +258,22 @@ test('a release that labels two seasons as one gives each its own episodes when 
   assert.deepEqual(own(2, []).misfit, { release_episodes: 26, series_episodes: 13 })
 })
 
+test('labels past a season longer than the one before it are refused, as some of its files name other episodes', () => {
+  for (const length of [13, 24]) {
+    const result = map(
+      labelled(2, range(1, 12 + length)),
+      series([12, length]),
+      { season: 2, episodes: range(1, length) },
+      { alsoListedFor: [{ season: 1 }] },
+    )
+    assert.equal(result.placed['Show.S02E13.1080p.mkv'], 'S02E13')
+    assert.deepEqual(result.misfit, { release_episodes: 12 + length, series_episodes: length })
+  }
+  const shorter = labelled(2, range(1, 23))
+  const second = { season: 2, episodes: range(1, 11) }
+  assert.deepEqual(map(shorter, series([12, 11]), second, { alsoListedFor: [{ season: 1 }] }).taken, shorter.slice(12))
+})
+
 test('a season labelled twice as long as it is stays refused when an early file is absent', () => {
   const anchor = { season: 2, episodes: range(1, 12) }
   const names = labelled(
@@ -693,6 +709,22 @@ test('a split episode takes the latest version of each file, and none where the 
   const whole = '[Group] Show 02 [DVD].mkv'
   const result = map([first, second, whole], series([3]), FIRST_THREE)
   assert.deepEqual([result.taken, result.cuts], [[whole], {}])
+})
+
+test('a whole episode is taken before its lettered or numbered pieces, however long its name', () => {
+  const whole = range(1, 3).map(number => `[Group] Show - 0${number} - A Long Episode Title [BD 1080p].mkv`)
+  for (const pieces of [['02b - Picnic'], ['02bv2'], ['02a', '02b'], ['02 Part 1', '02 Part 2']]) {
+    const extras = pieces.map(piece => `[Group] Show - ${piece} [BD].mkv`)
+    const sizes = Object.fromEntries(extras.map(name => [name, 50]))
+    const result = map([...extras, ...whole], series([3]), FIRST_THREE, {}, sizes)
+    assert.deepEqual([result.taken, result.cuts], [whole, {}], pieces[0])
+  }
+  const cuts = ['03a', '03b'].map(piece => `[Group] Show - ${piece} [BD].mkv`)
+  const extra = '[Group] Show - 02b - Picnic [BD].mkv'
+  const besideCuts = map([whole[0], whole[1], extra, ...cuts], series([3]), FIRST_THREE, {}, { [extra]: 20 })
+  assert.deepEqual(besideCuts.taken, [whole[0], whole[1], cuts[1]])
+  const extended = whole[1].replace(' [BD', ' (Extended) [BD')
+  assert.deepEqual(map([extra, extended], series([3]), FIRST_THREE).taken, [extended])
 })
 
 test('"Part 1" in an episode title splits nothing', () => {
