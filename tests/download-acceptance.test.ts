@@ -27,9 +27,9 @@ import {
 } from './support/download-fixtures.js'
 
 function storageClock(t: TestContext): () => void {
-  const now = Date.now.bind(Date)
+  const now = performance.now.bind(performance)
   let offset = 0
-  t.mock.method(Date, 'now', () => now() + offset)
+  t.mock.method(performance, 'now', () => now() + offset)
   return () => {
     offset += 60_000
   }
