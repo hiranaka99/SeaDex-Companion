@@ -1235,6 +1235,21 @@ test('a split season offers the whole release beside its own files', async () =>
   assert.equal((await openCard(config('torrent_only'), [alone])).row().whole, null)
 })
 
+test('a whole release that labels its files with several seasons gives the number of episodes, not a range', async () => {
+  const files = [1, 2].flatMap(label =>
+    [1, 2, 3].map(episode => ({ name: `Fairy Tail - S0${label}E0${episode}.mkv`, length: GiB })),
+  )
+  const release: Release = {
+    ...splitRelease(),
+    selected_files: files.slice(3).map(file => file.name),
+    torrent_files: [{ hash: 'a'.repeat(40), files }],
+    whole_release: { seasons: [1, 2], held: [] },
+  }
+  const { row } = await openCard(config('torrent_only'), [season([release], { season: 2, split_seasons: [1, 2] })])
+  assert.equal(wholeOf(row())?.facts, '6 episodes · 6 files · 6.0 GB · Seasons 1–2 · to qBittorrent')
+  assert.equal(row().send.facts, '3 selected files · Eps 1–3 · to qBittorrent', "the season's own files keep a range")
+})
+
 test('the whole release reads as a re-download only when every season it covers holds it, and then asks first', async () => {
   const some = (await openCard(config('torrent_only'), [splitSeason(splitRelease([1, 2]))])).row().whole
   assert.equal(some?.label, 'Download whole release')

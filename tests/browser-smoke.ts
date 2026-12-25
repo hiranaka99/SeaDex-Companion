@@ -5527,6 +5527,7 @@ try {
         run_at: '2026-11-18 10:00:00',
         trigger: 'scheduled',
         counts: { best: 3 },
+        change_counts: { upgrade: 1, removed: 9 },
         changes: [
           {
             key: 'u1',
@@ -5595,7 +5596,13 @@ try {
     )
     assert.ok(
       await evaluate(
-        `${historyRoot}.textContent.includes('1upgrade available') && ${historyRoot}.textContent.includes('6removed') && ${historyRoot}.textContent.includes('Fixture catalog failure')`,
+        `${historyRoot}.textContent.includes('Scan history lists only the 7 most important of the 10 changes this scan found.')`,
+      ),
+      'A scan with more changes than history keeps says so',
+    )
+    assert.ok(
+      await evaluate(
+        `${historyRoot}.textContent.includes('1upgrade available') && ${historyRoot}.textContent.includes('9removed') && ${historyRoot}.textContent.includes('Fixture catalog failure')`,
       ),
       'Scan headers summarize change types and keep failure reasons visible',
     )
@@ -5609,11 +5616,11 @@ try {
       `[...${historyRoot}.querySelectorAll('button')].find(button => button.textContent.includes('Show 4 older scans')).click()`,
     )
     await wait(`${historyCards}.length === 14`)
-    await fill('[placeholder^="Search titles or season"]', 's02')
+    await fill('[placeholder^="Search titles, release groups"]', 's02')
     await wait(`${historyCards}.length === 1`)
     assert.ok(
       await evaluate(
-        `${historyCards}[0].textContent.includes('Upgrade target') && ${historyRoot}.textContent.includes('Showing 1 of 7 changes')`,
+        `${historyCards}[0].textContent.includes('Upgrade target') && ${historyRoot}.textContent.includes('Showing 1 of 10 changes')`,
       ),
       'A season search narrows scans and rows',
     )
@@ -5682,6 +5689,7 @@ try {
         run_at: '2026-11-19 08:00:00',
         trigger: 'manual',
         counts: { best: 3 },
+        change_counts: { upgrade: 1, removed: 2 },
         changes: [historyChange('other', 'Other steady', 'upgrade')],
       },
     ]
@@ -5713,6 +5721,13 @@ try {
       ),
       'The rest of the scan stays behind "Show more"',
     )
+    assert.deepEqual(
+      await evaluate(
+        `(() => { const header = ${historyScan('big-2')}.querySelector('header'); return [header.textContent.includes('2 removed'), [...header.querySelectorAll('p button')].map(button => button.textContent)] })()`,
+      ),
+      [true, ['1upgrade available']],
+      'A count whose changes were all left out of the list is plain text, as there is no section to jump to',
+    )
     const steadyToggle = `${historyScan('big-1')}.querySelector('[aria-expanded]')`
     const expandRenders = await recordRenders(async () => {
       await evaluate(`${steadyToggle}.click()`)
@@ -5732,7 +5747,7 @@ try {
     )
     await evaluate(`${steadyGroup}.querySelector('summary').click()`)
     await wait(`${steadyGroup}.open && ${steadyGroup}.querySelectorAll('li').length === 6`)
-    await evaluate(`document.querySelector('[placeholder^="Search titles or season"]').focus()`)
+    await evaluate(`document.querySelector('[placeholder^="Search titles, release groups"]').focus()`)
     const hashBeforeTyping = await evaluate<string>(`location.hash`)
     assert.equal(hashBeforeTyping, '#history')
     for (const character of 'Steady') {

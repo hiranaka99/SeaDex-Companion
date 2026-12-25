@@ -26,6 +26,16 @@ export function releaseChangeDetail(description: string): ChangePresentation {
   return { summary: description }
 }
 
+const HELD_GROUPS = /^Your files changed: (.+)$|^Your (.+) files differ from the listed release$/
+
+export function groupsNamed(description: string): string[] {
+  const held = description.match(HELD_GROUPS)
+  const named = held ? (held[1] ?? held[2]) : releaseChangeDetail(description).release
+  if (!named) return []
+  const groups = named.split(' · ')[0].split(/ → |, /)
+  return groups.map(group => group.replace(/ \([^()]*\)$/, '')).filter(group => group !== 'none')
+}
+
 export function presentReleaseChange(change: ReleaseChangeDetail): ChangePresentation {
   const { note_change: note, release_replacement: replacement, part } = change
   if (note) return { summary: 'SeaDex note updated', note, part }

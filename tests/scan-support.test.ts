@@ -21,7 +21,7 @@ import { resultItem, seasonResult, seedResults } from './support/results.js'
 import { seasonPart, seasonParts } from '../shared/season-parts.js'
 import { nextScheduledTime } from '../server/scan-coordinator.js'
 import { buildScanHistoryEntry } from '../server/history.js'
-import { compareScans } from '../server/scan-comparison.js'
+import { compareScans, withEndedIgnores } from '../server/scan-comparison.js'
 import { createAniList } from '../server/anilist.js'
 import {
   beginScanResults,
@@ -367,11 +367,46 @@ describe('manual rules and scan history', () => {
     assert.deepEqual(
       entry.changes.map(change => [change.title, change.type]),
       [
-        ['Resolved', 'resolved'],
         ['Upgrade', 'upgrade'],
+        ['Resolved', 'resolved'],
       ],
     )
     assert.deepEqual(entry.counts, { best: 1, upgrade: 1 })
+  })
+
+  test('a scan with more changes than its entry holds counts them all and leaves out additions and removals first', () => {
+    const season = (id: number, status: 'best' | 'upgrade', best_group = 'A') =>
+      resultItem({ library_key: `Sonarr:item${id}`, season: 1, title: `Show ${id}`, arr: 'Sonarr', status, best_group })
+    const added = Array.from({ length: 300 }, (_, index) => season(index + 1, 'best'))
+    const entry = buildScanHistoryEntry(
+      compareScans(
+        [season(901, 'best'), season(902, 'upgrade'), season(903, 'best')],
+        [...added, season(901, 'upgrade'), season(902, 'best')],
+      ),
+      'today',
+    )
+    assert.deepEqual(entry.change_counts, { new: 300, upgrade: 1, resolved: 1, removed: 1 })
+    assert.equal(entry.changes.length, 250)
+    assert.deepEqual(
+      entry.changes.slice(0, 3).map(change => [change.title, change.type]),
+      [
+        ['Show 901', 'upgrade'],
+        ['Show 902', 'resolved'],
+        ['Show 1', 'new'],
+      ],
+    )
+    assert.ok(entry.changes.every(change => change.type !== 'removed'))
+  })
+
+  test('a scan that adds more titles than its entry holds keeps the one whose ignore ended', () => {
+    const added = Array.from({ length: 300 }, (_, index) =>
+      resultItem({ library_key: `Sonarr:item${index}`, season: 1, title: `Show ${index}`, arr: 'Sonarr' }),
+    )
+    const description = "S01 no longer ignored: SeaDex's target changed"
+    const comparison = withEndedIgnores(compareScans([], added), [{ season: added[299], description }])
+    const { changes } = buildScanHistoryEntry(comparison, 'today')
+    assert.equal(changes.length, 250)
+    assert.deepEqual([changes[0].title, changes[0].details?.[0]], ['Show 299', description])
   })
 
   test('records trigger, duration, scope size, and partial source failures', () => {

@@ -215,20 +215,18 @@ export function episodeRangeLabel(names: string[]): string | null {
   const regular = parsed.filter(episode => episode!.season !== 0)
   const counted = regular.length ? regular : parsed
   const explicit = counted.some(episode => episode!.explicit)
-  const numbers = [
-    ...new Set(
-      counted
-        .filter(episode => !explicit || episode!.explicit)
-        .flatMap(episode =>
-          Array.from(
-            { length: Math.max(1, (episode!.last ?? episode!.episode) - episode!.episode + 1) },
-            (_, index) => episode!.episode + index,
-          ),
-        ),
-    ),
-  ]
-  if (!numbers.length || numbers.some(number => !Number.isInteger(number))) return null
-  numbers.sort((a, b) => a - b)
+  const episodes = counted
+    .filter(episode => !explicit || episode!.explicit)
+    .flatMap(episode =>
+      Array.from({ length: Math.max(1, (episode!.last ?? episode!.episode) - episode!.episode + 1) }, (_, index) => ({
+        season: episode!.season,
+        number: episode!.episode + index,
+      })),
+    )
+  if (!episodes.length || episodes.some(({ number }) => !Number.isInteger(number))) return null
+  const seasons = new Set(episodes.map(({ season }) => season).filter(season => season !== null))
+  if (seasons.size > 1) return `${new Set(episodes.map(({ season, number }) => `${season}:${number}`)).size} episodes`
+  const numbers = [...new Set(episodes.map(({ number }) => number))].sort((a, b) => a - b)
   return episodeNumbersLabel(numbers, 3)
 }
 

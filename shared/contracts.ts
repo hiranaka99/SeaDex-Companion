@@ -237,9 +237,21 @@ export interface ReleaseChange extends ReleaseChangeDetail {
 
 export type ScanTrigger = 'manual' | 'scheduled' | 'sonarr' | 'radarr' | 'sonarr+radarr' | 'import'
 
+export type ScanChangeType = 'regression' | 'upgrade' | 'resolved' | 'changed' | 'new' | 'removed'
+
+/** Most important first: a scan with more changes than its history entry holds loses the last ones. */
+export const SCAN_CHANGE_TYPES: readonly ScanChangeType[] = [
+  'regression',
+  'upgrade',
+  'resolved',
+  'changed',
+  'new',
+  'removed',
+]
+
 export interface ScanHistoryChange {
   library_key?: string
-  type: 'new' | 'upgrade' | 'resolved' | 'changed' | 'removed' | 'regression'
+  type: ScanChangeType
   key: string
   title: string
   arr: string
@@ -261,6 +273,8 @@ export interface ScanHistoryEntry {
   source_errors?: Record<string, string>
   error?: string
   counts: Record<string, number>
+  /** Every change the scan found, also those left out of `changes`. Absent in scans saved by 3.6.3 or earlier. */
+  change_counts?: Partial<Record<ScanChangeType, number>>
   changes: ScanHistoryChange[]
 }
 

@@ -40,6 +40,8 @@ The library reads free space when it is shown, through one cache shared by every
 
 Scan history is read on its first visit and kept while the app is open (`frontend/src/components/HistoryTab.tsx`). Coming back to it reads again only when a scan finished since the last read (the status's `last_run` moved, or a scan was running); otherwise the page shows what it holds and reads nothing, and its Refresh button reads at once. What the page shows is gated on having loaded once, not on a read being under way, so a refresh keeps the summary and the scans in place. Its search reaches the address once typing pauses, as the Library's does (`useAddressFilters` in `frontend/src/useAddressFilters.ts`), and filtering follows the typed search through `useDeferredValue`.
 
+The search (`historyQueryMatcher` in `frontend/src/history.ts`) matches a title, a season such as `S02`, or a release group: the best release's when the scan ran, or one the change's details name. `groupsNamed` in `frontend/src/release-changes.ts` reads the names out of those saved sentences, so that a word such as "best" or a tracker does not match nearly every change; a new wording in `server/seadex-listing.ts` or `server/scan-comparison.ts` that names a group needs reading there. A sentence is taken apart only when it holds the searched text.
+
 ## Log page
 
 The Log page stays mounted once visited, hidden while another page is shown, so its lines, filter and search survive a page switch; it follows the log only while shown. Each refresh keeps the entry objects of lines it already had (`parseLogEntries` in `frontend/src/log-entries.ts`), so only new rows render. Rows older than the newest 60 skip their layout while off screen (`content-visibility: auto`), and every row keeps its measured height when it ages into that set (`contain-intrinsic-block-size: auto …`). The newest rows are left out on purpose: the log follows its bottom, and a placeholder height near the bottom makes the box clamp its scroll position upward, which the handler that pauses following on an upward scroll would read as the reader scrolling.
@@ -54,7 +56,7 @@ Prowlarr's search status is read once per configuration and refresh key (`search
 
 ## Dates, layout and the address
 
-Dates and times are formatted through cached `Intl.DateTimeFormat` instances (`cachedDateTimeFormat`, `formatLocaleDateTime` and `formatLocaleTime` in `shared/datetime-format.ts`, each cache bounded at 64 entries), so a page listing many times builds no formatter per row; `isValidTimeZone` checks a schedule's time zone the same way.
+Dates and times are formatted through cached `Intl.DateTimeFormat` instances (`cachedDateTimeFormat`, `formatLocaleDateTime` and `formatLocaleTime` in `shared/datetime-format.ts`, each cache bounded at 64 entries), so a page listing many times builds no formatter per row; `isValidTimeZone` checks a schedule's time zone the same way. In a date format of the user's own, a single `Y` prints the full year rather than being refused, so a format saved with it stays valid.
 
 The app mounts only the chrome of the current viewport (`useMobileLayout` in `frontend/src/useMediaQuery.ts`): below 900 px wide the mobile header, bottom navigation and operation banner, otherwise the sidebar, its resizer and the desktop navigation, so the hidden chrome keeps no observers or timers running. `MOBILE_LAYOUT_MEDIA` must stay in step with the `max-[900px]` breakpoints in the styles.
 

@@ -26,6 +26,11 @@ test('custom patterns render dates with the user’s separators and widths', () 
   assert.equal(formatDateTime(sample, 'DD-MM-YYYY'), '21-11-2026')
 })
 
+test('a single Y in a date format prints the full year', () => {
+  const format = applyConfigUpdate(DEFAULT_CONFIG, { datetime_format: 'D.M.Y HH:mm' }).datetime_format
+  assert.equal(formatDateTime(sample, format), '21.11.2026 18:40')
+})
+
 test('format validation accepts token patterns and rejects prose', () => {
   assert.ok(isValidDateTimeFormat('DD.MM.YYYY HH:mm:ss'))
   assert.ok(isValidDateTimeFormat('YYYY-MM-DD HH:mm'))
