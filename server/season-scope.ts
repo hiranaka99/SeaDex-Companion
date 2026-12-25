@@ -34,7 +34,7 @@ import {
  * lists, which files it takes or accepts as held, or which one is the target: results judged under an earlier version are
  * not comparable, so the next full scan is a baseline.
  */
-export const SEASON_SCOPE_VERSION = 16
+export const SEASON_SCOPE_VERSION = 17
 
 function seasonEpisodes(release: ReleaseCandidate, season: number, titles: string[]): EpisodeFile[] {
   const numbered = numberedEpisodes(listedFiles(release))

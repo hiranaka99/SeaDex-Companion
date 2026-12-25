@@ -1,0 +1,1058 @@
+{
+  "items": [
+    {
+      "alID": 19603,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "https://slow.pics/c/8FiCOvjY,https://slow.pics/c/GdSYPK9F",
+      "created": "2024-06-28 18:24:47.080Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-10-24 21:52:35.637Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 14041098159,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S00E01 (BD Remux 1080p FLAC) [Dual-Audio] [F50CBE38].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "08knp4fattgxv43",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "FateSucks",
+            "tags": [
+              "Deband Required"
+            ],
+            "tracker": "AB",
+            "updated": "2025-08-01 23:15:59.685Z",
+            "url": "/torrents.php?id=20296&torrentid=1138887"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-10-24 21:52:35.771Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 427065351,
+                "name": "NC/[FateSucks] Fate Stay Night Unlimited Blade Works - S01 NCED (BD Remux 1080p FLAC) [8FA4855E].mkv"
+              },
+              {
+                "length": 437469261,
+                "name": "NC/[FateSucks] Fate Stay Night Unlimited Blade Works - S01 NCOP (BD Remux 1080p FLAC) [3CA62951].mkv"
+              },
+              {
+                "length": 705152948,
+                "name": "NC/[FateSucks] Fate Stay Night Unlimited Blade Works - S01E00 NCED (BD Remux 1080p FLAC) [8ED78FC9].mkv"
+              },
+              {
+                "length": 1117559717,
+                "name": "NC/[FateSucks] Fate Stay Night Unlimited Blade Works - S01E12 NCED (BD Remux 1080p FLAC) [8C40424D].mkv"
+              },
+              {
+                "length": 13205995546,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E01 (BD Remux 1080p FLAC) [Dual-Audio] [72545B69].mkv"
+              },
+              {
+                "length": 7324820302,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E02 (BD Remux 1080p FLAC) [Dual-Audio] [05461A29].mkv"
+              },
+              {
+                "length": 6630566158,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E03 (BD Remux 1080p FLAC) [Dual-Audio] [8A854FE6].mkv"
+              },
+              {
+                "length": 6570719620,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E04 (BD Remux 1080p FLAC) [Dual-Audio] [55C048C6].mkv"
+              },
+              {
+                "length": 6580332932,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E05 (BD Remux 1080p FLAC) [Dual-Audio] [D3252A76].mkv"
+              },
+              {
+                "length": 6571564207,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E06 (BD Remux 1080p FLAC) [Dual-Audio] [7B7E1A2A].mkv"
+              },
+              {
+                "length": 6609418094,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E07 (BD Remux 1080p FLAC) [Dual-Audio] [C916BD39].mkv"
+              },
+              {
+                "length": 6578451451,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E08 (BD Remux 1080p FLAC) [Dual-Audio] [193B3F8B].mkv"
+              },
+              {
+                "length": 6562282996,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E09 (BD Remux 1080p FLAC) [Dual-Audio] [8B6F8653].mkv"
+              },
+              {
+                "length": 6996156810,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E10 (BD Remux 1080p FLAC) [Dual-Audio] [A4BD19ED].mkv"
+              },
+              {
+                "length": 6561798073,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E11 (BD Remux 1080p FLAC) [Dual-Audio] [19795E2D].mkv"
+              },
+              {
+                "length": 13326590794,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E12 (BD Remux 1080p FLAC) [Dual-Audio] [DA0C8190].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "c79mdrp7g2ryd6m",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "FateSucks",
+            "tags": [
+              "Deband Required"
+            ],
+            "tracker": "AB",
+            "updated": "2025-08-01 23:15:59.782Z",
+            "url": "/torrents.php?id=21395&torrentid=1138966"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-10-24 22:04:18.796Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 13205995546,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E01 (BD Remux 1080p FLAC) [Dual-Audio] [72545B69].mkv"
+              },
+              {
+                "length": 7324820302,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E02 (BD Remux 1080p FLAC) [Dual-Audio] [05461A29].mkv"
+              },
+              {
+                "length": 6630566158,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E03 (BD Remux 1080p FLAC) [Dual-Audio] [8A854FE6].mkv"
+              },
+              {
+                "length": 6570719620,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E04 (BD Remux 1080p FLAC) [Dual-Audio] [55C048C6].mkv"
+              },
+              {
+                "length": 6580332932,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E05 (BD Remux 1080p FLAC) [Dual-Audio] [D3252A76].mkv"
+              },
+              {
+                "length": 6571564207,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E06 (BD Remux 1080p FLAC) [Dual-Audio] [7B7E1A2A].mkv"
+              },
+              {
+                "length": 6609418094,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E07 (BD Remux 1080p FLAC) [Dual-Audio] [C916BD39].mkv"
+              },
+              {
+                "length": 6578451451,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E08 (BD Remux 1080p FLAC) [Dual-Audio] [193B3F8B].mkv"
+              },
+              {
+                "length": 6562282996,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E09 (BD Remux 1080p FLAC) [Dual-Audio] [8B6F8653].mkv"
+              },
+              {
+                "length": 6996156810,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E10 (BD Remux 1080p FLAC) [Dual-Audio] [A4BD19ED].mkv"
+              },
+              {
+                "length": 6561798073,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E11 (BD Remux 1080p FLAC) [Dual-Audio] [19795E2D].mkv"
+              },
+              {
+                "length": 13326590794,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E12 (BD Remux 1080p FLAC) [Dual-Audio] [DA0C8190].mkv"
+              },
+              {
+                "length": 427065351,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01 NCED (BD Remux 1080p FLAC) [8FA4855E].mkv"
+              },
+              {
+                "length": 437469261,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01 NCOP (BD Remux 1080p FLAC) [3CA62951].mkv"
+              },
+              {
+                "length": 705152948,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E00 NCED (BD Remux 1080p FLAC) [8ED78FC9].mkv"
+              },
+              {
+                "length": 1117559717,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E12 NCED (BD Remux 1080p FLAC) [8C40424D].mkv"
+              },
+              {
+                "length": 7090827136,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E01 (BD Remux 1080p FLAC) [Dual-Audio] [1BF99762].mkv"
+              },
+              {
+                "length": 8116128218,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E02 (BD Remux 1080p FLAC) [Dual-Audio] [5755E262].mkv"
+              },
+              {
+                "length": 6679894252,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E03 (BD Remux 1080p FLAC) [Dual-Audio] [436485BE].mkv"
+              },
+              {
+                "length": 7552972457,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E04 (BD Remux 1080p FLAC) [Dual-Audio] [BE3C5B4B].mkv"
+              },
+              {
+                "length": 6737922011,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E05 (BD Remux 1080p FLAC) [Dual-Audio] [4B54FC25].mkv"
+              },
+              {
+                "length": 6765640342,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E06 (BD Remux 1080p FLAC) [Dual-Audio] [BB34A4FE].mkv"
+              },
+              {
+                "length": 6541060253,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E07 (BD Remux 1080p FLAC) [Dual-Audio] [CF552B14].mkv"
+              },
+              {
+                "length": 6582996172,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E08 (BD Remux 1080p FLAC) [Dual-Audio] [FDFBD24C].mkv"
+              },
+              {
+                "length": 6804212474,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E09 (BD Remux 1080p FLAC) [Dual-Audio] [FDDB3865].mkv"
+              },
+              {
+                "length": 6542021524,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E10 (BD Remux 1080p FLAC) [Dual-Audio] [F1ADCD80].mkv"
+              },
+              {
+                "length": 6596896264,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E11 (BD Remux 1080p FLAC) [Dual-Audio] [D583B859].mkv"
+              },
+              {
+                "length": 6653737397,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E12 (BD Remux 1080p FLAC) [Dual-Audio] [B09BD115].mkv"
+              },
+              {
+                "length": 7084305444,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E13 (BD Remux 1080p FLAC) [Dual-Audio] [3BD979BC].mkv"
+              },
+              {
+                "length": 422798945,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02 NCED (BD Remux 1080p FLAC) [B1D71BEF].mkv"
+              },
+              {
+                "length": 422264243,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02 NCOP (BD Remux 1080p FLAC) [F4371412].mkv"
+              },
+              {
+                "length": 419696845,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E03 NCED (BD Remux 1080p FLAC) [569AFE52].mkv"
+              },
+              {
+                "length": 431571938,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E13 NCED (BD Remux 1080p FLAC) [7EF0D14B].mkv"
+              },
+              {
+                "length": 14041098159,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S00E01 (BD Remux 1080p FLAC) [Dual-Audio] [F50CBE38].mkv"
+              },
+              {
+                "length": 2425130879,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S00E02 (BD Remux 1080p FLAC) [Dual-Audio] [6A99FFBF].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "wk2icdhxklmg48i",
+            "infoHash": "8e41a4ebf3503dc52f2a8119a3fa58c4d6b8ca78",
+            "isBest": true,
+            "releaseGroup": "FateSucks",
+            "tags": [
+              "Deband Required"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2025-08-01 23:16:15.864Z",
+            "url": "https://nyaa.si/view/1890595"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-06-28 18:24:46.817Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 4302346209,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 00 - Prologue [8E7D2A91].mkv"
+              },
+              {
+                "length": 3894000412,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 01 - A Winter Day, A Fateful Night [7FFEAA2D].mkv"
+              },
+              {
+                "length": 2369586299,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 02 - The Curtain Rises [92CC1B42].mkv"
+              },
+              {
+                "length": 2839273737,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 03 - The First Battle [F2010528].mkv"
+              },
+              {
+                "length": 1796569577,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 04 - Finding the Will to Fight [D0480D3A].mkv"
+              },
+              {
+                "length": 1659626677,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 05 - Dancing After School [FA1CB20C].mkv"
+              },
+              {
+                "length": 2115335664,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 06 - Mirage [3789539C].mkv"
+              },
+              {
+                "length": 1940466025,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 07 - The Reward for the Fight to the Death [DBF295DD].mkv"
+              },
+              {
+                "length": 1855802358,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 08 - Winter Days, Where The Heart Is [630FD5EF].mkv"
+              },
+              {
+                "length": 1374941888,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 09 - The Distance Between Them [2712F8E7].mkv"
+              },
+              {
+                "length": 2118331821,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 10 - The Fifth Contractor [16FBBFE1].mkv"
+              },
+              {
+                "length": 1647950683,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 11 - A Visitor Approaches Lightly [61C7A97E].mkv"
+              },
+              {
+                "length": 3549211332,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 12 - The Final Decision [D3EA853B].mkv"
+              },
+              {
+                "length": 2603636763,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 13 - Time of Departure [CDF9AD25].mkv"
+              },
+              {
+                "length": 2538476562,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 14 - Princess of Colchis [66C861B2].mkv"
+              },
+              {
+                "length": 2432494205,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 15 - Confrontation of Myth [1C609A29].mkv"
+              },
+              {
+                "length": 2135397439,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 16 - Winter Days, the Form Wishes Take [A8234B38].mkv"
+              },
+              {
+                "length": 2909921807,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 17 - The Dark Sword Bares Its Fangs [B71A4937].mkv"
+              },
+              {
+                "length": 2816932379,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 18 - The Beginning of the Circle [DFD376EB].mkv"
+              },
+              {
+                "length": 2173388754,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 19 - Idealism's End (The Answer) [837DD30D].mkv"
+              },
+              {
+                "length": 2663377381,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 20 - Unlimited Blade Works [0E196996].mkv"
+              },
+              {
+                "length": 2525008895,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 21 - Answer [A9BC9E32].mkv"
+              },
+              {
+                "length": 1963438220,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 22 - Winter Days, A Long Way Home [A52E5118].mkv"
+              },
+              {
+                "length": 2609814840,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 23 - Incarnation [4D51B6BB].mkv"
+              },
+              {
+                "length": 2967423577,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 24 - Unlimited Blade Works  Infinite Creation of Swords [F176BF00].mkv"
+              },
+              {
+                "length": 1893913905,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 25 - Epilogue [CE05A6B0].mkv"
+              },
+              {
+                "length": 113440199,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless ED) [BDRip 1920x1080 HEVC TrueHD]_rev [136BB12D].mkv"
+              },
+              {
+                "length": 160193450,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless ED_ep0) [BDRip 1920x1080 HEVC TrueHD] [181A873E].mkv"
+              },
+              {
+                "length": 434191574,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless ED_ep12) [BDRip 1920x1080 HEVC TrueHD] [336F050B].mkv"
+              },
+              {
+                "length": 180309667,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless OP) [BDRip 1920x1080 HEVC TrueHD] [F1160656].mkv"
+              },
+              {
+                "length": 147551895,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless ED) [BDRip 1920x1080 HEVC TrueHD] [7E911825].mkv"
+              },
+              {
+                "length": 219118935,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless ED_ep15) [BDRip 1920x1080 HEVC TrueHD] [D2AC94DF].mkv"
+              },
+              {
+                "length": 90157212,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless ED_ep25) [BDRip 1920x1080 HEVC TrueHD] [FA480FCD].mkv"
+              },
+              {
+                "length": 242660229,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless OP) [BDRip 1920x1080 HEVC TrueHD] [7C0ABAA6].mkv"
+              },
+              {
+                "length": 589226865,
+                "name": "[Arid] Fate Stay Night - Unlimited Blade Works - Sunny Day [5E4FEBF2].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "gtokn6bqzaf4oru",
+            "infoHash": "7087a97c6729e6463870e96ba2efe3c52b02e540",
+            "isBest": false,
+            "releaseGroup": "Arid",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-08-01 23:16:15.958Z",
+            "url": "https://nyaa.si/view/1366711"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-10-24 21:52:35.229Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 4302346209,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 00 - Prologue [8E7D2A91].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "0nalj6ayvet36x6",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Arid",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-08-01 23:16:00.048Z",
+            "url": "/torrents.php?id=20296&torrentid=933037"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-06-28 18:24:46.987Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 113440199,
+                "name": "NC/[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless ED) [BDRip 1920x1080 HEVC TrueHD]_rev [136BB12D].mkv"
+              },
+              {
+                "length": 434191574,
+                "name": "NC/[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless ED_ep12) [BDRip 1920x1080 HEVC TrueHD] [336F050B].mkv"
+              },
+              {
+                "length": 180309667,
+                "name": "NC/[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless OP) [BDRip 1920x1080 HEVC TrueHD] [F1160656].mkv"
+              },
+              {
+                "length": 3894000412,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 01 - A Winter Day, A Fateful Night [7FFEAA2D].mkv"
+              },
+              {
+                "length": 2369586299,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 02 - The Curtain Rises [92CC1B42].mkv"
+              },
+              {
+                "length": 2839273737,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 03 - The First Battle [F2010528].mkv"
+              },
+              {
+                "length": 1796569577,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 04 - Finding the Will to Fight [D0480D3A].mkv"
+              },
+              {
+                "length": 1659626677,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 05 - Dancing After School [FA1CB20C].mkv"
+              },
+              {
+                "length": 2115335664,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 06 - Mirage [3789539C].mkv"
+              },
+              {
+                "length": 1940466025,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 07 - The Reward for the Fight to the Death [DBF295DD].mkv"
+              },
+              {
+                "length": 1855802358,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 08 - Winter Days, Where The Heart Is [630FD5EF].mkv"
+              },
+              {
+                "length": 1374941888,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 09 - The Distance Between Them [2712F8E7].mkv"
+              },
+              {
+                "length": 2118331821,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 10 - The Fifth Contractor [16FBBFE1].mkv"
+              },
+              {
+                "length": 1647950683,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 11 - A Visitor Approaches Lightly [61C7A97E].mkv"
+              },
+              {
+                "length": 3549211332,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 12 - The Final Decision [D3EA853B].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "8yajt3nwghkj71i",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Arid",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-08-01 23:16:00.117Z",
+            "url": "/torrents.php?id=21395&torrentid=934741"
+          }
+        ]
+      },
+      "id": "kzoh0nnptbov19o",
+      "incomplete": false,
+      "notes": "FateSucks is ITA BD Remux+Kametsu restyled to match Kaleido-SCY Heaven's Feel, with added translations for Noble Phantasms from the wiki, long lines split, and other misc fixes\nArid is Beatrice-Raws+Kametsu (modified UTW)\nStore requires MPV deband",
+      "theoreticalBest": "",
+      "trs": [
+        "08knp4fattgxv43",
+        "c79mdrp7g2ryd6m",
+        "wk2icdhxklmg48i",
+        "gtokn6bqzaf4oru",
+        "0nalj6ayvet36x6",
+        "8yajt3nwghkj71i"
+      ],
+      "updated": "2025-08-01 23:16:00.253Z"
+    },
+    {
+      "alID": 20792,
+      "collectionId": "3l2x9nxip35gqb5",
+      "collectionName": "entries",
+      "comparison": "",
+      "created": "2024-06-28 18:29:04.700Z",
+      "expand": {
+        "trs": [
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-10-24 21:53:45.080Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 422798945,
+                "name": "NC/[FateSucks] Fate Stay Night Unlimited Blade Works - S02 NCED (BD Remux 1080p FLAC) [B1D71BEF].mkv"
+              },
+              {
+                "length": 422264243,
+                "name": "NC/[FateSucks] Fate Stay Night Unlimited Blade Works - S02 NCOP (BD Remux 1080p FLAC) [F4371412].mkv"
+              },
+              {
+                "length": 419696845,
+                "name": "NC/[FateSucks] Fate Stay Night Unlimited Blade Works - S02E03 NCED (BD Remux 1080p FLAC) [569AFE52].mkv"
+              },
+              {
+                "length": 431571938,
+                "name": "NC/[FateSucks] Fate Stay Night Unlimited Blade Works - S02E13 NCED (BD Remux 1080p FLAC) [7EF0D14B].mkv"
+              },
+              {
+                "length": 7090827136,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E01 (BD Remux 1080p FLAC) [Dual-Audio] [1BF99762].mkv"
+              },
+              {
+                "length": 8116128218,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E02 (BD Remux 1080p FLAC) [Dual-Audio] [5755E262].mkv"
+              },
+              {
+                "length": 6679894252,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E03 (BD Remux 1080p FLAC) [Dual-Audio] [436485BE].mkv"
+              },
+              {
+                "length": 7552972457,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E04 (BD Remux 1080p FLAC) [Dual-Audio] [BE3C5B4B].mkv"
+              },
+              {
+                "length": 6737922011,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E05 (BD Remux 1080p FLAC) [Dual-Audio] [4B54FC25].mkv"
+              },
+              {
+                "length": 6765640342,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E06 (BD Remux 1080p FLAC) [Dual-Audio] [BB34A4FE].mkv"
+              },
+              {
+                "length": 6541060253,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E07 (BD Remux 1080p FLAC) [Dual-Audio] [CF552B14].mkv"
+              },
+              {
+                "length": 6582996172,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E08 (BD Remux 1080p FLAC) [Dual-Audio] [FDFBD24C].mkv"
+              },
+              {
+                "length": 6804212474,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E09 (BD Remux 1080p FLAC) [Dual-Audio] [FDDB3865].mkv"
+              },
+              {
+                "length": 6542021524,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E10 (BD Remux 1080p FLAC) [Dual-Audio] [F1ADCD80].mkv"
+              },
+              {
+                "length": 6596896264,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E11 (BD Remux 1080p FLAC) [Dual-Audio] [D583B859].mkv"
+              },
+              {
+                "length": 6653737397,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E12 (BD Remux 1080p FLAC) [Dual-Audio] [B09BD115].mkv"
+              },
+              {
+                "length": 7084305444,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E13 (BD Remux 1080p FLAC) [Dual-Audio] [3BD979BC].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "m3r4j3mctekltm1",
+            "infoHash": "<redacted>",
+            "isBest": true,
+            "releaseGroup": "FateSucks",
+            "tags": [
+              "Deband Required"
+            ],
+            "tracker": "AB",
+            "updated": "2025-08-01 23:16:15.779Z",
+            "url": "/torrents.php?id=22758&torrentid=1139045"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-10-24 22:04:18.796Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 13205995546,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E01 (BD Remux 1080p FLAC) [Dual-Audio] [72545B69].mkv"
+              },
+              {
+                "length": 7324820302,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E02 (BD Remux 1080p FLAC) [Dual-Audio] [05461A29].mkv"
+              },
+              {
+                "length": 6630566158,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E03 (BD Remux 1080p FLAC) [Dual-Audio] [8A854FE6].mkv"
+              },
+              {
+                "length": 6570719620,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E04 (BD Remux 1080p FLAC) [Dual-Audio] [55C048C6].mkv"
+              },
+              {
+                "length": 6580332932,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E05 (BD Remux 1080p FLAC) [Dual-Audio] [D3252A76].mkv"
+              },
+              {
+                "length": 6571564207,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E06 (BD Remux 1080p FLAC) [Dual-Audio] [7B7E1A2A].mkv"
+              },
+              {
+                "length": 6609418094,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E07 (BD Remux 1080p FLAC) [Dual-Audio] [C916BD39].mkv"
+              },
+              {
+                "length": 6578451451,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E08 (BD Remux 1080p FLAC) [Dual-Audio] [193B3F8B].mkv"
+              },
+              {
+                "length": 6562282996,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E09 (BD Remux 1080p FLAC) [Dual-Audio] [8B6F8653].mkv"
+              },
+              {
+                "length": 6996156810,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E10 (BD Remux 1080p FLAC) [Dual-Audio] [A4BD19ED].mkv"
+              },
+              {
+                "length": 6561798073,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E11 (BD Remux 1080p FLAC) [Dual-Audio] [19795E2D].mkv"
+              },
+              {
+                "length": 13326590794,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E12 (BD Remux 1080p FLAC) [Dual-Audio] [DA0C8190].mkv"
+              },
+              {
+                "length": 427065351,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01 NCED (BD Remux 1080p FLAC) [8FA4855E].mkv"
+              },
+              {
+                "length": 437469261,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01 NCOP (BD Remux 1080p FLAC) [3CA62951].mkv"
+              },
+              {
+                "length": 705152948,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E00 NCED (BD Remux 1080p FLAC) [8ED78FC9].mkv"
+              },
+              {
+                "length": 1117559717,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S01E12 NCED (BD Remux 1080p FLAC) [8C40424D].mkv"
+              },
+              {
+                "length": 7090827136,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E01 (BD Remux 1080p FLAC) [Dual-Audio] [1BF99762].mkv"
+              },
+              {
+                "length": 8116128218,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E02 (BD Remux 1080p FLAC) [Dual-Audio] [5755E262].mkv"
+              },
+              {
+                "length": 6679894252,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E03 (BD Remux 1080p FLAC) [Dual-Audio] [436485BE].mkv"
+              },
+              {
+                "length": 7552972457,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E04 (BD Remux 1080p FLAC) [Dual-Audio] [BE3C5B4B].mkv"
+              },
+              {
+                "length": 6737922011,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E05 (BD Remux 1080p FLAC) [Dual-Audio] [4B54FC25].mkv"
+              },
+              {
+                "length": 6765640342,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E06 (BD Remux 1080p FLAC) [Dual-Audio] [BB34A4FE].mkv"
+              },
+              {
+                "length": 6541060253,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E07 (BD Remux 1080p FLAC) [Dual-Audio] [CF552B14].mkv"
+              },
+              {
+                "length": 6582996172,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E08 (BD Remux 1080p FLAC) [Dual-Audio] [FDFBD24C].mkv"
+              },
+              {
+                "length": 6804212474,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E09 (BD Remux 1080p FLAC) [Dual-Audio] [FDDB3865].mkv"
+              },
+              {
+                "length": 6542021524,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E10 (BD Remux 1080p FLAC) [Dual-Audio] [F1ADCD80].mkv"
+              },
+              {
+                "length": 6596896264,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E11 (BD Remux 1080p FLAC) [Dual-Audio] [D583B859].mkv"
+              },
+              {
+                "length": 6653737397,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E12 (BD Remux 1080p FLAC) [Dual-Audio] [B09BD115].mkv"
+              },
+              {
+                "length": 7084305444,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E13 (BD Remux 1080p FLAC) [Dual-Audio] [3BD979BC].mkv"
+              },
+              {
+                "length": 422798945,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02 NCED (BD Remux 1080p FLAC) [B1D71BEF].mkv"
+              },
+              {
+                "length": 422264243,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02 NCOP (BD Remux 1080p FLAC) [F4371412].mkv"
+              },
+              {
+                "length": 419696845,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E03 NCED (BD Remux 1080p FLAC) [569AFE52].mkv"
+              },
+              {
+                "length": 431571938,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S02E13 NCED (BD Remux 1080p FLAC) [7EF0D14B].mkv"
+              },
+              {
+                "length": 14041098159,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S00E01 (BD Remux 1080p FLAC) [Dual-Audio] [F50CBE38].mkv"
+              },
+              {
+                "length": 2425130879,
+                "name": "[FateSucks] Fate Stay Night Unlimited Blade Works - S00E02 (BD Remux 1080p FLAC) [Dual-Audio] [6A99FFBF].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "wk2icdhxklmg48i",
+            "infoHash": "8e41a4ebf3503dc52f2a8119a3fa58c4d6b8ca78",
+            "isBest": true,
+            "releaseGroup": "FateSucks",
+            "tags": [
+              "Deband Required"
+            ],
+            "tracker": "Nyaa",
+            "updated": "2025-08-01 23:16:15.864Z",
+            "url": "https://nyaa.si/view/1890595"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-06-28 18:24:46.817Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 4302346209,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 00 - Prologue [8E7D2A91].mkv"
+              },
+              {
+                "length": 3894000412,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 01 - A Winter Day, A Fateful Night [7FFEAA2D].mkv"
+              },
+              {
+                "length": 2369586299,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 02 - The Curtain Rises [92CC1B42].mkv"
+              },
+              {
+                "length": 2839273737,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 03 - The First Battle [F2010528].mkv"
+              },
+              {
+                "length": 1796569577,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 04 - Finding the Will to Fight [D0480D3A].mkv"
+              },
+              {
+                "length": 1659626677,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 05 - Dancing After School [FA1CB20C].mkv"
+              },
+              {
+                "length": 2115335664,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 06 - Mirage [3789539C].mkv"
+              },
+              {
+                "length": 1940466025,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 07 - The Reward for the Fight to the Death [DBF295DD].mkv"
+              },
+              {
+                "length": 1855802358,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 08 - Winter Days, Where The Heart Is [630FD5EF].mkv"
+              },
+              {
+                "length": 1374941888,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 09 - The Distance Between Them [2712F8E7].mkv"
+              },
+              {
+                "length": 2118331821,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 10 - The Fifth Contractor [16FBBFE1].mkv"
+              },
+              {
+                "length": 1647950683,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 11 - A Visitor Approaches Lightly [61C7A97E].mkv"
+              },
+              {
+                "length": 3549211332,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 12 - The Final Decision [D3EA853B].mkv"
+              },
+              {
+                "length": 2603636763,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 13 - Time of Departure [CDF9AD25].mkv"
+              },
+              {
+                "length": 2538476562,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 14 - Princess of Colchis [66C861B2].mkv"
+              },
+              {
+                "length": 2432494205,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 15 - Confrontation of Myth [1C609A29].mkv"
+              },
+              {
+                "length": 2135397439,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 16 - Winter Days, the Form Wishes Take [A8234B38].mkv"
+              },
+              {
+                "length": 2909921807,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 17 - The Dark Sword Bares Its Fangs [B71A4937].mkv"
+              },
+              {
+                "length": 2816932379,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 18 - The Beginning of the Circle [DFD376EB].mkv"
+              },
+              {
+                "length": 2173388754,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 19 - Idealism's End (The Answer) [837DD30D].mkv"
+              },
+              {
+                "length": 2663377381,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 20 - Unlimited Blade Works [0E196996].mkv"
+              },
+              {
+                "length": 2525008895,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 21 - Answer [A9BC9E32].mkv"
+              },
+              {
+                "length": 1963438220,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 22 - Winter Days, A Long Way Home [A52E5118].mkv"
+              },
+              {
+                "length": 2609814840,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 23 - Incarnation [4D51B6BB].mkv"
+              },
+              {
+                "length": 2967423577,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 24 - Unlimited Blade Works  Infinite Creation of Swords [F176BF00].mkv"
+              },
+              {
+                "length": 1893913905,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 25 - Epilogue [CE05A6B0].mkv"
+              },
+              {
+                "length": 113440199,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless ED) [BDRip 1920x1080 HEVC TrueHD]_rev [136BB12D].mkv"
+              },
+              {
+                "length": 160193450,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless ED_ep0) [BDRip 1920x1080 HEVC TrueHD] [181A873E].mkv"
+              },
+              {
+                "length": 434191574,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless ED_ep12) [BDRip 1920x1080 HEVC TrueHD] [336F050B].mkv"
+              },
+              {
+                "length": 180309667,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works (Creditless OP) [BDRip 1920x1080 HEVC TrueHD] [F1160656].mkv"
+              },
+              {
+                "length": 147551895,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless ED) [BDRip 1920x1080 HEVC TrueHD] [7E911825].mkv"
+              },
+              {
+                "length": 219118935,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless ED_ep15) [BDRip 1920x1080 HEVC TrueHD] [D2AC94DF].mkv"
+              },
+              {
+                "length": 90157212,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless ED_ep25) [BDRip 1920x1080 HEVC TrueHD] [FA480FCD].mkv"
+              },
+              {
+                "length": 242660229,
+                "name": "[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless OP) [BDRip 1920x1080 HEVC TrueHD] [7C0ABAA6].mkv"
+              },
+              {
+                "length": 589226865,
+                "name": "[Arid] Fate Stay Night - Unlimited Blade Works - Sunny Day [5E4FEBF2].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "gtokn6bqzaf4oru",
+            "infoHash": "7087a97c6729e6463870e96ba2efe3c52b02e540",
+            "isBest": false,
+            "releaseGroup": "Arid",
+            "tags": [],
+            "tracker": "Nyaa",
+            "updated": "2025-08-01 23:16:15.958Z",
+            "url": "https://nyaa.si/view/1366711"
+          },
+          {
+            "collectionId": "oiwizhmushn5qqh",
+            "collectionName": "torrents",
+            "created": "2024-06-28 18:29:04.606Z",
+            "dualAudio": true,
+            "files": [
+              {
+                "length": 147551895,
+                "name": "NC/[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless ED) [BDRip 1920x1080 HEVC TrueHD] [7E911825].mkv"
+              },
+              {
+                "length": 219118935,
+                "name": "NC/[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless ED_ep15) [BDRip 1920x1080 HEVC TrueHD] [D2AC94DF].mkv"
+              },
+              {
+                "length": 90157212,
+                "name": "NC/[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless ED_ep25) [BDRip 1920x1080 HEVC TrueHD] [FA480FCD].mkv"
+              },
+              {
+                "length": 242660229,
+                "name": "NC/[Beatrice-Raws] Fate Stay Night - Unlimited Blade Works S2 (Creditless OP) [BDRip 1920x1080 HEVC TrueHD] [7C0ABAA6].mkv"
+              },
+              {
+                "length": 2603636763,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 13 - Time of Departure [CDF9AD25].mkv"
+              },
+              {
+                "length": 2538476562,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 14 - Princess of Colchis [66C861B2].mkv"
+              },
+              {
+                "length": 2432494205,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 15 - Confrontation of Myth [1C609A29].mkv"
+              },
+              {
+                "length": 2135397439,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 16 - Winter Days, the Form Wishes Take [A8234B38].mkv"
+              },
+              {
+                "length": 2909921807,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 17 - The Dark Sword Bares Its Fangs [B71A4937].mkv"
+              },
+              {
+                "length": 2816932379,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 18 - The Beginning of the Circle [DFD376EB].mkv"
+              },
+              {
+                "length": 2173388754,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 19 - Idealism's End (The Answer) [837DD30D].mkv"
+              },
+              {
+                "length": 2663377381,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 20 - Unlimited Blade Works [0E196996].mkv"
+              },
+              {
+                "length": 2525008895,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 21 - Answer [A9BC9E32].mkv"
+              },
+              {
+                "length": 1963438220,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 22 - Winter Days, A Long Way Home [A52E5118].mkv"
+              },
+              {
+                "length": 2609814840,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 23 - Incarnation [4D51B6BB].mkv"
+              },
+              {
+                "length": 2967423577,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 24 - Unlimited Blade Works  Infinite Creation of Swords [F176BF00].mkv"
+              },
+              {
+                "length": 1893913905,
+                "name": "[Arid] Fate Stay Night Unlimited Blade Works - 25 - Epilogue [CE05A6B0].mkv"
+              }
+            ],
+            "groupedUrl": "",
+            "id": "ylew1qn2qxmi0ns",
+            "infoHash": "<redacted>",
+            "isBest": false,
+            "releaseGroup": "Arid",
+            "tags": [],
+            "tracker": "AB",
+            "updated": "2025-08-01 23:16:16.054Z",
+            "url": "/torrents.php?id=22758&torrentid=934742"
+          }
+        ]
+      },
+      "id": "mmtklul1tnt4b6z",
+      "incomplete": false,
+      "notes": "FateSucks is ITA BD Remux+Kametsu restyled to match Kaleido-SCY Heaven's Feel, with added translations for Noble Phantasms from the wiki, long lines split, and other misc fixes\nArid is Beatrice-Raws+Kametsu (modified UTW)\nStore requires MPV deband",
+      "theoreticalBest": "",
+      "trs": [
+        "m3r4j3mctekltm1",
+        "wk2icdhxklmg48i",
+        "gtokn6bqzaf4oru",
+        "ylew1qn2qxmi0ns"
+      ],
+      "updated": "2025-08-01 23:16:16.163Z"
+    }
+  ]
+}

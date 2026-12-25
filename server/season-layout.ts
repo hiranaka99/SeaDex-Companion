@@ -95,6 +95,7 @@ const WITH_LEADING = 95
 const NEAR_EPISODES = 2
 const SPECIALS_EPISODES = 6
 const NEAR_YEARS = 1
+const WEEK_MS = 7 * 86_400_000
 
 /**
  * Of all alignments that keep seasons and entries in order, the one that explains most episode counts is kept: exact
@@ -291,21 +292,22 @@ function matchedChain(
 }
 
 /**
- * The k specials Sonarr's absolute numbering puts directly before a season whose AniList count is k more than its
- * regular episodes.
+ * The k specials directly before a season whose AniList count is k more than its regular episodes: by Sonarr's absolute
+ * numbers, else the only k without one that aired in the k weeks before it.
  */
-function leadingSpecials(
-  byAbsolute: ReadonlyMap<number, SonarrEpisode>,
-  own: SonarrEpisode[],
-  anilistEpisodes: number,
-): EpisodeRef[] {
+function leadingSpecials(specials: SonarrEpisode[], own: SonarrEpisode[], anilistEpisodes: number): EpisodeRef[] {
   const leading = anilistEpisodes - own.length
-  const start = own[0]?.absolute
-  if (!own.length || leading <= 0 || !start) return []
-  const before = Array.from({ length: leading }, (_, index) => byAbsolute.get(start - leading + index))
-  return before.every(special => special !== undefined)
-    ? before.map(special => ({ season: special.season, episode: special.episode }))
-    : []
+  if (!own.length || leading <= 0) return []
+  const [first] = own
+  const start = first.absolute ?? 0
+  const numbered = specials.filter(({ absolute }) => absolute && absolute < start && absolute >= start - leading)
+  const premiere = Date.parse(first.air_date ?? '')
+  const aired = specials.filter(({ absolute, air_date }) => {
+    const before = premiere - Date.parse(air_date ?? '')
+    return !absolute && before > 0 && before <= leading * WEEK_MS
+  })
+  const before = [numbered, aired].find(found => found.length === leading) ?? []
+  return before.map(({ season, episode }) => ({ season, episode }))
 }
 
 /** The last part takes what is left, correcting stale AniList totals, and so does one AniList has no count for yet. */
@@ -331,9 +333,9 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   }
   for (const own of bySeason.values()) own.sort((left, right) => left.episode - right.episode)
   const ownEpisodes = (season: number) => bySeason.get(season) ?? []
-  const specialsByAbsolute = new Map(
-    episodes.flatMap(episode => (episode.season === 0 && episode.absolute ? [[episode.absolute, episode]] : [])),
-  )
+  const specials = episodes
+    .filter(episode => episode.season === 0)
+    .sort((left, right) => (left.absolute ?? 0) - (right.absolute ?? 0) || left.episode - right.episode)
   const specialAbsolute = new Map(
     episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),
   )
@@ -344,7 +346,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   const unbroken = shown.filter((number, index) => number === index + 1)
   const count = (season: number) => ownEpisodes(season).length
   const leadingOf = (season: number, anilistEpisodes: number) =>
-    item.arr === 'Sonarr' ? leadingSpecials(specialsByAbsolute, ownEpisodes(season), anilistEpisodes).length : 0
+    item.arr === 'Sonarr' ? leadingSpecials(specials, ownEpisodes(season), anilistEpisodes).length : 0
   const airYears = new Map(
     [...bySeason].map(([season, own]) => {
       const years = own.flatMap(({ air_date: date }) => Number(date?.slice(0, 4)) || [])
@@ -395,7 +397,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       const leading = split
         ? []
         : leadingSpecials(
-            specialsByAbsolute,
+            specials,
             own,
             anilistParts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0),
           )

@@ -20,6 +20,7 @@ import {
   replayTitle,
   seadexCases,
   sonarrEpisodeList,
+  type ReplayCase,
 } from './support/seadex-replay.js'
 import { seasonResult } from './support/results.js'
 
@@ -540,6 +541,37 @@ test('replaying a whole title aligns each of its TVDB seasons with its own AniLi
     [4, [21451]],
   ])
   assert.deepEqual(await seasons('tales-of-zestiria.json'), [[1, [21221, 97645]]])
+  assert.deepEqual(await seasons('fate-unlimited-blade-works.json'), [[1, [19603, 20792]]])
+})
+
+test("replaying Unlimited Blade Works places each half's private copy on its own episodes", async () => {
+  const fixture = seadexCases().find(({ fixture: file }) => file === 'fate-unlimited-blade-works.json')!
+  const { name: _name, ...options } = fixture.cases[0] as Extract<ReplayCase, { chain: unknown }>
+  const { seasons, scopes, violations } = await replayTitle(fixtureItems(fixture), {
+    ...options,
+    sonarrEpisodes: sonarrEpisodeList(options.sonarrEpisodes),
+  })
+  assert.deepEqual(violations, [])
+  const placed = scopes.get(seasons[0])!.map(part =>
+    part.flatMap(candidate => {
+      if (candidate?.release.tracker !== 'AB') return []
+      const files = candidate.scope!.episode_files!.filter(({ episodes }) => episodes.length)
+      const [first, last] = [files[0], files.at(-1)!].map(
+        ({ file, episodes }) => `${file.name.match(/ - (\S+)/)![1]} as ${episodes.join('+')}`,
+      )
+      return [[candidate.release.releaseGroup, files.length, first, last]]
+    }),
+  )
+  assert.deepEqual(placed, [
+    [
+      ['FateSucks', 12, 'S01E01 as 1', 'S01E12 as 12'],
+      ['Arid', 12, '01 as 1', '12 as 12'],
+    ],
+    [
+      ['FateSucks', 13, 'S02E01 as 13', 'S02E13 as 25'],
+      ['Arid', 13, '13 as 13', '25 as 25'],
+    ],
+  ])
 })
 
 test("a listing names each unavailable part's reason as results always listed it, then the settled parts", () => {
