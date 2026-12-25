@@ -258,6 +258,23 @@ test('a release that labels two seasons as one gives each its own episodes when 
   assert.deepEqual(own(2, []).misfit, { release_episodes: 26, series_episodes: 13 })
 })
 
+test('a season labelled twice as long as it is stays refused when an early file is absent', () => {
+  const anchor = { season: 2, episodes: range(1, 12) }
+  const names = labelled(
+    2,
+    range(1, 24).filter(number => number !== 3),
+  )
+  const refused = (files: string[], listed: number[]) => {
+    const result = map(files, series([12, 12, 12]), anchor, {
+      alsoListedFor: listed.map(season => ({ season })),
+    })
+    assert.deepEqual(result.misfit, { release_episodes: 24, series_episodes: 12 })
+    assert.equal(result.placed['Show.S02E13.1080p.mkv'], null)
+  }
+  refused(names, [])
+  refused([...labelled(1, range(1, 12)), ...names], [1])
+})
+
 test('labels that may only count a special, or that run on into a listed season, are not read as absolute', () => {
   const beside = labelled(2, range(5, 14))
   const fitting = map(beside, series([4, 12]), { season: 2, episodes: range(1, 12) })

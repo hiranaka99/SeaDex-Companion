@@ -553,9 +553,10 @@ interface NumberingEvidence {
 
 /**
  * The ways a release can number its episodes, in the order they win a tie: as Sonarr numbers them (a season label, or
- * an absolute number); by absolute numbers behind a season label, where they lie in that season; counted through the regular episodes, as TVDB numbers some specials among the absolute ones;
- * from the first episode of the entry's season or of the entry; from the first episode of the anchor; each stretch
- * of the season from 1; on from the season before, or from the first of the `listed` seasons right before the anchor's.
+ * an absolute number); by absolute numbers behind a season label, where they lie in that season; counted through the
+ * regular episodes, as TVDB numbers some specials among the absolute ones; from the first episode of the entry's season
+ * or of the entry; from the first episode of the anchor; each stretch of the season from 1; on from the season before,
+ * or from the first of the `listed` seasons right before the anchor's.
  * Numbers run past a season's end only into `listed` seasons, the evidence of a multi-season batch.
  */
 function numberings(
@@ -603,15 +604,21 @@ function numberings(
     const to = index.byAbsolute.get(episode.episode)
     return to && (to.season === episode.season || listed.has(to.season)) ? to : null
   }
-  // Beside labels that do name episodes of their season, a number past its end may only count a special too, unless
-  // the release counts from 1 through the seasons before.
+  const labelSeasons = new Set(numbered.map(({ episode }) => episode.season))
+  const countsSeasonBefore = (item: EpisodeFile) => {
+    const to = absoluteUnderLabel(item)
+    return to !== null && (to.season === item.episode.season || !labelSeasons.has(to.season))
+  }
+  // Beside labels that do name episodes of their season, a number past its end may count a special or belong to the next
+  // season, unless the release counts from 1 through listed seasons before that it does not label.
   const labelsAbsolutely =
     !runsOn &&
     numbered.some(item => {
       const { season } = item.episode
       if (season === null || exact(item) || absoluteUnderLabel(item)?.season !== season) return false
       const beside = numbered.filter(other => other.episode.season === season)
-      return !beside.some(exact) || beside.some(other => other.episode.episode === 1)
+      const naming = beside.filter(exact)
+      return !naming.length || (naming.some(other => other.episode.episode === 1) && naming.every(countsSeasonBefore))
     })
   const evidenced = (from: number, to: SonarrEpisode) => {
     for (let season = from; season <= to.season; season++) if (!known(season)) return false
