@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import fs, { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,6 +14,7 @@ import {
   loadConfig,
   migrateConfig,
   readOnlyConfig,
+  saveConfig,
 } from '../server/config.js'
 import { encryptSecretValues, type SecretValues } from '../server/config-secrets.js'
 import { saveSettings } from '../server/config-service.js'
@@ -154,6 +155,98 @@ for (const { state, keyFile, legacy, problem } of [
     assert.deepEqual(await shown(), ['http://sonarr.invalid', true, false])
     assert.equal((await (await api('/api/config')).json()).credentials_problem, null)
   })
+
+for (const { state, breakSettings, problem } of [
+  {
+    state: 'cannot be read',
+    breakSettings: (file: string) => {
+      rmSync(file)
+      mkdirSync(file)
+    },
+    problem: /config\.json cannot be read: .*Settings can only be saved once it can be/,
+  },
+  {
+    state: 'is damaged',
+    breakSettings: (file: string) => writeFileSync(file, 'by-hand-secret'),
+    problem: /config\.json is damaged.*Settings can only be saved once it is repaired or moved away/,
+  },
+])
+  test(`the app starts when config.json ${state}, saves nothing over it, and has every setting back with the file`, async t => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'seadex-unread-settings-'))
+    t.after(() => rmSync(dataDir, { recursive: true, force: true }))
+    const key = randomBytes(32)
+    const configFile = join(dataDir, 'config.json')
+    const saved = JSON.stringify({ ...SETTINGS, _secrets: encryptSecretValues(CREDENTIALS, key) })
+    writeFileSync(configFile, saved)
+    writeFileSync(join(dataDir, '.seadex-key'), key)
+    writeFileSync(join(dataDir, 'owned_torrents.json'), JSON.stringify([HASH]))
+    breakSettings(configFile)
+
+    const server = await startServer({ DATA_DIR: dataDir, SECRETS_KEY_FILE: '', DO_NOT_TRACK: '1' })
+    t.after(() => server.stop())
+    const api = await signUp(server.baseUrl)
+    const webhook = () =>
+      fetch(`${server.baseUrl}/api/webhooks/sonarr/uhd4k`, {
+        method: 'POST',
+        headers: { Authorization: `Basic ${btoa('administrator:correct horse battery staple')}` },
+        body: JSON.stringify({ eventType: 'Test' }),
+      })
+    for (const [answer, status] of [
+      [await api('/api/config'), 500],
+      [await api('/api/config', { sonarr_key: 'entered' }), 500],
+      [await webhook(), 500],
+      [await api('/api/scan', {}), 409],
+    ] as const) {
+      assert.equal(answer.status, status)
+      assert.match((await answer.json()).error, problem)
+    }
+    const log = await (await api('/api/logs')).text()
+    assert.match(log, /Saved settings cannot be read/)
+    assert.doesNotMatch(log, /by-hand-secret/)
+    assert.equal(existsSync(join(dataDir, 'owned_downloads.json')), false, 'No download is filed without its client')
+
+    rmSync(configFile, { recursive: true })
+    writeFileSync(configFile, saved)
+    const config = await (await api('/api/config')).json()
+    assert.deepEqual(
+      [config.sonarr_url, config.sonarr_key_configured, config.credentials_problem],
+      [SETTINGS.sonarr_url, true, null],
+    )
+    assert.equal((await webhook()).status, 204)
+    assert.equal((await api('/api/config', { notify_enabled: false })).status, 200)
+  })
+
+test('one failed read of config.json is tried again, and no save replaces the settings meanwhile', t => {
+  const { restoreKey } = loseKey(t)
+  restoreKey()
+  const stored = readFileSync(CONFIG_FILE, 'utf8')
+  failNextRead(t, CONFIG_FILE)
+
+  assert.throws(() => saveSettings({ sonarr_key: 'entered' }), /config\.json cannot be read: EIO/)
+  assert.throws(() => saveConfig(DEFAULT_CONFIG), /config\.json cannot be read: EIO/)
+  migrateConfig()
+  assert.equal(readFileSync(CONFIG_FILE, 'utf8'), stored)
+  const revision = configRevision()
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const scheduler = startScheduler()
+  t.after(() => {
+    clearInterval(scheduler)
+    rmSync(SCHEDULE_FILE, { force: true })
+    resetRuntimeForTests()
+  })
+  t.mock.timers.tick(5_000)
+  assert.notEqual(configRevision(), revision)
+  assert.equal(readOnlyConfig().sonarr_url, SETTINGS.sonarr_url)
+  assert.deepEqual(savedCredentials(), CREDENTIALS)
+})
+
+test('a missing config.json is a new install, whose settings can be saved', t => {
+  keepConfigFiles(t)
+  rmSync(CONFIG_FILE, { force: true })
+  saveSettings({ sonarr_url: 'http://sonarr.test' })
+  assert.equal(credentialsProblem(), null)
+  assert.equal(JSON.parse(readFileSync(CONFIG_FILE, 'utf8')).sonarr_url, 'http://sonarr.test')
+})
 
 test('saving settings while the credentials cannot be read keeps every one of them', t => {
   const { restoreKey } = loseKey(t)
@@ -339,6 +432,26 @@ test('a start without the key skips a missed scheduled scan when the schedule sa
   assert.deepEqual(await started(), [])
 })
 
+for (const { missed_run, runs } of [
+  { missed_run: 'run_once', runs: ['scheduled'] },
+  { missed_run: 'skip', runs: [] },
+] as const)
+  test(`a start without readable settings keeps a missed scan, which "${missed_run}" settles once they can be read`, async t => {
+    const { restoreKey, state, savedState, started } = leaveScheduleDue(t, missed_run)
+    restoreKey()
+    const stored = readFileSync(CONFIG_FILE, 'utf8')
+    writeFileSync(CONFIG_FILE, 'broken')
+    t.mock.timers.enable({ apis: ['setInterval'] })
+    const scheduler = startScheduler()
+    t.after(() => clearInterval(scheduler))
+    t.mock.timers.tick(5_000)
+    assert.deepEqual(savedState(), state)
+    assert.equal(scanCoordinator().statusFields().next_check, DUE)
+    writeFileSync(CONFIG_FILE, stored)
+    if (missed_run === 'skip') t.mock.timers.tick(5_000)
+    assert.deepEqual(await started(), runs)
+  })
+
 test('settings saved after the key went missing keep a due scheduled scan, but may turn it off', async t => {
   const { restoreKey, started } = leaveScheduleDue(t)
   restoreKey()
@@ -398,6 +511,14 @@ test('the library is not called outdated because its credentials cannot be read'
 
 test('no usage report is sent about services whose credentials cannot be read', async t => {
   loseKey(t)
+  const sent = t.mock.fn(async () => new Response(null, { status: 204 }))
+  assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
+  assert.equal(sent.mock.callCount(), 0)
+})
+
+test('no usage report is sent about settings that cannot be read', async t => {
+  loseKey(t)
+  writeFileSync(CONFIG_FILE, 'broken')
   const sent = t.mock.fn(async () => new Response(null, { status: 204 }))
   assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
   assert.equal(sent.mock.callCount(), 0)

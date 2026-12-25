@@ -36,7 +36,7 @@ A result saved before results named their library title has no manifest, so its 
 
 Scan history (`GET /api/history`) is keyed by `scanHistoryRevision()`, the count of scans this process recorded plus the history file's version.
 
-The public configuration (`GET /api/config`) is keyed by `configRevision()`, the configuration generation plus the versions of the configuration, key and secrets files and the reason the saved credentials cannot be read, if any ([saved-data.md](saved-data.md#settings-and-credentials)); it holds only what `publicConfig` returns, so a secret is never in the cached copy.
+The public configuration (`GET /api/config`) is keyed by `configRevision()`, the configuration generation plus the versions of the configuration, key and secrets files and the reason the saved credentials cannot be read, if any ([saved-data.md](saved-data.md#settings-and-credentials)); it holds only what `publicConfig` returns, so a secret is never in the cached copy. While `config.json` is there but cannot be read it answers an error with the reason instead.
 
 Server logs (`GET /api/logs`) are keyed by `recentLog()`'s revision, a per-process ID plus the log sequence and the number of lines kept, and the number of lines asked for.
 

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { AuthError, isAuthenticated } from './auth.js'
 import { authRoutes } from './auth-routes.js'
 import { qbEndpointId } from './client-identity.js'
-import { migrateConfig, readOnlyConfig } from './config.js'
+import { loadConfig, migrateConfig, readOnlyConfig } from './config.js'
 import { configRoutes } from './config-routes.js'
 import { downloadJobs } from './download-jobs.js'
 import { downloadRoutes } from './download-routes.js'
@@ -67,10 +67,9 @@ function sendFailure(request: IncomingMessage, response: ServerResponse, url: UR
 
 export function makeServer() {
   migrateConfig()
-  const config = readOnlyConfig()
-  usenetRuntime().configChanged(undefined, config)
+  usenetRuntime().configChanged(undefined, readOnlyConfig())
   try {
-    migrateOwnedDownloads(qbEndpointId(config))
+    migrateOwnedDownloads(qbEndpointId(loadConfig()))
   } catch (error) {
     log('ERROR', `Acquisition ledger migration deferred: ${errorMessage(error)}`)
   }

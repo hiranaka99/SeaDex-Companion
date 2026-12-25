@@ -1,5 +1,5 @@
 import { isRecord } from '../shared/guards.js'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { arrBaseUrl, forgetSonarrApiRoots } from './arr-urls.js'
 import { DEFAULT_SCAN_SCHEDULE, normalizeScanSchedule } from './config-schedule.js'
 import {
@@ -100,6 +100,8 @@ export function sabnzbdApiUrl(config: Config): string {
 
 interface CredentialsProblem {
   reason: string
+  /** config.json is there but gave no settings, so the configuration holds the defaults. */
+  settingsUnread: boolean
   readFailed: boolean
   /** As it is in config.json; undefined when the former separate secrets file holds the credentials. */
   payload: StoredConfig['_secrets']
@@ -138,17 +140,26 @@ function currentConfig(): LoadedConfig {
   // Taken before reading, so a file replaced during the read is read again next time.
   const version = configFilesVersion()
   if (loadedConfig?.version === version) return loadedConfig
-  const before = loadedConfig?.problem?.reason
+  const before = loadedConfig?.problem
   const read = readConfig()
-  const reason = read.problem?.reason
+  const { problem } = read
   loadedConfig = { ...read, version, config: freezeOutsideProduction(read.config) }
-  if (reason && reason !== before)
+  if (problem && problem.reason !== before?.reason)
     log(
       'ERROR',
-      `Saved credentials cannot be read: ${reason} Put back the key file they were saved with, or enter them again under Configuration. Scans wait until then.`,
+      problem.settingsUnread
+        ? `Saved settings cannot be read: ${problem.reason} Scans wait until then.`
+        : `Saved credentials cannot be read: ${problem.reason} Put back the key file they were saved with, or enter them again under Configuration. Scans wait until then.`,
     )
-  else if (before && !reason) log('INFO', 'Saved credentials can be read again')
+  else if (before && !problem)
+    log('INFO', `Saved ${before.settingsUnread ? 'settings' : 'credentials'} can be read again`)
   return loadedConfig
+}
+
+function savedConfig(): LoadedConfig {
+  const loaded = currentConfig()
+  if (loaded.problem?.settingsUnread) throw new Error(loaded.problem.reason)
+  return loaded
 }
 
 export function readOnlyConfig(): Readonly<Config> {
@@ -168,8 +179,9 @@ export function retryFailedCredentialsRead(): void {
   if (loadedConfig?.problem?.readFailed) loadedConfig = { ...loadedConfig, version: '' }
 }
 
+/** Throws while config.json is there but cannot be read, so the defaults are never edited or shown as the settings. */
 export function loadConfig(): Config {
-  return structuredClone(readOnlyConfig())
+  return structuredClone(savedConfig().config)
 }
 
 type StoredConfig = Partial<Config> & {
@@ -180,7 +192,25 @@ type StoredConfig = Partial<Config> & {
 }
 
 function readStoredConfig(): StoredConfig {
-  const raw = readJson<unknown>(CONFIG_FILE, {}, 'Could not read config')
+  let text: string
+  try {
+    text = readFileSync(CONFIG_FILE, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    throw new CredentialFileReadError(
+      `The settings file ${CONFIG_FILE} cannot be read: ${errorMessage(error)}. Settings can only be saved once it can be.`,
+      { cause: error },
+    )
+  }
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    // The parser's message quotes the file, which may hold a credential written by hand.
+    throw new Error(
+      `The settings file ${CONFIG_FILE} is damaged: it is not valid JSON. Settings can only be saved once it is repaired or moved away.`,
+    )
+  }
   return isRecord(raw) ? raw : {}
 }
 
@@ -190,19 +220,21 @@ function readSecrets(stored: StoredConfig): SecretValues {
 }
 
 function readConfig(): Omit<LoadedConfig, 'version'> {
-  const stored = readStoredConfig()
+  let stored: StoredConfig | null = null
   let secrets: SecretValues = {}
   let problem: CredentialsProblem | null = null
   try {
+    stored = readStoredConfig()
     secrets = readSecrets(stored)
   } catch (error) {
     problem = {
       reason: errorMessage(error),
+      settingsUnread: stored === null,
       readFailed: error instanceof CredentialFileReadError,
-      payload: stored._secrets,
+      payload: stored?._secrets,
     }
   }
-  return { config: configFrom(stored, secrets), problem }
+  return { config: configFrom(stored ?? {}, secrets), problem }
 }
 
 function configFrom(stored: StoredConfig, encryptedSecrets: SecretValues): Config {
@@ -270,7 +302,7 @@ function writeConfig(stored: JsonObject, secrets: SecretValues, problem: Credent
 }
 
 export function saveConfig(config: Config): void {
-  const { config: before, problem } = currentConfig()
+  const { config: before, problem } = savedConfig()
   if (problem && !entersCredentials(before, config)) {
     // The encrypted credentials stay as they are, so their key can still open them.
     const { payload } = problem

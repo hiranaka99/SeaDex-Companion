@@ -28,7 +28,7 @@ const logTail = cachedJson()
 
 export const configRoutes: Route[] = [
   route('GET', '/api/config', ({ response }) =>
-    publicSettings.send(response, configRevision(), () => publicConfig(readOnlyConfig(), credentialsProblem())),
+    publicSettings.send(response, configRevision(), () => publicConfig(loadConfig(), credentialsProblem())),
   ),
   route('POST', '/api/config', async ({ request, response }) =>
     sendJson(response, 200, publicConfig(saveSettings(await readJson(request)), credentialsProblem())),
