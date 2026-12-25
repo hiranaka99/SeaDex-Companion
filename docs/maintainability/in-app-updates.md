@@ -6,6 +6,8 @@ A bundle holds `package.json`, `runtime.json`, `dist/server`, `dist/shared`, and
 
 On start it deletes the pointer when its bundle cannot run on this image (older or equal version, missing files, other runtime, no link to the packages) and removes every bundle directory other than the active one and its `previous`.
 
+The launcher and the update check compare versions by the precedence of Semantic Versioning 2.0.0 (`compareVersions` in `server/launcher.ts`), so a copy running a prerelease is offered the finished version and an image of that prerelease keeps running it once installed.
+
 `runtime.json` is the `RuntimeIdentity` from `server/runtime-identity.ts`: the Node.js major, a hash of the `Dockerfile` and entrypoint, a hash of `server/launcher.ts`, and every production package version from `package-lock.json`. The image computes it during the build, and the release workflow computes the same value for the bundle. Any difference means the release needs a new image, and `runtimeDifferences` turns the difference into the reasons the update dialog shows. The launcher must import only Node built-ins, because only its own source is hashed.
 
 `server/updates.ts` reads the latest GitHub release, the `seadex-companion-update.json` manifest asset, and decides `in_app`, `image_required` (incompatible runtime or no manifest), or `unavailable` (not under the launcher, or an unreadable or invalid manifest). When GitHub cannot be reached, the update check keeps the last answer and asks again after five minutes, while an install, which always asks GitHub first, is refused with the reason.

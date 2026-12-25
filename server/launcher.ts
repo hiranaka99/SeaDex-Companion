@@ -51,14 +51,30 @@ export const bundleDir = (dataDir: string, version: string) => join(updatesDir(d
 export const activeFile = (dataDir: string) => join(updatesDir(dataDir), 'active.json')
 export const failureFile = (dataDir: string) => join(updatesDir(dataDir), 'last-failure.json')
 
+/** Semantic Versioning 2.0.0 precedence: a prerelease such as 4.0.0-rc.1 comes before the finished 4.0.0. */
 export function compareVersions(left: string, right: string): number {
-  const a = left.split('.').map(part => Number.parseInt(part, 10) || 0)
-  const b = right.split('.').map(part => Number.parseInt(part, 10) || 0)
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const diff = (a[index] ?? 0) - (b[index] ?? 0)
-    if (diff !== 0) return diff
+  const [a, b] = [left, right].map(version => {
+    const [core, ...prerelease] = version.split('-')
+    return { core: core.split('.'), prerelease: prerelease.length ? prerelease.join('-').split('.') : [] }
+  })
+  const core = compareIdentifiers(a.core, b.core)
+  if (core || !a.prerelease.length || !b.prerelease.length)
+    return core || Math.sign(b.prerelease.length - a.prerelease.length)
+  return compareIdentifiers(a.prerelease, b.prerelease)
+}
+
+/** Numbers compare as numbers and come before words, and a list that continues another comes after it. */
+function compareIdentifiers(a: string[], b: string[]): number {
+  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+    if (a[index] === b[index]) continue
+    const [aNumeric, bNumeric] = [a[index], b[index]].map(part => /^\d+$/.test(part))
+    if (aNumeric && bNumeric) {
+      const diff = Number(a[index]) - Number(b[index])
+      if (diff) return diff
+    } else if (aNumeric !== bNumeric) return aNumeric ? -1 : 1
+    else return a[index] < b[index] ? -1 : 1
   }
-  return 0
+  return a.length - b.length
 }
 
 export function readJsonFile(path: string): unknown {

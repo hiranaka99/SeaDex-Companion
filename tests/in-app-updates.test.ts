@@ -28,6 +28,7 @@ import { sendJson } from '../server/http-response.js'
 import {
   activeFile,
   bundleDir,
+  compareVersions,
   failureFile,
   readActiveBundle,
   updatesDir,
@@ -94,6 +95,26 @@ describe('update bundle archives', () => {
     await assert.rejects(unpackTarGz(Buffer.from('not gzip')), /incorrect header check/)
     assert.throws(() => packTarGz([{ path: '../escape', data: Buffer.alloc(0) }]), /Unsafe archive path/)
   })
+})
+
+test('versions are ordered with each prerelease before its finished version', () => {
+  const ordered = [
+    '3.9.10',
+    '4.0.0-alpha',
+    '4.0.0-alpha.1',
+    '4.0.0-alpha.beta',
+    '4.0.0-beta.2',
+    '4.0.0-beta.11',
+    '4.0.0-rc.1',
+    '4.0.0-rc-1',
+    '4.0.0',
+    '4.0.1-rc.1',
+    '4.0.1',
+    '4.0.10',
+  ]
+  for (const [a, left] of ordered.entries())
+    for (const [b, right] of ordered.entries())
+      assert.equal(Math.sign(compareVersions(left, right)), Math.sign(a - b), `${left} against ${right}`)
 })
 
 describe('deciding how a release installs', () => {
@@ -595,7 +616,7 @@ setTimeout(() => process.exit(0), 50)
       rmSync(imageRoot, { recursive: true, force: true })
       rmSync(dataDir, { recursive: true, force: true })
     }
-    return { dataDir, run, cleanup }
+    return { imageRoot, dataDir, run, cleanup }
   }
 
   test('restarts into an installed update and keeps it once it is ready', async () => {
@@ -625,6 +646,17 @@ setTimeout(() => process.exit(0), 50)
       assert.equal(failure.version, '2.0.0')
       assert.equal(failure.restored, '1.0.0')
       assert.match(failure.reason, /before it finished starting/)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('runs the finished version installed on a prerelease image', async () => {
+    const { imageRoot, dataDir, run, cleanup } = setup({ '2.0.0-rc.1': ['ready'], '2.0.0': ['ready'] })
+    try {
+      app(imageRoot, '2.0.0-rc.1')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: true }))
+      assert.deepEqual(await run(), { code: 0, runs: ['2.0.0'] })
     } finally {
       cleanup()
     }
