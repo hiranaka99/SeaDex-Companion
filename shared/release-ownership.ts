@@ -16,21 +16,30 @@ export function releaseOwned(release: OwnedRelease): boolean {
   return ownership === 'verified' || ownership === 'named'
 }
 
+export interface ListedForEpisodes {
+  release: OwnedRelease & { episode_selection?: EpisodeSelection }
+  /** Those of the release's part, or none where the result does not say. */
+  partEpisodes: readonly number[]
+}
+
+/**
+ * A listed release that covers an episode decides it, since it knows the listed sizes. The library's groups decide only
+ * the episodes that none covers.
+ */
 export function requestedEpisodesOwned(
-  releases: readonly (OwnedRelease & { episode_selection?: EpisodeSelection })[],
-  requested?: readonly number[],
+  listed: readonly ListedForEpisodes[],
+  requested: readonly number[],
+  inLibrary: ReadonlySet<number>,
 ): boolean {
-  if (!requested?.length) return releases.some(releaseOwned)
+  const covered = new Set<number>()
   const held = new Set<number>()
-  for (const release of releases) {
+  for (const { release, partEpisodes } of listed) {
     const selection = release.episode_selection
-    if (!selection) {
-      if (releaseOwned(release)) return true
-      continue
-    }
-    for (const episode of releaseOwned(release) ? selection.covered : selection.held) held.add(episode)
+    const covers = selection?.covered ?? (partEpisodes.length ? partEpisodes : requested)
+    for (const episode of covers) covered.add(episode)
+    for (const episode of releaseOwned(release) ? covers : (selection?.held ?? [])) held.add(episode)
   }
-  return requested.every(episode => held.has(episode))
+  return requested.every(episode => held.has(episode) || (!covered.has(episode) && inLibrary.has(episode)))
 }
 
 export function mismatchedGroups(season: { releases: readonly (OwnedRelease & { releaseGroup: string })[] }): string[] {

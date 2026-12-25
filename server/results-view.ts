@@ -49,7 +49,7 @@ export function libraryRelease(release: Release, nameEvery = false): LibraryRele
 }
 
 export function libraryResult(result: ResultItem): LibraryResult {
-  const { search_titles: _searchTitles, releases, parts, ...rest } = result
+  const { search_titles: _searchTitles, held_episodes: _held, releases, parts, ...rest } = result
   return {
     ...rest,
     releases: releases.map(release => libraryRelease(release, !result.library_key)),

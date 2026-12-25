@@ -9,7 +9,7 @@ import type {
   ScopedCandidate,
 } from './types.js'
 import type { PartRecord, TrackerMode } from '../shared/contracts.js'
-import { seasonHoldings } from './part-ownership.js'
+import { heldEpisodes, seasonHoldings } from './part-ownership.js'
 import { pickPart, type PickedPart, type SeasonPick } from './part-pick.js'
 import { scopeTitle } from './season-scope.js'
 import { seadexPartListing } from './seadex-listing.js'
@@ -88,6 +88,8 @@ function assessSeason(
   const searchTitles = sceneTitles.length ? { search_titles: sceneTitles } : {}
   const missingEpisodes =
     local.missing_episode_count === undefined ? {} : { missing_episode_count: local.missing_episode_count }
+  const byGroup = heldEpisodes(local)
+  const held = Object.keys(byGroup).length ? { held_episodes: byGroup } : {}
   if (!entry) {
     return {
       key: `${source}:item${item.id}:${season}:missing`,
@@ -105,6 +107,7 @@ function assessSeason(
       match_status: 'unmatched',
       upgrade_available: false,
       precise_part_ownership: false,
+      ...held,
       have: [...localGroups].sort(),
       local_size: local.size || 0,
       ...missingEpisodes,
@@ -139,6 +142,7 @@ function assessSeason(
     mapping_override: Boolean(mappingId),
     season_mapping_override: Boolean(match),
     precise_part_ownership: precise,
+    ...held,
     local_size: local.size || 0,
     url: null,
     notes: null,
