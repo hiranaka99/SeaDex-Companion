@@ -511,6 +511,36 @@ test('an unconfirmed send is picked up once SABnzbd lists the job under the name
   }
 })
 
+test('an unconfirmed send is looked for again a minute later after the system clock was set back', async t => {
+  let listJob = () => {}
+  const cleanup = sabTitled('Show', (form, state) => {
+    const [filename, cat] = [String(form.get('nzbname')), String(form.get('cat'))]
+    listJob = () => void (state.sabQueue = [{ nzo_id: 'nzo1', filename, cat, status: 'Downloading' }])
+    throw new TypeError('the connection dropped before SABnzbd answered')
+  })
+  const [wallClock, monotonic] = [Date.now.bind(Date), performance.now.bind(performance)]
+  let [setBack, ticked] = [0, 0]
+  t.mock.method(Date, 'now', () => wallClock() + ticked - setBack)
+  t.mock.method(performance, 'now', () => monotonic() + ticked)
+  try {
+    const config = baseConfig()
+    await sendUsenet(config)
+    const read = async () => {
+      await collectDownloadProgress(config, downloadClients(config))
+      return downloadRecords()[0].state
+    }
+    assert.equal(await read(), 'acceptance_unknown')
+    listJob()
+    setBack = 60 * 60_000
+    ticked = 30_000
+    assert.equal(await read(), 'acceptance_unknown')
+    ticked = 61_000
+    assert.equal(await read(), 'accepted')
+  } finally {
+    cleanup()
+  }
+})
+
 test('progress maps both clients to labeled phases and refuses endpoint-mismatched records', async () => {
   const cleanup = installRouter({
     calls: [],

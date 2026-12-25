@@ -271,7 +271,7 @@ export class ProwlarrIndexerList {
   ): Promise<ProwlarrIndexer[]> {
     const key = prowlarrFingerprint(settings)
     const cached = this.lists.get(key)
-    if (!fresh && cached && this.now() - cached.at < INDEXER_TTL_MS) return cached.indexers
+    if (!fresh && cached && this.isRecent(cached.at)) return cached.indexers
     if (fetchImpl !== this.fetch) return await this.request(settings, key, fetchImpl)
     const { signal } = settings
     signal?.throwIfAborted()
@@ -313,13 +313,19 @@ export class ProwlarrIndexerList {
   known(settings: ProwlarrSettings): ProwlarrIndexer[] | undefined {
     const key = prowlarrFingerprint(settings)
     const cached = this.lists.get(key)
-    if ((!cached || this.now() - cached.at >= INDEXER_TTL_MS) && !this.refreshes.has(key)) {
+    if (!(cached && this.isRecent(cached.at)) && !this.refreshes.has(key)) {
       this.refreshes.add(key)
       void this.read(settings, true)
         .catch(() => undefined)
         .finally(() => this.refreshes.delete(key))
     }
     return cached?.indexers
+  }
+
+  /** A list read later than now was read before the system clock was set back. */
+  private isRecent(at: number): boolean {
+    const age = this.now() - at
+    return age >= 0 && age < INDEXER_TTL_MS
   }
 
   forget(): void {

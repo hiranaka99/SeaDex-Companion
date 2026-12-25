@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { configuredArrInstances } from '../shared/arr-instances.js'
+import { missingCredentials } from '../shared/lost-credentials.js'
 import { errorMessage } from '../shared/errors.js'
 import {
   USAGE_REPORT_SCHEMA,
@@ -141,7 +142,7 @@ export async function reportUsage(options: UsageReportOptions = {}): Promise<Usa
       forgetInstall(off)
       return 'off'
     }
-    if (!options.config && credentialsProblem()) return 'not_due'
+    if (!options.config && (credentialsProblem() || missingCredentials(config).length)) return 'not_due'
     let state = readState()
     if (!state) {
       state = { install_id: randomUUID(), last_report: null }

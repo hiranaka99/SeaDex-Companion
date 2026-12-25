@@ -46,7 +46,11 @@ const hasSecret = (form: ConfigDraft, key: SecretConfigKey): boolean =>
   secretTyped(form, key) || Boolean(form[`${key}_configured`])
 
 export const clearedSecrets = (saved: ConfigDraft, form: ConfigDraft): SecretConfigKey[] =>
-  SECRET_CONFIG_KEYS.filter(key => saved[`${key}_configured`] && !hasSecret(form, key))
+  SECRET_CONFIG_KEYS.filter(
+    key =>
+      !hasSecret(form, key) &&
+      (saved[`${key}_configured`] || (saved.lost_credentials?.includes(key) && !form.lost_credentials?.includes(key))),
+  )
 
 export const SERVICES: Record<Service, ServiceDefinition> = {
   sonarr: {
@@ -111,6 +115,7 @@ export function withoutSavedFlags(form: ConfigDraft): ConfigDraft {
   const fields = { ...form }
   for (const key of SECRET_CONFIG_KEYS) delete fields[`${key}_configured`]
   delete fields.credentials_problem
+  delete fields.lost_credentials
   return fields
 }
 

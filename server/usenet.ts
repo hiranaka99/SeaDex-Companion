@@ -72,7 +72,8 @@ export class HashLookupParts {
   invalidate(previous: Config | undefined, config: Config): void {
     this.epoch.invalidate()
     const fingerprints = connectionFingerprints(config)
-    if (!credentialsProblem()) this.cache.retainCompatible(fingerprints)
+    if (!credentialsProblem() && !config.lost_credentials.includes('amenzb_key'))
+      this.cache.retainCompatible(fingerprints)
     const before = previous && connectionFingerprints(previous)
     for (const provider of USENET_PROVIDER_IDS)
       if (!USENET_PROVIDERS[provider].usable(config) || before?.[provider] !== fingerprints[provider])

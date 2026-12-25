@@ -29,6 +29,7 @@ import { unmonitorBestOwned } from './arr-monitoring.js'
 import { runArrWriters } from './arr-writes.js'
 import { settleImports } from './import-follow.js'
 import { arrInstances, configuredArrInstances, instanceFinder, instanceSourceKey } from '../shared/arr-instances.js'
+import { credentialMissing } from '../shared/lost-credentials.js'
 import { SEASON_SCOPE_VERSION } from './season-scope.js'
 import {
   prowlarrIndexers,
@@ -415,8 +416,9 @@ async function performScan(
     )
     const { items, sourceErrors, requests } = loaded
     const previousResults = committedResults().results
-    const covered = prowlarr ? coveredTrackers(best, indexers, savedSettings?.assessment) : []
-    if (prowlarr) log('INFO', `Private trackers Prowlarr can reach: ${covered.join(', ') || 'none'}`)
+    const coverageKept = trackers === 'reachable' && credentialMissing(config, 'prowlarr_key')
+    const covered = prowlarr || coverageKept ? coveredTrackers(best, indexers, savedSettings?.assessment) : []
+    if (prowlarr || coverageKept) log('INFO', `Private trackers Prowlarr can reach: ${covered.join(', ') || 'none'}`)
     const settings: AssessmentSettings = {
       preferences: normalizeReleasePreferences(config.release_preferences),
       verify: config.verify_release_files !== false,
