@@ -522,26 +522,64 @@ describe('controls', () => {
     await assert.rejects(sabResumeJob(settings, nzoId, fetchImpl), isPlainSabError)
   })
 
-  test('queue delete resolves once the job left the queue even though history already has it', async () => {
-    const { fetchImpl, calls } = recordingFetch(url => {
+  // Answers like SABnzbd while a job leaves its queue for the history just before the delete arrives.
+  function movingJob(status: string, queueDeleteAccepted: boolean, historyDeletes = true) {
+    let inHistory = true
+    return recordingFetch(url => {
       const mode = url.searchParams.get('mode')
-      if (mode === 'queue' && url.searchParams.get('name') === 'delete')
-        return Response.json({ status: true, nzo_ids: [nzoId] })
+      if (url.searchParams.get('name') === 'delete') {
+        if (mode === 'queue')
+          return Response.json({ status: queueDeleteAccepted, nzo_ids: queueDeleteAccepted ? [nzoId] : [] })
+        if (historyDeletes) inHistory = false
+        return Response.json({ status: true })
+      }
       if (mode === 'queue') return queueResponse([])
-      return historyResponse([{ nzo_id: nzoId, name: 'Show', status: 'Queued' }])
+      return historyResponse(
+        inHistory && !url.searchParams.has('archive') ? [{ nzo_id: nzoId, name: 'Show', status }] : [],
+      )
     })
-    await sabDeleteQueueJob(settings, nzoId, true, fetchImpl)
-    assert.ok(calls.every(call => call.url.searchParams.get('mode') === 'queue'))
-    assert.ok(
-      calls.every(
-        call => call.url.searchParams.get('nzo_ids') === nzoId || call.url.searchParams.get('value') === nzoId,
-      ),
-    )
-    const control = calls[0]
-    assert.equal(control.url.searchParams.get('name'), 'delete')
-    assert.equal(control.url.searchParams.get('value'), nzoId)
-    assert.equal(control.url.searchParams.get('del_files'), '1')
-    assert.equal(control.url.searchParams.get('value') !== 'all', true)
+  }
+  const deletesOf = (calls: FetchCall[]) =>
+    calls
+      .filter(call => call.url.searchParams.get('name') === 'delete')
+      .map(call => ['mode', 'value', 'archive', 'del_files'].map(name => call.url.searchParams.get(name)))
+
+  test('a queue delete also deletes the job that moved into the history meanwhile', async () => {
+    for (const accepted of [true, false]) {
+      const { fetchImpl, calls } = movingJob('Queued', accepted)
+      await sabDeleteQueueJob(settings, nzoId, true, fetchImpl)
+      assert.deepEqual(deletesOf(calls), [
+        ['queue', nzoId, null, '1'],
+        ['history', nzoId, '0', '1'],
+      ])
+    }
+  })
+
+  test('a job SABnzbd goes on unpacking after a queue delete is not reported as removed', async () => {
+    const { fetchImpl } = movingJob('Extracting', true, false)
+    await assert.rejects(sabDeleteQueueJob(settings, nzoId, false, fetchImpl), /still in SABnzbd history.*Extracting/)
+  })
+
+  test('a job that completed during its queue delete is left alone and not reported as removed', async () => {
+    const { fetchImpl, calls } = movingJob('Completed', true)
+    await assert.rejects(sabDeleteQueueJob(settings, nzoId, true, fetchImpl), /finished this job before/)
+    assert.deepEqual(deletesOf(calls), [['queue', nzoId, null, '1']])
+  })
+
+  test('a queue delete cannot claim the job is gone while the history cannot be read', async () => {
+    const { fetchImpl } = recordingFetch(url => {
+      if (url.searchParams.get('name') === 'delete') return Response.json({ status: true })
+      return url.searchParams.get('mode') === 'queue' ? queueResponse([]) : new Response('lost', { status: 503 })
+    })
+    await assert.rejects(sabDeleteQueueJob(settings, nzoId, false, fetchImpl), /history state could not be read/)
+  })
+
+  test('a queue delete SABnzbd refused is an error when the job is in neither list', async () => {
+    const { fetchImpl } = recordingFetch(url => {
+      if (url.searchParams.get('name') === 'delete') return Response.json({ status: false, nzo_ids: [] })
+      return url.searchParams.get('mode') === 'queue' ? queueResponse([]) : historyResponse([])
+    })
+    await assert.rejects(sabDeleteQueueJob(settings, nzoId, false, fetchImpl), /not successful/)
   })
 
   test('queue delete keeps files by default and throws while the job is still queued', async () => {

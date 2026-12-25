@@ -593,6 +593,8 @@ export async function sabAddNzb(
 // SABnzbd answers many controls with `status: true` even when they did not take effect, so each is confirmed with a
 // fresh targeted read. A confirmation read that fails never proves absence.
 
+class SabnzbdRefusedError extends SabnzbdError {}
+
 async function runControl(
   settings: SabnzbdSettings,
   params: Record<string, string>,
@@ -615,7 +617,7 @@ async function runControl(
   }
   if (!result.ok) throw new SabnzbdError(`SABnzbd ${operation} failed (HTTP ${result.status})`)
   if (!isRecord(result.payload) || result.payload.status !== true) {
-    throw new SabnzbdError(`SABnzbd ${operation} failed: SABnzbd reported the operation was not successful`)
+    throw new SabnzbdRefusedError(`SABnzbd ${operation} failed: SABnzbd reported the operation was not successful`)
   }
 }
 
@@ -687,30 +689,34 @@ async function settleBounded<T>(
 
 async function remainingJobs(
   settings: SabnzbdSettings,
-  queue: boolean,
+  section: 'queue' | 'history',
   nzoIds: string[],
   fetchImpl: typeof fetch,
-): Promise<Map<string, string>> {
-  if (!nzoIds.length) return new Map()
-  const read = queue
-    ? await sabQueueJobs(settings, nzoIds, fetchImpl)
-    : await sabHistoryJobs(settings, nzoIds, fetchImpl)
-  if (!read.read_complete)
-    throw new SabnzbdError(
-      queue
-        ? 'could not confirm the queue deletion: SABnzbd queue state could not be read'
-        : 'could not confirm the history deletion: SABnzbd history state could not be read',
-    )
-  return new Map(read.jobs.map(job => [job.nzo_id, job.status]))
+): Promise<{ statuses: ReadonlyMap<string, string>; error?: SabnzbdError }> {
+  if (!nzoIds.length) return { statuses: new Map() }
+  const read =
+    section === 'queue'
+      ? await sabQueueJobs(settings, nzoIds, fetchImpl)
+      : await sabHistoryJobs(settings, nzoIds, fetchImpl)
+  const statuses = new Map(read.jobs.map(job => [job.nzo_id, safeText(job.status) || 'unknown']))
+  return read.read_complete
+    ? { statuses }
+    : {
+        statuses,
+        error: new SabnzbdError(`could not confirm the deletion: SABnzbd ${section} state could not be read`),
+      }
 }
 
-/** A job gone from the queue counts as deleted even if it moved into history meanwhile (post-processing race). */
+/**
+ * A job can finish downloading while it is being deleted. SABnzbd then goes on with it in the history, whether it
+ * refused the queue delete or accepted it, so it is deleted there too, unless it is complete and may be importing.
+ */
 export async function sabDeleteJobs(
   settings: SabnzbdSettings,
   deletions: SabDeletion[],
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<RemovalOutcome[]> {
-  const sent = await settleBounded(deletions, DELETE_CONCURRENCY, ({ nzoId, queue, delFiles }) =>
+  const outcomes = await settleBounded(deletions, DELETE_CONCURRENCY, ({ nzoId, queue, delFiles }) =>
     queue
       ? runControl(
           settings,
@@ -725,29 +731,55 @@ export async function sabDeleteJobs(
           fetchImpl,
         ),
   )
-  const accepted = (queue: boolean) =>
-    deletions.filter((deletion, index) => deletion.queue === queue && sent[index].ok).map(deletion => deletion.nzoId)
-  const remaining = (queue: boolean) =>
-    remainingJobs(settings, queue, accepted(queue), fetchImpl).then(
-      jobs => ({ jobs }),
-      (error: unknown) => ({ error }),
-    )
-  const [inQueue, inHistory] = await Promise.all([remaining(true), remaining(false)])
-  return deletions.map(({ nzoId, queue }, index): RemovalOutcome => {
-    const left = queue ? inQueue : inHistory
-    if (!sent[index].ok) return sent[index]
-    if ('error' in left) return { ok: false, error: left.error }
-    if (!left.jobs.has(nzoId)) return { ok: true }
-    const status = safeText(left.jobs.get(nzoId)) || 'unknown'
-    return {
-      ok: false,
-      error: new SabnzbdError(
-        queue
-          ? `could not confirm the queue deletion: ${safeText(nzoId)} is still in the SABnzbd queue with status ${status}`
-          : `could not confirm the history deletion: ${safeText(nzoId)} is still in SABnzbd history or archive with status ${status}`,
-      ),
-    }
+  const answered = [...deletions.entries()].filter(([index, { queue }]) => {
+    const outcome = outcomes[index]
+    return outcome.ok || (queue && outcome.error instanceof SabnzbdRefusedError)
   })
+  const idsOf = (entries: [number, SabDeletion][]) => entries.map(([, { nzoId }]) => nzoId)
+  const inQueue = await remainingJobs(settings, 'queue', idsOf(answered.filter(([, { queue }]) => queue)), fetchImpl)
+  // Read after the queue, because a job goes from there to the history.
+  const inHistory = await remainingJobs(
+    settings,
+    'history',
+    idsOf(answered.filter(([, { nzoId, queue }]) => !queue || !(inQueue.error || inQueue.statuses.has(nzoId)))),
+    fetchImpl,
+  )
+  const moved: [number, SabDeletion][] = []
+  for (const [index, deletion] of answered) {
+    const { nzoId, queue } = deletion
+    const fail = (error: SabnzbdError) => {
+      outcomes[index] = { ok: false, error }
+    }
+    const unread = (queue && inQueue.error) || inHistory.error
+    const queued = queue && inQueue.statuses.get(nzoId)
+    const status = inHistory.statuses.get(nzoId)
+    if (queued)
+      fail(
+        new SabnzbdError(
+          `could not confirm the queue deletion: ${safeText(nzoId)} is still in the SABnzbd queue with status ${queued}`,
+        ),
+      )
+    else if (unread) fail(unread)
+    else if (!status) continue
+    else if (!queue)
+      fail(
+        new SabnzbdError(
+          `could not confirm the history deletion: ${safeText(nzoId)} is still in SABnzbd history or archive with status ${status}`,
+        ),
+      )
+    else if (status.toLowerCase() === 'completed')
+      fail(new SabnzbdError('SABnzbd finished this job before it could be removed, so it was left in its history.'))
+    else moved.push([index, { ...deletion, queue: false }])
+  }
+  if (moved.length) {
+    const deleted = await sabDeleteJobs(
+      settings,
+      moved.map(([, deletion]) => deletion),
+      fetchImpl,
+    )
+    moved.forEach(([index], at) => (outcomes[index] = deleted[at]))
+  }
+  return outcomes
 }
 
 async function deleteJob(settings: SabnzbdSettings, deletion: SabDeletion, fetchImpl: typeof fetch): Promise<void> {
