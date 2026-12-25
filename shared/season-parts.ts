@@ -125,6 +125,12 @@ export const seasonIgnoreKind = (
   season: Partial<Pick<ResultItem, 'excluded' | 'ignore_kind'>>,
 ): IgnoreKind | undefined => (season.excluded === true ? ignoreKindOf(season.ignore_kind) : undefined)
 
+export const withoutIgnores = <S extends Pick<ResultItem, 'excluded' | 'parts'>>(season: S): S => ({
+  ...season,
+  excluded: false,
+  parts: season.parts?.map(part => ({ ...part, ignored: false })),
+})
+
 export function seasonPart<R extends PartRelease>(
   season: SeasonPartsSource<R>,
   key: string | undefined,
