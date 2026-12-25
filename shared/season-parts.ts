@@ -24,6 +24,7 @@ export interface SeasonPartsSource<R extends PartRelease = PartRelease> extends 
 export interface SeasonPart<R extends PartRelease = PartRelease> {
   key: string
   name: string
+  anilistId: number | null
   outcome: PartOutcome
   url?: string
   settled: boolean
@@ -57,6 +58,7 @@ function partView<R extends PartRelease>(
   return {
     key,
     name: key || unnamedPartName(season),
+    anilistId: record.anilist_id,
     outcome: record.outcome,
     url: record.url,
     settled: record.settled,

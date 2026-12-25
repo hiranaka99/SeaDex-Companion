@@ -18,6 +18,7 @@ import { resetRuntimeForTests } from './runtime.js'
 import { seadexEntry } from './seadex-entry.js'
 
 export const GB = 1024 ** 3
+const total = (counts: readonly number[]) => counts.reduce((sum, count) => sum + count, 0)
 const firstEpisodes = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
 const EPISODES = firstEpisodes(12)
 
@@ -99,13 +100,12 @@ function chainOf(id: number, title: string, episodeCounts: readonly number[]): C
     episodeCount,
     titles: [title],
   }))
-  const episodeCount = episodeCounts.reduce((sum, count) => sum + count, 0)
-  return [{ season: 1, id, ids: parts.map(part => part.id), parts, episodeCount }]
+  return [{ season: 1, id, ids: parts.map(part => part.id), parts, episodeCount: total(episodeCounts) }]
 }
 
-/** A season AniList lists as two entries, with the episode count it gives each. */
-export interface TwoCours {
-  counts: [number, number]
+/** A season AniList can list as several entries, with the episode count it gives each. */
+export interface SplitSeason {
+  counts: number[]
   secondReleases: ReleaseCandidate[]
 }
 
@@ -113,7 +113,7 @@ export interface ScannedTitle {
   title: string
   movie?: boolean
   releases: ReleaseCandidate[]
-  cours?: TwoCours
+  cours?: SplitSeason
   held?: HeldEpisodes
   notes?: string
 }
@@ -170,7 +170,7 @@ export function scannedLibrary(
   const comparisons: ScanComparison[] = []
   const unmatched = new Set<string>()
   const episodes = new Map(
-    titles.flatMap(({ title, cours }) => (cours ? [[title, firstEpisodes(cours.counts[0] + cours.counts[1])]] : [])),
+    titles.flatMap(({ title, cours }) => (cours ? [[title, firstEpisodes(total(cours.counts))]] : [])),
   )
   const entryId = (title: string) => 41 + shown.get(title)!.id
   const dependencies: ScanDependencies = {
@@ -243,11 +243,11 @@ export function scannedLibrary(
     hold(title: string, held: HeldEpisodes) {
       shown.get(title)!.held = held
     },
-    addEpisode(title: string) {
+    addEpisodes(title: string, count = 1) {
       const listed = episodes.get(title) ?? EPISODES
-      episodes.set(title, [...listed, listed.length + 1])
+      episodes.set(title, firstEpisodes(listed.length + count))
     },
-    countCours(title: string, counts: TwoCours['counts']) {
+    countCours(title: string, counts: SplitSeason['counts']) {
       shown.get(title)!.cours!.counts = counts
     },
     unmatch(title: string) {
