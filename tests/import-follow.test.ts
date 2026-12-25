@@ -822,16 +822,31 @@ for (const fate of ['still in its client', 'deleted from its client'])
     assert.equal(Boolean(findDownloadRecord(first)!.removed_at), fate === 'deleted from its client')
   })
 
-/** Season 1 of four episodes, which Best released as two torrents, with the episodes the library holds of it. */
-function seasonOfTwoTorrents(held: number[]): ResultItem {
+interface TwoTorrents {
+  listed?: string
+  cours?: boolean
+  otherSizes?: boolean
+}
+
+/**
+ * Season 1 of four episodes, which the listed group released as two torrents, with the episodes of Best the library
+ * holds.
+ */
+function seasonOfTwoTorrents(
+  held: number[],
+  { listed = 'Best', cours = false, otherSizes = false }: TwoTorrents = {},
+): ResultItem {
   const uploads = [
     [1, 2],
     [3, 4],
   ].map((episodes, index) => {
-    const files = episodes.map(episode => ({ name: `[Best] Show - S01E0${episode}.mkv`, length: 1_000_000 + episode }))
+    const files = episodes.map(episode => ({
+      name: `[${listed}] Show - S01E0${episode}.mkv`,
+      length: 1_000_000 + episode,
+    }))
     const torrent = [hash, OTHER][index]
     return {
-      releaseGroup: 'Best',
+      releaseGroup: listed,
       tracker: 'Nyaa',
       quality: '1080p',
       tags: [],
@@ -857,11 +872,31 @@ function seasonOfTwoTorrents(held: number[]): ResultItem {
           episode_count: 4,
           episode_numbers: numbers,
           groups_by_episode: held.length ? { Best: held } : {},
+          ...(otherSizes
+            ? { files: held.map(episode => ({ group: 'Best', episodes: [episode], size: 5_000 + episode })) }
+            : {}),
         },
       },
     },
-    chain: [{ season: 1, id: 42, ids: [42], episodeCount: 4, parts: [{ id: 42, episodeCount: 4 }] }],
-    catalog: new Map([[42, seadexEntry(mergeComplementaryCandidates(uploads))]]),
+    chain: [
+      {
+        season: 1,
+        id: 42,
+        ids: cours ? [42, 43] : [42],
+        episodeCount: 4,
+        parts: cours
+          ? [
+              { id: 42, episodeCount: 2 },
+              { id: 43, episodeCount: 2 },
+            ]
+          : [{ id: 42, episodeCount: 4 }],
+      },
+    ],
+    catalog: new Map(
+      cours
+        ? uploads.map((upload, index) => [42 + index, seadexEntry([upload])])
+        : [[42, seadexEntry(mergeComplementaryCandidates(uploads))]],
+    ),
     libraryKey: 'Sonarr:item10',
     arrUrl: null,
   })
@@ -899,6 +934,74 @@ for (const fate of ['is not imported', 'is removed before it finished'])
     assert.equal(tracking(second).state, fate === 'is not imported' ? 'not_imported' : 'waiting')
     assert.equal(state.problems.length, fate === 'is not imported' ? 1 : 0)
   })
+
+for (const [now, changes] of [
+  ['lists another group', { listed: 'Newer' }],
+  ['lists each torrent for its own cour', { cours: true }],
+] as const)
+  test(`torrents are confirmed by the episodes the library holds of each once SeaDex ${now}`, async t => {
+    const { state, minutes } = follower(t)
+    await sendBoth(seasonOfTwoTorrents([]))
+    const ids = [`t:${hash}`, `t:${OTHER}`]
+    for (const id of ids) setDownloadPhase(id, 'complete')
+    await minutes(10)
+    const states = () => ids.map(id => tracking(id).state)
+    settleImports([seasonOfTwoTorrents([3, 4], changes)])
+    assert.deepEqual(states(), ['pending', 'imported'])
+    settleImports([seasonOfTwoTorrents([1, 3, 4], changes)])
+    assert.deepEqual(states(), ['pending', 'imported'])
+    settleImports([seasonOfTwoTorrents([1, 2, 3, 4], changes)])
+    assert.deepEqual(states(), ['imported', 'imported'])
+    await minutes(30)
+    assert.deepEqual(state.problems, [])
+  })
+
+test('a season whose match was lost confirms only the torrents whose episodes it holds', async () => {
+  await sendBoth(seasonOfTwoTorrents([]))
+  const ids = [`t:${hash}`, `t:${OTHER}`]
+  for (const id of ids) setDownloadPhase(id, 'complete')
+  const { held_episodes } = seasonOfTwoTorrents([1, 2])
+  const unmatched = { have: ['Best'], releases: [], parts: [], match_status: 'unmatched' as const, held_episodes }
+  settleImports([result(unmatched)])
+  assert.deepEqual(
+    ids.map(id => tracking(id).state),
+    ['imported', 'pending'],
+  )
+})
+
+test('a result saved without the episodes the library holds confirms no torrent of a release it no longer lists', async () => {
+  await sendBoth(seasonOfTwoTorrents([]))
+  const ids = [`t:${hash}`, `t:${OTHER}`]
+  for (const id of ids) setDownloadPhase(id, 'complete')
+  const states = () => ids.map(id => tracking(id).state)
+  const { held_episodes: _held, ...saved } = seasonOfTwoTorrents([1, 2], { listed: 'Newer' })
+  settleImports([saved])
+  assert.deepEqual(states(), ['pending', 'pending'])
+  settleImports([seasonOfTwoTorrents([1, 2], { listed: 'Newer' })])
+  assert.deepEqual(states(), ['imported', 'pending'])
+})
+
+test('files of the group with other sizes than its listed release confirm no torrent', async () => {
+  await sendBoth(seasonOfTwoTorrents([]))
+  const ids = [`t:${hash}`, `t:${OTHER}`]
+  for (const id of ids) setDownloadPhase(id, 'complete')
+  settleImports([seasonOfTwoTorrents([1, 2, 3, 4], { otherSizes: true })])
+  assert.deepEqual(
+    ids.map(id => tracking(id).state),
+    ['pending', 'pending'],
+  )
+})
+
+test('an episode selection of a group SeaDex no longer lists is confirmed by exactly its episodes', () => {
+  const { id } = record({
+    library: [{ key: 'Sonarr:item10', season: 1, part: '', group: 'best', episodes: [2, 3] }],
+  })
+  setDownloadPhase(id, 'complete')
+  settleImports([seasonOfTwoTorrents([1, 2, 4], { listed: 'Newer' })])
+  assert.equal(tracking(id).state, 'pending')
+  settleImports([seasonOfTwoTorrents([2, 3], { listed: 'Newer' })])
+  assert.equal(tracking(id).state, 'imported')
+})
 
 const FOUR_K = 'Sonarr@uhd4k:item7'
 const forBothInstances = () =>

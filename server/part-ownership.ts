@@ -24,17 +24,21 @@ export interface HeldPart {
   episodeNumbers?: number[]
 }
 
+export const heldEpisodes = (local: LocalSeason): Record<string, number[]> =>
+  Object.fromEntries(
+    Object.entries(local.groups_by_episode || {})
+      .map(([group, episodes]) => [group, episodes.map(Number).filter(episode => episode > 0)] as const)
+      .filter(([, episodes]) => episodes.length > 0),
+  )
+
 export function seasonHoldings(
   local: LocalSeason,
   parts: readonly HeldPart[],
 ): { holdings: PartHoldings[]; precise: boolean } {
   const groups: string[] = [...(local.groups || [])]
-  const episodeEntries = Object.entries(local.groups_by_episode || {})
-    .map(
-      ([group, episodes]) =>
-        [group, new Set((episodes as unknown[]).map(Number).filter(episode => episode > 0))] as const,
-    )
-    .filter(([, episodes]) => episodes.size > 0)
+  const episodeEntries = Object.entries(heldEpisodes(local)).map(
+    ([group, episodes]) => [group, new Set(episodes)] as const,
+  )
   const precise = episodeEntries.length > 0
   const episodeSizes = new Map(
     Object.entries(local.sizes_by_episode || {}).map(([episode, size]) => [Number(episode), Number(size || 0)]),

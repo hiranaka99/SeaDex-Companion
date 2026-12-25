@@ -117,6 +117,7 @@ const seasons: ResultItem[] = [
     season: 1,
     split_seasons: [1, 2],
     have: ['Old'],
+    held_episodes: { Old: [1] },
     local_size: 1,
     best_group: 'Batch',
     best_size: batch(1).size,
@@ -188,9 +189,10 @@ async function slimAndFull(): Promise<{ text: string; slim: LibraryResult[]; ful
 
 test('the library results leave out search titles, saved SeaDex listings and every file list, keeping summaries, identities and selections', async () => {
   const { text, slim, full } = await slimAndFull()
-  assert.doesNotMatch(text, /search_titles|seadex_listing|sonarr_episodes/)
+  assert.doesNotMatch(text, /search_titles|seadex_listing|sonarr_episodes|held_episodes/)
   assert.ok(full[0].parts![0].seadex_listing, 'the server keeps the listing')
   assert.deepEqual(full[0].parts![0].sonarr_episodes, [1], "the server keeps Sonarr's episodes")
+  assert.deepEqual(full[0].held_episodes, { Old: [1] })
   assert.equal(slim[0].parts![0].notes, 'Take Batch')
   assert.doesNotMatch(text, /"files":/)
   assert.equal(slim.length, full.length)

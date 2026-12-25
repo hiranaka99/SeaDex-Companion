@@ -39,6 +39,7 @@ const RESULT_FIELDS: Record<OptionalKeys<ResultItem>, 'scan' | 'read'> = {
   upgrade_available: 'scan',
   parts: 'scan',
   precise_part_ownership: 'scan',
+  held_episodes: 'scan',
   season_mapping_ids: 'scan',
   search_titles: 'scan',
   library_key: 'scan',

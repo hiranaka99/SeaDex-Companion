@@ -463,6 +463,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
           : {}),
         upgrade_available: item.upgrade_available === true,
         precise_part_ownership: item.precise_part_ownership === true,
+        ...(isRecord(item.held_episodes) ? { held_episodes: dictionary(item.held_episodes, seasonList) } : {}),
         mapping_override: item.mapping_override === true,
         season_mapping_override: item.season_mapping_override === true,
         ...(strings(item.search_titles).length

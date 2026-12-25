@@ -15,7 +15,7 @@ import {
   type LibraryTarget,
   type OwnedDownloadRecord,
 } from './download-store.js'
-import { releaseOwnership, requestedEpisodesOwned } from '../shared/release-ownership.js'
+import { releaseOwned, releaseOwnership, requestedEpisodesOwned } from '../shared/release-ownership.js'
 import { sameGroup, samePart, savedPart, seasonParts } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, Release, ResultItem } from './types.js'
@@ -71,20 +71,27 @@ function localSizeOf(result: ResultItem | undefined, target: LibraryTarget): num
 function targetOwned(results: SeasonResults, target: LibraryTarget): boolean | null {
   const result = resultOf(results, target)
   if (!result) return null
-  const releases = groupReleases(result, target)
-  if (releases.length) return requestedEpisodesOwned(releases, target.episodes)
-  if (target.episodes?.length && result.precise_part_ownership) return false
+  const listed = groupListings(result, target)
+  if (target.episodes?.length && (listed.length || result.held_episodes || result.precise_part_ownership))
+    return requestedEpisodesOwned(listed, target.episodes, heldEpisodes(result, target.group))
+  if (listed.length) return listed.some(({ release }) => releaseOwned(release))
   const part = savedPart(result, target.part)
   if (part) return part.holds(target.group)
   if (target.part && result.precise_part_ownership) return false
   return result.have.some(group => sameGroup(group, target.group))
 }
 
-const groupReleases = (result: ResultItem, target: LibraryTarget) =>
+const groupListings = (result: ResultItem, target: LibraryTarget) =>
   partsOf(result, target)
-    .flatMap(part => part.releases)
-    .map(({ release }) => release)
-    .filter(release => sameGroup(release.releaseGroup, target.group))
+    .flatMap(part => part.releases.map(({ release }) => ({ release, partEpisodes: part.sonarrEpisodes })))
+    .filter(({ release }) => sameGroup(release.releaseGroup, target.group))
+
+const heldEpisodes = (result: ResultItem, wanted: string): ReadonlySet<number> =>
+  new Set(
+    Object.entries(result.held_episodes || {}).flatMap(([group, episodes]) =>
+      sameGroup(group, wanted) ? episodes : [],
+    ),
+  )
 
 /** An old file of the group can stay for a requested episode while the others are imported, or for good. */
 function newFilesDiffer(release: Release, target: LibraryTarget): boolean {
@@ -99,8 +106,8 @@ function targetMismatched(results: SeasonResults, target: LibraryTarget): boolea
   const result = resultOf(results, target)
   const size = localSizeOf(result, target)
   if (!result || target.local_size === undefined || size === undefined || size === target.local_size) return false
-  const mismatched = groupReleases(result, target).some(
-    release => releaseOwnership(release) === 'mismatched' && newFilesDiffer(release, target),
+  const mismatched = groupListings(result, target).some(
+    ({ release }) => releaseOwnership(release) === 'mismatched' && newFilesDiffer(release, target),
   )
   return mismatched && targetOwned(results, target) !== true
 }
