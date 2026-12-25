@@ -108,7 +108,7 @@ If Sonarr groups seasons differently from AniList, open the anime's details and 
 
 Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library, also while downloads are being sent. If a scan is already running, the new match shows after the next scan. Your matching corrections and exclusions survive clearing scanned data.
 
-A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it the same way.
+A movie in Radarr is matched to the movie on AniList, even when a series has the same title. The year and other titles Radarr has for it tell two movies of the same title apart. If AniList finds only a series, the movie is matched to that series, and you can correct it the same way.
 
 ### Ignore an upgrade
 

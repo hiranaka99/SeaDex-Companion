@@ -417,12 +417,18 @@ test('AniList warms the library requests while the catalog and indexers load, th
   const catalog = Promise.withResolvers<ReturnType<typeof privateCatalog>>()
   const indexers = Promise.withResolvers<ProwlarrIndexer[]>()
   const season = { groups: [], size: 0 }
+  const episodes = [
+    { season: 0, episode: 1, air_date: '2011-02-01' },
+    { season: 1, episode: 1 },
+    { season: 1, episode: 2, air_date: '2015-04-16' },
+    { season: 2, episode: 1, air_date: '2014-01-01' },
+  ]
   let warmed: AniListTitleRequest | undefined
   let resolved: AniListTitleRequest | undefined
   const service = scanFixture({
     seadexBest: () => catalog.promise,
     prowlarrIndexers: () => indexers.promise,
-    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: season, 2: season } }],
+    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', episodes, seasons: { 1: season, 2: season } }],
     loadUserRules: () => ({ mappings: {}, season_mappings: { 'Sonarr:item1:2': [42] }, exclusions: [] }),
     anilist: stubAniList({
       onWarm(requests, onLookup) {
@@ -443,6 +449,7 @@ test('AniList warms the library requests while the catalog and indexers load, th
   assert.deepEqual([message, progress, total], ['Looking up on AniList: Show', 0, 1])
   assert.deepEqual(warmed?.requiredSeasons, [1])
   assert.deepEqual(warmed?.manualSeasons, new Map([[2, [42]]]))
+  assert.equal(warmed?.firstSeasonYear, 2015)
   assert.equal(resolved, undefined)
   catalog.resolve(privateCatalog())
   indexers.resolve([ANIMEBYTES])

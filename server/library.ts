@@ -314,6 +314,11 @@ const count = (value: unknown): number => {
   return Number.isSafeInteger(number) && number > 0 ? number : 0
 }
 
+export function firstSeasonYear(episodes: SonarrEpisode[] = []): number | undefined {
+  const years = episodes.flatMap(({ season, air_date }) => (season === 1 ? Number(air_date?.slice(0, 4)) || [] : []))
+  return years.length ? Math.min(...years) : undefined
+}
+
 export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
   const read = episodes.flatMap((episode): SonarrEpisode[] => {
     const season = Number(episode.seasonNumber ?? -1)

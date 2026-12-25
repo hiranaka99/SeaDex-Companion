@@ -82,6 +82,7 @@ interface TitleSearch extends MovieIdentity {
 
 export interface AniListTitleRequest extends TitleSearch {
   tvdbId?: number
+  firstSeasonYear?: number
   mappingId?: number
   manualSeasons?: ReadonlyMap<number, number[]>
   requiredSeasons?: number[]
@@ -796,6 +797,19 @@ interface TitleLookup {
   search: TitleSearch
   seasons: number[]
   tvdbIds: number[]
+  firstSeasonYear?: number
+}
+
+/** The list numbers some series' web short as season 1 and the series Sonarr has there as season 2. */
+export function firstSeasonMedia(
+  ids: readonly number[],
+  mediaOf: (id: number) => JsonObject | null | undefined,
+  year?: number,
+): JsonObject | null | undefined {
+  const unknown = 1
+  const yearsApart = (media?: JsonObject | null) =>
+    year && media?.seasonYear ? Math.abs(media.seasonYear - year) : unknown
+  return ids.map(mediaOf).reduce((nearest, media) => (yearsApart(media) < yearsApart(nearest) ? media : nearest))
 }
 
 function lookupEntry(media: JsonObject): JsonObject {
@@ -813,7 +827,7 @@ function warmTargets(requests: readonly AniListTitleRequest[]) {
   const overrideSeasons = new Map<number, number[]>()
   const lookups = new Map<string, TitleLookup>()
   for (const request of requests) {
-    const { tvdbId, mappingId, manualSeasons, requiredSeasons = [] } = request
+    const { tvdbId, firstSeasonYear, mappingId, manualSeasons, requiredSeasons = [] } = request
     for (const seasonIds of manualSeasons?.values() ?? []) ids.push(...seasonIds)
     if (!requiredSeasons.length) continue
     if (mappingId) {
@@ -821,11 +835,12 @@ function warmTargets(requests: readonly AniListTitleRequest[]) {
       overrideSeasons.set(mappingId, [...(overrideSeasons.get(mappingId) ?? []), ...requiredSeasons])
     } else {
       const key = lookupKey(request)
-      const { seasons = [], tvdbIds = [] } = lookups.get(key) ?? {}
+      const { seasons = [], tvdbIds = [], firstSeasonYear: known } = lookups.get(key) ?? {}
       lookups.set(key, {
         search: request,
         seasons: [...seasons, ...requiredSeasons],
         tvdbIds: tvdbId ? [...tvdbIds, tvdbId] : tvdbIds,
+        firstSeasonYear: firstSeasonYear ?? known,
       })
     }
   }
@@ -894,13 +909,13 @@ export function createAniList(options: AniListOptions = {}): AniList {
     return freshCache(cache[noMatchKey(search)], current, current, NO_MATCH_TTL_MS)
   }
 
-  async function idMatches(lookups: ReadonlyMap<string, TitleLookup>): Promise<Map<string, number>> {
-    const matches = new Map<string, number>()
+  async function idMatches(lookups: ReadonlyMap<string, TitleLookup>): Promise<Map<string, readonly number[]>> {
+    const matches = new Map<string, readonly number[]>()
     if (!options.seriesIds || ![...lookups.values()].some(lookup => lookup.tvdbIds.length)) return matches
     const series = await options.seriesIds()
     for (const [key, { tvdbIds }] of lookups) {
-      const [id, ...others] = new Set(tvdbIds.map(tvdbId => series.get(tvdbId)))
-      if (id && !others.length) matches.set(key, id)
+      const [ids, ...others] = new Map(tvdbIds.map(tvdbId => [series.get(tvdbId)?.[0], series.get(tvdbId)])).values()
+      if (ids && !others.length) matches.set(key, ids)
     }
     return matches
   }
@@ -1047,10 +1062,10 @@ export function createAniList(options: AniListOptions = {}): AniList {
       const unsettled = () =>
         new Map([...lookups].filter(([key, { search }]) => !settledLookup(key) && !knownUnmatched(search)))
       const matched = await idMatches(unsettled())
-      for (const id of matched.values()) addChainIds(id)
+      for (const id of [...matched.values()].flat()) addChainIds(id)
       if (collected.length) await loadMedia(collected)
-      for (const [key, id] of matched) {
-        const media = cache[`media:v1:${id}`]?.media
+      for (const [key, ids] of matched) {
+        const media = firstSeasonMedia(ids, id => cache[`media:v1:${id}`]?.media, lookups.get(key)?.firstSeasonYear)
         if (!media || !SEASON_FORMATS.has(media.format)) continue
         cache[key] = lookupEntry(media)
         store.markDirty()

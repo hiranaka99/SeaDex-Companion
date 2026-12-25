@@ -59,8 +59,9 @@ const { auditMovies, sourceLabel } = await import('./lib/movie-audit.mjs')
 const { replayCatalogTitle } = await import('../dist/tests/support/seadex-replay.js')
 const { isUnmatched, seasonAnilistIds } = await import('../dist/shared/season-parts.js')
 const { seadexBest } = await import('../dist/server/catalog.js')
-const { createAniList, pickAniListSearchResult } = await import('../dist/server/anilist.js')
+const { createAniList, firstSeasonMedia, pickAniListSearchResult } = await import('../dist/server/anilist.js')
 const { firstSeasonIds } = await import('../dist/server/anime-ids.js')
+const { firstSeasonYear, seriesEpisodes } = await import('../dist/server/library.js')
 const { numberedEpisodes } = await import('../dist/server/episode-map.js')
 const { episodeRangeLabel, CREDITLESS, VIDEO_FILE } = await import('../dist/shared/releases.js')
 
@@ -178,7 +179,8 @@ for (const tvdbId of series) {
   if (!show) continue
   const mapped = byTvdb.get(tvdbId)
   const seasonal = mapped.filter(entry => SEASONAL.has(media[entry.anilist_id].format))
-  const byId = media[seriesIds.get(tvdbId)]
+  const firstYear = firstSeasonYear(seriesEpisodes(show.episodes))
+  const byId = firstSeasonMedia(seriesIds.get(tvdbId) ?? [undefined], id => media[id], firstYear)
   const base = SEASONAL.has(byId?.format)
     ? byId
     : pickAniListSearchResult(

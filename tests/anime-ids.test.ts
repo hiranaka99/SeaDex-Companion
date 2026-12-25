@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -73,16 +73,23 @@ test('a TVDB ID leads to the one entry that starts its first season, a TV entry 
     listed(5, 51),
     listed(5, 52),
     listed(6, 60, { season: undefined }),
+    listed(8, 80, { type: 'ONA' }),
+    listed(8, 81, { season: { tvdb: 2 } }),
+    listed(8, 82, { season: { tvdb: 2 }, episode_offset: { tvdb: 12 } }),
+    listed(8, 83, { type: 'ONA', season: { tvdb: 3 } }),
+    listed(9, 90, { season: { tvdb: 2 } }),
     { type: 'TV', tvdb_id: 7, season: { tvdb: 1 } },
     null,
   ])
   assert.deepEqual(
     [...ids].sort(([left], [right]) => left - right),
     [
-      [1, 10],
-      [2, 20],
-      [3, 31],
+      [1, [10]],
+      [2, [20]],
+      [3, [31]],
+      [8, [80, 81]],
     ],
+    'Beside a web series, the later TV entries stay in question',
   )
   assert.equal(firstSeasonIds({ message: 'not a list' }).size, 0)
 })
@@ -102,22 +109,29 @@ test('the list is downloaded once a week, kept over a restart, and a failed refr
       },
     })
   const first = start()
-  assert.deepEqual([...(await first())], [[1, 10]])
+  assert.deepEqual([...(await first())], [[1, [10]]])
   await first()
-  assert.deepEqual([...(await start()())], [[1, 10]])
+  assert.deepEqual([...(await start()())], [[1, [10]]])
   assert.equal(downloads, 1)
 
   clock += 7 * DAY
   const restarted = start()
   for (const failure of [new Response('', { status: 503 }), new Response('not JSON'), Response.json([])]) {
     answer = () => failure
-    assert.deepEqual([...(await restarted())], [[1, 10]])
+    assert.deepEqual([...(await restarted())], [[1, [10]]])
   }
   assert.equal(downloads, 4)
   answer = () => Response.json([listed(1, 11)])
-  assert.deepEqual([...(await restarted())], [[1, 11]])
-  assert.deepEqual([...(await start()())], [[1, 11]])
+  assert.deepEqual([...(await restarted())], [[1, [11]]])
+  assert.deepEqual([...(await start()())], [[1, [11]]])
   assert.equal(downloads, 5)
+})
+
+test('a list an earlier version saved, which names one entry a series, is downloaded again', async t => {
+  const file = join(temporaryDirectory(t), 'anime_ids.json')
+  writeFileSync(file, JSON.stringify({ fetched_at: 100 * DAY, ids: [[1, 9]] }))
+  const seriesIds = createSeriesIds({ file, now: () => 100 * DAY, fetch: async () => Response.json([listed(1, 10)]) })
+  assert.deepEqual([...(await seriesIds())], [[1, [10]]])
 })
 
 test('without a list or a saved copy no series has an ID, and the download is tried again', async t => {
@@ -145,11 +159,11 @@ test('series with a known TVDB ID are matched in one metadata request, and only 
     fetch,
     seriesIds: async () =>
       new Map([
-        [1, 10],
-        [2, 11],
-        [3, 12],
-        [4, 13],
-        [5, 14],
+        [1, [10]],
+        [2, [11]],
+        [3, [12]],
+        [4, [13]],
+        [5, [14]],
       ]),
   })
   const requests = [
@@ -180,7 +194,7 @@ test('a title already matched keeps its match and needs no list', async () => {
     fetch,
     seriesIds: async () => {
       loads++
-      return new Map([[1, 10]])
+      return new Map([[1, [10]]])
     },
   })
   await anilist.warm([series('Show')])
@@ -229,4 +243,46 @@ test('a 404 is not remembered as a title without a match', async () => {
   await anilist.warm([series('Show')])
   await anilist.warm([series('Show')])
   assert.equal(searches, 2)
+})
+
+test('a series the list starts with an earlier web short is matched to its TV entry when season 1 aired with that', async () => {
+  const web = (id: number, seasonYear: number | null, romaji: string) =>
+    media(id, { format: 'ONA', seasonYear, episodes: 4, title: { romaji } })
+  const entries = new Map(
+    [
+      web(9911, 2011, 'Houkago no Pleiades (ONA)'),
+      media(17919, { seasonYear: 2015, title: { english: 'Wish Upon the Pleiades' } }),
+      web(15359, 2012, 'Kyousougiga (2012)'),
+      media(19703, { seasonYear: 2013, episodes: 10, title: { english: 'Kyousougiga' } }),
+      web(111433, null, 'Hentatsu'),
+      media(114417, { format: 'TV_SHORT', seasonYear: 2020, title: { romaji: 'Hentatsu (TV Short)' } }),
+    ].map(entry => [Number(entry.id), entry]),
+  )
+  const later = { season: { tvdb: 2 } }
+  const list = [
+    listed(227891, 9911, { type: 'ONA' }),
+    listed(227891, 17919, later),
+    listed(254658, 10893, { type: 'ONA', season: { tvdb: 0 } }),
+    listed(254658, 15359, { type: 'ONA' }),
+    listed(254658, 19703, later),
+    listed(358890, 111433, { type: 'ONA' }),
+    listed(358890, 114417, later),
+  ]
+  const matched = async (title: string, tvdbId: number, firstSeasonYear?: number) => {
+    const { sent, fetch } = anilistFixture({ read: id => entries.get(id) ?? null })
+    const anilist = createAniList({
+      now: () => 1_000_000,
+      sleep: async () => {},
+      fetch,
+      seriesIds: async () => firstSeasonIds(list),
+    })
+    const request = { ...series(title, tvdbId), firstSeasonYear }
+    await anilist.warm([request])
+    assert.ok(!sent.includes(title), 'The list settles it without a search')
+    return (await anilist.resolveTitle(request)).chain[0].id
+  }
+  assert.equal(await matched('Wish Upon the Pleiades', 227891, 2015), 17919)
+  assert.equal(await matched('Kyousougiga', 254658, 2013), 19703)
+  assert.equal(await matched('Hentatsu', 358890, 2018), 111433, 'Sonarr has the web short as season 1')
+  assert.equal(await matched('Kyousougiga', 254658), 15359, 'Without an air date the list decides')
 })
