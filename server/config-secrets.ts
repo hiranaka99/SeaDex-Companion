@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { stampedFile } from './file-version.js'
 import { ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.js'
-import { createFileOnce, readJson } from './persistence.js'
+import { createFileOnce } from './persistence.js'
 import { log } from './logging.js'
 import { SECRET_CONFIG_KEYS, type SecretConfigKey } from '../shared/contracts.js'
 import { errorMessage } from '../shared/errors.js'
@@ -20,6 +20,20 @@ export interface EncryptedSecretsPayload {
 
 const SECRETS_AAD = Buffer.from('seadex-companion:secrets:v1', 'utf8')
 
+/** The file is there, but reading it failed, so its content may be fine. */
+export class CredentialFileReadError extends Error {}
+
+function readCredentialFile(file: string, name: string): Buffer {
+  try {
+    return readFileSync(file)
+  } catch (error) {
+    throw new CredentialFileReadError(
+      `${name} ${file} cannot be read: ${errorMessage(error)}. New credentials can only be saved once it can be.`,
+      { cause: error },
+    )
+  }
+}
+
 const secretKeys = stampedFile(parseSecretKey)
 
 export function loadSecretKey(createIfMissing = false): Buffer {
@@ -34,12 +48,7 @@ export function loadSecretKey(createIfMissing = false): Buffer {
 }
 
 function parseSecretKey(file: string): Buffer {
-  let raw: Buffer
-  try {
-    raw = readFileSync(file)
-  } catch (error) {
-    throw new Error(`The encryption key file ${file} cannot be read: ${errorMessage(error)}.`, { cause: error })
-  }
+  const raw = readCredentialFile(file, 'The encryption key file')
   const text = raw.toString('utf8').trim()
   if (/^[0-9a-f]{64}$/i.test(text)) return Buffer.from(text, 'hex')
   if (/^[A-Za-z0-9+/]+={0,2}$/.test(text)) {
@@ -100,7 +109,13 @@ export function decryptSecretValues(payload: EncryptedSecretsPayload, key: Buffe
 
 export function loadEncryptedSecrets(): SecretValues {
   if (!existsSync(ENCRYPTED_SECRETS_FILE)) return {}
-  const payload = readJson<EncryptedSecretsPayload | null>(ENCRYPTED_SECRETS_FILE, null)
+  const raw = readCredentialFile(ENCRYPTED_SECRETS_FILE, 'The credentials file')
+  let payload: EncryptedSecretsPayload | null = null
+  try {
+    payload = JSON.parse(raw.toString('utf8'))
+  } catch {
+    /* reported as damaged below */
+  }
   if (!payload) throw new Error(`The saved credentials in ${ENCRYPTED_SECRETS_FILE} are damaged.`)
   return decryptSecretValues(payload, loadSecretKey())
 }

@@ -431,7 +431,7 @@ The `seadex-data` volume stores your settings, account, integration credentials 
 
 Back up the complete volume before upgrading or moving to another host. Keep the encryption key (the hidden file `.seadex-key`) and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json`, its journal and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
 
-If the key file is missing or does not match, the app still starts, and **Configuration** says that your saved credentials cannot be read. Scans wait until they can. You have two ways out:
+If the key file is missing or does not match, the app still starts, and **Configuration** says that your saved credentials cannot be read. Scans wait until they can, and a scheduled scan that came due in the meantime then runs. You have two ways out:
 
 - **Put the right key file back** and reload the page. Every credential returns, and settings you saved in the meantime stay.
 - **Enter your passwords and API keys again.** The first one you save replaces all the unreadable ones, so the old key no longer brings them back.

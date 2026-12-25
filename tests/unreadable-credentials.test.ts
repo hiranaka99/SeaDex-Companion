@@ -1,22 +1,27 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import {
   applyConfigUpdate,
+  configRevision,
   credentialsProblem,
   DEFAULT_CONFIG,
   loadConfig,
   migrateConfig,
   readOnlyConfig,
+  retryFailedCredentialsRead,
 } from '../server/config.js'
 import { encryptSecretValues, type SecretValues } from '../server/config-secrets.js'
 import { saveSettings } from '../server/config-service.js'
+import { DEFAULT_SCAN_SCHEDULE } from '../server/config-schedule.js'
 import { commitResults } from '../server/current-results.js'
-import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { addDownloadRecord, setDownloadPhase } from '../server/download-store.js'
+import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { qbGetTorrents } from '../server/qbittorrent.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
@@ -31,6 +36,7 @@ import { resetRuntimeForTests } from './support/runtime.js'
 import { startServer } from './support/server-process.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 
+const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 const HASH = 'c'.repeat(40)
 const PROWLARR = 'http://prowlarr.test'
 
@@ -161,7 +167,9 @@ test('separate credentials of an older version are not migrated while they canno
   writeFileSync(CONFIG_FILE, JSON.stringify({ ...SETTINGS, radarr_key: 'by-hand' }))
   writeFileSync(ENCRYPTED_SECRETS_FILE, JSON.stringify(encryptSecretValues(CREDENTIALS, key)))
   rmSync(SECRETS_KEY_FILE, { force: true })
+  const stored = readFileSync(CONFIG_FILE, 'utf8')
   migrateConfig()
+  assert.equal(readFileSync(CONFIG_FILE, 'utf8'), stored, 'The migration waits')
   saveSettings({ notify_enabled: false })
   writeFileSync(SECRETS_KEY_FILE, key)
   assert.deepEqual(savedCredentials(), CREDENTIALS)
@@ -242,6 +250,124 @@ test('queued scans wait until the credentials can be read', async t => {
   assert.equal(webhook_scan.queued, true)
   resetRuntimeForTests()
 })
+
+test('import follow-through asks neither Sonarr, Radarr nor a client while the credentials cannot be read', async t => {
+  loseKey(t, { stored: { radarr_url: 'http://radarr.test', radarr_key: 'by-hand' } })
+  const ledger = join(DATA_DIR, 'owned_downloads.json')
+  t.after(() => {
+    rmSync(ledger, { force: true })
+    resetRuntimeForTests()
+  })
+  const { id } = addDownloadRecord({
+    protocol: 'torrent',
+    client: 'qbittorrent',
+    state: 'accepted',
+    source_hash: HASH,
+    endpoint: 'qbit',
+    category: 'radarr-anime',
+    card: { title: 'Movie', season: null, part: '', release_group: 'Best', tracker: 'Nyaa', size: 100 },
+    labels: ['Movie [Best]'],
+    rows: [],
+    library: [{ key: 'Radarr:item10', season: null, part: '', group: 'Best' }],
+  })
+  setDownloadPhase(id, 'seeding')
+  const asked = t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }))
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const scheduler = startScheduler()
+  t.after(() => clearInterval(scheduler))
+  t.mock.timers.tick(5_000)
+  for (let turn = 0; turn < 20; turn++) await nextTurn()
+  assert.equal(asked.mock.callCount(), 0)
+})
+
+const DUE = Date.now() / 1000 - 3600
+
+/** An app that was stopped during a scheduled scan, with another one due since. */
+function leaveScheduleDue(t: TestContext, missed_run: 'run_once' | 'skip' = 'run_once') {
+  const { restoreKey } = loseKey(t, { stored: { scan_schedule: { ...DEFAULT_SCAN_SCHEDULE, missed_run } } })
+  t.after(() => {
+    rmSync(SCHEDULE_FILE, { force: true })
+    resetRuntimeForTests()
+  })
+  const signature = JSON.stringify(readOnlyConfig().scan_schedule)
+  const state = { signature, next: DUE, pending: false, running: true }
+  writeFileSync(SCHEDULE_FILE, JSON.stringify(state))
+  return {
+    restoreKey,
+    state,
+    savedState: () => JSON.parse(readFileSync(SCHEDULE_FILE, 'utf8')),
+    async started() {
+      const triggers: string[] = []
+      await scanCoordinator().runDue(readOnlyConfig, async (_config, trigger) => void triggers.push(trigger))
+      return triggers
+    },
+  }
+}
+
+test('a scheduled scan due or interrupted at a start without the key runs once the key is back', async t => {
+  const { restoreKey, state, savedState, started } = leaveScheduleDue(t)
+  clearInterval(startScheduler())
+  assert.deepEqual(savedState(), state)
+  saveSettings({ notify_enabled: false })
+  assert.deepEqual(savedState(), state)
+  restoreKey()
+  assert.deepEqual(await started(), ['scheduled'])
+})
+
+test('a start without the key skips a missed scheduled scan when the schedule says so', async t => {
+  const { restoreKey, savedState, started } = leaveScheduleDue(t, 'skip')
+  clearInterval(startScheduler())
+  assert.ok(savedState().next > DUE + 3600)
+  restoreKey()
+  assert.deepEqual(await started(), [])
+})
+
+test('settings saved after the key went missing keep a due scheduled scan, but may turn it off', async t => {
+  const { restoreKey, started } = leaveScheduleDue(t)
+  restoreKey()
+  clearInterval(startScheduler())
+  rmSync(SECRETS_KEY_FILE)
+  saveSettings({ notify_enabled: false })
+  assert.equal(scanCoordinator().statusFields().next_check, DUE)
+  saveSettings({ scan_schedule: { ...DEFAULT_SCAN_SCHEDULE, enabled: false } })
+  assert.equal(scanCoordinator().statusFields().next_check, null)
+  restoreKey()
+  assert.deepEqual(await started(), [])
+})
+
+for (const { file, legacy } of [
+  { file: SECRETS_KEY_FILE, legacy: false },
+  { file: ENCRYPTED_SECRETS_FILE, legacy: true },
+])
+  test(`one failed read of ${legacy ? 'the older credentials file' : 'the key file'} is tried again, and replaces nothing`, t => {
+    const { restoreKey } = loseKey(t)
+    if (legacy) {
+      const { _secrets, ...settings } = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
+      writeFileSync(ENCRYPTED_SECRETS_FILE, JSON.stringify(_secrets))
+      writeFileSync(CONFIG_FILE, JSON.stringify(settings))
+    }
+    restoreKey()
+    const read = fs.readFileSync
+    let failures = 1
+    fs.readFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
+      if (path === file && failures-- > 0) throw new Error('EIO: i/o error, read')
+      return Reflect.apply(read, fs, [path, ...args])
+    }) as typeof fs.readFileSync
+    syncBuiltinESMExports()
+    t.after(() => {
+      fs.readFileSync = read
+      syncBuiltinESMExports()
+    })
+
+    assert.match(credentialsProblem() ?? '', /cannot be read: EIO/)
+    const revision = configRevision()
+    saveSettings({ notify_enabled: false })
+    assert.throws(() => saveSettings({ sonarr_key: 'entered' }), /cannot be read: EIO/)
+    retryFailedCredentialsRead()
+    assert.equal(credentialsProblem(), null)
+    assert.notEqual(configRevision(), revision, 'A reload of the page is not answered from its cache')
+    assert.deepEqual(savedCredentials(), CREDENTIALS)
+  })
 
 test('the library is not called outdated because its credentials cannot be read', async t => {
   const { restoreKey } = loseKey(t)

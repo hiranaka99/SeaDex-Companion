@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { arrBaseUrl, forgetSonarrApiRoots } from './arr-urls.js'
 import { DEFAULT_SCAN_SCHEDULE, normalizeScanSchedule } from './config-schedule.js'
 import {
+  CredentialFileReadError,
   decryptSecretValues,
   encryptSecretValues,
   loadEncryptedSecrets,
@@ -97,11 +98,16 @@ export function sabnzbdApiUrl(config: Config): string {
   return base ? `${base.replace(/\/api$/i, '')}/api` : ''
 }
 
+interface CredentialsProblem {
+  reason: string
+  readFailed: boolean
+}
+
 interface LoadedConfig {
   version: string
   /** Shared by every read-only reader and never modified: a change replaces it. */
   config: Readonly<Config>
-  credentialsProblem: string | null
+  problem: CredentialsProblem | null
 }
 
 let loadedConfig: LoadedConfig | null = null
@@ -123,22 +129,23 @@ const configFilesVersion = (): string =>
   [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE].map(fileVersion).join('|')
 
 export function configRevision(): string {
-  return `${currentGeneration()}|${configFilesVersion()}`
+  return `${currentGeneration()}|${configFilesVersion()}|${credentialsProblem() ?? ''}`
 }
 
 function currentConfig(): LoadedConfig {
   // Taken before reading, so a file replaced during the read is read again next time.
   const version = configFilesVersion()
   if (loadedConfig?.version === version) return loadedConfig
-  const before = loadedConfig?.credentialsProblem ?? null
-  const { config, credentialsProblem } = readConfig()
-  loadedConfig = { version, config: freezeOutsideProduction(config), credentialsProblem }
-  if (credentialsProblem && credentialsProblem !== before)
+  const before = loadedConfig?.problem?.reason
+  const read = readConfig()
+  const reason = read.problem?.reason
+  loadedConfig = { ...read, version, config: freezeOutsideProduction(read.config) }
+  if (reason && reason !== before)
     log(
       'ERROR',
-      `Saved credentials cannot be read: ${credentialsProblem} Put back the key file they were saved with, or enter them again under Configuration. Scans wait until then.`,
+      `Saved credentials cannot be read: ${reason} Put back the key file they were saved with, or enter them again under Configuration. Scans wait until then.`,
     )
-  else if (before && !credentialsProblem) log('INFO', 'Saved credentials can be read again')
+  else if (before && !reason) log('INFO', 'Saved credentials can be read again')
   return loadedConfig
 }
 
@@ -148,7 +155,15 @@ export function readOnlyConfig(): Readonly<Config> {
 
 /** Why the saved credentials cannot be read, or null. While there is a reason, the configuration lacks them all. */
 export function credentialsProblem(): string | null {
-  return currentConfig().credentialsProblem
+  return currentConfig().problem?.reason ?? null
+}
+
+/**
+ * Only the scheduler's tick asks for this: a retry on every read could change the answer of `credentialsProblem` between
+ * a caller's configuration and its check, which would take the missing credentials for removed ones.
+ */
+export function retryFailedCredentialsRead(): void {
+  if (loadedConfig?.problem?.readFailed) loadedConfig = { ...loadedConfig, version: '' }
 }
 
 export function loadConfig(): Config {
@@ -175,13 +190,13 @@ function readSecrets(stored: StoredConfig): SecretValues {
 function readConfig(): Omit<LoadedConfig, 'version'> {
   const stored = readStoredConfig()
   let secrets: SecretValues = {}
-  let credentialsProblem: string | null = null
+  let problem: CredentialsProblem | null = null
   try {
     secrets = readSecrets(stored)
   } catch (error) {
-    credentialsProblem = errorMessage(error)
+    problem = { reason: errorMessage(error), readFailed: error instanceof CredentialFileReadError }
   }
-  return { config: configFrom(stored, secrets), credentialsProblem }
+  return { config: configFrom(stored, secrets), problem }
 }
 
 function configFrom(stored: StoredConfig, encryptedSecrets: SecretValues): Config {
@@ -237,24 +252,26 @@ function entersCredentials(before: Readonly<Config>, config: Config): boolean {
   )
 }
 
-function writeConfig(stored: JsonObject, secrets: SecretValues, credentialsProblem: string | null): void {
+function writeConfig(stored: JsonObject, secrets: SecretValues, problem: CredentialsProblem | null): void {
   loadedConfig = null
   writeJsonAtomic(CONFIG_FILE, stored, true, 0o600)
   loadedConfig = {
     version: configFilesVersion(),
     config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets)),
-    credentialsProblem,
+    problem,
   }
   forgetSonarrApiRoots()
 }
 
 export function saveConfig(config: Config): void {
-  const { config: before, credentialsProblem } = currentConfig()
-  if (credentialsProblem && !entersCredentials(before, config)) {
+  const { config: before, problem } = currentConfig()
+  if (problem && !entersCredentials(before, config)) {
     // The encrypted credentials stay as they are, so their key can still open them.
     const { _secrets } = readStoredConfig()
-    return writeConfig({ ...config, ...(_secrets === undefined ? {} : { _secrets }) }, {}, credentialsProblem)
+    return writeConfig({ ...config, ...(_secrets === undefined ? {} : { _secrets }) }, {}, problem)
   }
+  // The saved credentials may be fine, so a new one must not replace them.
+  if (problem?.readFailed) throw new Error(problem.reason)
   const stored: JsonObject = { ...config }
   const secrets: SecretValues = {}
   for (const key of SECRET_CONFIG_KEYS) {
@@ -268,7 +285,7 @@ export function saveConfig(config: Config): void {
   stored.arr_instances = config.arr_instances.map(({ key: _key, ...instance }) => instance)
   stored._secrets = Object.keys(secrets).length ? encryptSecretValues(secrets, loadSecretKey(true)) : null
   writeConfig(stored, secrets, null)
-  if (credentialsProblem) log('WARNING', 'New credentials replaced the saved ones, which could not be read')
+  if (problem) log('WARNING', 'New credentials replaced the saved ones, which could not be read')
 }
 
 export function migrateConfig(): void {
