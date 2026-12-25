@@ -1793,7 +1793,7 @@ S2:12?		[WBDP] S2 - 12 - Connecting the Pieces with You Once More [BD][1080p-FLA
 ∅		[Web Episode Preview 01] Horimiya - The Missing Pieces - Season 01 [2023].mkv
 ∅		[whomst] Kuroko's Basketball the Movie - Last Game [BD 1080p x265 Opus] [Dual Audio] [132DE7C8].mkv
 ∅		[WOR] Aura - Koga Maryuin's Last War [BD HEVC 1080p FLAC].mkv
--:15?	Kare Kano	[WSE] Kare Kano 15 Part 1 [DVD x264 480p AC3][Dual Audio][81C6D7A2].mkv
+-:15/1?	Kare Kano	[WSE] Kare Kano 15 Part 1 [DVD x264 480p AC3][Dual Audio][81C6D7A2].mkv
 -:1?	O Maidens in Your Savage Season	[WSE] O Maidens in Your Savage Season - 01 [BD x265 1080p 10bit FLAC][Dual Audio][948E1BFA].mkv
 -:3?	O Maidens in Your Savage Season	[WSE] O Maidens in Your Savage Season - 03 [BD x265 1080p 10bit FLAC][Dual Audio][AF5980ED].mkv
 -:2?	_Pretear	[Xanth]_Pretear_02_DVDrip_x264_10b_AAC_[AE0CBE87].mkv
@@ -3322,3 +3322,10 @@ S1:1	Yuyushiki	Yuyushiki S01E01-[1080p][JP.BD.Remux][lolice-mix].mkv
 S1:1	Zetsuen no Tempest	Zetsuen no Tempest - 1x01 - The Mage in the Barrel.mkv
 -:4?	Zettai Shounen	Zettai Shounen 04 [DVD x264 768x576 AC3] [km] [Sushi][54F077E6].mkv
 -:10?	Zettai Shounen	Zettai Shounen 10 [DVD x264 768x576 AC3] [km] [Sushi][FBADD3ED].mkv
+-:15/2?	Kare Kano	[WSE] Kare Kano 15 Part 2 [DVD x264 526p 10bit AC3-FLAC][Dual Audio][89C8BB37].mkv
+-:9/a?	Arpeggio of Blue Steel	[MD] Arpeggio of Blue Steel 09a - Desperate Escape (1920x1080 Blu-ray AAC) [4C157B88].mkv
+-:10/b?	Arpeggio of Blue Steel	[MD] Arpeggio of Blue Steel 10b - The Ultimate Price (1920x1080 Blu-ray AAC) [50741F66].mkv
+-:10?	_Pretear	[Xanth]_Pretear_10_DVDrip_x264_10b_AAC_[59BA492C].mkv
+∅		[Xanth]_(PA1)_Project_A-ko_R2JDVDrip_AC3+AAC_x264_10b_[CFEAA8F5].mkv
+∅		[OZR] The Eminence in Shadow - NCOP 01b (v2) (BD 1080p HEVC Opus) [40F19238].mkv
+∅		Dragon Ball Super S00/Hybrid Opening 1b - Chozetsu Dynamic.mkv

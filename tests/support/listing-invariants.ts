@@ -47,6 +47,12 @@ function filesByEpisode(files: string[]): Map<string, string[]> {
   return byEpisode
 }
 
+/** The files of an episode split over several, "02 Part 1" and "02 Part 2", are taken together. */
+function splitsEpisode(files: string[]): boolean {
+  const pieces = files.map(file => episodeFromFilename(file)?.piece)
+  return !pieces.includes(undefined) && new Set(pieces).size === files.length
+}
+
 export function listingViolations(result: ResultItem): string[] {
   const violations: string[] = []
   const selectedIn = new Map<string, string>()
@@ -63,7 +69,7 @@ export function listingViolations(result: ResultItem): string[] {
     if (!release.selected_files?.length && !release.size && listedSize > 0)
       violations.push(`${label(release)} is listed in ${partOf(release)} at size 0 with no files selected`)
     for (const [episode, files] of filesByEpisode(release.selected_files || []))
-      if (files.length > 1)
+      if (files.length > 1 && !splitsEpisode(files))
         violations.push(
           `${label(release)} selects ${files.length} files for episode ${episode} in ${partOf(release)}: ${files.map(file => `"${file}"`).join(', ')}`,
         )

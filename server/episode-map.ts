@@ -9,6 +9,7 @@ import {
   episodeFromFilename,
   episodeNumbers,
   episodeTitle,
+  letteredPiece,
   separatesEpisode,
   type ParsedEpisode,
 } from '../shared/releases.js'
@@ -185,6 +186,8 @@ function preferredFile(left: string, right: string, versionOf: (name: string) =>
   const newer = versionOf(left) - versionOf(right)
   if (newer) return newer > 0
   if (separatesEpisode(left) !== separatesEpisode(right)) return separatesEpisode(left)
+  const [leftPiece, rightPiece] = [left, right].map(name => episodeFromFilename(name)?.piece)
+  if (letteredPiece(leftPiece) && letteredPiece(rightPiece) && leftPiece !== rightPiece) return leftPiece > rightPiece
   return left.length < right.length || (left.length === right.length && left < right)
 }
 
@@ -211,8 +214,13 @@ const cutWords = (name: string): string[] =>
 
 const cutLabel = (name: string): string => cutWords(name).join(' ').toLowerCase()
 
+function letteredCut(name: string): string[] {
+  const piece = episodeFromFilename(name)?.piece
+  return letteredPiece(piece) ? [`cut ${piece.toUpperCase()}`] : []
+}
+
 export function cutNames(names: string[]): string[] {
-  const words = names.map(cutWords)
+  const words = names.map(name => [...letteredCut(name), ...cutWords(name)])
   const shared = new Set(words[0].filter(word => words.every(each => each.includes(word))))
   return words.map(each => {
     const own = each.filter(word => !shared.has(word)).join(' ')
@@ -226,25 +234,101 @@ const cutVersion = (name: string): number =>
 const besideVersion = (name: string): string =>
   baseName(name).replace(BRACKETED, ' ').replace(CUT_VERSION, ' ').replace(TITLE_SPACING, ' ')
 
-function oneFileEach<File extends EpisodeFile>(files: File[], episodeOf: (file: File) => string): File[] {
-  const keys = new Map(files.map(item => [item, `${episodeOf(item)}\0${fileSeries(item)}`]))
+const mean = (values: number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length
+
+const FULL_LENGTH = 0.75
+const SAME_LENGTH = 0.98
+
+/**
+ * Whether "09a" and "09b" are two cuts of episode 9 rather than its two halves: each as large as a whole episode of the
+ * release, and nearly as large as the other.
+ */
+function lettersNameCuts(files: EpisodeFile[]): boolean {
+  const lettered = files.filter(({ episode }) => letteredPiece(episode.piece))
+  if (!lettered.length) return false
+  const sizes = new Map<string, number[]>()
+  for (const item of lettered) addToList(sizes, `${episodeKey(item.episode)}\0${fileSeries(item)}`, item.file.length)
+  const several = [...sizes.values()].filter(lengths => lengths.length > 1)
+  const series = new Set(lettered.map(fileSeries))
+  const whole = files.filter(item => !item.episode.piece && series.has(fileSeries(item))).map(item => item.file.length)
+  return (
+    several.length > 0 &&
+    whole.length > 0 &&
+    several.every(lengths => Math.min(...lengths) > 0 && Math.min(...lengths) >= Math.max(...lengths) * SAME_LENGTH) &&
+    mean(several.flat()) >= mean(whole) * FULL_LENGTH
+  )
+}
+
+/** The split episode each file is a piece of. A "Part 1" without a second one is only an episode's title. */
+function splitEpisodes<File extends EpisodeFile>(
+  files: File[],
+  keyOf: (file: File) => string,
+  cutsByLetter: boolean,
+): Map<File, string> {
+  const piecesOf = new Map<string, Set<string>>()
+  const split = new Map<File, string>()
+  for (const item of files) {
+    const { piece } = item.episode
+    const lettered = letteredPiece(piece)
+    if (piece === undefined || (lettered && cutsByLetter)) continue
+    const key = `${keyOf(item)}\0${cutLabel(item.file.name)}\0${lettered}`
+    split.set(item, key)
+    getOrCreate(piecesOf, key, () => new Set()).add(piece)
+  }
+  return new Map([...split].filter(([, key]) => piecesOf.get(key)!.size > 1))
+}
+
+const seriesEpisode =
+  <File extends EpisodeFile>(episodeOf: (file: File) => string) =>
+  (item: File): string =>
+    `${episodeOf(item)}\0${fileSeries(item)}`
+
+function fileOfEach<File extends EpisodeFile>(
+  files: File[],
+  episodeOf: (file: File) => string,
+  cutsByLetter: boolean,
+): File[] {
+  const keyOf = seriesEpisode(episodeOf)
+  const keys = new Map(files.map(item => [item, keyOf(item)]))
   if (new Set(keys.values()).size === files.length) return files
-  const contentOf = (item: File) => `${keys.get(item)}\0${cutLabel(item.file.name)}\0${besideVersion(item.file.name)}`
+  const contentOf = (item: File) =>
+    [keys.get(item), cutLabel(item.file.name), item.episode.piece ?? '', besideVersion(item.file.name)].join('\0')
   const latest = preferredEach(files, contentOf, cutVersion)
-  const kept = new Set(preferredEach(latest, item => keys.get(item)!, fileVersion))
+  const chosen = preferredEach(latest, item => keys.get(item)!, fileVersion)
+  const split = splitEpisodes(latest, keyOf, cutsByLetter)
+  const chosenSplits = new Set(chosen.flatMap(item => split.get(item) ?? []))
+  const pieces = preferredEach(
+    latest.filter(item => chosenSplits.has(split.get(item) ?? '')),
+    item => `${split.get(item)}\0${item.episode.piece}`,
+    fileVersion,
+  )
+  const kept = new Set([...chosen, ...pieces])
   return files.filter(item => kept.has(item))
+}
+
+/** Sonarr keeps one file per episode and imports the largest first, so holding a smaller piece is holding only a part. */
+export function smallerPieces(placed: { file: ListedFile; episodes: number[] }[] = []): ReadonlySet<ListedFile> {
+  const pieces = new Map<number, ListedFile[]>()
+  for (const { file, episodes } of placed)
+    if (episodeFromFilename(file.name)?.piece) for (const episode of episodes) addToList(pieces, episode, file)
+  return new Set(
+    [...pieces.values()].flatMap(files => [...files].sort((left, right) => right.length - left.length).slice(1)),
+  )
 }
 
 function otherCuts<File extends EpisodeFile>(
   files: File[],
   taken: ReadonlyMap<ListedFile, unknown>,
   episodeOf: (file: File) => string,
+  cutsByLetter: boolean,
 ): File[] {
   if (files.length === taken.size) return []
-  const cutOf = (item: File) => `${episodeOf(item)}\0${cutLabel(item.file.name)}`
+  const letterOf = ({ episode: { piece } }: File) => (cutsByLetter && letteredPiece(piece) ? piece : '')
+  const cutOf = (item: File) => `${episodeOf(item)}\0${cutLabel(item.file.name)}\0${letterOf(item)}`
   const takenCuts = new Set(files.flatMap(item => (taken.has(item.file) ? [cutOf(item)] : [])))
+  const split = splitEpisodes(files, seriesEpisode(episodeOf), cutsByLetter)
   return preferredEach(
-    files.filter(item => !takenCuts.has(cutOf(item))),
+    files.filter(item => !takenCuts.has(cutOf(item)) && !split.has(item)),
     cutOf,
     cutVersion,
   )
@@ -740,6 +824,7 @@ export function mapEpisodes({
     unknownCount: anilistEpisodes === 0,
     countsPastSpecials: leavesSpecialsOut(files, episodes, index.regular),
   })
+  const cutsByLetter = lettersNameCuts(numbered)
   const tried = ways.map(({ numbering, byCoverageAlone }) => {
     const landed = numbered.flatMap(item => {
       const to = numbering(item)
@@ -748,7 +833,7 @@ export function mapEpisodes({
     const thisSeason = new Set([...labelledOwn, ...landed.filter(saysThisSeason)].map(fileSeries))
     const inSeries = ownSeries(landed, thisSeason, item => episodeKey(item.to))
     const placed = new Map(
-      oneFileEach(inSeries, item => episodeKey(item.to)).map(item => [item.file, item.to] as const),
+      fileOfEach(inSeries, item => episodeKey(item.to), cutsByLetter).map(item => [item.file, item.to] as const),
     )
     const also = new Map(
       landed.flatMap(item => (placed.has(item.file) ? [[item.file, following(item, item.to)] as const] : [])),
@@ -811,7 +896,7 @@ export function mapEpisodes({
     taken: whole ? files : taken,
     whole,
     missing: anchor.episodes.filter(episode => !held.has(episode)),
-    alternateCuts: otherCuts(best.inSeries, best.placed, item => episodeKey(item.to)).map(item => ({
+    alternateCuts: otherCuts(best.inSeries, best.placed, item => episodeKey(item.to), cutsByLetter).map(item => ({
       file: item.file,
       episode: { season: item.to.season, episode: item.to.episode },
       also: following(item, item.to).map(({ season, episode }) => ({ season, episode })),

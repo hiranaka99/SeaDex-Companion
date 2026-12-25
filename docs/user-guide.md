@@ -97,6 +97,7 @@ A release group's name does not say which of the group's releases you have. An e
 
 - When Sonarr episode numbers are known, each file is compared with the listed file for that episode. When every file matches, release details show **Your files match this release exactly**. This also recognizes a release whose files carry no group name.
 - Some releases hold two cuts of an episode, such as a standard and an extended version. Either one counts as owned. You can [choose which one to download](#choose-between-two-cuts-of-an-episode). An older version of the same cut, which the release replaces with a v2, still shows an upgrade.
+- A few releases split one episode over two files, such as WSE's Kare Kano with "15 Part 1" and "15 Part 2". The larger file counts as the episode, and the smaller one alone still shows an upgrade.
 - When your files carry the right group but differ in size, the season shows **Upgrade available**, and release details say that your files differ from the listed release.
 - When your files of a group hold only some of the episodes a release covers, that release says so in release details, and it does not count as owned. Your files still count for the episodes they hold.
 - A release counts as owned when you hold all the episodes it covers. You can earn **Best owned** with a mix of releases. For example, you might have the best release for episodes 1–51 and the only listed release for episodes 52–170. If the best release later adds episode 52, the next scan can flag an upgrade for that episode.
@@ -187,6 +188,8 @@ When you need only some episodes from a release, qBittorrent can select their fi
 ### Choose between two cuts of an episode
 
 Some releases hold an episode twice, such as sam's Violet Evergarden with a standard and an extended episode 13. These releases show the cuts with their sizes in **Details**, Compare and **Upgrade plan**. The standard cut is chosen until you select another, also with **Add all upgrades**. A download takes one cut of each episode, because Sonarr keeps one file per episode.
+
+An episode a release splits over two files, such as "15 Part 1" and "15 Part 2", is not a choice: a download takes both, and its size counts both. Sonarr keeps only one file per episode, so it imports the larger one and leaves the other in your download folder.
 
 Your choice applies to **Download** and is saved with **Add to plan**. If SeaDex later drops the cut you planned, the release moves to **Needs attention** instead of downloading the other cut. You can choose only for torrents: an NZB downloads every cut, and Sonarr decides which one to keep. Once you own either cut or are downloading it, the release no longer offers the choice.
 

@@ -1,8 +1,10 @@
+import { getOrCreate } from '../shared/maps.js'
 import { VIDEO_FILE, releaseComparison, sameEpisodes } from '../shared/releases.js'
 import { isDownloadable, type Ownership } from '../shared/download-plan.js'
 import { releaseOwned } from '../shared/release-ownership.js'
 import { groupKey } from '../shared/season-parts.js'
 import { listedRelease } from './season-scope.js'
+import { smallerPieces } from './episode-map.js'
 import type { LocalFile, LocalSeason, ScopedCandidate, SeasonScope } from './types.js'
 
 export interface PartHoldings {
@@ -151,15 +153,15 @@ function episodeChecker(holdings: PartHoldings, verify: boolean) {
     const named = holdings.episodesByGroup?.get(groupKey(candidate.release.releaseGroup))
     const placements = acceptedFiles(candidate.scope)
     const mapped = new Map<number, Set<number>>()
-    if (files.size)
+    const partial = new Map<number, Set<number>>()
+    if (files.size) {
+      const smaller = smallerPieces(candidate.scope?.episode_files)
       for (const { file, episodes } of placements ?? []) {
         if (!Number.isSafeInteger(file.length) || file.length <= 0) continue
-        for (const episode of episodes) {
-          const sizes = mapped.get(episode) ?? new Set<number>()
-          sizes.add(file.length)
-          mapped.set(episode, sizes)
-        }
+        for (const episode of episodes)
+          getOrCreate(smaller.has(file) ? partial : mapped, episode, () => new Set()).add(file.length)
       }
+    }
     const unplaced = files.size && !placements ? listedSizes([candidate]) : undefined
     const held = new Set<number>()
     const verified = new Set<number>()
@@ -171,7 +173,7 @@ function episodeChecker(holdings: PartHoldings, verify: boolean) {
         if (local.every(size => sizes.has(size))) {
           held.add(episode)
           verified.add(episode)
-        } else if (named?.has(episode))
+        } else if (named?.has(episode) && !local.every(size => sizes.has(size) || partial.get(episode)?.has(size)))
           mismatched.set(
             episode,
             local.reduce((sum, size) => sum + size, 0),

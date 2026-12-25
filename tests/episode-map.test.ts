@@ -28,8 +28,10 @@ function map(
   episodes: SonarrEpisode[],
   anchor: EpisodeAnchor,
   given: Partial<Omit<EpisodeMapInput, 'files' | 'episodes' | 'anchor'>> = {},
+  sizes: Record<string, number> = {},
 ) {
-  const result = mapEpisodes({ files: names.map(name => ({ name, length: 100 })), episodes, anchor, ...given })
+  const files = names.map(name => ({ name, length: sizes[name] ?? 100 }))
+  const result = mapEpisodes({ files, episodes, anchor, ...given })
   return {
     placed: Object.fromEntries(result.files.map(file => [file.file.name, tag(file.episode)])),
     taken: result.taken.map(file => file.name),
@@ -644,6 +646,66 @@ test('the latest version of each other cut of an episode is an alternate cut', (
     edition => `[Group] Show - 13 (${edition} Edition) [1080p].mkv`,
   )
   assert.deepEqual(cutsOf(first, second, third), { [second]: 'S01E13', [third]: 'S01E13' })
+})
+
+const FIRST_THREE = { season: 1, episodes: range(1, 3) }
+
+test('both files of an episode split in "Part 1" and "Part 2" after its number are taken', () => {
+  for (const [first, second] of [
+    ['[Group] Show 02 Part 1 [DVD].mkv', '[Group] Show 02 Part 2 [DVD 10bit].mkv'],
+    ['[Group] Show - 02 (Part 1) [DVD].mkv', '[Group] Show - 02 (Part 2) [DVD].mkv'],
+    ['Show.S01E02.Part.1.DVD.mkv', 'Show.S01E02.Part.2.DVD.mkv'],
+  ]) {
+    const names = [first.replace(/ ?\(?.Part.1\)?/, '').replace('02', '01'), first, second]
+    const result = map(names, series([2]), { season: 1, episodes: [1, 2] })
+    assert.deepEqual([result.taken, result.missing, result.cuts], [names, [], {}], first)
+  }
+})
+
+test('a split episode takes the latest version of each file, and none where the release also holds it whole', () => {
+  const [first, second, revised] = ['02 Part 1', '02 Part 2', '02 Part 2 v2'].map(
+    name => `[Group] Show ${name} [DVD].mkv`,
+  )
+  assert.deepEqual(map([first, second, revised], series([3]), FIRST_THREE).taken, [first, revised])
+  const whole = '[Group] Show 02 [DVD].mkv'
+  const result = map([first, second, whole], series([3]), FIRST_THREE)
+  assert.deepEqual([result.taken, result.cuts], [[whole], {}])
+})
+
+test('"Part 1" in an episode title splits nothing', () => {
+  const titled = ['Part 1', 'Part 2'].map(part => `[Group] Show - 02 - ${part} [1080p].mkv`)
+  assert.deepEqual(map(titled, series([3]), FIRST_THREE).taken, [titled[0]])
+  const numbered = range(1, 3).map(number => `Show.S01E0${number}.Part.${number}.1080p.mkv`)
+  assert.deepEqual(map(numbered, series([3]), FIRST_THREE).taken, numbered)
+})
+
+test('files lettered 02a and 02b are the halves of an episode, and both are taken', () => {
+  const names = ['01', '02a', '02b', '03'].map(number => `[Group] Show ${number} - Title [1080p].mkv`)
+  const halves = { [names[1]]: 50, [names[2]]: 51 }
+  const result = map(names, series([3]), FIRST_THREE, {}, halves)
+  assert.deepEqual([result.taken, result.missing, result.cuts], [names, [], {}])
+  const uneven = map(names, series([3]), FIRST_THREE, {}, { [names[1]]: 90, [names[2]]: 120 })
+  assert.deepEqual(uneven.taken, names, 'a double-length episode in two files of different length')
+  const labelled = ['S01E01', 'S01E02a', 'S01E02b', 'S01E03'].map(label => `Show.${label}.1080p.mkv`)
+  assert.deepEqual(
+    map(labelled, series([3]), FIRST_THREE, {}, { [labelled[1]]: 50, [labelled[2]]: 51 }).taken,
+    labelled,
+  )
+})
+
+test('files lettered 02a and 02b that are each a whole episode are two cuts of it, and the later letter is taken', () => {
+  const names = ['01', '02a', '02b', '03'].map(number => `[Group] Show ${number} - Title [1080p].mkv`)
+  const result = map(names, series([3]), FIRST_THREE, {}, { [names[1]]: 101, [names[2]]: 100 })
+  assert.deepEqual(result.taken, [names[0], names[2], names[3]])
+  assert.deepEqual([result.missing, result.cuts], [[], { [names[1]]: 'S01E02' }])
+})
+
+test('a bit depth written 10b is no episode', () => {
+  const names = range(9, 11).map(number => `[Group]_Show_${pad(number)}_DVDrip_x264_10b_AAC.mkv`)
+  const result = map(names, series([12]), { season: 1, episodes: range(1, 12) })
+  assert.deepEqual(Object.values(result.placed), ['S01E09', 'S01E10', 'S01E11'])
+  for (const name of ['[Group] Movie x264 10b [ABCD].mkv', '[Group] Movie 10b HEVC [ABCD].mkv'])
+    assert.deepEqual(map([name], series([12]), { season: 1, episodes: range(1, 12) }).whole, true, name)
 })
 
 test('a superseded version or other content of an episode number is no alternate cut', () => {

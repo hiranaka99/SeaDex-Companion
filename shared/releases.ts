@@ -34,6 +34,7 @@ export interface ParsedEpisode {
   season: number | null
   explicit: boolean
   last?: number
+  piece?: string
 }
 
 const AUDIO_CHANNELS =
@@ -44,16 +45,24 @@ const SEASON_NUMBER =
 
 const ENCODE_NUMBERS = /(?<![\d.v])[1-9]\.[01](?![\d])|\b[hx][ .]?26[45]\b|\b\d{1,2}[ -]?bits?\b|\b\d{2}\.\d{2,3}\b/gi
 
+const ENCODE_WORD =
+  '(?:[xh]\\.?26[45]|HEVC|AVC|AV1|\\d{3,4}[pi]|(?:BD|DVD|HD|TV|WEB)-?(?:Rip|DL)|Blu-?Ray|FLAC|AAC|E?AC3|Opus)'
+const BIT_DEPTH = new RegExp(
+  `(?<![A-Za-z0-9])1[02]b(?![A-Za-z0-9])(?:(?<=${ENCODE_WORD}(?:[\\s._-].*)?[\\s._-]\\d+b)|(?=[\\s._-]+${ENCODE_WORD}))`,
+  'gi',
+)
+
 export const BRACKETED = /\[[^\]]*\]|\([^)]*\)/g
 
-const SPACED_NUMBER = /(?<![^\s_-])(\d{1,4}(?:\.\d(?!\d))?)(?!\.?\d)(?:[ _]?v\d{1,2}(?:\.\d)?)?(?![^\s._-])/g
+const SPACED_NUMBER =
+  /(?<![^\s_-])(\d{1,4}(?:\.\d(?!\d))?)(?!\.?\d)(?:(?<=\d\d)[a-d])?(?:[ _]?v\d{1,2}(?:\.\d)?)?(?![^\s._-])/g
 
-const DOTTED_NUMBER = /(?<![^\s._-])(\d{1,4})(?!\d)(?:[._]?v\d{1,2})?(?![^\s._-])/g
+const DOTTED_NUMBER = /(?<![^\s._-])(\d{1,4})(?!\d)(?:(?<=\d\d)[a-d])?(?:[._]?v\d{1,2})?(?![^\s._-])/g
 
 const BONUS_BEFORE_NUMBER =
   /(?<![A-Za-z])(?:OP|ED|Opening|Ending|PV|CM|(?:BD|DVD)?[ ._-]?Menu|Vol(?:ume)?\.?|Preview|Trailer|Promo|Teaser|Spot|Logo|MV|Interview|Omake|Extras?|Bonus|Dramas?|Disc)[\s._#-]*$/i
 
-const BONUS_AFTER_NUMBER = /^[\s._-]*(?:Preview|Trailer|(?:Picture|Audio)[\s._-]?Drama|Commentary)(?![A-Za-z])/i
+const BONUS_AFTER_NUMBER = /^[a-d]?[\s._-]*(?:Preview|Trailer|(?:Picture|Audio)[\s._-]?Drama|Commentary)(?![A-Za-z])/i
 
 const SEASON_TAG = /(?<![A-Za-z0-9])S(\d{1,2})[\s_]+-[\s_]*$/
 
@@ -72,11 +81,21 @@ const SEASON_EPISODE =
   /S(\d{1,3})[._]?EP?(\d{1,3}(?:\.5(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$))|\.\d(?=(?:v\d{1,2})?(?:[ [\]()]|$)))?)/i
 const FURTHER_EPISODES = /^(?:-?E\d{1,3})+(?!\d)/i
 const TRAILING_NUMBER = /(\d+)$/
-const CROSSED_EPISODE = /(?<![^\s._-])(\d{1,2})x(\d{2,3})(?![^\s._-])/
+const CROSSED_EPISODE = /(?<![^\s._-])(\d{1,2})x(\d{2,3})(?=[a-d]?(?:[\s._-]|$))/
 const LABEL_WITHOUT_S = /(?<![^\s._-])(\d{1,2})E(\d{2,3})(?:v\d{1,2})?(?![^\s._-])/
 const LABEL_WITHOUT_E = /(?<![^\s._-])S(?!19|20)(\d{2})(\d{2})(?:v\d{1,2})?(?![^\s._-])/i
-const WORDED_EPISODE = /(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[ ._[\]()-]|$)/i
-const BARE_EPISODE = /(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?![^\s._'-])/
+const WORDED_EPISODE =
+  /(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[a-d]?(?:[ ._[\]()-]|$))/i
+const BARE_EPISODE = /(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?=[a-d]?(?:[\s._'-]|$))/
+
+const LETTERED_PIECE = /^([a-d])(?=(?:v\d{1,2})?(?![A-Za-z0-9]))/i
+const NUMBERED_PIECE = /^(?:[ _]?v\d{1,2})?[\s._]+[([]?Part[\s._]*(\d)(?!\d)/i
+
+/** Only what directly follows the number: "S01E30 - Part 1" is an episode's title. */
+function pieceAfter(rest: string): Pick<ParsedEpisode, 'piece'> {
+  const piece = (rest.match(LETTERED_PIECE) ?? rest.match(NUMBERED_PIECE))?.[1]
+  return piece ? { piece: piece.toLowerCase() } : {}
+}
 
 const LEADING_TAGS = /^(?:\s*(?:\[[^\]]*\]|\([^)]*\)))+/
 const TRAILING_SEPARATORS = /[\s._-]+$/
@@ -88,7 +107,7 @@ const blank = (text: string, pattern: RegExp): string => text.replace(pattern, m
 
 function locateUnlabelled(stem: string): { index: number; digits: string; last?: number; separated?: boolean } | null {
   // Each step blanks text to its own length, so a number keeps its place in the name.
-  const tagged = blank(blank(blank(stem, AUDIO_CHANNELS), SEASON_NUMBER), ENCODE_NUMBERS)
+  const tagged = blank(blank(blank(blank(stem, BIT_DEPTH), AUDIO_CHANNELS), SEASON_NUMBER), ENCODE_NUMBERS)
   const untagged = blank(tagged, BRACKETED)
   const numbers = [...untagged.matchAll(/\s/.test(stem) ? SPACED_NUMBER : DOTTED_NUMBER)]
     .filter(match => !isYear(match[1]))
@@ -142,12 +161,13 @@ function locateEpisode(
   if (standard) {
     const further = filename.slice(standard.index! + standard[0].length).match(FURTHER_EPISODES)
     const last = further ? Number(further[0].match(TRAILING_NUMBER)![1]) : 0
+    const piece = pieceAfter(filename.slice(standard.index! + standard[0].length))
     return {
       episode: {
         season: Number(standard[1]),
         episode: Number(standard[2]),
         explicit: true,
-        ...(last > Number(standard[2]) ? { last } : {}),
+        ...(last > Number(standard[2]) ? { last } : piece),
       },
       filename,
       index: standard.index!,
@@ -159,7 +179,12 @@ function locateEpisode(
   const crossed = untagged.match(CROSSED_EPISODE) || untagged.match(LABEL_WITHOUT_S) || untagged.match(LABEL_WITHOUT_E)
   if (crossed)
     return {
-      episode: { season: Number(crossed[1]), episode: Number(crossed[2]), explicit: true },
+      episode: {
+        season: Number(crossed[1]),
+        episode: Number(crossed[2]),
+        explicit: true,
+        ...pieceAfter(stem.slice(crossed.index! + crossed[0].length)),
+      },
       filename,
       index: crossed.index!,
       length: crossed[0].length,
@@ -168,7 +193,12 @@ function locateEpisode(
   if (named) {
     if (namesBonus(filename, named.index!, named[0].length)) return null
     return {
-      episode: { season: null, episode: Number(named[1]), explicit: true },
+      episode: {
+        season: null,
+        episode: Number(named[1]),
+        explicit: true,
+        ...pieceAfter(stem.slice(named.index! + named[0].length)),
+      },
       filename,
       index: named.index!,
       length: named[0].length,
@@ -184,7 +214,9 @@ function locateEpisode(
       season: tag ? Number(tag[1]) : null,
       episode: Number(unlabelled.digits),
       explicit: false,
-      ...(unlabelled.last ? { last: unlabelled.last } : {}),
+      ...(unlabelled.last
+        ? { last: unlabelled.last }
+        : pieceAfter(stem.slice(unlabelled.index + unlabelled.digits.length))),
     },
     filename,
     index: tag ? tag.index! : unlabelled.index,
@@ -224,6 +256,8 @@ export function episodeFromFilename(name: string): Readonly<ParsedEpisode> | nul
 export function episodeTitle(name: string): string | null {
   return readFileName(name).title
 }
+
+export const letteredPiece = (piece: string | undefined): piece is string => piece !== undefined && /[a-z]/.test(piece)
 
 export function separatesEpisode(name: string): boolean {
   return readFileName(name).separated

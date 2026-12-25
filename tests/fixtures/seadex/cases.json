@@ -252,6 +252,34 @@
     ]
   },
   {
+    "fixture": "arpeggio.json",
+    "fetched": "2026-12-24",
+    "about": "Arpeggio of Blue Steel (AniList 18893), 12 episodes: MD's torrent on Nyaa holds two cuts of episodes 9, 10 and 12, named \"09a\" and \"09b\"; its AB copy holds the second cut of each as \"09\", \"10\" and \"12\". The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [{ "alid": 18893, "episodes": 12, "titles": ["Arpeggio of Blue Steel", "Aoki Hagane no Arpeggio: Ars Nova"] }]
+        ],
+        "sonarrEpisodes": "arpeggio-episodes.json",
+        "now": "2026-12-24",
+        "title": "Arpeggio of Blue Steel"
+      }
+    ]
+  },
+  {
+    "fixture": "kare-kano.json",
+    "fetched": "2026-12-24",
+    "about": "Kare Kano (AniList 145), 26 episodes: WSE's torrent holds episode 15 as two files, \"15 Part 1\" and \"15 Part 2\", its first half from another video source.",
+    "cases": [
+      {
+        "name": "season 1",
+        "season": 1,
+        "seasons": [{ "season": 1, "episodes": 26, "parts": [{ "alid": 145, "episodes": 26, "title": "Kareshi Kanojo no Jijou" }] }]
+      }
+    ]
+  },
+  {
     "fixture": "attack-on-titan-s3.json",
     "fetched": "2026-11-29",
     "about": "Attack on Titan Season 3 (AniList 99147 and 104578): Lulu's 22-episode batch on Nyaa, named \"Attack on Titan Season 3 - 01\" to \"- 22\", alongside ZeroBuild and MTBB.",
