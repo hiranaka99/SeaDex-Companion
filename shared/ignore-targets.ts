@@ -1,5 +1,6 @@
 import { listedHashes } from './download-plan.js'
 import { isRecord } from './guards.js'
+import { lastingPart, samePart } from './season-parts.js'
 
 export interface IgnoredTarget {
   part: string
@@ -29,7 +30,7 @@ interface CurrentTarget extends IgnoredTarget {
 }
 
 const targetKey = (target: IgnoredTarget): string =>
-  JSON.stringify([target.part, target.group, target.tracker, target.info_hashes])
+  JSON.stringify([lastingPart(target.part), target.group, target.tracker, target.info_hashes])
 
 function canonical<Target extends IgnoredTarget>(targets: readonly Target[]): Target[] {
   const byKey = new Map<string, Target>()
@@ -43,7 +44,7 @@ function canonical<Target extends IgnoredTarget>(targets: readonly Target[]): Ta
 function currentTargets(season: TargetSeason, part: string): CurrentTarget[] {
   return canonical(
     season.releases
-      .filter(release => release.target === true && (!part || (release.part || '') === part))
+      .filter(release => release.target === true && (!part || samePart(release.part || '', part)))
       .map(release => {
         const torrents = listedHashes(release)
         return {

@@ -15,6 +15,7 @@ import { setExclusion, setSeasonMapping, setTitleMapping, validSeasonMappingIds 
 import { readLedger, usenetRuntime } from './usenet-runtime.js'
 import { isRecord } from '../shared/guards.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
+import { seasonPart } from '../shared/season-parts.js'
 import { IGNORE_KIND_LABELS, ignoreKindOf } from '../shared/ignore-kinds.js'
 import {
   IGNORE_KINDS,
@@ -135,7 +136,8 @@ export const libraryRoutes: Route[] = [
         excluded && kind === 'until_targets_change' ? ignoreTargets(findSeason() ?? { releases: [] }, part) : undefined
       if (targets && !targets.length)
         throw new HttpError(400, 'SeaDex lists no target for this to change, so it can only be ignored always')
-      await setExclusion(libraryKey, season, part, excluded, targets)
+      const anilistId = seasonPart(findSeason() ?? { releases: [] }, part)?.anilistId
+      await setExclusion(libraryKey, season, part, excluded, targets, anilistId)
       return { excluded }
     })) satisfies IgnoreRuleChange
     const name = `${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''}`

@@ -365,7 +365,7 @@ test('an announced part is no part of the season until Sonarr lists episodes of 
     return layoutSeasons({ item: title(listed), chain: [entry(1, 100, 11, 12), entry(2, 200, ...counts)] }).seasons
   }
   assert.deepEqual(parts(season(mushoku(12, 13, null), 2)), [['Cour 1', 200, '1–12', ['S00E2']]])
-  assert.deepEqual(parts(season(mushoku(12, 13, 12), 2)), [[null, 200, '1–12', ['S00E2']]])
+  assert.deepEqual(parts(season(mushoku(12, 13, 12), 2)), [['Cour 1', 200, '1–12', ['S00E2']]])
   assert.deepEqual(parts(season(mushoku(5, 13, 12), 2)), [['Cour 1', 200, '1–5', []]])
   assert.deepEqual(parts(season(mushoku(14, 13, null), 2)), [
     ['Cour 1', 200, '1–13', []],
@@ -388,6 +388,25 @@ test('an announced part is no part of the season until Sonarr lists episodes of 
     matches: new Map([[1, { entry: chosen, ids: chosen.ids }]]),
   })
   assert.deepEqual(aligned(matched.seasons), [[100, 101]])
+})
+
+test('the first part keeps its name and its episodes at every episode count Sonarr goes through', () => {
+  for (const announced of [null, 12])
+    for (const episodes of range(1, 25)) {
+      const laid = season(alignedWith([episodes], entry(1, 100, 13, announced)), 1)
+      assert.deepEqual(
+        parts(laid),
+        episodes <= 13
+          ? [['Cour 1', 100, `1–${episodes}`, []]]
+          : [
+              ['Cour 1', 100, '1–13', []],
+              ['Cour 2', 101, `14–${episodes}`, []],
+            ],
+      )
+    }
+  const listed = series({ season: 1, episodes: 13 }, { season: 2, episodes: 1 })
+  const { seasons } = layoutSeasons({ item: title(listed, { shown: [1] }), chain: [entry(1, 100, 13, 13)] })
+  assert.deepEqual(parts(season(seasons, 1)), [[null, 100, '1–13', []]], 'Sonarr lists a later season')
 })
 
 test('entries the chain groups as parts of one season are separate seasons where TVDB counts them so', () => {

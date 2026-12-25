@@ -495,7 +495,7 @@ async function performScan(
     // which ended, and why, from the comparison.
     stage = 'ending ignores whose targets changed'
     const comparison = withEndedIgnores(compared, await endIgnores(ignores.ending))
-    await renewIgnores(ignores.outdated)
+    await renewIgnores(ignores.outdated, finalResults)
     report({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',
