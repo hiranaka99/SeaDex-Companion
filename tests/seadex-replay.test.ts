@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ResultItem } from '../shared/contracts.js'
 import { isUnmatched, preferencesBlockAPart, seasonAnilistIds } from '../shared/season-parts.js'
+import type { JsonObject } from '../server/types.js'
 import { discordMessageBody } from '../server/notifications.js'
 import { VIDEO_FILE, episodeFromFilename, episodeRangeLabel } from '../shared/releases.js'
 import { seadexBest } from '../server/catalog.js'
@@ -569,6 +570,34 @@ test("only a copy holding a season's files byte for byte says which of a release
   }
   assert.equal(await taken(0), 'Eps 1–12')
   assert.equal(await taken(1), 'Eps 1–7, 9–13')
+})
+
+test("replaying the real Wandering Son catalog takes aro's 10+11 as the one episode Sonarr lists, and 12 as the finale", async () => {
+  const [fixture] = seadexCases().filter(({ fixture }) => fixture === 'wandering-son.json')
+  const taken = async (uploads: ('Nyaa' | 'AB')[], trackers: 'public' | 'private' = 'private', changedBytes = 0) => {
+    const items = structuredClone(fixtureItems(fixture))
+    const { expand } = items[0]
+    expand.trs = uploads.map(on =>
+      expand.trs.find((torrent: JsonObject) => torrent.releaseGroup === 'aro' && torrent.tracker === on),
+    )
+    for (const { files } of expand.trs) if (files.length === 11) files[0].length += changedBytes
+    const { results } = await replayTitle(items, {
+      chain: [[{ alid: 8426, episodes: 11 }]],
+      sonarrEpisodes: sonarrEpisodeList('wandering-son-episodes.json'),
+      trackers,
+    })
+    return listedReleases(results[0])
+  }
+  assert.deepEqual(await taken(['AB']), [[undefined, 'aro (AB)', null]], 'it is taken whole')
+  const season = [[undefined, 'aro (Nyaa)', 'Eps 1–12']]
+  assert.deepEqual(await taken(['Nyaa', 'AB'], 'public'), season)
+  assert.deepEqual(await taken(['Nyaa', 'AB']), season, 'both uploads then give the same files')
+  assert.deepEqual(
+    await taken(['Nyaa']),
+    [[undefined, 'aro (Nyaa)', 'Eps 1–11']],
+    'no copy says which files are the season',
+  )
+  assert.deepEqual(await taken(['Nyaa', 'AB'], 'public', 1), [[undefined, 'aro (Nyaa)', 'Eps 1–11']])
 })
 
 test("the episodes given for A&C's whole One Piece releases are those of all their files", async () => {

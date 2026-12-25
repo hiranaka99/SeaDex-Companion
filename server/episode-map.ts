@@ -461,7 +461,7 @@ type Numbering = (file: EpisodeFile) => SonarrEpisode | null
 interface NumberingWay {
   numbering: Numbering
   byCoverageAlone?: boolean
-  pieceOf?: (file: EpisodeFile) => string | undefined
+  episodeOf?: (file: EpisodeFile) => Readonly<ParsedEpisode>
 }
 
 /** A special that Sonarr numbers 13 and the release files as "12.5" is not in the release's count. */
@@ -814,48 +814,89 @@ function primarySeason(
   return { primary: [...frequency].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null }
 }
 
-const PIECE_LENGTHS = { least: 0.75, most: 1.5 }
+type Regrouped = ReadonlyMap<ListedFile, EpisodeFile & { to: SonarrEpisode }>
+
+const EPISODE_LENGTHS = { least: 0.75, most: 1.5 }
+
+const lastsAnEpisode = ({ file }: EpisodeFile, whole: EpisodeFile[]): boolean => {
+  const usual = mean(whole.map(item => item.file.length))
+  return file.length >= usual * EPISODE_LENGTHS.least && file.length <= usual * EPISODE_LENGTHS.most
+}
+
+function seasonAlone(index: EpisodeIndex, anchor: EpisodeAnchor, own: EpisodeFile[]): SonarrEpisode[] | null {
+  const season = index.regular.filter(episode => episode.season === anchor.season)
+  return anchor.entryStart === undefined &&
+    !anchor.leading?.length &&
+    season.length === anchor.episodes.length &&
+    bySeries(own).size === 1 &&
+    own.every(({ file, episode }) => file.length > 0 && !episode.piece)
+    ? season
+    : null
+}
 
 /**
  * The files of a release that has one for every part the season's titles count ("Parts 1 & 2", then "Part 1"), each with
  * the episode it belongs to. Null unless every title counts its parts and the files of an episode of several are each
  * about as long as the others, as a release with a file more can also hold the episode whole beside an extra.
  */
-function filesByTitleParts(
-  index: EpisodeIndex,
-  anchor: EpisodeAnchor,
-  own: EpisodeFile[],
-  uploads: PartUpload[],
-): Map<ListedFile, { to: SonarrEpisode; piece?: string }> | null {
-  if (anchor.entryStart !== undefined || anchor.leading?.length || uploads.length) return null
-  const wanted = new Set(anchor.episodes)
-  const parts = index.regular
-    .filter(({ season, episode }) => season === anchor.season && wanted.has(episode))
-    .flatMap(to => Array.from({ length: to.title_parts ?? 0 }, (_, part) => ({ to, part })))
-  const ofSeveral = ({ to }: { to: SonarrEpisode }) => to.title_parts! > 1
+function filesByTitleParts(season: SonarrEpisode[], own: EpisodeFile[], uploads: PartUpload[]): Regrouped | null {
+  const parts = season.flatMap(to => Array.from({ length: to.title_parts ?? 0 }, (_, part) => ({ to, part })))
   if (
-    !parts.some(ofSeveral) ||
-    parts.every(ofSeveral) ||
-    new Set(parts.map(({ to }) => to)).size !== wanted.size ||
+    uploads.length ||
+    !season.every(episode => episode.title_parts) ||
+    parts.length === season.length ||
     parts.length !== own.length ||
     countFromOne(own) !== own.length ||
-    bySeries(own).size !== 1 ||
-    own.some(({ file, episode }) => !(file.length > 0) || episode.last || episode.piece)
+    own.some(({ episode }) => episode.last)
   )
     return null
-  const inOrder = own.toSorted((left, right) => left.episode.episode - right.episode.episode)
-  const usual = mean(inOrder.flatMap(({ file }, at) => (ofSeveral(parts[at]) ? [] : [file.length])))
-  const oneLong = inOrder.every(
-    ({ file }, at) =>
-      !ofSeveral(parts[at]) ||
-      (file.length >= usual * PIECE_LENGTHS.least && file.length <= usual * PIECE_LENGTHS.most),
+  const inOrder = own
+    .toSorted((left, right) => left.episode.episode - right.episode.episode)
+    .map((item, at) => ({ ...item, ...parts[at] }))
+  const pieces = inOrder.filter(({ to }) => to.title_parts! > 1)
+  const whole = inOrder.filter(({ to }) => to.title_parts === 1)
+  if (!whole.length || !pieces.every(item => lastsAnEpisode(item, whole))) return null
+  return new Map([
+    ...whole.map(item => [item.file, item] as const),
+    ...pieces.map(
+      item => [item.file, { ...item, episode: { ...item.episode, piece: String(item.part + 1) } }] as const,
+    ),
+  ])
+}
+
+/**
+ * The files of a release that gives one episode two of its numbers ("10+11", then the finale as 12 of a season of 11),
+ * each with the episode it is. Null unless the files then are exactly the season and the joined one is about as long as
+ * the others. Where the release also holds "10" or "11", it could hold the season in those, so another upload of just
+ * the season's files has to leave them out.
+ */
+function filesByJoinedNumbers(
+  season: SonarrEpisode[],
+  own: EpisodeFile[],
+  uploads: PartUpload[],
+  listedElsewhere: boolean,
+): Regrouped | null {
+  const joined = own.filter(({ episode }) => episode.last)
+  const besideJoined = ({ episode }: EpisodeFile) =>
+    !episode.last && joined.some(other => episodeNumbers(other.episode).includes(episode.episode))
+  const files = own.filter(item => !besideJoined(item))
+  const whole = files.filter(({ episode }) => !episode.last)
+  if (
+    !joined.length ||
+    !whole.length ||
+    files.length !== season.length ||
+    countFromOne(files) !== files.flatMap(({ episode }) => episodeNumbers(episode)).length ||
+    !joined.every(item => lastsAnEpisode(item, whole)) ||
+    uploads.some(upload => !files.every(({ file }) => upload.files.has(file.name))) ||
+    (!uploads.length && (listedElsewhere || files.length < own.length))
   )
-  if (!oneLong) return null
+    return null
+  const inOrder = files.toSorted((left, right) => left.episode.episode - right.episode.episode)
   return new Map(
-    inOrder.map(({ file }, at) => {
-      const { to, part } = parts[at]
-      return [file, { to, ...(ofSeveral(parts[at]) ? { piece: String(part + 1) } : {}) }]
-    }),
+    inOrder.map(({ file, episode }, at) => [
+      file,
+      { file, episode: { ...episode, last: episode.episode }, to: season[at] },
+    ]),
   )
 }
 
@@ -903,11 +944,10 @@ export function mapEpisodes({
     countsPastSpecials: leavesSpecialsOut(files, episodes, index.regular),
   })
   const cutsByLetter = lettersNameCuts(numbered)
-  const readBy = ({ numbering, byCoverageAlone, pieceOf }: NumberingWay) => {
+  const readBy = ({ numbering, byCoverageAlone, episodeOf }: NumberingWay) => {
     const landed = numbered.flatMap(item => {
       const to = numbering(item)
-      const piece = pieceOf?.(item)
-      return to ? [{ ...item, ...(piece ? { episode: { ...item.episode, piece } } : {}), to }] : []
+      return to ? [{ file: item.file, episode: episodeOf?.(item) ?? item.episode, to }] : []
     })
     const thisSeason = new Set([...labelledOwn, ...landed.filter(saysThisSeason)].map(fileSeries))
     const inSeries = ownSeries(landed, thisSeason, item => episodeKey(item.to))
@@ -945,16 +985,23 @@ export function mapEpisodes({
     .map(readBy)
     .reduce((chosen, numbering) => (outscores(numbering.score, chosen.score) ? numbering : chosen))
   const primaryFiles = numbered.filter(({ episode }) => episode.season === primary)
-  const inOrder = (item: EpisodeFile) => {
-    const at = item.episode.episode - 1
-    return at >= anchor.episodes.length || counted.placed.get(item.file)?.episode === anchor.episodes[at]
-  }
   const own = ownSeries(primaryFiles, counted.thisSeason)
-  const byParts = own.every(inOrder) ? filesByTitleParts(index, anchor, own, uploads) : null
-  const best = byParts
+  const season = seasonAlone(index, anchor, own)
+  const firstJoined = Math.min(...own.flatMap(({ episode }) => (episode.last ? episode.episode : [])))
+  const countsSeason =
+    season !== null &&
+    own.every(({ file, episode }) => {
+      if (episode.episode > Math.min(firstJoined, season.length)) return true
+      const to = counted.placed.get(file)
+      return to ? to === season[episode.episode - 1] : episode.episode === firstJoined
+    })
+  const regrouped = countsSeason
+    ? (filesByTitleParts(season, own, uploads) ?? filesByJoinedNumbers(season, own, uploads, listed.size > 0))
+    : null
+  const best = regrouped
     ? readBy({
-        numbering: ({ file }) => byParts.get(file)?.to ?? null,
-        pieceOf: ({ file }) => byParts.get(file)?.piece,
+        numbering: ({ file }) => regrouped.get(file)?.to ?? null,
+        episodeOf: ({ file, episode }) => regrouped.get(file)?.episode ?? episode,
       })
     : counted
   const leading = leadingFiles(index, anchor, episodeFiles, numbered, primary, best, ownSeries)
@@ -965,7 +1012,7 @@ export function mapEpisodes({
       file,
       episode: to ? { season: to.season, episode: to.episode } : null,
       ...(also.length ? { also: also.map(episode => ({ season: episode.season, episode: episode.episode })) } : {}),
-      ...(byParts?.get(file)?.piece ? { piece: true } : {}),
+      ...(regrouped?.get(file)?.episode.piece ? { piece: true } : {}),
     }
   })
   const onTarget = (item: PlacedFile) => heldEpisodes(item).some(episode => target.has(episodeKey(episode)))
