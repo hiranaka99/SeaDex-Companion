@@ -10,7 +10,7 @@ A person can ignore a season or part either **always** or **until SeaDex changes
 
 **An episode Sonarr adds can end an ignore.** When only another listed release has the new episode, that release becomes a target beside the ignored one, and the person never declined it. The ignore ends although SeaDex changed nothing (issue #416), and the reason given says so. A new episode that brings no other target leaves the ignore in place.
 
-**A lapse is announced.** When an ignore ends, the season or part leaves the notified list, so the next notification announces it as a fresh upgrade, and scan history records why it ended. The reason names SeaDex only where SeaDex changed the releases that decide the target; a change to the release preferences, to the AniList match or to the episodes in Sonarr is named as such.
+**A lapse is announced.** When an ignore ends, the season or part leaves the notified list, so the next notification announces it as a fresh upgrade, and scan history records why it ended. The reason names SeaDex only where SeaDex changed the releases that decide the target; a change to the release preferences, to the AniList match or to the episodes in Sonarr is named as such. Where the two scans do not show which of these it was, the reason says only that the target changed.
 
 ## Considered options
 

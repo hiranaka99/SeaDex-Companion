@@ -155,7 +155,11 @@ export interface SeaDexRelease {
   dual_audio: boolean
   size: number
   torrents: string[]
+  /** The same release on other trackers, left out when there are none. */
+  copies?: SeaDexCopy[]
 }
+
+export type SeaDexCopy = Pick<SeaDexRelease, 'tracker' | 'best' | 'dual_audio' | 'size' | 'torrents'>
 
 export interface SeaDexPartListing {
   releases: SeaDexRelease[]
@@ -171,6 +175,7 @@ export interface PartRecord {
   holders: string[]
   partial_holders: string[]
   uncovered_episodes?: number[]
+  sonarr_episodes?: number[]
   local_size?: number
   notes?: string
   seadex_listing?: SeaDexPartListing
@@ -351,7 +356,7 @@ export interface LibraryRelease extends Omit<Release, 'torrent_files' | 'private
 
 export interface LibraryResult extends Omit<ResultItem, 'releases' | 'parts' | 'search_titles'> {
   releases: LibraryRelease[]
-  parts?: Omit<PartRecord, 'seadex_listing'>[]
+  parts?: Omit<PartRecord, 'seadex_listing' | 'sonarr_episodes'>[]
 }
 
 export type AnyRelease = Release | LibraryRelease

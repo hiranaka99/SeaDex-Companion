@@ -1,19 +1,36 @@
 import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { historyDetails } from '../frontend/src/history.js'
 import { reviewIgnores } from '../server/ended-ignores.js'
+import { RESULTS_FILE } from '../server/paths.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { loadUserRules, setExclusion } from '../server/user-rules.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
 import { seasonIgnoreKind } from '../shared/season-parts.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
-import type { Release, SeaDexRelease } from '../shared/contracts.js'
+import type { Release, ResultItem, SeaDexRelease } from '../shared/contracts.js'
+import type { ProwlarrIndexer } from '../server/prowlarr.js'
 import type { Config, ReleaseCandidate } from '../server/types.js'
-import { seasonResult } from './support/results.js'
-import { heldTitle, isolateScans, scannedLibrary, seasonCandidate, splitCandidate } from './support/scanned-library.js'
+import { seasonResult, withoutComparedFields } from './support/results.js'
+import { resetRuntimeForTests } from './support/runtime.js'
+import {
+  heldTitle,
+  isolateScans,
+  scannedLibrary,
+  seasonCandidate,
+  splitCandidate,
+  type TwoCours,
+} from './support/scanned-library.js'
 
 const remux = seasonCandidate('Remux', 6, 'a')
 const encode = seasonCandidate('Encode', 1.5, 'b')
+const longer: ReleaseCandidate = {
+  ...encode,
+  is_best: false,
+  file_count: 13,
+  source_files: [...encode.source_files!, { ...encode.source_files![0], name: 'Show - S01E13.mkv' }],
+}
 
 test('a scan reads target ignores once and ends them in assessment and rule order', () => {
   const targets = ignoreTargets({ releases: [{ ...remux, target: true }] }, '')
@@ -68,15 +85,17 @@ test("an ignored part's ignore names SeaDex only for a change to that part's own
   })
   const main = listed('Main', 'a')
   const late = listed('Late', 'b')
-  const season = (first: SeaDexRelease, second: SeaDexRelease[], targets: SeaDexRelease[]) =>
+  const inSonarr = (first: number, last: number) =>
+    Array.from({ length: last - first + 1 }, (_, index) => first + index)
+  const season = (first: SeaDexRelease, second: SeaDexRelease[], targets: SeaDexRelease[], episodes = 24) =>
     seasonResult({
       arr: 'Sonarr',
       library_key: 'Sonarr:item1',
       season: 1,
       releases: [row('Cour 1', first), ...targets.map(target => row('Cour 2', target))],
       parts: [
-        { key: 'Cour 1', seadexListing: { releases: [first] } },
-        { key: 'Cour 2', seadexListing: { releases: second } },
+        { key: 'Cour 1', seadexListing: { releases: [first] }, sonarrEpisodes: inSonarr(1, 12) },
+        { key: 'Cour 2', seadexListing: { releases: second }, sonarrEpisodes: inSonarr(13, episodes) },
       ],
     })
   const previous = season(main, [main, late], [main])
@@ -87,7 +106,7 @@ test("an ignored part's ignore names SeaDex only for a change to that part's own
       ({ description }) => description,
     )
   const replaced = listed('Main', 'c')
-  assert.deepEqual(reason(season(replaced, [main, late], [main, late])), [
+  assert.deepEqual(reason(season(replaced, [main, late], [main, late], 25)), [
     'Cour 2 no longer ignored: its episodes in Sonarr changed',
   ])
   assert.deepEqual(reason(season(main, [replaced, late], [replaced])), [
@@ -95,22 +114,28 @@ test("an ignored part's ignore names SeaDex only for a change to that part's own
   ])
 })
 
-function library(releases = [remux, encode], settings: Partial<Config> = {}) {
+function library(
+  releases = [remux, encode],
+  settings: Partial<Config> = {},
+  { cours, indexers }: { cours?: TwoCours; indexers?: ProwlarrIndexer[] } = {},
+) {
   const scans = scannedLibrary(
     [
-      { title: 'Show', releases },
+      { title: 'Show', releases, cours },
       { title: 'Other', releases: [remux, encode] },
     ],
     settings,
+    indexers,
   )
-  const ignoreSeason = (title: string, seasonNumber: number) => {
+  const ignoreSeason = (title: string, seasonNumber: number, part = '') => {
     const result = scans.season(title)
-    return setExclusion(result.library_key!, seasonNumber, '', true, ignoreTargets(result, ''))
+    return setExclusion(result.library_key!, seasonNumber, part, true, ignoreTargets(result, part))
   }
   return {
     ...scans,
     ignoreUntilChanged: (title: string) => ignoreSeason(title, 1),
     ignoreGoneSeason: ignoreSeason,
+    ignorePart: (title: string, part: string) => ignoreSeason(title, 1, part),
     ignoreAlways: (title: string) => setExclusion(scans.season(title).library_key!, 1, '', true),
     ignored: (title: string) => seasonIgnoreKind(scans.season(title)) ?? null,
     endedLines: () =>
@@ -122,6 +147,21 @@ function library(releases = [remux, encode], settings: Partial<Config> = {}) {
             .map(line => `${change.title}: ${line}`),
         ),
   }
+}
+
+/** The saved results as a version with another season scope wrote them, so the next scan judges every season afresh. */
+function saveAsOlderVersion(asSaved = (season: ResultItem) => season) {
+  const saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as {
+    settings: { assessment: string }
+    results: ResultItem[]
+  }
+  const assessment = saved.settings.assessment.replace(/"season_scope":\d+/, '"season_scope":1')
+  assert.notEqual(assessment, saved.settings.assessment)
+  writeFileSync(
+    RESULTS_FILE,
+    JSON.stringify({ ...saved, settings: { ...saved.settings, assessment }, results: saved.results.map(asSaved) }),
+  )
+  resetRuntimeForTests()
 }
 
 describe('an ignore until SeaDex changes', () => {
@@ -142,13 +182,6 @@ describe('an ignore until SeaDex changes', () => {
   })
 
   describe('when Sonarr adds an episode that only a listed alternative has', () => {
-    const [firstFile] = encode.source_files!
-    const longer: ReleaseCandidate = {
-      ...encode,
-      is_best: false,
-      file_count: 13,
-      source_files: [...encode.source_files!, { ...firstFile, name: 'Show - S01E13.mkv' }],
-    }
     async function ignoredShow(listed: ReleaseCandidate[]) {
       const show = library(listed)
       await show.scan()
@@ -183,6 +216,33 @@ describe('an ignore until SeaDex changes', () => {
       assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
     })
 
+    test('says the same when SeaDex adds a copy of that alternative on another tracker at the same time', async () => {
+      const show = await ignoredShow([remux, longer])
+      show.list('Show', [remux, longer, { ...longer, tracker: 'AB', info_hashes: [] }])
+      await show.scan()
+      assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its episodes in Sonarr changed'])
+    })
+
+    test('says the same when only the file check was switched off', async () => {
+      const show = await ignoredShow([remux, longer])
+      await show.scan({ verify_release_files: false })
+      assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its episodes in Sonarr changed'])
+    })
+
+    test('says the same at the first scan after an update that judges seasons otherwise', async () => {
+      const show = await ignoredShow([remux, longer])
+      saveAsOlderVersion()
+      await show.scan()
+      assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its episodes in Sonarr changed'])
+    })
+
+    test('names no cause at the first scan after 3.6.3, whose results do not show it', async () => {
+      const show = await ignoredShow([remux, longer])
+      saveAsOlderVersion(withoutComparedFields)
+      await show.scan()
+      assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its target changed'])
+    })
+
     test('holds when no listed release has the episode', async () => {
       const show = await ignoredShow([remux, encode])
       await show.scan()
@@ -211,6 +271,66 @@ describe('an ignore until SeaDex changes', () => {
     await show.scan()
     assert.equal(show.ignored('Show'), null)
     assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its AniList match changed'])
+  })
+
+  describe('names SeaDex when it lists the best release on another tracker too, and that copy becomes the target', () => {
+    const onTracker = (tracker: string): ReleaseCandidate => ({ ...remux, tracker, info_hashes: [] })
+
+    test('as the only copy Prowlarr can reach', async () => {
+      const animeBytes: ProwlarrIndexer = {
+        id: 1,
+        name: 'AnimeBytes',
+        protocol: 'torrent',
+        privacy: 'private',
+        aliases: ['animebytes'],
+        tvSearchParams: [],
+        movieSearchParams: [],
+      }
+      const show = library(
+        [onTracker('BTN')],
+        {
+          tracker_mode: 'reachable',
+          prowlarr_enabled: true,
+          prowlarr_url: 'http://prowlarr.test',
+          prowlarr_key: 'key',
+        },
+        { indexers: [animeBytes] },
+      )
+      await show.scan()
+      await show.ignoreUntilChanged('Show')
+      show.list('Show', [onTracker('BTN'), onTracker('AB')])
+      await show.scan()
+      assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
+    })
+
+    test('as the only copy off an ignored tracker', async () => {
+      const alternative = { ...encode, tracker: 'AnimeTosho', is_best: false }
+      const show = library([remux, alternative], {
+        release_preferences: { ...DEFAULT_RELEASE_PREFERENCES, ignored_trackers: ['Nyaa'], accept_alternatives: true },
+      })
+      await show.scan()
+      await show.ignoreUntilChanged('Show')
+      show.list('Show', [remux, alternative, onTracker('AB')])
+      await show.scan()
+      assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])
+    })
+  })
+
+  test('names no cause when AniList moves an episode between cours, also as Sonarr adds one to the other', async () => {
+    const second = seasonCandidate('Second', 6, 'c', {
+      source_files: remux.source_files!.map((file, index) => ({ ...file, name: `Show - S01E${index + 13}.mkv` })),
+    })
+    for (const addsEpisode of [false, true]) {
+      const show = library([remux, longer], {}, { cours: { counts: [12, 12], secondReleases: [second] } })
+      await show.scan()
+      await show.ignorePart('Show', 'Cour 1')
+      await show.scan()
+      assert.deepEqual(show.endedLines(), [])
+      show.countCours('Show', [13, 11])
+      if (addsEpisode) show.addEpisode('Show')
+      await show.scan()
+      assert.deepEqual(show.endedLines(), ['Show: Cour 1 no longer ignored: its target changed'])
+    }
   })
 
   test('names no cause when the ignored target was already gone at the last scan', async () => {

@@ -4,6 +4,7 @@ import type {
   Release,
   ReleaseChangeDetail,
   ResultItem,
+  SeaDexCopy,
   SeaDexRelease,
 } from '../shared/contracts.js'
 import { listedHashes } from '../shared/download-plan.js'
@@ -49,12 +50,12 @@ const name = (release: ListedRelease) =>
 
 export function seadexPartListing(entry: SeaDexEntry | undefined): SeaDexPartListing {
   return {
-    releases: withoutCopies(entry?.releases || []).map(seadexRelease),
+    releases: groupCopies(entry?.releases || []).map(seadexRelease),
     ...(entry?.notes ? { notes: entry.notes } : {}),
   }
 }
 
-function withoutCopies(releases: readonly ReleaseCandidate[]): ReleaseCandidate[] {
+function groupCopies(releases: readonly ReleaseCandidate[]): ReleaseCandidate[][] {
   const listed: ReleaseCandidate[][] = []
   for (const release of releases) {
     const copies = listed.find(others =>
@@ -63,7 +64,7 @@ function withoutCopies(releases: readonly ReleaseCandidate[]): ReleaseCandidate[
     if (copies) copies.push(release)
     else listed.push([release])
   }
-  return listed.map(preferredCopy)
+  return listed
 }
 
 const preferredCopy = (copies: readonly ReleaseCandidate[]): ReleaseCandidate =>
@@ -95,12 +96,21 @@ function isCopy(left: ReleaseCandidate, right: ReleaseCandidate): boolean {
 const episodeKeys = ({ episode: { season, episode, last = episode } }: EpisodeFile): string[] =>
   Array.from({ length: last - episode + 1 }, (_, index) => episodeKey({ season, episode: episode + index }))
 
-const seadexRelease = (release: ReleaseCandidate): SeaDexRelease => ({
-  group: release.releaseGroup,
+function seadexRelease(copies: readonly ReleaseCandidate[]): SeaDexRelease {
+  const listed = preferredCopy(copies)
+  const others = copies.filter(copy => copy !== listed)
+  return {
+    group: listed.releaseGroup,
+    ...listedTerms(listed),
+    quality: listed.quality,
+    tags: [...listed.tags],
+    ...(others.length ? { copies: others.map(listedTerms) } : {}),
+  }
+}
+
+const listedTerms = (release: ReleaseCandidate): SeaDexCopy => ({
   tracker: release.tracker,
   best: release.is_best,
-  quality: release.quality,
-  tags: [...release.tags],
   dual_audio: Boolean(release.dual_audio),
   size: release.size,
   torrents: listedHashes(release),
@@ -122,21 +132,23 @@ export function listingChanges(
 }
 
 /**
- * The releases SeaDex lists on other terms now, or `null` where either season was saved without its listing. Quality
+ * The uploads SeaDex lists on other terms now, or `null` where either season was saved without its listing. Quality
  * and tags are left out, as neither decides a target.
  */
 export function editedReleases(
   previous: ResultItem,
   current: ResultItem,
-): Pick<ListedRelease, 'part' | 'group'>[] | null {
+): Pick<ListedRelease, 'part' | 'group' | 'tracker' | 'best'>[] | null {
   if (![previous, current].every(hasSavedListing)) return null
   const [before, after] = [previous, current].map(
     season =>
       new Map(
-        savedListing(season).releases.map(release => [
-          JSON.stringify([slot(release), release.best, release.dual_audio, release.size, values(release.torrents)]),
-          release,
-        ]),
+        savedListing(season)
+          .releases.flatMap(release => [release, ...(release.copies ?? []).map(copy => ({ ...release, ...copy }))])
+          .map(upload => [
+            JSON.stringify([slot(upload), upload.best, upload.dual_audio, upload.size, values(upload.torrents)]),
+            upload,
+          ]),
       ),
   )
   const missingFrom = (releases: typeof before, others: typeof before) =>

@@ -5,6 +5,7 @@ import { currentResults } from '../../server/current-results.js'
 import { buildScanHistoryEntry } from '../../server/history.js'
 import { autoNotifyNew, forgetEndedIgnores, type NotifiedResult } from '../../server/notifications.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../../server/paths.js'
+import type { ProwlarrIndexer } from '../../server/prowlarr.js'
 import type { ScanComparison } from '../../server/scan-comparison.js'
 import { createScanService, type ScanDependencies } from '../../server/scan.js'
 import { scanCoordinator } from '../../server/scan-coordinator.js'
@@ -17,7 +18,8 @@ import { resetRuntimeForTests } from './runtime.js'
 import { seadexEntry } from './seadex-entry.js'
 
 export const GB = 1024 ** 3
-const EPISODES = Array.from({ length: 12 }, (_, index) => index + 1)
+const firstEpisodes = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
+const EPISODES = firstEpisodes(12)
 
 export function seasonCandidate(
   group: string,
@@ -89,14 +91,29 @@ const heldMovie = (id: number, title: string): LocalItem => ({
   seasons: { 0: { groups: ['Old'], size: GB } },
 })
 
-const chainOf = (id: number, title: string, episodeCount: number): ChainEntry[] => [
-  { season: 1, id, ids: [id], parts: [{ id, episodeCount, titles: [title] }], episodeCount },
-]
+const SECOND_COUR = 1000
+
+function chainOf(id: number, title: string, episodeCounts: readonly number[]): ChainEntry[] {
+  const parts = episodeCounts.map((episodeCount, index) => ({
+    id: id + index * SECOND_COUR,
+    episodeCount,
+    titles: [title],
+  }))
+  const episodeCount = episodeCounts.reduce((sum, count) => sum + count, 0)
+  return [{ season: 1, id, ids: parts.map(part => part.id), parts, episodeCount }]
+}
+
+/** A season AniList lists as two entries, with the episode count it gives each. */
+export interface TwoCours {
+  counts: [number, number]
+  secondReleases: ReleaseCandidate[]
+}
 
 export interface ScannedTitle {
   title: string
   movie?: boolean
   releases: ReleaseCandidate[]
+  cours?: TwoCours
   held?: HeldEpisodes
   notes?: string
 }
@@ -133,7 +150,11 @@ function sonarrAlone(titles: { id: number; title: string; held?: HeldEpisodes }[
   }
 }
 
-export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config> = {}) {
+export function scannedLibrary(
+  titles: ScannedTitle[],
+  settings: Partial<Config> = {},
+  indexers: ProwlarrIndexer[] = [],
+) {
   const shown = new Map(titles.map((title, index) => [title.title, { id: index + 1, ...title }]))
   let clock = 0
   const notified = new Set<string>()
@@ -148,20 +169,20 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
   const history: ScanHistoryEntry[] = []
   const comparisons: ScanComparison[] = []
   const unmatched = new Set<string>()
-  const episodes = new Map<string, number[]>()
+  const episodes = new Map(
+    titles.flatMap(({ title, cours }) => (cours ? [[title, firstEpisodes(cours.counts[0] + cours.counts[1])]] : [])),
+  )
   const entryId = (title: string) => 41 + shown.get(title)!.id
   const dependencies: ScanDependencies = {
     seadexBest: async () =>
       new Map(
-        [...shown.values()].flatMap(({ title, releases, notes }) =>
-          releases.length
-            ? [
-                [
-                  entryId(title),
-                  seadexEntry(releases, { url: `https://seadex.moe/${entryId(title)}/`, notes }),
-                ] as const,
-              ]
-            : [],
+        [...shown.values()].flatMap(({ title, releases, cours, notes }) =>
+          [releases, cours?.secondReleases ?? []].flatMap((listed, index) => {
+            const id = entryId(title) + index * SECOND_COUR
+            return listed.length
+              ? [[id, seadexEntry(listed, { url: `https://seadex.moe/${id}/`, notes })] as const]
+              : []
+          }),
         ),
       ),
     localItems: async (_config, scope: ScanScope = {}) =>
@@ -171,8 +192,12 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
         )
         .filter(item => !scope.sonarrIds || scope.sonarrIds.includes(item.id)),
     anilist: stubAniList({
-      chain: title => (unmatched.has(title) ? [] : chainOf(entryId(title), title, shown.get(title)!.movie ? 1 : 12)),
+      chain: title => {
+        const { movie, cours } = shown.get(title)!
+        return unmatched.has(title) ? [] : chainOf(entryId(title), title, cours?.counts ?? [movie ? 1 : 12])
+      },
     }),
+    prowlarrIndexers: async () => indexers,
     now: () => (clock += 60 * 60_000),
     onScanFinished: () => {},
     syncArrTags: async () => ({ updated: 0, errors: {} }) as never,
@@ -221,6 +246,9 @@ export function scannedLibrary(titles: ScannedTitle[], settings: Partial<Config>
     addEpisode(title: string) {
       const listed = episodes.get(title) ?? EPISODES
       episodes.set(title, [...listed, listed.length + 1])
+    },
+    countCours(title: string, counts: TwoCours['counts']) {
+      shown.get(title)!.cours!.counts = counts
     },
     unmatch(title: string) {
       unmatched.add(title)

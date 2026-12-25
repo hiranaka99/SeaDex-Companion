@@ -63,7 +63,7 @@ function signedSettings(config: SignedSettings, coveredTrackers: readonly string
 
 /**
  * Results computed under another signature are not comparable. The season scope's version comes last, so the settings
- * keep the positions `signatureCoverage` reads.
+ * keep the positions `signatureCoverage` and `sameSignedPreferences` read.
  */
 export function assessmentSignature(config: SignedSettings, coveredTrackers: readonly string[] = []): string {
   return JSON.stringify([...signedSettings(config, coveredTrackers), { season_scope: SEASON_SCOPE_VERSION }])
@@ -83,6 +83,15 @@ function signatureCoverage(signature: string | undefined): string[] {
   if (trackers !== 'reachable' || !Array.isArray(covered)) return []
   return covered.filter((tracker): tracker is string => typeof tracker === 'string')
 }
+
+function sameSignedPreferences(left: string, right: string): boolean {
+  const [one, other] = [left, right].map(signature => {
+    const [preferences, , trackers] = signatureParts(signature)
+    return JSON.stringify([preferences, typeof trackers === 'string' ? trackers : 'private'])
+  })
+  return one === other
+}
+
 const DEFAULT_ASSESSMENT_SIGNATURE = JSON.stringify(
   signedSettings({ release_preferences: DEFAULT_RELEASE_PREFERENCES, verify_release_files: true }, []),
 )
@@ -420,6 +429,8 @@ async function performScan(
       judgedUnder(savedSettings, findInstance(result)?.id).assessment ?? DEFAULT_ASSESSMENT_SIGNATURE
     const settingsChanged = (result: LocalItem | ResultItem) =>
       previousResults.length > 0 && judgedAssessment(result) !== signatures.assessment
+    const preferencesChanged = (title: LocalItem) =>
+      previousResults.length > 0 && !sameSignedPreferences(judgedAssessment(title), signatures.assessment)
     const scopedKeys = new Set(
       arrInstances(config).flatMap(instance =>
         (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
@@ -463,7 +474,7 @@ async function performScan(
     }))
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
-    const ignores = reviewIgnores(compared, dependencies.loadUserRules(), items, settingsChanged)
+    const ignores = reviewIgnores(compared, dependencies.loadUserRules(), items, preferencesChanged)
     // Every result was judged by this scan, but only a whole scan covers the whole library scope.
     const firstSettings = { ...signatures, library: savedSettings?.library ?? signatures.library }
     const keptInstances = new Set(previousResults.filter(unreachable).map(result => findInstance(result)!.id))

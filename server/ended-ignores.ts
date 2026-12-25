@@ -6,7 +6,8 @@ import {
   savedBeforeListing,
   type IgnoredTarget,
 } from '../shared/ignore-targets.js'
-import { sameGroup, seasonAnilistIds, seasonPart, unnamedPartName } from '../shared/season-parts.js'
+import { sameGroup, seasonAnilistIds, seasonPart, seasonParts, unnamedPartName } from '../shared/season-parts.js'
+import { trackerKey } from '../shared/send-routes.js'
 import { log } from './logging.js'
 import type { ScanComparison, SeasonComparison } from './scan-comparison.js'
 import { editedReleases } from './seadex-listing.js'
@@ -33,8 +34,20 @@ export interface OutdatedIgnore {
 }
 
 const TARGET_CHANGED = 'its target changed'
+const SEADEX_CHANGED = "SeaDex's target changed"
 
-/** The Sonarr reason is what is left once nothing else changed, as results do not keep the episodes Sonarr had. */
+/** An episode another part had before, or has now, only moved: AniList's episode counts decide where a part ends. */
+function changedSonarrEpisodes(previous: ResultItem, current: ResultItem, part: string) {
+  const episodesOf = (season: ResultItem, only: string) =>
+    seasonParts(season).flatMap(({ key, sonarrEpisodes }) => (!only || key === only ? sonarrEpisodes : []))
+  const [before, after] = [previous, current].map(season => new Set(episodesOf(season, '')))
+  if (!before.size || !after.size) return { added: false, removed: false }
+  return {
+    added: episodesOf(current, part).some(episode => !before.has(episode)),
+    removed: episodesOf(previous, part).some(episode => !after.has(episode)),
+  }
+}
+
 function endedReason({ targets, part }: TargetIgnore, { previous, current }: SeasonComparison): string {
   if (!previous || !ignoreHolds(targets, previous, part)) return TARGET_CHANGED
   if (seasonAnilistIds(previous).join(',') !== seasonAnilistIds(current).join(',')) return 'its AniList match changed'
@@ -42,17 +55,24 @@ function endedReason({ targets, part }: TargetIgnore, { previous, current }: Sea
   if (!edited) return TARGET_CHANGED
   const { lost, gained } = changedTargets(previous, current, part)
   const editedTarget = [...lost, ...gained].some(target =>
-    edited.some(release => release.part === target.part && sameGroup(release.group, target.group)),
+    edited.some(
+      release =>
+        release.part === target.part &&
+        sameGroup(release.group, target.group) &&
+        trackerKey(release.tracker) === trackerKey(target.tracker),
+    ),
   )
-  if (editedTarget || (edited.length && !gained.length)) return "SeaDex's target changed"
-  return current.arr === 'Sonarr' ? 'its episodes in Sonarr changed' : TARGET_CHANGED
+  if (editedTarget) return SEADEX_CHANGED
+  const { added, removed } = changedSonarrEpisodes(previous, current, part)
+  if (removed || (added && gained.length)) return 'its episodes in Sonarr changed'
+  return !gained.length && edited.some(release => release.best) ? SEADEX_CHANGED : TARGET_CHANGED
 }
 
 export function reviewIgnores(
   comparison: ScanComparison,
   rules: UserRules,
   assessed: readonly LocalItem[],
-  settingsChanged: (title: LocalItem) => boolean,
+  preferencesChanged: (title: LocalItem) => boolean,
 ): { ending: EndedIgnore[]; outdated: OutdatedIgnore[] } {
   const outdated: OutdatedIgnore[] = []
   if (!rules.ignore_targets) return { ending: [], outdated }
@@ -84,7 +104,9 @@ export function reviewIgnores(
         return []
       }
       const name = seasonPart(season, ignore.part)?.name ?? (ignore.part || unnamedPartName(season))
-      const reason = settingsChanged(item) ? 'your preferences now pick another release' : endedReason(ignore, compared)
+      const reason = preferencesChanged(item)
+        ? 'your preferences now pick another release'
+        : endedReason(ignore, compared)
       return [{ ignore, title: item.title, season, description: `${name} no longer ignored: ${reason}` }]
     })
   })

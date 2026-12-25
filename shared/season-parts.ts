@@ -35,6 +35,7 @@ export interface SeasonPart<R extends PartRelease = PartRelease> {
   holders: string[]
   partialHolders: string[]
   uncoveredEpisodes: number[]
+  sonarrEpisodes: number[]
   holds(group: string): boolean
   releases: { index: number; release: R }[]
 }
@@ -67,6 +68,7 @@ function partView<R extends PartRelease>(
     holders,
     partialHolders: (perPart ? record.partial_holders : season.have) || [],
     uncoveredEpisodes: record.uncovered_episodes || [],
+    sonarrEpisodes: record.sonarr_episodes || [],
     holds: group => holders.some(held => sameGroup(held, group)),
     releases,
   }
