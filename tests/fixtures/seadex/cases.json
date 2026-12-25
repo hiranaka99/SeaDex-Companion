@@ -1592,5 +1592,31 @@
         "title": "Brave Witches"
       }
     ]
+  },
+  {
+    "fixture": "wandering-son.json",
+    "fetched": "2026-12-25",
+    "about": "Wandering Son (AniList 8426), whose tenth episode as broadcast, \"10+11\", is episodes 10 and 11 of the home release cut into one. aro names it \"10+11\" and the finale 12; aro's 13-file torrent on Nyaa also holds the uncut 10 and 11, TVDB's specials, and its AB copy only the season's eleven files. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 8426,
+              "episodes": 11,
+              "year": 2011,
+              "titles": [
+                "Hourou Musuko",
+                "Wandering Son"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "wandering-son-episodes.json",
+        "now": "2026-12-25",
+        "title": "Wandering Son"
+      }
+    ]
   }
 ]

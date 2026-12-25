@@ -45,7 +45,7 @@ A **split episode** (see `GLOSSARY.md`) takes every piece of it, each in its lat
 A release can also cut an episode in several files without a word in their names. TVDB's first episode of Monogatari's Season 4 is "Ougi Formula - Parts 1 & 2", and MTBB and smol number its halves 1 and 2, so their finale is file 13 of a season of 12. `filesByTitleParts` reads such a release by the parts Sonarr's titles count (`title_parts`), once the files are placed one to an episode. It asks for all of this, and otherwise leaves the files where they were:
 
 - Every episode of the season has a title that counts its parts, some of one and some of several, so a part is an episode's length.
-- The release's files are one series, numbered from 1 without a gap or a double, and exactly as many as the titles count parts.
+- The release's files are one series, numbered from 1 without a gap or a double, and exactly as many as the titles count parts. The anchor is the whole Sonarr season, as a file more could be of the season's next part.
 - Every size is known, and the files of an episode of several parts are each between three quarters and one and a half times the average of the others. A release that holds the episode whole beside an extra has one file about twice as long.
 - No other upload holds exactly as many of these files as the season has episodes (`uploads`), and the anchor starts its entry without leading episodes.
 
@@ -56,6 +56,14 @@ Letters can name two cuts of an episode as well, as in MD's Arpeggio of Blue Ste
 Of the files the episode leaves out, `otherCuts` keeps the latest version of each other cut as `alternateCuts`, a cut being told by the words of `CUT_LABEL` in the file name, or by its letter where letters name cuts. A piece of a split episode is never one, and nothing takes the place of one piece of a split episode (`episodeCuts`). Versions are compared within one cut: Naruto's `107.v4` does not supersede its `107.Canon.Cut.v2`. Which file the episode takes counts a version written at the number ("02v2"). One written elsewhere ("02 [1080p] [v2]") counts only between files of one cut whose names are otherwise the same outside brackets (`besideVersion`), so neither "02 (Extended) [v2]" nor "02 Storyboard Version [v2]" replaces the plain "02". All versions compete for the episode, and the latest version of the one that wins is taken. A file without such a word is never one, as releases also number other content like an episode (`06_5`, "09 WEB Preview", "01 Storyboard Version"). The season scope carries them as `alternate_cuts`, apart from `episode_files`, which partial downloads select from; ownership accepts them as held, and `server/episode-cuts.ts` lists them beside the default cut for a torrent download.
 
 A file of several episodes (`S01E14-E15`, `10+11`) is placed on the first and also holds those that follow it (`also` on the placed file, `heldEpisodes`); it goes with the part that holds its first episode and fills each of them, so none counts as missing.
+
+Such a name can also give one episode two of the release's own numbers. Wandering Son's tenth episode as broadcast is episodes 10 and 11 cut into one, and aro names it "10+11" and the finale of the season of 11 "12". `filesByJoinedNumbers` counts that file as one episode, and the files after it from there, where everything adds up:
+
+- The files are one series, numbered from 1 without a gap or a double, and exactly as many as the season has episodes. The anchor is the whole season and starts its entry without leading episodes, and no other season lists the release, as its last file could otherwise be of the next one.
+- Every size is known, and the file is between three quarters and one and a half times the average of the files of one number. One of two whole episodes is about twice as long.
+- Where the release also holds one of those numbers alone, as aro's torrent on Nyaa has 10 and 11 uncut, it could just as well hold the season in those and end with an extra. Only another upload with exactly the season's files (`uploads`) then decides, here aro's AB copy, which leaves the two out.
+
+Otherwise the file holds the episodes it names.
 
 When no file lands on the anchor's episodes and a video file cannot be read, the release is taken whole; `mappedSeasonScopes` also takes a release whole when the map places none of its files on any episode the series has, so a part never lists a release with no files selected.
 
