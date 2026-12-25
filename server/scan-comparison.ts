@@ -1,7 +1,8 @@
 import { sourceKeyOf } from '../shared/arr-instances.js'
+import { NEWLY_ADDED } from '../shared/release-changes.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
-import { groupKey, preferencesBlockAPart, seasonPart, seasonParts } from '../shared/season-parts.js'
+import { groupKey, preferencesBlockAPart, relabelledParts, seasonPart, seasonParts } from '../shared/season-parts.js'
 import { seasonStatusWithoutIgnores, upgradeAvailable } from '../shared/season-status.js'
 import type { EndedIgnore } from './ended-ignores.js'
 import { listingChanges } from './seadex-listing.js'
@@ -20,7 +21,7 @@ export interface SeasonComparison {
   newBest: string[]
   libraryChanges: string[]
   regression: ReleaseChangeDetail | null
-  endedIgnores: string[]
+  endedIgnores: { part: string; description: string }[]
   baseline: boolean
 }
 
@@ -70,19 +71,20 @@ export function compareScans(
   const seasons = current.map((result): SeasonComparison => {
     const { settingsChanged = false, publicOnly = false } = typeof settings === 'function' ? settings(result) : settings
     const baseline = firstScan || settingsChanged
-    const old = byKey.get(resultIdentity(result))?.shift() || byTitle.get(titleIdentity(result))?.shift()
-    if (!old)
+    const found = byKey.get(resultIdentity(result))?.shift() || byTitle.get(titleIdentity(result))?.shift()
+    if (!found)
       return {
         current: result,
         previous: null,
         releaseChanges: [],
         newBest: [],
-        libraryChanges: ['Newly added to your library'],
+        libraryChanges: [NEWLY_ADDED],
         regression: null,
         endedIgnores: [],
         baseline,
       }
-    matched.add(old)
+    matched.add(found)
+    const old = relabelledParts(found, result)
     const { changes: releaseChanges, newBest } = listingChanges(old, result, { publicOnly, settingsChanged })
     return {
       current: result,
@@ -109,14 +111,14 @@ function comparisonOf(firstScan: boolean, seasons: SeasonComparison[], removed: 
 
 export function withEndedIgnores(
   comparison: ScanComparison,
-  ended: readonly Pick<EndedIgnore, 'season' | 'description'>[],
+  ended: readonly (Pick<EndedIgnore, 'season' | 'description'> & { ignore: Pick<EndedIgnore['ignore'], 'part'> })[],
 ): ScanComparison {
-  const lines = new Map<ResultItem, string[]>()
-  for (const { season, description } of ended)
-    if (season) lines.set(season, [...(lines.get(season) ?? []), description])
-  if (!lines.size) return comparison
+  const endedIn = new Map<ResultItem, SeasonComparison['endedIgnores']>()
+  for (const { season, description, ignore } of ended)
+    if (season) endedIn.set(season, [...(endedIn.get(season) ?? []), { part: ignore.part, description }])
+  if (!endedIn.size) return comparison
   const seasons = comparison.seasons.map(season =>
-    lines.has(season.current) ? { ...season, endedIgnores: lines.get(season.current)! } : season,
+    endedIn.has(season.current) ? { ...season, endedIgnores: endedIn.get(season.current)! } : season,
   )
   return comparisonOf(comparison.firstScan, seasons, comparison.removed)
 }

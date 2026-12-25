@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import type { ArrKind, ArrScopeOptions, PublicArrInstance, SecretConfigKey } from '../../../../shared/contracts'
+import { instanceCredential } from '../../../../shared/lost-credentials'
 import { EMPTY_LIBRARY_SCOPE } from '../../../../shared/settings'
 import Icon from '../Icons'
 import LibraryScopeEditor from '../LibraryScopeEditor'
@@ -29,6 +30,7 @@ export const LIBRARY_FIELDS = [
   'radarr_scope',
   'arr_instances',
   'credentials_problem',
+  'lost_credentials',
 ] as const satisfies readonly (keyof ConfigDraft)[]
 
 interface Props {
@@ -248,7 +250,11 @@ function LibraryPanel({
                       type="password"
                       label="API key"
                       placeholder={`Enter the ${app} API key`}
-                      required={!instance.key_configured && !draft.credentials_problem}
+                      required={
+                        !instance.key_configured &&
+                        !draft.credentials_problem &&
+                        !draft.lost_credentials?.includes(instanceCredential(instance.id))
+                      }
                       configured={instance.key_configured && !instance.key}
                       value={instance.key}
                       onChange={value => updateInstance(instance.id, { key: value })}

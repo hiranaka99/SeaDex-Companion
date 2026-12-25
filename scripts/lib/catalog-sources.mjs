@@ -84,6 +84,7 @@ export async function fetchTvdbSeries(tvdbId) {
       ...(episode.absoluteEpisodeNumber ? { absoluteEpisodeNumber: episode.absoluteEpisodeNumber } : {}),
       ...(episode.title ? { title: episode.title } : {}),
       ...(episode.airDate ? { airDate: episode.airDate } : {}),
+      ...(episode.finaleType ? { finaleType: episode.finaleType } : {}),
     })),
   }
 }

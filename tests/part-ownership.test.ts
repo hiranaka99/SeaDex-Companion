@@ -101,6 +101,21 @@ const split = candidate(
     ],
   },
 )
+const splitByTitle = candidate(
+  'Best',
+  [gb(1), gb(1.2), gb(1.5)],
+  {},
+  {
+    size: gb(3.7),
+    file_count: 2,
+    missing_episodes: [],
+    episode_files: [
+      { file: { name: 'Show 01.mkv', length: gb(1) }, episodes: [1], piece: true },
+      { file: { name: 'Show 02.mkv', length: gb(1.2) }, episodes: [1], piece: true },
+      { file: { name: 'Show 03.mkv', length: gb(1.5) }, episodes: [2] },
+    ],
+  },
+)
 const holdingBoth = (second: number) => ({
   episodes: [1, 2],
   episodesByGroup: new Map([['best', new Set([1, 2])]]),
@@ -260,6 +275,20 @@ const cases: Case[] = [
     name: 'the smaller file of a split episode leaves the release partially held, not mismatched',
     holdings: holdingBoth(gb(0.4)),
     target: split,
+    ownership: ['partial'],
+    settled: false,
+  },
+  {
+    name: 'the files of an episode split without a word in their names are held the same way, by the larger',
+    holdings: { ...holdingBoth(gb(1.5)), files: filesOf('Best', [gb(1.2), gb(1.5)]) },
+    target: splitByTitle,
+    ownership: ['verified'],
+    settled: true,
+  },
+  {
+    name: 'and only partially by the smaller',
+    holdings: { ...holdingBoth(gb(1.5)), files: filesOf('Best', [gb(1), gb(1.5)]) },
+    target: splitByTitle,
     ownership: ['partial'],
     settled: false,
   },

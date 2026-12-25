@@ -48,12 +48,15 @@ const SENT_AUTOMATICALLY: ReadonlySet<UsenetProof> = new Set<UsenetProof>(['exac
 const isProven = ({ check, rejected }: PeekedCandidate): boolean =>
   Boolean(check && !check.unavailable && !rejected && SENT_AUTOMATICALLY.has(check.proof))
 
+/** A failure later than now was dated before the system clock was set back, and its retry time with it. */
+export const retryDue = (failedAt: number, retryAt: number, now: number): boolean => now >= retryAt || now < failedAt
+
 export function standing(candidate: PeekedCandidate, now: number): Standing {
   if (candidate.rejected) return 'rejected'
   const check = candidate.check
   if (!check) return 'unchecked'
   if (!check.unavailable) return isProven(candidate) ? 'proven' : 'graded'
-  if (now >= check.unavailable.retry_at) return 'unchecked'
+  if (retryDue(check.at, check.unavailable.retry_at, now)) return 'unchecked'
   return check.unavailable.code === 'invalid_response' ? 'graded' : 'blocked'
 }
 
@@ -67,11 +70,11 @@ export const lastCheckedAt = (record: PeekedRecord): number =>
 const absencesOf = (record: PeekedRecord, indexer: PeekedIndexer): number =>
   record.candidates.length ? 0 : (indexer.absences ?? (indexer.answered ? (record.negative_streak ?? 1) : 0))
 
-/** `searched_at` leaves out an indexer skipped for its daily limit, so only such an answer is older. */
+/** Records of 3.6.3 and earlier mark an indexer skipped for its daily limit only by an answer older than `searched_at`. */
 const wasSkipped = (record: PeekedRecord, indexer: PeekedIndexer): boolean =>
-  indexer.answered && indexer.at < record.searched_at
+  indexer.answered && (indexer.skipped === true || indexer.at < record.searched_at)
 
-function dueTimes(record: PeekedRecord, listed: readonly PeekedIndexer[]): number[] {
+function dueTimes(record: PeekedRecord, listed: readonly PeekedIndexer[], now: number): number[] {
   const known = record.candidates.length > 0
   const proven = record.candidates.some(isProven)
   const freshFor = (indexer: PeekedIndexer): number => {
@@ -80,8 +83,11 @@ function dueTimes(record: PeekedRecord, listed: readonly PeekedIndexer[]): numbe
     return ABSENT_FRESH_STEPS_MS[step]
   }
   return listed.map(indexer => {
-    if (!indexer.answered) return Math.max(indexer.retry_at ?? record.retry_at, indexer.at + RETRY_MIN_MS)
-    if (wasSkipped(record, indexer)) return record.searched_at
+    if (!indexer.answered) {
+      const retryAt = Math.max(indexer.retry_at ?? record.retry_at, indexer.at + RETRY_MIN_MS)
+      return retryDue(indexer.at, retryAt, now) ? Math.min(retryAt, now) : retryAt
+    }
+    if (wasSkipped(record, indexer)) return Math.min(record.searched_at, now)
     const wait = freshFor(indexer)
     if (known) return lastCheckedAt(record) + wait
     const together = listed.filter(other => other.answered && !wasSkipped(record, other) && freshFor(other) === wait)
@@ -115,7 +121,7 @@ export function searchRecordState(
   if (!record) return { state: 'not_checked', fresh_until: 0, stale: true, ask: everyone }
   const wanted = enabled && new Set(everyone)
   const listed = record.indexers.filter(indexer => !wanted || wanted.has(indexer.id))
-  const due = dueTimes(record, listed)
+  const due = dueTimes(record, listed, now)
   const silent = listed.findIndex(indexer => !indexer.answered)
   const standings = record.candidates.map(candidate => standing(candidate, now))
   const proven = record.candidates[standings.indexOf('proven')]
@@ -183,8 +189,10 @@ export function recordOutcomes(
     const run = found ? {} : { absences: runs.get(id) ?? (outcome === 'answered' ? joined : 0) }
     if (outcome === 'answered') indexers.push({ id, name, answered: true, at, ...run })
     else if (outcome === 'failed') indexers.push({ id, name, answered: false, at, retry_at, ...run })
-    else if (old?.answered) indexers.push({ id, name, answered: true, at: old.at, ...run })
-    else if (old)
+    else if (current && old?.answered) {
+      const skipped = outcome === 'skipped' || wasSkipped(current, old)
+      indexers.push({ id, name, answered: true, at: old.at, ...(skipped ? { skipped } : {}), ...run })
+    } else if (old)
       indexers.push({
         id,
         name,
@@ -216,7 +224,8 @@ function isoTime(time: number): string | undefined {
 function publicCandidate(candidate: PeekedCandidate, now: number): UsenetCandidate {
   const check = candidate.check
   const graded = check && !check.unavailable ? check : undefined
-  const failed = check?.unavailable && now < check.unavailable.retry_at ? check.unavailable : undefined
+  const failed =
+    check?.unavailable && !retryDue(check.at, check.unavailable.retry_at, now) ? check.unavailable : undefined
   const posted = candidate.posted_at === undefined ? undefined : isoTime(candidate.posted_at)
   return {
     entry_id: candidate.entry_id,

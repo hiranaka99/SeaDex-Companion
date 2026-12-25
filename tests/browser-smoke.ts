@@ -27,6 +27,7 @@ import type {
   Status,
   TitleFiles,
 } from '../shared/contracts.js'
+import type { UpdateStatus } from '../shared/update-contracts.js'
 import type {
   AllDownloadProgress,
   CancelableDownload,
@@ -391,6 +392,7 @@ const bulkRequests: (DownloadSubmission & { action: 'start'; selections: Downloa
 const optionRequests: { service: string; config: ConfigUpdate }[] = []
 const scanRequests: unknown[] = []
 let scanRefusal: string | null = null
+let updateServer: { status: UpdateStatus; latest: string } | null = null
 const controlRequests: ControlRequest[] = []
 const capabilities = { pause: true, resume: true, remove: true, remove_files: true }
 const findItem = (selection: DownloadSelectionRef) =>
@@ -1042,7 +1044,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       } else {
         const selection = plan.selections[0]
         const sourceHash =
-          itemFor(selection).releases[selection.release].info_hashes[0] ?? (selection.nzb ?? 'private').padEnd(40, '0')
+          itemFor(selection).releases[selection.release].info_hashes[0] ??
+          (typeof selection.nzb === 'string' ? selection.nzb : 'private').padEnd(40, '0')
         const usenet = selection.protocol === 'usenet'
         const receipt: DownloadReceipt = {
           ok: singleSendMode !== 'unknown',
@@ -1192,7 +1195,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         res.statusCode = 409
         response = { ok: false, error: scanRefusal }
       } else response = { ok: true }
-    } else if (path === '/api/update-check') response = { current: '1.7.0', latest: null, url: null }
+    } else if (path === '/api/update-check')
+      response = updateServer
+        ? { ...updateServer.status, latest: updateServer.latest, url: null, install: { mode: 'in_app', reasons: [] } }
+        : { current: '1.7.0', latest: null, url: null }
+    else if (path === '/api/update/install' && updateServer) {
+      const attempt = new URL(req.url!, base).searchParams.get('attempt')!
+      updateServer.status = { ...updateServer.status, install_run: { attempt, state: 'installing' } }
+      res.writeHead(504, { 'Content-Type': 'text/html' }).end('<h1>504 Gateway Time-out</h1>')
+      return
+    } else if (path === '/api/update/status' && updateServer) response = updateServer.status
     else if (path === '/api/download-space') response = { ok: true, locations: [] }
     else if (path === '/api/scanned-data')
       response = { results: 2, cache_entries: 1, last_run: null, cache_valid: true, results_valid: true }
@@ -1563,18 +1575,18 @@ const pastedText = async () => {
 }
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
 const asked = (path: string) => apiRequests.filter(request => request.path === path)
+const toldHidden = (hidden: boolean) =>
+  `(() => { ${hidden ? "Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })" : 'delete document.hidden; delete document.visibilityState'}; document.dispatchEvent(new Event('visibilitychange')) })()`
+const setPageHidden = (hidden: boolean) => evaluate(toldHidden(hidden))
+// Hidden first, as a real tab is: a tab merely told that it is shown reads nothing more while a read is on its way.
 const pollStatusNow = async () => {
   const before = apiRequests.length
   const answered = () => apiRequests.slice(before).some(request => request.path === '/api/status' && request.answered)
-  await evaluate(`document.dispatchEvent(new Event('visibilitychange'))`)
+  await evaluate(`${toldHidden(true)}; ${toldHidden(false)}`)
   for (let attempt = 0; attempt < 500 && !answered(); attempt++) await pause(10)
   assert.ok(answered(), 'Showing the tab polls the status')
   await evaluate(nextFrames)
 }
-const setPageHidden = (hidden: boolean) =>
-  evaluate(
-    `(() => { ${hidden ? "Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })" : 'delete document.hidden; delete document.visibilityState'}; document.dispatchEvent(new Event('visibilitychange')) })()`,
-  )
 // React reports every commit to a DevTools hook, in production builds too; this one lists the components that rendered
 // while a recording runs.
 const renderRecorder = `(() => {
@@ -3037,7 +3049,7 @@ try {
       progressMode = 'absent'
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
-      await evaluate(nextFrames)
+      await pollStatusNow()
       assert.deepEqual(
         await recordRenders(pollStatusNow),
         [],
@@ -5452,6 +5464,7 @@ try {
       sonarr_key_configured: false,
       arr_instances: [{ ...storedInstance, key: '', key_configured: false }],
       credentials_problem: 'The encryption key file /app/data/.seadex-key is missing.',
+      lost_credentials: ['sonarr_key', 'arr:aaaa1111'],
     }
     await reload(`location.hash='config'`)
     const notice = `document.body.textContent.includes('Your saved credentials cannot be read')`
@@ -5461,10 +5474,36 @@ try {
       true,
       'Credentials that cannot be read do not start the guided setup again',
     )
+    assert.equal(
+      await evaluate(`document.body.textContent.includes('enter these again: Sonarr API key, Sonarr 4K API key.')`),
+      true,
+    )
     await fill('input[name=sonarr_key]', 'entered again')
     await saveChanges()
     assert.equal(storedConfig.sonarr_key, 'entered again', 'One key can be saved while another instance has none')
     await wait(`!${notice}`)
+
+    config = {
+      ...config,
+      sonarr_key_configured: false,
+      qbittorrent_pass_configured: false,
+      lost_credentials: ['sonarr_key', 'qbittorrent_pass', 'arr:aaaa1111'],
+    }
+    await reload(`location.hash='config'`)
+    const lostNotice = `[...document.querySelectorAll('[role=alert]')].find(alert => alert.textContent.includes('credentials were lost'))`
+    const lostNames = () =>
+      evaluate(`[...(${lostNotice}?.querySelectorAll('li > span') ?? [])].map(name => name.textContent)`)
+    await wait(`${lostNotice} && document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    assert.deepEqual(await lostNames(), ['Sonarr API key', 'qBittorrent password', 'Sonarr 4K API key'])
+    assert.equal(await evaluate(`document.querySelector('section[aria-label="Connection checklist"]') === null`), true)
+    await fill('input[name=sonarr_key]', 'entered again')
+    await evaluate(`document.querySelector('[aria-label="qBittorrent password is not needed"]').click()`)
+    await saveChanges()
+    assert.deepEqual(await lostNames(), ['Sonarr 4K API key'], 'What was entered or not needed is no longer named')
+    assert.deepEqual(saved.at(-1)?.clear_secrets, ['qbittorrent_pass'])
+    await fill('#instance-aaaa1111 input[type=password]', 'entered again')
+    await saveChanges()
+    await wait(`!${lostNotice}`)
 
     const tagSwitch = `document.querySelector('[aria-labelledby="arr-status-tags-label"]')`
     const tagField = 'input[name=arr_tag_best]'
@@ -8221,6 +8260,38 @@ try {
       bulkState = bulkBefore
       console.log('PASS a match corrected during a bulk download, during a scan and with its rescan refused')
     }
+    {
+      const running: UpdateStatus = {
+        current: '1.7.0',
+        image: '1.7.0',
+        managed: true,
+        last_failure: null,
+        install_run: null,
+      }
+      const server = (updateServer = { status: running, latest: '1.8.0' })
+      const shown = (text: string) => wait(`document.querySelector('dialog[open]')?.textContent.includes('${text}')`)
+      await reload()
+      const details = `document.querySelector('aside button[title*="installed — "]')`
+      await wait(details)
+      await evaluate(`${details}.click()`)
+      await shown('Install and restart')
+      await click('Install and restart')
+      await shown('Downloading and verifying')
+      for (let attempt = 0; attempt < 500 && !server.status.install_run; attempt++) await pause(10)
+      const { attempt } = server.status.install_run!
+      await advanceClock(10 * 60_000)
+      await shown('Downloading and verifying')
+      server.status = { ...server.status, install_run: { attempt, state: 'restarting', version: '1.8.0' } }
+      await advanceClock(2_000)
+      await shown('Restarting into v1.8.0')
+      await evaluate(`window.__seadexBeforeReload = true`)
+      server.status = { ...server.status, current: '1.8.0', install_run: null }
+      await advanceClock(2_000).catch(() => {})
+      await wait(`!window.__seadexBeforeReload && document.body.textContent.includes('was updated to v1.8.0')`)
+      updateServer = null
+      await reload()
+      console.log('PASS an update goes on in its dialog after a proxy drops the install request')
+    }
     bulkState = {
       ...bulkState,
       id: 'recovered-existing-job',
@@ -8364,6 +8435,59 @@ try {
     await capture('nzb-sent')
     assert.equal(last(preflightRequests).selections[0].nzb, 'nzb-7', 'Try again repeats the NZB, not the season')
     assert.equal(last(preflightRequests).selections[0].protocol, 'usenet', 'Try again keeps the NZB on Usenet')
+
+    const uploadIds = ['e', 'f'].map(digit => 'files:' + digit.repeat(40))
+    fixtureResults = [
+      {
+        ...fixtureResults[0],
+        releases: [
+          {
+            ...fixtureResults[0].releases[0],
+            private_sources: uploadIds.map((id, index) => ({
+              id,
+              files: [{ name: `Example - 0${index + 1}.mkv`, length: 200 }],
+            })),
+          },
+        ],
+      },
+    ]
+    const oneUpload = availabilityOverride
+    availabilityOverride = selection => {
+      const answer = oneUpload(selection)
+      const found = answer.hashes[0].candidates![0]
+      const candidates = ['nzb-1', 'nzb-2'].map((entry_id, index) => ({
+        ...found,
+        entry_id,
+        title: `Example S01 Private group part ${index + 1}`,
+      }))
+      return { ...answer, hashes: uploadIds.map(hash => ({ ...answer.hashes[0], hash, candidates })) }
+    }
+    revision++
+    await reload()
+    await wait(`document.querySelector('button[aria-label^="Details for"]')`)
+    await evaluate(`document.querySelector('button[aria-label^="Details for"]').click()`)
+    await wait(`document.querySelectorAll('.release-nzb-candidates input[type=radio]').length === 4`)
+    const sendChosen = `document.querySelector('.release-nzb-candidates button')`
+    assert.ok(await evaluate(`${sendChosen}.disabled`), 'Nothing is sent before each upload has an NZB')
+    const pickNzb = (at: number) =>
+      evaluate(`document.querySelectorAll('.release-nzb-candidates input[type=radio]')[${at}].click()`)
+    await pickNzb(0)
+    await wait(
+      `document.querySelector('.release-nzb-candidates [role=status]').textContent === 'Choose an NZB for upload 2.'`,
+    )
+    await capture('nzb-uploads')
+    await pickNzb(3)
+    await wait(`!${sendChosen}.disabled`)
+    await evaluate(`${sendChosen}.click()`)
+    await wait(`document.activeElement?.textContent.trim() === 'Download anyway'`)
+    await capture('nzb-uploads-prompt')
+    await evaluate(`document.activeElement.click()`)
+    await wait(`document.body.textContent.includes('Sent S01')`)
+    assert.deepEqual(
+      last(preflightRequests).selections[0].nzb,
+      { [uploadIds[0]]: 'nzb-1', [uploadIds[1]]: 'nzb-2' },
+      'Each upload is reviewed with its own NZB',
+    )
     availabilityOverride = null
     fixtureResults = null
     config = configBeforeNzb

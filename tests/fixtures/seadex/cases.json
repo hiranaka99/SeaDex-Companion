@@ -1531,5 +1531,92 @@
       "title": "Durarara!!"
     }
   ]
-}
+},
+  {
+    "fixture": "fate-unlimited-blade-works.json",
+    "fetched": "2026-12-24",
+    "about": "Fate/stay night: Unlimited Blade Works (AniList 19603 and 20792), 13 + 13 episodes on AniList and one TVDB season of 25: TVDB files the prologue as the special S00E01, without an absolute number, aired a week before the season, so the season holds both entries and its first part the prologue. FateSucks numbers the second half S02E01–S02E13 and Arid 13–25, each in a private copy of its own that only the second entry lists. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 19603,
+              "episodes": 13,
+              "year": 2014,
+              "titles": [
+                "Fate/stay night: Unlimited Blade Works"
+              ]
+            }
+          ],
+          [
+            {
+              "alid": 20792,
+              "episodes": 13,
+              "year": 2015,
+              "titles": [
+                "Fate/stay night: Unlimited Blade Works 2nd Season"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "fate-unlimited-blade-works-episodes.json",
+        "now": "2026-12-24",
+        "title": "Fate/Stay Night: Unlimited Blade Works",
+        "trackers": "private"
+      }
+    ]
+  },
+  {
+    "fixture": "brave-witches.json",
+    "fetched": "2026-12-25",
+    "about": "Brave Witches (AniList 20454), whose special TVDB gives the absolute number 8. NH's 13-file torrent on Nyaa counts past it and ends with the special as 13; NH's AB copy holds its files 01–12, the season. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 20454,
+              "episodes": 12,
+              "year": 2016,
+              "titles": [
+                "Brave Witches"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "brave-witches-episodes.json",
+        "now": "2026-12-25",
+        "title": "Brave Witches"
+      }
+    ]
+  },
+  {
+    "fixture": "wandering-son.json",
+    "fetched": "2026-12-25",
+    "about": "Wandering Son (AniList 8426), whose tenth episode as broadcast, \"10+11\", is episodes 10 and 11 of the home release cut into one. aro names it \"10+11\" and the finale 12; aro's 13-file torrent on Nyaa also holds the uncut 10 and 11, TVDB's specials, and its AB copy only the season's eleven files. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 8426,
+              "episodes": 11,
+              "year": 2011,
+              "titles": [
+                "Hourou Musuko",
+                "Wandering Son"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "wandering-son-episodes.json",
+        "now": "2026-12-25",
+        "title": "Wandering Son"
+      }
+    ]
+  }
 ]

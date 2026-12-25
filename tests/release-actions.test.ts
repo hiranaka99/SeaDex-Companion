@@ -748,6 +748,112 @@ test('an unproven NZB is sent only after the person confirms it, and too little 
   assert.deepEqual(world.notes, [{ message: 'Sent S01 · Group A to SABnzbd · 100 B free', tone: 'success' }])
 })
 
+const uploadId = (digit: string) => `files:${digit.repeat(40)}`
+const twoUploads: Release = {
+  ...privateRelease,
+  private_sources: [
+    { id: uploadId('b'), files: [{ name: 'Show - 01.mkv', length: 500 }] },
+    { id: uploadId('c'), files: [{ name: 'Show - 02.mkv', length: 700 }] },
+  ],
+}
+const usenetCopies = (...hashes: UsenetAvailabilityResult['hashes']) =>
+  everyRelease(usenetRow('no_match', { search: 'prowlarr', hashes }))
+const unprovenUpload = (digit: string, ...candidates: UsenetCandidate[]) => ({
+  hash: uploadId(digit),
+  state: 'no_match' as const,
+  provider: 'prowlarr' as const,
+  candidates,
+})
+
+test('a release of two uploads takes an NZB for each and never one for both', async () => {
+  const first = candidate('nzb-1', { title: 'Part 1' })
+  const second = candidate('nzb-2', { title: 'Part 2' })
+  const world = memoryWorld({
+    outcome: () => ({ kind: 'sent', client: 'sabnzbd' }),
+    availability: usenetCopies(unprovenUpload('b', first, second), unprovenUpload('c', first, second)),
+  })
+  const { card, row } = await openCard(config('usenet_only'), [season([twoUploads])], world)
+  const send = (nzb: string | Record<string, string>) =>
+    card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'nzb', nzb } })
+  const pick = (digit: string, nzb: string) => card.dispatch({ type: 'nzb', ref: ref(0), source: uploadId(digit), nzb })
+  const chooser = () => row(0).usenet!.candidates!
+
+  assert.deepEqual(
+    chooser().uploads.map(upload => upload.label),
+    ['Upload 1 · Ep 1 · 1 file · 500 B', 'Upload 2 · Ep 2 · 1 file · 700 B'],
+  )
+  assert.deepEqual(chooser().choice, { nzbs: {}, waits: 'Choose an NZB for upload 1 and upload 2.' })
+  assert.equal(await send('nzb-1'), false)
+  assert.equal(await send({ [uploadId('b')]: 'nzb-1', [uploadId('c')]: 'nzb-1' }), false)
+
+  await pick('b', 'nzb-1')
+  assert.equal(chooser().choice!.waits, 'Choose an NZB for upload 2.')
+  assert.equal(await send(chooser().choice!.nzbs), false)
+  await pick('c', 'nzb-1')
+  assert.deepEqual(chooser().choice, { nzbs: { [uploadId('c')]: 'nzb-1' }, waits: 'Choose an NZB for upload 1.' })
+  await pick('b', 'nzb-2')
+  const nzb = { [uploadId('b')]: 'nzb-2', [uploadId('c')]: 'nzb-1' }
+  assert.deepEqual(chooser().choice, { nzbs: nzb, waits: null })
+
+  assert.equal(await send(nzb), true)
+  const asked = row(0).prompt
+  assert.deepEqual(asked?.kind === 'nzb' && asked.findings.map(finding => finding.label), [
+    'Upload 1: Part 2',
+    'Upload 2: Part 1',
+  ])
+  await card.dispatch({ type: 'confirm', prompt: asked!.id })
+  assert.deepEqual(
+    world.calls.preflight.map(([selections]) => selections[0].nzb),
+    [nzb],
+  )
+})
+
+test('a release waits while one of its uploads has no NZB to choose', async () => {
+  const world = memoryWorld({
+    availability: usenetCopies(
+      unprovenUpload('b', candidate('nzb-1')),
+      unprovenUpload('c', candidate('nzb-2', { checked: false })),
+    ),
+  })
+  const { card, row } = await openCard(config('usenet_only'), [season([twoUploads])], world)
+  await card.dispatch({ type: 'nzb', ref: ref(0), source: uploadId('b'), nzb: 'nzb-1' })
+  assert.equal(
+    row(0).usenet!.candidates!.choice!.waits,
+    'This release cannot be downloaded from here yet: there is no NZB to choose for upload 2.',
+  )
+})
+
+test('the only upload without a copy is sent in one step, but not as the copy of the other upload', async () => {
+  const world = memoryWorld({
+    availability: usenetCopies(unprovenUpload('b', candidate('nzb-1'), candidate('nzb-2')), {
+      hash: uploadId('c'),
+      state: 'available',
+      provider: 'prowlarr',
+      entry_id: 'nzb-2',
+      proof: 'exact',
+    }),
+  })
+  const { card, row } = await openCard(config('usenet_only'), [season([twoUploads])], world)
+  const { choice, uploads } = row(0).usenet!.candidates!
+  assert.equal(choice, null)
+  assert.deepEqual(
+    uploads.map(({ label, list }) => [label, list.map(item => [item.choosable, item.finding.text])]),
+    [
+      [
+        null,
+        [
+          [true, '1 of 1 episode file match by name and size'],
+          [false, 'This is the copy of another upload of this release'],
+        ],
+      ],
+    ],
+  )
+  const send = (nzb: string) => card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'nzb', nzb } })
+  assert.equal(await send('nzb-2'), false)
+  assert.equal(await send('nzb-1'), true)
+  assert.equal(row(0).prompt?.kind, 'nzb')
+})
+
 test('a client that reports no free space holds the send as unknown, and a cancelled hold cannot be sent', async () => {
   const world = memoryWorld({ review: () => preflight({ disk_space: [disk({ free_bytes: null, sufficient: null })] }) })
   const { card, row } = await openCard(config('torrent_only'), [show], world)

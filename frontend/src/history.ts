@@ -7,6 +7,7 @@ import {
 import type { ResultItem } from './types.js'
 import { sourceNameOf } from '../../shared/arr-instances.js'
 import { formatLocaleDateTime, parseTimestamp } from '../../shared/datetime-format.js'
+import { NEWLY_ADDED } from '../../shared/release-changes.js'
 import {
   savedHistoryStatus,
   seasonHistoryStatus,
@@ -71,7 +72,7 @@ export const historyRowType = (row: HistoryRow): string => (row.kind === 'group'
 const isBareLibraryChange = (change: ScanHistoryChange) =>
   (change.type === 'new' || change.type === 'removed') &&
   !change.release_changes?.length &&
-  !change.details?.some(detail => detail.trim())
+  !change.details?.some(detail => detail.trim() && detail !== NEWLY_ADDED)
 
 export function groupChanges(changes: ScanHistoryChange[], threshold = 5): HistoryRow[] {
   const ordered = changes

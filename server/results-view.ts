@@ -43,13 +43,13 @@ export function libraryRelease(release: Release, nameEvery = false): LibraryRele
         : 'none'
   return {
     ...rest,
-    ...(torrents ? { torrent_files: torrents.map(torrent => summarized(torrent, naming)) } : {}),
+    ...(torrents ? { torrent_files: torrents.map(({ hash, files }) => summarized({ hash, files }, naming)) } : {}),
     ...(sources ? { private_sources: sources.map(source => summarized(source, naming)) } : {}),
   }
 }
 
 export function libraryResult(result: ResultItem): LibraryResult {
-  const { search_titles: _searchTitles, releases, parts, ...rest } = result
+  const { search_titles: _searchTitles, held_episodes: _held, releases, parts, ...rest } = result
   return {
     ...rest,
     releases: releases.map(release => libraryRelease(release, !result.library_key)),

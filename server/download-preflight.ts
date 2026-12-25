@@ -12,6 +12,7 @@ import type {
   DownloadProtocol,
   DownloadSelection,
   DownloadSelectionRef,
+  NzbChoice,
   PreflightBlocked,
   ReviewKind,
 } from '../shared/download-contracts.js'
@@ -205,12 +206,20 @@ export function selectionLabel(
 
 const NZB_CHOICE = /^\d+-[0-9a-f]{20}$/
 
+function nzbChoice(raw: unknown): NzbChoice | null {
+  const entries = isRecord(raw) ? Object.values(raw) : [raw]
+  return entries.length && entries.every(entry => typeof entry === 'string' && NZB_CHOICE.test(entry))
+    ? (raw as NzbChoice)
+    : null
+}
+
 export function parseSelections(raw: unknown): DownloadSelection[] {
   if (!Array.isArray(raw) || !raw.length) throw new HttpError(400, 'No download selections provided')
   return raw.map(item => {
     const selection = isRecord(item) ? item : {}
     const key = typeof selection.key === 'string' ? selection.key.trim() : ''
-    const { release, identity, protocol, nzb, whole_release: whole, cuts } = selection
+    const { release, identity, protocol, whole_release: whole, cuts } = selection
+    const nzb = selection.nzb === undefined ? undefined : nzbChoice(selection.nzb)
     if (!key) throw new HttpError(400, 'No key provided')
     if (whole !== undefined && typeof whole !== 'boolean')
       throw new HttpError(400, 'Whole release must be true or false')
@@ -220,7 +229,7 @@ export function parseSelections(raw: unknown): DownloadSelection[] {
       throw new HttpError(400, 'Release identity must be a string')
     if (protocol !== undefined && protocol !== 'torrent' && protocol !== 'usenet')
       throw new HttpError(400, 'Protocol must be torrent or usenet')
-    if (nzb !== undefined && (typeof nzb !== 'string' || !NZB_CHOICE.test(nzb) || protocol !== 'usenet'))
+    if (nzb === null || (nzb && protocol !== 'usenet'))
       throw new HttpError(400, 'A chosen NZB needs the Usenet protocol and a valid entry ID')
     if (cuts !== undefined && !(Array.isArray(cuts) && cuts.every(file => typeof file === 'string' && file)))
       throw new HttpError(400, 'Chosen cuts must be a list of file names')

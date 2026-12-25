@@ -10,6 +10,7 @@ import type {
   PlannedUnit,
 } from '../shared/download-contracts.js'
 import type { UsenetAvailabilityResult, UsenetUnitState } from '../shared/usenet-contracts.js'
+import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import {
   createBulkReview,
@@ -461,6 +462,61 @@ describe('a scan after a release was planned', () => {
     await library.scan()
     const [replaced] = libraryResults([library.season('Show')])
     assert.equal(outdatedPicks(picks, [replaced]).length, 1, 'A release SeaDex dropped is still reported')
+  })
+
+  test('a planned row follows its season through AniList adding a cour and dropping it again', async () => {
+    const releases = [seasonCandidate('SubsPlease', 1, 'a'), seasonCandidate('LostYears', 2, 'b')]
+    const library = scannedLibrary(
+      [{ title: 'Show', releases, cours: { counts: [12], secondReleases: [seasonCandidate('Later', 2, 'c')] } }],
+      { release_preferences: { ...DEFAULT_RELEASE_PREFERENCES } },
+    )
+    const scanned = async (...counts: number[]) => {
+      library.countCours('Show', counts)
+      await library.scan()
+      return libraryResults([library.season('Show')])
+    }
+    const before = await scanned(12)
+    const [row] = planRows(before[0])
+    assert.deepEqual([row.part, row.options.length], ['', 2])
+    for (const option of [row.options[0], undefined]) {
+      const picks: PlanPicks = new Map([[row.id, planPick(before[0], row, option, 'torrent')]])
+      const group = option?.release.releaseGroup
+      const after = await scanned(12, 12)
+      const moved = currentPicks(picks, after)
+      assert.deepEqual(outdatedPicks(picks, after), [])
+      assert.deepEqual(
+        [...moved].map(([id, { label, protocol }]) => [id, label, protocol]),
+        [[`Sonarr:42:1::Cour 1`, ['Show', 'S01', 'Cour 1', group].filter(Boolean).join(' · '), 'torrent']],
+      )
+      const w = world(after, { ...USENET, download_mode: 'torrent_only' }, { picks: moved, listed: moved })
+      w.sync()
+      assert.deepEqual(
+        w.view().ready.map(ready => [ready.included, ready.release?.releaseGroup]),
+        [[true, group]],
+      )
+      assert.deepEqual([...currentPicks(moved, await scanned(12))], [...picks], 'The season is one part again')
+    }
+  })
+
+  test('a planned row without a release follows the episodes it is for', async () => {
+    const options = [seasonCandidate('SubsPlease', 1, 'a'), seasonCandidate('LostYears', 2, 'b')]
+    const alternative = seasonCandidate('Whole', 1, 'c', { is_best: false })
+    for (const each of options) each.source_files = each.source_files!.slice(0, 6)
+    const library = scannedLibrary([{ title: 'Show', releases: [...options, alternative] }])
+    const scanned = async () => {
+      await library.scan()
+      return libraryResults([library.season('Show')])
+    }
+    const before = await scanned()
+    const [row] = planRows(before[0])
+    assert.deepEqual([row.label, row.options.length], ['Eps 1–6', 2])
+    const picks: PlanPicks = new Map([[row.id, planPick(before[0], row, undefined)]])
+    library.hold('Show', { SubsPlease: [1, 2], Old: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12] })
+    const after = await scanned()
+    const now = planRows(after[0]).find(({ options: offered }) => offered.length > 1)!
+    assert.notEqual(now.id, row.id)
+    assert.deepEqual(outdatedPicks(picks, after), [])
+    assert.deepEqual([...currentPicks(picks, after).keys()], [now.id])
   })
 
   test('the planned release stays planned while another listed release lacks an episode', async () => {

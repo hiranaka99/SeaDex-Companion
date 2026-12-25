@@ -73,7 +73,7 @@ export interface ScopedCandidate {
 export interface SeasonScope extends Pick<ReleaseCandidate, 'size' | 'selected_files'> {
   file_count: number
   missing_episodes?: number[]
-  episode_files?: { file: ListedFile; episodes: number[] }[]
+  episode_files?: { file: ListedFile; episodes: number[]; piece?: true }[]
   alternate_cuts?: { file: ListedFile; episodes: number[] }[]
   movie_file?: ListedFile
   bundled_specials?: BundledSpecialFile[]
@@ -126,7 +126,11 @@ export interface SonarrEpisode {
   episode: number
   absolute?: number
   title?: string
+  /** How many parts of a story a regular episode's title names: 1 for "Part 3", 2 for "Parts 1 & 2". */
+  title_parts?: number
   air_date?: string
+  /** Sonarr says that its season, or the series, ends with this episode. */
+  finale?: boolean
 }
 export interface LocalItem {
   arr: 'Sonarr' | 'Radarr'

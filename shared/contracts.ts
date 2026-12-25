@@ -204,6 +204,8 @@ export interface ResultItem {
   have: string[]
   parts?: PartRecord[]
   precise_part_ownership?: boolean
+  /** The episodes the library holds from each group, by Sonarr's number. Absent in results saved by 3.6.3 or earlier. */
+  held_episodes?: Record<string, number[]>
   local_size: number
   best_group: string | null
   best_size: number
@@ -341,6 +343,8 @@ export interface Config {
   datetime_format: string
   scan_schedule: ScanSchedule
   send_usage_data: boolean
+  /** Credentials lost with their encryption key and not entered again, nor said to be unneeded. */
+  lost_credentials: CredentialId[]
 }
 
 export const SECRET_CONFIG_KEYS = [
@@ -353,6 +357,8 @@ export const SECRET_CONFIG_KEYS = [
   'webhook',
 ] as const
 export type SecretConfigKey = (typeof SECRET_CONFIG_KEYS)[number]
+/** An additional Sonarr or Radarr instance's key is named by its ID. */
+export type CredentialId = SecretConfigKey | `arr:${string}`
 
 export type PublicConfig = Omit<Config, 'arr_instances'> & {
   arr_instances: PublicArrInstance[]
@@ -370,7 +376,7 @@ export interface LibraryRelease extends Omit<Release, 'torrent_files' | 'private
   private_sources?: PrivateSourceSummary[]
 }
 
-export interface LibraryResult extends Omit<ResultItem, 'releases' | 'parts' | 'search_titles'> {
+export interface LibraryResult extends Omit<ResultItem, 'releases' | 'parts' | 'search_titles' | 'held_episodes'> {
   releases: LibraryRelease[]
   parts?: Omit<PartRecord, 'seadex_listing' | 'sonarr_episodes'>[]
 }

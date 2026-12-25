@@ -5,7 +5,7 @@ import { nextScanTime } from '../shared/scan-schedule.js'
 import { arrInstances, libraryConnected, type ArrInstance } from '../shared/arr-instances.js'
 import type { ArrSource, ArrWebhookEvent } from './arr-webhook-events.js'
 import type { Status } from '../shared/contracts.js'
-import { credentialsProblem } from './config.js'
+import { libraryCredentialsProblem } from './config.js'
 import { isScopedScan } from './library.js'
 import { updateInstalling } from './lifecycle.js'
 import { liveChanged } from './live-changes.js'
@@ -25,7 +25,9 @@ export function nextScheduledTime(schedule: ScanSchedule, after: number): number
 
 /** A library whose key cannot be read right now is not disconnected, so its next and pending runs are kept. */
 function hasLibrary(config: Config): boolean {
-  return libraryConnected(config) || (arrInstances(config).some(({ url }) => url) && credentialsProblem() !== null)
+  return (
+    libraryConnected(config) || (arrInstances(config).some(({ url }) => url) && libraryCredentialsProblem() !== null)
+  )
 }
 
 function scheduleActive(config: Config): boolean {

@@ -12,6 +12,7 @@ import { jobResult } from '../shared/download-contracts.js'
 import { currentGeneration } from './config-generation.js'
 import type { StoredPlan, StoredPlanSelection } from './download-plans.js'
 import { planDownloads, selectionLabel } from './download-preflight.js'
+import { instanceImports } from './download-filing.js'
 import { downloadJobs } from './download-jobs.js'
 import { invalidateProgressSnapshot } from './download-progress.js'
 import {
@@ -22,6 +23,7 @@ import {
   setDownloadNative,
   widenDownloadRecord,
   type LibraryTarget,
+  type OwnedDownloadRecord,
 } from './download-store.js'
 import {
   CLIENT_FOR_PROTOCOL,
@@ -96,6 +98,7 @@ function cardFor(
 function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultItem>): LibraryTarget[] {
   const selections = [...unit.selections, ...(unit.links ?? [])]
   const targets = new Map<string, LibraryTarget>()
+  const elsewhere = new Set<string>()
   for (const selection of selections) {
     const result = resultsById.get(selection.key)
     const release = result?.releases?.[selection.release]
@@ -104,7 +107,11 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
     const choice = release.episode_selection
     const requested = choice && (unit.whole_release ? choice.covered : selectedEpisodes(choice))
     const sourceId = unit.sourceAlias ?? unit.source_hash
-    const brought = release.private_sources?.find(source => source.id === sourceId)?.episodes
+    const sources = [
+      ...(release.torrent_files || []).map(({ hash, episodes }) => ({ id: hash.toLowerCase(), episodes })),
+      ...(release.private_sources || []),
+    ]
+    const brought = sources.find(source => source.id === sourceId)?.episodes
     const both = requested && brought ? requested.filter(episode => brought.includes(episode)) : (requested ?? brought)
     const episodes = both?.length ? both : requested
     const target: LibraryTarget = {
@@ -116,35 +123,53 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
       ...(localSize === undefined ? {} : { local_size: localSize }),
       ...(release.mismatched_sizes ? { mismatched_sizes: release.mismatched_sizes } : {}),
     }
-    targets.set(JSON.stringify(target), target)
+    const id = JSON.stringify(target)
+    targets.set(id, target)
+    if (!brought && sources.some(source => source.episodes)) elsewhere.add(id)
   }
-  return [...targets.values()]
+  // A whole release can have a torrent per season, and the others bring nothing to that season.
+  const own = [...targets].filter(([id]) => !elsewhere.has(id))
+  return (own.length ? own : [...targets]).map(([, target]) => target)
 }
 
-/** One instance imports a download, so a season of another is not followed: that import would never be confirmed. */
-const sameInstance = (home: string, libraryKey: string): boolean =>
-  parseLibraryKey(home)?.instanceId === parseLibraryKey(libraryKey)?.instanceId
+/** An instance that does not watch the download's category never imports it, so its seasons are not followed. */
+function importedBy(
+  config: Config,
+  download: Pick<OwnedDownloadRecord, 'protocol' | 'category'>,
+  home: string,
+): (libraryKey: string) => boolean {
+  const instanceId = parseLibraryKey(home)?.instanceId ?? ''
+  return libraryKey => instanceImports(config, libraryKey, { ...download, instanceId })
+}
 
-function followedTargets(unit: SubmissionUnit, resultsById: Map<string, ResultItem>): LibraryTarget[] {
+function followedTargets(config: Config, unit: SubmissionUnit, resultsById: Map<string, ResultItem>): LibraryTarget[] {
   const library = libraryTargets(unit, resultsById)
-  const held = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id)?.library : undefined
-  const home = (held?.[0] ?? library[0])?.key
-  return home ? library.filter(target => sameInstance(home, target.key)) : library
+  const held = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id) : null
+  const home = (held?.library?.[0] ?? library[0])?.key
+  if (!home) return library
+  const imported = importedBy(config, held ?? unit, home)
+  return library.filter(target => imported(target.key))
 }
 
-function linkCovered(unit: SubmissionUnit, clients: DownloadClients, resultsById: Map<string, ResultItem>): void {
+function linkCovered(
+  config: Config,
+  unit: SubmissionUnit,
+  clients: DownloadClients,
+  resultsById: Map<string, ResultItem>,
+): void {
   const download = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id) : null
   if (!download || !unit.selections.length) return
   const home = download.library?.[0]?.key
+  const imported = home && importedBy(config, download, home)
   const rows = [...unit.selections, ...(unit.links || [])].filter(row => {
     const libraryKey = resultsById.get(row.key)?.library_key
-    return !home || !libraryKey || sameInstance(home, libraryKey)
+    return !imported || !libraryKey || imported(libraryKey)
   })
   if (!rows.length) return
   const followed = home && download.endpoint === clients[download.protocol].endpointId
   linkDownloadRecord(download.id, {
     rows,
-    library: followed ? followedTargets(unit, resultsById) : [],
+    library: followed ? followedTargets(config, unit, resultsById) : [],
     labels: unit.labels,
   })
 }
@@ -246,10 +271,10 @@ export async function acceptDownloadPlan(
 
   const completion = serialized(async () => {
     try {
-      for (const unit of covered) linkCovered(unit, clients, resultsByKey)
+      for (const unit of covered) linkCovered(config, unit, clients, resultsByKey)
       if (covered.length) invalidateProgressSnapshot()
       await sendConcurrently(newUnits, unit => {
-        const library = followedTargets(unit, resultsByKey)
+        const library = followedTargets(config, unit, resultsByKey)
         return unit.widens && unit.existing_record_id
           ? widenUnit(clients[unit.protocol], job.id, unit, library)
           : submitUnit(clients[unit.protocol], job.id, unit, cardFor(unit, resultsByKey, targetByRow), library)

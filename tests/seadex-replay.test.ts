@@ -5,8 +5,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ResultItem } from '../shared/contracts.js'
 import { isUnmatched, preferencesBlockAPart, seasonAnilistIds } from '../shared/season-parts.js'
+import type { JsonObject } from '../server/types.js'
 import { discordMessageBody } from '../server/notifications.js'
-import { episodeRangeLabel } from '../shared/releases.js'
+import { VIDEO_FILE, episodeFromFilename, episodeRangeLabel } from '../shared/releases.js'
+import { seadexBest } from '../server/catalog.js'
+import { listedFiles } from '../server/episode-map.js'
 import { estimateDownloads } from '../shared/download-estimate.js'
 import { planTorrents, wantedParts } from '../shared/download-plan.js'
 import { releaseOwnership } from '../shared/release-ownership.js'
@@ -17,9 +20,11 @@ import {
   fixtureItems,
   partListing,
   replayCase,
+  replayCatalogTitle,
   replayTitle,
   seadexCases,
   sonarrEpisodeList,
+  type ReplayCase,
 } from './support/seadex-replay.js'
 import { seasonResult } from './support/results.js'
 
@@ -463,10 +468,43 @@ test('replaying the real Monogatari catalog gives every season the files of its 
     [[5081], 0],
     [[11597], 11, '[MTBB] Nisemonogatari'],
     [[17074], 23, '[MTBB] Monogatari Series Second Season'],
-    [[21262], 12, '[MTBB] Owarimonogatari S1'],
+    [[21262], 13, '[MTBB] Owarimonogatari S1'],
     [[21745], 7, '[MTBB] Owarimonogatari S2'],
     [[173533], 14, '[MTBB] Monogatari Series Off & Monster Season'],
   ])
+})
+
+test("the real Monogatari releases that cut Season 4's double episode in two give it both files, and the season its finale", async () => {
+  const [fixture] = seadexCases().filter(({ fixture }) => fixture === 'monogatari.json')
+  const [replay] = fixture.cases
+  assert.ok('chain' in replay)
+  const items = fixtureItems(fixture)
+  const catalog = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
+  const { seasons, scopes, violations } = replayCatalogTitle(catalog, {
+    chain: replay.chain,
+    sonarrEpisodes: sonarrEpisodeList('monogatari-episodes.json'),
+    trackers: 'private',
+  })
+  assert.deepEqual(violations, [])
+  const fourth = seasons.find(({ season }) => season === 4)
+  assert.ok(fourth)
+  const listed = scopes.get(fourth)![0].flatMap(candidate => {
+    if (!candidate || candidate.release.episode_misfit) return []
+    const { releaseGroup, tracker } = candidate.release
+    const placed = (candidate.scope?.episode_files || []).map(({ file, episodes }) => [
+      episodeFromFilename(file.name)?.episode,
+      ...episodes,
+    ])
+    return [
+      { release: `${releaseGroup} (${tracker})`, placed: placed.sort(([left], [right]) => left! - right!), candidate },
+    ]
+  })
+  assert.deepEqual(listed.map(({ release }) => release).sort(), ['MTBB (AB)', 'MTBB (Nyaa)', 'smol (AB)'])
+  for (const { release, placed, candidate } of listed) {
+    assert.deepEqual(placed, [[1, 1], ...Array.from({ length: 12 }, (_, index) => [index + 2, index + 1])], release)
+    assert.equal(candidate.facts.complete, true, release)
+    assert.equal(candidate.facts.file_count, 12, release)
+  }
 })
 
 test("smol's Monogatari batch of 20 episodes for Seasons 4 and 5 of 19 fits neither", async () => {
@@ -510,6 +548,77 @@ test('replaying the real One Piece catalog lists for Season 1 only the release t
   assert.deepEqual(listedReleases(await replayedSeason('one-piece.json', 1)), [[undefined, 'A&C (Nyaa)', 'Eps 1–8']])
 })
 
+test("replaying the real Brave Witches catalog takes NH's 01–12 as its AB copy does, not the special it numbers 13", async () => {
+  const releases = listedReleases(await replayedSeason('brave-witches.json', 1))
+  assert.deepEqual(
+    releases.filter(([, name]) => name === 'NH (Nyaa)'),
+    [[undefined, 'NH (Nyaa)', 'Eps 1–12']],
+  )
+})
+
+test("only a copy holding a season's files byte for byte says which of a release's readings is right", async () => {
+  const [fixture] = seadexCases().filter(({ fixture }) => fixture === 'brave-witches.json')
+  const taken = async (changedBytes: number) => {
+    const items = structuredClone(fixtureItems(fixture))
+    for (const torrent of items[0].expand.trs) if (torrent.files.length === 12) torrent.files[0].length += changedBytes
+    const { results } = await replayTitle(items, {
+      chain: [[{ alid: 20454, episodes: 12 }]],
+      sonarrEpisodes: sonarrEpisodeList('brave-witches-episodes.json'),
+      trackers: 'public',
+    })
+    return episodeRangeLabel(selectedNames(results[0], 'NH'))
+  }
+  assert.equal(await taken(0), 'Eps 1–12')
+  assert.equal(await taken(1), 'Eps 1–7, 9–13')
+})
+
+test("replaying the real Wandering Son catalog takes aro's 10+11 as the one episode Sonarr lists, and 12 as the finale", async () => {
+  const [fixture] = seadexCases().filter(({ fixture }) => fixture === 'wandering-son.json')
+  const taken = async (uploads: ('Nyaa' | 'AB')[], trackers: 'public' | 'private' = 'private', changedBytes = 0) => {
+    const items = structuredClone(fixtureItems(fixture))
+    const { expand } = items[0]
+    expand.trs = uploads.map(on =>
+      expand.trs.find((torrent: JsonObject) => torrent.releaseGroup === 'aro' && torrent.tracker === on),
+    )
+    for (const { files } of expand.trs) if (files.length === 11) files[0].length += changedBytes
+    const { results } = await replayTitle(items, {
+      chain: [[{ alid: 8426, episodes: 11 }]],
+      sonarrEpisodes: sonarrEpisodeList('wandering-son-episodes.json'),
+      trackers,
+    })
+    return listedReleases(results[0])
+  }
+  assert.deepEqual(await taken(['AB']), [[undefined, 'aro (AB)', null]], 'it is taken whole')
+  const season = [[undefined, 'aro (Nyaa)', 'Eps 1–12']]
+  assert.deepEqual(await taken(['Nyaa', 'AB'], 'public'), season)
+  assert.deepEqual(await taken(['Nyaa', 'AB']), season, 'both uploads then give the same files')
+  assert.deepEqual(
+    await taken(['Nyaa']),
+    [[undefined, 'aro (Nyaa)', 'Eps 1–11']],
+    'no copy says which files are the season',
+  )
+  assert.deepEqual(await taken(['Nyaa', 'AB'], 'public', 1), [[undefined, 'aro (Nyaa)', 'Eps 1–11']])
+})
+
+test("the episodes given for A&C's whole One Piece releases are those of all their files", async () => {
+  const items = seadexCases()
+    .filter(({ fixture }) => fixture === 'one-piece.json')
+    .flatMap(fixtureItems)
+  const catalog = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
+  const videos = (catalog.get(21)?.releases || [])
+    .filter(release => release.releaseGroup === 'A&C')
+    .map(release => listedFiles(release).flatMap(({ name }) => (VIDEO_FILE.test(name) ? [name] : [])))
+  assert.deepEqual(
+    videos.map(names => [names.length, episodeRangeLabel(names)]),
+    [
+      [328, 'Eps 131–458'],
+      [130, 'Eps 1–130'],
+      [195, 'Eps 1–195'],
+      [263, 'Eps 196–458'],
+    ],
+  )
+})
+
 test("replaying the real Durarara!! catalog takes Drag's 01–24, counted past the special it files as 12.5", async () => {
   const files = selectedNames(await replayedSeason('durarara.json', 1), 'Drag')
   assert.equal(episodeRangeLabel(files), 'Eps 1–24')
@@ -540,6 +649,37 @@ test('replaying a whole title aligns each of its TVDB seasons with its own AniLi
     [4, [21451]],
   ])
   assert.deepEqual(await seasons('tales-of-zestiria.json'), [[1, [21221, 97645]]])
+  assert.deepEqual(await seasons('fate-unlimited-blade-works.json'), [[1, [19603, 20792]]])
+})
+
+test("replaying Unlimited Blade Works places each half's private copy on its own episodes", async () => {
+  const fixture = seadexCases().find(({ fixture: file }) => file === 'fate-unlimited-blade-works.json')!
+  const { name: _name, ...options } = fixture.cases[0] as Extract<ReplayCase, { chain: unknown }>
+  const { seasons, scopes, violations } = await replayTitle(fixtureItems(fixture), {
+    ...options,
+    sonarrEpisodes: sonarrEpisodeList(options.sonarrEpisodes),
+  })
+  assert.deepEqual(violations, [])
+  const placed = scopes.get(seasons[0])!.map(part =>
+    part.flatMap(candidate => {
+      if (candidate?.release.tracker !== 'AB') return []
+      const files = candidate.scope!.episode_files!.filter(({ episodes }) => episodes.length)
+      const [first, last] = [files[0], files.at(-1)!].map(
+        ({ file, episodes }) => `${file.name.match(/ - (\S+)/)![1]} as ${episodes.join('+')}`,
+      )
+      return [[candidate.release.releaseGroup, files.length, first, last]]
+    }),
+  )
+  assert.deepEqual(placed, [
+    [
+      ['FateSucks', 12, 'S01E01 as 1', 'S01E12 as 12'],
+      ['Arid', 12, '01 as 1', '12 as 12'],
+    ],
+    [
+      ['FateSucks', 13, 'S02E01 as 13', 'S02E13 as 25'],
+      ['Arid', 13, '13 as 13', '25 as 25'],
+    ],
+  ])
 })
 
 test("a listing names each unavailable part's reason as results always listed it, then the settled parts", () => {

@@ -353,6 +353,34 @@ test('episodes after the last numbered one are numbered on, past the specials, a
   ])
 })
 
+test('a regular episode carries how many parts its title names, and no other title', () => {
+  const partsOf = (title: string) => seriesEpisodes([{ seasonNumber: 1, episodeNumber: 1, title }])[0].title_parts
+  assert.equal(partsOf('Ougi Formula - Parts 1 & 2'), 2)
+  assert.equal(partsOf('The Long Night (Parts 3 and 4)'), 2)
+  assert.equal(partsOf('Finale, Parts 1-3'), 3)
+  assert.equal(partsOf('Sodachi Riddle - Part 1'), 1)
+  assert.equal(partsOf('Sodachi Riddle (Part 12)'), 1)
+  for (const title of [
+    'Part 1/2',
+    'Part 1 & 2',
+    'Part 1 & Part 2',
+    'Parts 1/2',
+    'Parts 2 & 1',
+    'Parts 1 & 2 & 3',
+    'Parts 1 & 2: The Return',
+    'Counterpart 2',
+    'Counterparts 1 & 2',
+    'Part Time 2',
+    'Spare Parts',
+    'Episode 1 & 2',
+    'TBA',
+  ])
+    assert.equal(partsOf(title), undefined, title)
+  assert.deepEqual(seriesEpisodes([{ seasonNumber: 0, episodeNumber: 1, title: 'Tsubasa Family - Part 1' }]), [
+    { season: 0, episode: 1, title: 'Tsubasa Family - Part 1' },
+  ])
+})
+
 test('episode files come inline with the episodes, and only a series with some left out asks for them separately', async () => {
   const files = {
     20: { id: 20, releaseGroup: 'IK', size: 600 },

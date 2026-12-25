@@ -12,6 +12,7 @@ import type {
   DownloadPhase,
   DownloadProtocol,
   DownloadSelectionRef,
+  NzbChoice,
   PlannedUnit,
   PreflightBlocked,
 } from '../shared/download-contracts.js'
@@ -86,7 +87,7 @@ export interface UnitRow extends DownloadSelectionRef {
   category: string
   label: string
   search: PrivateSearchContext
-  nzb?: string
+  nzb?: NzbChoice
 }
 
 export interface RowBlocks {
@@ -111,7 +112,10 @@ export interface UnitReview {
 }
 
 /** A download that answers a send. One the app does not track, a torrent the user added, has no record ID. */
-export type CoveringDownload = Pick<OwnedDownloadRecord, 'protocol' | 'native_id' | 'endpoint' | 'scope'> & {
+export type CoveringDownload = Pick<
+  OwnedDownloadRecord,
+  'protocol' | 'native_id' | 'endpoint' | 'scope' | 'entry_id'
+> & {
   id?: string
 }
 

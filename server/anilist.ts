@@ -863,6 +863,22 @@ function warmTargets(requests: readonly AniListTitleRequest[]) {
   return { ids, overrideIds, overrideSeasons, lookups }
 }
 
+/**
+ * The entry a title's card stands for. The title's own match is wrong when its only season has another, or when all of
+ * them do from Season 1 on. Later seasons with other matches alone say nothing about it.
+ */
+export function titleGroupId(
+  { mappingId, requiredSeasons = [] }: AniListTitleRequest,
+  chain: readonly ChainEntry[],
+  matches: ReadonlyMap<number, SeasonMatch>,
+  lookupId?: number,
+): number | null {
+  const manualId = [...matches.values()].find(match => match.entry)?.entry?.id
+  const replaced = !requiredSeasons.length && (matches.size === 1 || matches.has(1))
+  const ownId = replaced ? (manualId ?? lookupId) : (lookupId ?? manualId)
+  return chain[0]?.id ?? mappingId ?? ownId ?? null
+}
+
 export function createAniList(options: AniListOptions = {}): AniList {
   const now = options.now ?? Date.now
   const cacheFile = options.cacheFile !== undefined ? options.cacheFile : null
@@ -1165,9 +1181,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       }
       const lookup = store.data()[lookupKey(request)]
       const cachedLookupId = isRecord(lookup) && typeof lookup.id === 'number' ? lookup.id : undefined
-      const firstManualId = [...matches.values()].find(match => match.entry)?.entry?.id
-      const groupId = chain[0]?.id ?? mappingId ?? cachedLookupId ?? firstManualId ?? null
-      return { chain, matches, groupId }
+      return { chain, matches, groupId: titleGroupId(request, chain, matches, cachedLookupId) }
     },
 
     resolveChain,

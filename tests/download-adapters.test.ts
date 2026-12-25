@@ -374,8 +374,8 @@ test('real download adapters implement freeSpace with deduplicated paths, unconf
       { client: 'sabnzbd', label: 'SABnzbd completed folder', free_bytes: 931.5 * 2 ** 30 },
     ])
 
-    const now = Date.now.bind(Date)
-    t.mock.method(Date, 'now', () => now() + 60_000)
+    const now = performance.now.bind(performance)
+    t.mock.method(performance, 'now', () => now() + 60_000)
     const originalFetch = globalThis.fetch
     try {
       globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {

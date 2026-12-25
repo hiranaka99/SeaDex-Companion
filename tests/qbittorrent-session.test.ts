@@ -254,6 +254,28 @@ describe('qBittorrent session cookies', () => {
   })
 })
 
+test('the torrent list is read again after two seconds, also when the system clock is set back', async t => {
+  resetQbRuntime()
+  t.after(() => resetQbRuntime())
+  let reads = 0
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    if (String(input).endsWith('/auth/login')) return new Response('Ok.', { headers: { 'Set-Cookie': 'SID=read' } })
+    reads++
+    return Response.json([{ hash }])
+  })
+  let elapsed = performance.now()
+  t.mock.method(performance, 'now', () => elapsed)
+  const clock = Date.now()
+  await qbGetTorrents(config)
+  t.mock.method(Date, 'now', () => clock - 3_600_000)
+  elapsed += 1_900
+  await qbGetTorrents(config)
+  assert.equal(reads, 1)
+  elapsed += 200
+  await qbGetTorrents(config)
+  assert.equal(reads, 2)
+})
+
 test('progress reads ask qBittorrent only for the tracked torrents', async () => {
   const originalFetch = globalThis.fetch
   resetQbRuntime()

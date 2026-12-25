@@ -247,6 +247,9 @@ export function scannedLibrary(
       const listed = episodes.get(title) ?? EPISODES
       episodes.set(title, firstEpisodes(listed.length + count))
     },
+    listEpisodes(title: string, count: number) {
+      episodes.set(title, firstEpisodes(count))
+    },
     countCours(title: string, counts: SplitSeason['counts']) {
       shown.get(title)!.cours!.counts = counts
     },
@@ -287,6 +290,7 @@ export function scannedLibrary(
       assert.equal(scanCoordinator().statusFields().error, 'The disk is full', 'The scan failed')
     },
     announced: (): NotifiedResult[] => announced.flat(),
+    notified,
     recordedChanges(title: string): ReleaseChangeDetail[] {
       return comparisons[0].seasons
         .filter(({ current }) => current.title === title)

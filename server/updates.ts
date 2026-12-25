@@ -21,6 +21,7 @@ import {
   type ActiveBundle,
   type BundleFailure,
 } from './launcher.js'
+import { installRun } from './lifecycle.js'
 import { log } from './logging.js'
 import { BASE_DIR, DATA_DIR } from './paths.js'
 import {
@@ -198,11 +199,11 @@ const lastRelease = () => updateCheck?.check ?? NO_NEWER_RELEASE
 async function freshRelease(): Promise<ReleaseCheck> {
   updateCheckInFlight ??= checkRelease()
     .then(({ check, ttl }) => {
-      updateCheck = { check, at: Date.now(), ttl }
+      updateCheck = { check, at: performance.now(), ttl }
       return check
     })
     .catch((error: unknown) => {
-      updateCheck = { check: lastRelease(), at: Date.now(), ttl: UPDATE_CHECK_RETRY_TTL }
+      updateCheck = { check: lastRelease(), at: performance.now(), ttl: UPDATE_CHECK_RETRY_TTL }
       throw error
     })
     .finally(() => {
@@ -212,7 +213,7 @@ async function freshRelease(): Promise<ReleaseCheck> {
 }
 
 async function cachedRelease(): Promise<ReleaseCheck> {
-  if (updateCheck && Date.now() - updateCheck.at < updateCheck.ttl) return updateCheck.check
+  if (updateCheck && performance.now() - updateCheck.at < updateCheck.ttl) return updateCheck.check
   return freshRelease().catch(lastRelease)
 }
 
@@ -233,6 +234,7 @@ export function updateStatus(): UpdateStatus {
     image: imageVersion(),
     managed: managed(),
     last_failure: failureRecord.read(failureFile(DATA_DIR)),
+    install_run: installRun(),
   }
 }
 

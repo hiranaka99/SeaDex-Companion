@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useRef } from 'react'
+import { memo, useContext, useEffect, useId, useRef } from 'react'
 import { PlanContext } from '../PlanContext'
 import EpisodeCuts from './EpisodeCuts'
 import ReleaseTags from './ReleaseTags'
@@ -16,6 +16,7 @@ import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from '
 import type { DownloadProtocol } from '../api'
 import { DiskLine } from './PlanReview'
 import type { Dispatch, RowView, SendPayload } from '../release-actions'
+import type { CandidateItem } from '../usenet-review'
 import { displayDateTimeMinutes } from '../datetime'
 
 interface Props {
@@ -31,6 +32,35 @@ const LEAD_REASON = {
   order: ', listed first on SeaDex',
 }
 
+function CandidateSummary({ item: { candidate, facts, finding } }: { item: CandidateItem }) {
+  return (
+    <div className="min-w-0 flex-1 basis-60">
+      {candidate.info_url ? (
+        <a
+          className="font-semibold text-accent-bright wrap-anywhere"
+          href={candidate.info_url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {candidate.title || 'Untitled post'}
+          <span className="sr-only"> on {candidate.indexer || 'the indexer'} (new tab)</span>
+        </a>
+      ) : (
+        <span className="font-semibold text-ink wrap-anywhere">{candidate.title || 'Untitled post'}</span>
+      )}
+      <span className="mt-0.5 block text-muted">{facts}</span>
+      {finding.tone === 'warn' ? (
+        <span className="mt-0.5 flex items-start gap-1.5 text-warn">
+          <Icon name="alert" size={13} className="mt-0.5 shrink-0" />
+          <span className="min-w-0">{finding.text}</span>
+        </span>
+      ) : (
+        <span className={cx('mt-0.5 block', finding.tone === 'quiet' ? 'text-muted' : 'text-ink')}>{finding.text}</span>
+      )}
+    </div>
+  )
+}
+
 export default memo(function ReleaseDetails({ result: r, release: rel, row, dispatch }: Props) {
   const { ref, transfers, overall, inClient, complete, send: verdict, whole, prompt, failure, locked: sendLocked } = row
   const isBest = rel.kind === 'best'
@@ -41,6 +71,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const privateTracker = !rel.torrent_available
   const usenet = row.usenet
   const candidates = usenet?.candidates
+  const nzbGroup = useId()
   const files = row.files
   const releaseLabel = [seasonLabel(r), rel.part, rel.releaseGroup].filter(Boolean).join(' · ')
   const plan = useContext(PlanContext)
@@ -632,12 +663,32 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         <div className="release-alert release-alert-warn mt-3" role="alert">
           <p className="m-0 flex items-start gap-1.5 text-sm font-semibold text-warn">
             <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
-            <span>This NZB was not proven to be this release</span>
+            <span>
+              {prompt.findings.length > 1
+                ? 'These NZBs were not proven to be this release'
+                : 'This NZB was not proven to be this release'}
+            </span>
           </p>
-          <p className="mt-1 mb-0 text-xs text-ink wrap-anywhere">
-            {prompt.text} Download it only if you checked it on {prompt.indexer}. SABnzbd downloads the whole post{' '}
-            {prompt.category}.
-          </p>
+          {prompt.findings.length > 1 ? (
+            <>
+              <ul className="mt-1 mb-0 list-none space-y-1 p-0 text-xs text-ink wrap-anywhere">
+                {prompt.findings.map(({ label, text }) => (
+                  <li key={label}>
+                    <span className="font-semibold">{label}.</span> {text}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 mb-0 text-xs text-ink wrap-anywhere">
+                Download them only if you checked them on {prompt.indexer}. SABnzbd downloads each whole post{' '}
+                {prompt.category}.
+              </p>
+            </>
+          ) : (
+            <p className="mt-1 mb-0 text-xs text-ink wrap-anywhere">
+              {prompt.findings[0]?.text} Download it only if you checked it on {prompt.indexer}. SABnzbd downloads the
+              whole post {prompt.category}.
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               ref={nzbConfirmRef}
@@ -812,63 +863,107 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           {candidates && (
             <div className="release-nzb-candidates basis-full">
               <p className="m-0 text-muted">{candidates.intro}</p>
-              <ul className="mt-1.5 mb-0 list-none divide-y divide-line rounded-lg border border-line p-0">
-                {candidates.list.map(({ candidate, facts, finding, choosable }) => (
-                  <li
-                    key={candidate.entry_id}
-                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2"
-                  >
-                    <div className="min-w-0 flex-1 basis-60">
-                      {candidate.info_url ? (
-                        <a
-                          className="font-semibold text-accent-bright wrap-anywhere"
-                          href={candidate.info_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
+              {candidates.uploads.map(({ source, number, label, list }) => (
+                <div
+                  key={source}
+                  className="mt-2.5 first-of-type:mt-1.5"
+                  role={label ? 'radiogroup' : undefined}
+                  aria-label={label ? `NZB for upload ${number} · ${releaseLabel}` : undefined}
+                >
+                  {label && <p className="m-0 mb-1.5 font-semibold text-ink">{label}</p>}
+                  {list.length > 0 ? (
+                    <ul className="m-0 list-none divide-y divide-line rounded-lg border border-line p-0">
+                      {list.map(item => (
+                        <li
+                          key={item.candidate.entry_id}
+                          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2"
                         >
-                          {candidate.title || 'Untitled post'}
-                          <span className="sr-only"> on {candidate.indexer || 'the indexer'} (new tab)</span>
-                        </a>
-                      ) : (
-                        <span className="font-semibold text-ink wrap-anywhere">
-                          {candidate.title || 'Untitled post'}
-                        </span>
-                      )}
-                      <span className="mt-0.5 block text-muted">{facts}</span>
-                      {finding.tone === 'warn' ? (
-                        <span className="mt-0.5 flex items-start gap-1.5 text-warn">
-                          <Icon name="alert" size={13} className="mt-0.5 shrink-0" />
-                          <span className="min-w-0">{finding.text}</span>
-                        </span>
-                      ) : (
-                        <span className={cx('mt-0.5 block', finding.tone === 'quiet' ? 'text-muted' : 'text-ink')}>
-                          {finding.text}
-                        </span>
-                      )}
-                    </div>
-                    {choosable && (
-                      <button
-                        type="button"
-                        className={cx(
-                          buttonBase,
-                          'min-h-11 shrink-0 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
-                        )}
-                        disabled={!candidates.sendable || sendLocked}
-                        title={
-                          candidates.ready ? 'Send this NZB to SABnzbd after confirming it' : 'Set up SABnzbd first'
-                        }
-                        aria-label={`Download this NZB · ${candidate.title}`}
-                        onClick={() =>
-                          void dispatch({ type: 'send', ref, payload: { kind: 'nzb', nzb: candidate.entry_id } })
-                        }
-                      >
-                        <Icon name="download" size={14} />
-                        Download this NZB
-                      </button>
+                          <CandidateSummary item={item} />
+                          {item.choosable && label && (
+                            <label
+                              className={cx(
+                                'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border px-3 font-semibold transition-colors',
+                                'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-bright',
+                                item.chosen ? 'border-accent bg-accent/14 text-ink' : 'border-line bg-panel text-muted',
+                                !candidates.sendable || sendLocked
+                                  ? 'cursor-not-allowed opacity-50'
+                                  : 'cursor-pointer hover:text-ink',
+                              )}
+                            >
+                              <input
+                                type="radio"
+                                className="accent-accent"
+                                name={`${nzbGroup}-${source}`}
+                                checked={item.chosen}
+                                disabled={!candidates.sendable || sendLocked}
+                                aria-label={`Use for upload ${number} · ${item.candidate.title}`}
+                                onChange={() =>
+                                  void dispatch({ type: 'nzb', ref, source, nzb: item.candidate.entry_id })
+                                }
+                              />
+                              Use for upload {number}
+                            </label>
+                          )}
+                          {item.choosable && !label && (
+                            <button
+                              type="button"
+                              className={cx(
+                                buttonBase,
+                                'min-h-11 shrink-0 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
+                              )}
+                              disabled={!candidates.sendable || sendLocked}
+                              title={
+                                candidates.ready
+                                  ? 'Send this NZB to SABnzbd after confirming it'
+                                  : 'Set up SABnzbd first'
+                              }
+                              aria-label={`Download this NZB · ${item.candidate.title}`}
+                              onClick={() =>
+                                void dispatch({
+                                  type: 'send',
+                                  ref,
+                                  payload: { kind: 'nzb', nzb: item.candidate.entry_id },
+                                })
+                              }
+                            >
+                              <Icon name="download" size={14} />
+                              Download this NZB
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="m-0 text-muted">No result was found for this upload.</p>
+                  )}
+                </div>
+              ))}
+              {candidates.choice && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                  <p className="m-0 min-w-0 flex-1 basis-60 text-muted wrap-anywhere" role="status">
+                    {candidates.choice.waits ?? 'Every upload has its NZB.'}
+                  </p>
+                  <button
+                    type="button"
+                    className={cx(
+                      buttonBase,
+                      'min-h-11 shrink-0 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
                     )}
-                  </li>
-                ))}
-              </ul>
+                    disabled={!candidates.sendable || sendLocked || candidates.choice.waits !== null}
+                    title={
+                      candidates.ready ? 'Send these NZBs to SABnzbd after confirming them' : 'Set up SABnzbd first'
+                    }
+                    aria-label={`Download the chosen NZBs · ${releaseLabel}`}
+                    onClick={() =>
+                      candidates.choice &&
+                      void dispatch({ type: 'send', ref, payload: { kind: 'nzb', nzb: candidates.choice.nzbs } })
+                    }
+                  >
+                    <Icon name="download" size={14} />
+                    Download the chosen NZBs
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

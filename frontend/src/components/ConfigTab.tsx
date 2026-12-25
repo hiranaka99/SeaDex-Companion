@@ -1,5 +1,6 @@
 import { findArrInstance, libraryConnected } from '../../../shared/arr-instances.js'
 import { errorMessage } from '../../../shared/errors.js'
+import { credentialNames, missingCredentials } from '../../../shared/lost-credentials.js'
 import type { ArrKind, ConfigUpdate, PublicArrInstance, SecretConfigKey } from '../../../shared/contracts'
 import { ARR_TAG_KEYS, ARR_TAG_PATTERN, EMPTY_LIBRARY_SCOPE, type ArrTagKey } from '../../../shared/settings'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useId, type SubmitEvent } from 'react'
@@ -14,6 +15,7 @@ import { buttonBase, buttonPrimary, cx } from '../styles'
 import { ConfigSkeleton } from './config/parts'
 import { scheduleErrors } from './config/ScheduleEditor'
 import { SettingsTabs, type SettingsTabId } from './config/SettingsTabs'
+import LostCredentials from './config/LostCredentials'
 import LibraryPanel, { LIBRARY_FIELDS } from './config/LibraryPanel'
 import DownloadsPanel, { DOWNLOADS_FIELDS } from './config/DownloadsPanel'
 import PreferencesPanel, { PREFERENCES_FIELDS } from './config/PreferencesPanel'
@@ -161,7 +163,7 @@ function ConfigTab({
     if (!config) return
     if (!setupInitialized.current) {
       setupInitialized.current = true
-      setGuidedSetup(!libraryConnected(config) && !config.credentials_problem)
+      setGuidedSetup(!libraryConnected(config) && !config.credentials_problem && !config.lost_credentials?.length)
       if (config.radarr_url && !config.sonarr_url) setLibrarySource('radarr')
     }
     // A configuration that comes back unchanged must preserve an unsaved settings draft.
@@ -446,6 +448,7 @@ function ConfigTab({
       </section>
     )
   const selectedInstanceSaved = Boolean(findArrInstance(config, librarySource)?.configured)
+  const missing = missingCredentials({ ...config, lost_credentials: form.lost_credentials })
   const cacheInvalid = Boolean(scannedData && (!scannedData.cache_valid || !scannedData.results_valid))
   const tabAttention: Partial<Record<SettingsTabId, boolean>> = {
     library: failed(['sonarr', 'radarr', ...instances.map(instanceService)]),
@@ -534,7 +537,21 @@ function ConfigTab({
             Put back the key file they were saved with and reload this page, or enter all your passwords and API keys
             again and then save. Saving a new one replaces all the saved ones. Scans wait until then.
           </p>
+          {missing.length > 0 && (
+            <p className="mt-1 mb-0">Without the key file, enter these again: {credentialNames(missing)}.</p>
+          )}
         </div>
+      )}
+      {!config.credentials_problem && missing.length > 0 && (
+        <LostCredentials
+          missing={missing}
+          onNotNeeded={id =>
+            set(
+              'lost_credentials',
+              form.lost_credentials?.filter(other => other !== id),
+            )
+          }
+        />
       )}
       {guidedSetup && (
         <section

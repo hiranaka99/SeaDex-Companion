@@ -26,6 +26,7 @@ import {
   type EpisodeFile,
   type ListedFile,
   type ListingSeason,
+  type PartUpload,
   type PlacedFile,
 } from './episode-map.js'
 
@@ -34,7 +35,7 @@ import {
  * lists, which files it takes or accepts as held, or which one is the target: results judged under an earlier version are
  * not comparable, so the next full scan is a baseline.
  */
-export const SEASON_SCOPE_VERSION = 16
+export const SEASON_SCOPE_VERSION = 17
 
 function seasonEpisodes(release: ReleaseCandidate, season: number, titles: string[]): EpisodeFile[] {
   const numbered = numberedEpisodes(listedFiles(release))
@@ -271,6 +272,18 @@ const holdsLeadingPart = (release: ReleaseCandidate, { episodes, leading = [] }:
   )
 }
 
+function partUploads(files: ListedFile[], { anchor, candidates }: MappedPart): PartUpload[] {
+  const videos = files.filter(file => episodeVideo(file.name) && file.length > 0)
+  const { episodes } = anchor
+  if (videos.length <= episodes.length) return []
+  const nameOf = new Map(videos.map(file => [file.length, file.name]))
+  return candidates.flatMap(candidate => {
+    const held = listedFiles(candidate).filter(file => episodeVideo(file.name))
+    const names = new Set(held.flatMap(file => nameOf.get(file.length) ?? []))
+    return held.length === episodes.length && names.size === held.length ? [{ files: names, episodes }] : []
+  })
+}
+
 /**
  * Null where the part does not list the release. A release that does not fit the series' episode order selects no files
  * and carries the misfit. One none of whose files can be placed is taken whole.
@@ -299,14 +312,16 @@ function mappedSeasonScopes({
       ...(listing[0].anchor.entryStart === undefined ? {} : { entryStart: listing[0].anchor.entryStart }),
       ...(leading ? { leading } : {}),
     }
+    const allFiles = uniqueFiles(
+      members.flatMap(({ candidate }) => listedFiles(candidate)),
+      file => file,
+    )
     const map = mapEpisodes({
-      files: uniqueFiles(
-        members.flatMap(({ candidate }) => listedFiles(candidate)),
-        file => file,
-      ),
+      files: allFiles,
       episodes,
       anchor,
       titles: [...new Set(listing.flatMap(part => part.titles))],
+      uploads: listing.flatMap(part => partUploads(allFiles, part)),
       partSeries: listing.map(part => ({ titles: part.titles, episodes: part.anchor.episodes })),
       alsoListedFor: [...new Set(members.flatMap(({ candidate }) => alsoListedFor(candidate)))],
       anilistEpisodes: listing.reduce((sum, part) => sum + part.anilistEpisodes, 0),
@@ -364,6 +379,7 @@ function mappedSeasonScopes({
           episodes: heldEpisodes(item)
             .filter(episode => episode.season === own.season)
             .map(episode => episode.episode),
+          ...(item.piece ? { piece: item.piece } : {}),
         }))
       const cuts = map.alternateCuts.filter(item => onOwn(item) && names.has(normalizeTorrentPath(item.file.name)))
       const scoped = namesEveryFile(

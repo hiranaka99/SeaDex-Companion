@@ -670,10 +670,10 @@ test('notification failure preserves the completed scan instead of restoring sta
 })
 
 test('notifications delivered before interruption remain marked as delivered', async () => {
-  const results = ['one', 'two'].map(key =>
+  const results = ['one', 'two'].map((title, index) =>
     seasonResult({
-      key,
-      title: key,
+      key: `Sonarr:${index}:1:Best`,
+      title,
       status: 'upgrade',
       releases: [
         {
@@ -689,21 +689,23 @@ test('notifications delivered before interruption remain marked as delivered', a
       ],
     }),
   )
-  let saved: string[] = []
-  await assert.rejects(
+  let saved = new Set<string>()
+  const sent: string[][] = []
+  const interrupted = () =>
     autoNotifyNew({ ...DEFAULT_CONFIG, webhook: 'https://fixture.test' }, results, compareScans([], results), {
-      load: () => new Set(),
+      load: () => new Set(saved),
       save: values => {
-        saved = [...values]
+        saved = new Set(values)
       },
       send: async (_webhook, results, onSent) => {
+        sent.push(results.map(result => result.title))
         onSent?.(results[0])
         throw new Error('Interrupted')
       },
-    }),
-    /Interrupted/,
-  )
-  assert.deepEqual(saved, ['one'])
+    })
+  await assert.rejects(interrupted(), /Interrupted/)
+  await assert.rejects(interrupted(), /Interrupted/)
+  assert.deepEqual(sent, [['one', 'two'], ['two']])
 })
 
 test('qBittorrent reports forced uploads as seeding and stopped uploads as complete', () => {
@@ -1304,7 +1306,9 @@ async function assessLeadingEpisodeSeason(
   }
   const guardianFitz = { season: 0, episode: 2, title: 'Guardian Fitz', air_date: '2023-07-03' }
   const episodes = [
-    ...(special === 'none' ? [] : [special === 'numbered' ? { ...guardianFitz, absolute: 25 } : guardianFitz]),
+    ...(special === 'none'
+      ? []
+      : [special === 'numbered' ? { ...guardianFitz, absolute: 25 } : { ...guardianFitz, air_date: '2023-05-01' }]),
     ...range(1, sonarrEpisodes).map(episode => ({
       season: 2,
       episode,
@@ -1354,7 +1358,7 @@ test('a leading episode is recognised when no listed release numbers a file 0', 
   assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
 })
 
-test('a season whose special Sonarr gives no absolute number has no leading episode, and its last part takes the shortfall', async () => {
+test('a special without an absolute number that aired months before the season is no leading episode, and the last part takes the shortfall', async () => {
   for (const special of ['unnumbered', 'none'] as const) {
     const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { special })
     assert.deepEqual(holders(result), { 'Cour 1': [], 'Cour 2': ['Second'] }, special)
@@ -1518,6 +1522,30 @@ test("a group's own season tag ahead of the number names the season, and stays o
   assert.equal(episodeTitle('[Pookie] Golden Kamuy S2 - 12 [BD 1600x900 x264 FLAC] [AAC9397D].mkv'), 'Golden Kamuy')
   assert.equal(episodeTitle('[MTBB] Mob Psycho 100 S2 - 01 (BD 1080p) [A1B2C3D4].mkv'), 'Mob Psycho 100')
   assert.equal(episodeFromFilename('[Okay-Subs] Assassination Classroom S1 - OVA [22DF575B].mkv'), null)
+})
+
+test('a version behind the number is read in every way of writing an episode', () => {
+  const versioned: Array<[string, ReturnType<typeof episodeFromFilename>]> = [
+    [
+      "Watashi ni Tenshi ga Maiorita! - 0x01v2 - You Never Let Us Down - Always Growing Closer - Let's Change You Into This! - I'm Your Big Sister [BD-1080p x265 FLAC2.0] [Smoke] [4BC43008].mkv",
+      { season: 0, episode: 1, explicit: true },
+    ],
+    ['Show - 1x05av2 - Title [1080p].mkv', { season: 1, episode: 5, explicit: true, piece: 'a' }],
+    ['Show - Episode 05av2 [1080p].mkv', { season: null, episode: 5, explicit: true, piece: 'a' }],
+    ['Show - E05bv2 [1080p].mkv', { season: null, episode: 5, explicit: true, piece: 'b' }],
+    ['Show.S01E14v2-E15v2.1080p.mkv', { season: 1, episode: 14, explicit: true, last: 15 }],
+    ['[Group] Show - 109v2 - 110v2 [1080p].mkv', { season: null, episode: 109, explicit: false, last: 110 }],
+    ['[Group][Show][01-02v2][1080p].mkv', { season: null, episode: 1, explicit: false, last: 2 }],
+  ]
+  for (const [name, episode] of versioned) assert.deepEqual(episodeFromFilename(name), episode, name)
+  const none = [
+    'Show (1920x1080v2).mkv',
+    'Show 16x9v2 [1080p].mkv',
+    'Show 1x05vs06 [1080p].mkv',
+    'Show 0x01v2x [BD].mkv',
+  ]
+  for (const name of none) assert.notEqual(episodeFromFilename(name)?.explicit, true, name)
+  assert.equal(episodeFromFilename('Show S01E14v2 - E15 [1080p].mkv')?.last, undefined)
 })
 
 test('a file of two episodes names both', () => {

@@ -387,6 +387,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
                   const catalog = asRecord(raw)
                   return {
                     hash: text(catalog.hash) || '',
+                    ...(seasonList(catalog.episodes).length ? { episodes: seasonList(catalog.episodes) } : {}),
                     files: (Array.isArray(catalog.files) ? catalog.files : []).map(raw => {
                       const file = asRecord(raw)
                       return { name: text(file.name) || '', length: typeof file.length === 'number' ? file.length : -1 }
@@ -462,6 +463,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
           : {}),
         upgrade_available: item.upgrade_available === true,
         precise_part_ownership: item.precise_part_ownership === true,
+        ...(isRecord(item.held_episodes) ? { held_episodes: dictionary(item.held_episodes, seasonList) } : {}),
         mapping_override: item.mapping_override === true,
         season_mapping_override: item.season_mapping_override === true,
         ...(strings(item.search_titles).length

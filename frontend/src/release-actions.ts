@@ -15,7 +15,7 @@ import { fileSummary, namedFiles, namesEveryFile, totalBytes, type AnyTorrent } 
 import { bundledSpecialLabel, episodeNumbersLabel, episodeRangeLabel, releaseIdentity } from '../../shared/releases.js'
 import { EPISODE_MISFIT_TITLE, episodeMisfitDetail, wrongEpisodesNote } from '../../shared/episode-order.js'
 import type { UsenetAvailabilityResult, UsenetCandidate } from '../../shared/usenet-contracts.js'
-import type { DownloadPhase, DownloadProgress } from '../../shared/download-contracts.js'
+import type { DownloadPhase, DownloadProgress, NzbChoice } from '../../shared/download-contracts.js'
 import { DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
 import { seasonParts, type SeasonPart } from '../../shared/season-parts.js'
 import { errorMessage } from '../../shared/errors.js'
@@ -58,15 +58,14 @@ import {
   type observeUsenetAvailability,
 } from './usenet-observation.js'
 import {
-  candidateChoosable,
   candidateConfirmText,
-  candidateFacts,
-  candidateFinding,
   candidatesIntro,
   checkBlockedReason,
   describeUsenet,
+  uploadCandidates,
+  uploadChoice,
   usenetTotals,
-  type CandidateFinding,
+  type UploadCandidates,
   type UsenetInfo,
 } from './usenet-review.js'
 import { cutsListed, withCuts } from '../../shared/episode-cuts.js'
@@ -487,7 +486,7 @@ export interface CardInputs {
   config: Config | null
 }
 
-export type SendPayload = { kind: 'season' } | { kind: 'whole' } | { kind: 'nzb'; nzb: string }
+export type SendPayload = { kind: 'season' } | { kind: 'whole' } | { kind: 'nzb'; nzb: NzbChoice }
 
 export type Command =
   | ({ type: 'sync'; detailsOpen: boolean } & CardInputs)
@@ -495,6 +494,7 @@ export type Command =
   | { type: 'leave-season'; key: string }
   | { type: 'pick'; ref: ReleaseRef; protocol: DownloadProtocol }
   | { type: 'cuts'; ref: ReleaseRef; files: string[] }
+  | { type: 'nzb'; ref: ReleaseRef; source: string; nzb: string }
   | { type: 'send'; ref: ReleaseRef; payload: SendPayload }
   | { type: 'confirm' | 'cancel'; prompt: number }
   | { type: 'retry' | 'dismiss'; ref: ReleaseRef }
@@ -529,7 +529,7 @@ export interface RowLeader {
 export type RowPrompt = { id: number } & (
   | { kind: 'redownload'; what: string; destination: string }
   | { kind: 'whole'; destination: string }
-  | { kind: 'nzb'; candidate: UsenetCandidate; text: string; indexer: string; category: string }
+  | { kind: 'nzb'; findings: { label: string | null; text: string }[]; indexer: string; category: string }
   | { kind: 'low_space'; reason: 'low' | 'unknown'; checks: DiskSpaceCheck[]; clients: string }
 )
 
@@ -563,7 +563,9 @@ export interface UsenetRowView {
     intro: string
     ready: boolean
     sendable: boolean
-    list: { candidate: UsenetCandidate; facts: string; finding: CandidateFinding; choosable: boolean }[]
+    uploads: (UploadCandidates & { label: string | null })[]
+    /** Set when more than one upload needs an NZB; `waits` says what is still missing. */
+    choice: { nzbs: Record<string, string>; waits: string | null } | null
   } | null
 }
 
@@ -635,7 +637,7 @@ interface SeasonAvailability {
 type StoredPrompt = ReleaseRef & { id: number; identity: string; payload: SendPayload } & (
     | { kind: 'redownload' }
     | { kind: 'whole' }
-    | { kind: 'nzb'; candidate: UsenetCandidate }
+    | { kind: 'nzb'; chosen: { number: number | null; candidate: UsenetCandidate }[] }
     | {
         kind: 'low_space'
         protocol: DownloadProtocol
@@ -770,10 +772,22 @@ function scopeLabel(fileScope: ReleaseFileScope): string {
 function allowed(row: RowView, payload: SendPayload): boolean {
   if (payload.kind === 'season') return row.send.enabled
   if (payload.kind === 'whole') return Boolean(row.whole?.enabled)
+  return Boolean(row.usenet?.candidates?.sendable && chosenCandidates(row, payload.nzb))
+}
+
+function chosenCandidates(
+  row: RowView,
+  nzb: NzbChoice,
+): { number: number | null; candidate: UsenetCandidate }[] | null {
   const candidates = row.usenet?.candidates
-  return Boolean(
-    candidates?.sendable && candidates.list.some(item => item.choosable && item.candidate.entry_id === payload.nzb),
-  )
+  if (!candidates || Boolean(candidates.choice) !== (typeof nzb !== 'string')) return null
+  const chosen = candidates.uploads.flatMap(({ source, number, list }) => {
+    const entry = typeof nzb === 'string' ? nzb : nzb[source]
+    const item = list.find(each => each.choosable && each.candidate.entry_id === entry)
+    return item ? [{ number: candidates.choice ? number : null, candidate: item.candidate }] : []
+  })
+  const distinct = new Set(chosen.map(({ candidate }) => candidate.entry_id)).size
+  return distinct === candidates.uploads.length ? chosen : null
 }
 
 const payloadProtocol = (row: RowView, payload: SendPayload): DownloadProtocol =>
@@ -793,6 +807,22 @@ function withoutPrompt(details: CardSnapshot['details'], prompt: ReleaseRef): Ca
   if (!details || !season || !row?.prompt) return details
   const rows = season.rows.map(each => (each === row ? { ...row, prompt: null } : each))
   return { seasons: { ...details.seasons, [prompt.key]: { ...season, rows } } }
+}
+
+function uploadLabel(rel: AnyRelease, { source, number }: UploadCandidates): string {
+  const upload =
+    rel.private_sources?.find(each => each.id === source) ??
+    rel.torrent_files?.find(each => each.hash.toLowerCase() === source)
+  if (!upload) return `Upload ${number}`
+  const { file_count: files, total_bytes: bytes } = fileSummary(upload)
+  return [
+    `Upload ${number}`,
+    namesEveryFile(upload) && episodeRangeLabel(namedFiles(upload).map(file => file.name)),
+    `${files} file${files === 1 ? '' : 's'}`,
+    bytes && formatBytes(bytes),
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function rowFiles(inspection: Inspection, rel: Release): RowFiles | null {
@@ -819,6 +849,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   const requested = new Map<string, string>()
   let picks: Record<string, DownloadProtocol> = {}
   let cutPicks: Record<string, string[]> = {}
+  let nzbPicks: Record<string, Record<string, string>> = {}
   let prompt: StoredPrompt | null = null
   let promptSeq = 0
   let sending: (ReleaseRef & { whole: boolean }) | null = null
@@ -1085,10 +1116,11 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       ? describeUsenet(rowAvailability, send.usenetReady, Boolean(rel.private_sources?.length), send.prowlarrConfigured)
       : null
     const privateSearch = rowAvailability?.search === 'prowlarr'
-    const nzbCandidates =
+    const uploads =
       privateSearch && rowAvailability.aggregate !== 'available'
-        ? rowAvailability.hashes.flatMap(hash => hash.candidates || [])
+        ? uploadCandidates(rowAvailability, nzbPicks[cutKey(key, rel)] ?? {})
         : []
+    const nzbCandidates = uploads.flatMap(({ list }) => list.map(item => item.candidate))
     const refreshing = Boolean(seasonAvailability?.loading) || rowAvailability?.refreshing === true
     const refreshError = rowAvailability ? availabilityErrors([rowAvailability]) : null
     const usenet: UsenetRowView | null =
@@ -1128,15 +1160,14 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
             refreshError: refreshError ? { message: refreshError, usable: usenetUsable } : null,
             candidates: nzbCandidates.length
               ? {
-                  intro: candidatesIntro(nzbCandidates),
+                  intro: candidatesIntro(nzbCandidates, uploads.length),
                   ready: send.usenetReady,
                   sendable: send.usenetReady && !inClient && !complete,
-                  list: nzbCandidates.map(candidate => ({
-                    candidate,
-                    facts: candidateFacts(candidate),
-                    finding: candidateFinding(candidate),
-                    choosable: candidateChoosable(candidate),
+                  uploads: uploads.map(upload => ({
+                    ...upload,
+                    label: uploads.length > 1 ? uploadLabel(inspected ?? rel, upload) : null,
                   })),
+                  choice: uploads.length > 1 ? uploadChoice(uploads) : null,
                 }
               : null,
           }
@@ -1306,12 +1337,15 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       return { id, kind: 'whole', destination: protocolClientName(row.whole?.protocol ?? row.send.protocol) }
     if (stored.kind === 'nzb') {
       const rel = item.releases[stored.release]
+      const indexers = stored.chosen.map(({ candidate }) => candidate.indexer || 'the indexer')
       return {
         id,
         kind: 'nzb',
-        candidate: stored.candidate,
-        text: candidateConfirmText(stored.candidate, rel.releaseGroup),
-        indexer: stored.candidate.indexer || 'the indexer',
+        findings: stored.chosen.map(({ number, candidate }) => ({
+          label: number === null ? null : `Upload ${number}: ${candidate.title || 'Untitled post'}`,
+          text: candidateConfirmText(candidate, rel.releaseGroup),
+        })),
+        indexer: [...new Set(indexers)].join(' and '),
         category: categoryPhrase(inputs.config, item, 'usenet'),
       }
     }
@@ -1360,6 +1394,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     ...item.releases.flatMap((release, index) => [
       picks[pickKey(item.key, identityOf(release))],
       cutPicks[cutKey(item.key, release)],
+      nzbPicks[cutKey(item.key, release)],
       failures.get(sendKey({ key: item.key, release: index })),
     ]),
   ]
@@ -1608,8 +1643,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     if (payload.kind === 'whole' && row.whole?.everyHeld) return ask({ ...base, payload, kind: 'whole' })
     // An unproven NZB is only sent after the person confirms it is the release.
     if (payload.kind === 'nzb') {
-      const candidate = row.usenet?.candidates?.list.find(item => item.candidate.entry_id === payload.nzb)?.candidate
-      return candidate ? ask({ ...base, payload, kind: 'nzb', candidate }) : false
+      const chosen = chosenCandidates(row, payload.nzb)
+      return chosen ? ask({ ...base, payload, kind: 'nzb', chosen }) : false
     }
     return run(ref, payload, payloadProtocol(row, payload))
   }
@@ -1725,6 +1760,19 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         if (!release || !cutsListed(release, command.files)) return false
         if (sameValues(cutsOf(command.ref.key, release), command.files)) return true
         cutPicks = { ...cutPicks, [cutKey(command.ref.key, release)]: command.files }
+        changed()
+        return true
+      }
+      case 'nzb': {
+        const release = seasonOf(command.ref.key)?.releases[command.ref.release]
+        const uploads = rowOf(command.ref)?.usenet?.candidates?.uploads
+        const upload = uploads?.find(each => each.source === command.source)
+        if (!release || !upload?.list.some(item => item.choosable && item.candidate.entry_id === command.nzb))
+          return false
+        const pickedKey = cutKey(command.ref.key, release)
+        const others = Object.entries(nzbPicks[pickedKey] ?? {}).filter(([, nzb]) => nzb !== command.nzb)
+        nzbPicks = { ...nzbPicks, [pickedKey]: { ...Object.fromEntries(others), [command.source]: command.nzb } }
+        if (prompt?.kind === 'nzb' && sendKey(prompt) === sendKey(command.ref)) prompt = null
         changed()
         return true
       }

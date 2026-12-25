@@ -17,7 +17,7 @@ import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from 
 import { recordScanHistory } from './history.js'
 import { recordReleaseChanges } from './release-changes.js'
 import { compareScans, withEndedIgnores } from './scan-comparison.js'
-import { endIgnores, renewIgnores, reviewIgnores } from './ended-ignores.js'
+import { endIgnores, learnIgnoredEntries, renewIgnores, reviewIgnores } from './ended-ignores.js'
 import { privateTrackers, seadexBest } from './catalog.js'
 import { loadLocalLibrary, arrItemUrl, firstSeasonYear, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
@@ -29,6 +29,7 @@ import { unmonitorBestOwned } from './arr-monitoring.js'
 import { runArrWriters } from './arr-writes.js'
 import { settleImports } from './import-follow.js'
 import { arrInstances, configuredArrInstances, instanceFinder, instanceSourceKey } from '../shared/arr-instances.js'
+import { credentialMissing } from '../shared/lost-credentials.js'
 import { SEASON_SCOPE_VERSION } from './season-scope.js'
 import {
   prowlarrIndexers,
@@ -415,8 +416,9 @@ async function performScan(
     )
     const { items, sourceErrors, requests } = loaded
     const previousResults = committedResults().results
-    const covered = prowlarr ? coveredTrackers(best, indexers, savedSettings?.assessment) : []
-    if (prowlarr) log('INFO', `Private trackers Prowlarr can reach: ${covered.join(', ') || 'none'}`)
+    const coverageKept = trackers === 'reachable' && credentialMissing(config, 'prowlarr_key')
+    const covered = prowlarr || coverageKept ? coveredTrackers(best, indexers, savedSettings?.assessment) : []
+    if (prowlarr || coverageKept) log('INFO', `Private trackers Prowlarr can reach: ${covered.join(', ') || 'none'}`)
     const settings: AssessmentSettings = {
       preferences: normalizeReleasePreferences(config.release_preferences),
       verify: config.verify_release_files !== false,
@@ -475,6 +477,8 @@ async function performScan(
       settingsChanged: settingsChanged(season),
       publicOnly: trackers === 'public' || signatureParts(judgedAssessment(season))[2] === 'public',
     }))
+    // The results before this scan may be the last ones with the label an ignore was saved under.
+    await learnIgnoredEntries(previousResults)
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
     // worked out now and ended once the results are committed, so a scan that fails before ends none.
     const ignores = reviewIgnores(compared, dependencies.loadUserRules(), items, preferencesChanged)
@@ -495,7 +499,7 @@ async function performScan(
     // which ended, and why, from the comparison.
     stage = 'ending ignores whose targets changed'
     const comparison = withEndedIgnores(compared, await endIgnores(ignores.ending))
-    await renewIgnores(ignores.outdated)
+    await renewIgnores(ignores.outdated, finalResults)
     report({
       progress: items.length,
       message: Object.keys(sourceErrors).length ? 'Done with integration errors' : 'Done',

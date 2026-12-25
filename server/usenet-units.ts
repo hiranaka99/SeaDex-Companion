@@ -6,7 +6,7 @@ import { sendRouteSentence } from '../shared/send-routes.js'
 import type { UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
 import type { Config, PrivateSource } from './types.js'
 import type { SendSource } from './tracked-downloads.js'
-import { resolveUsenetCopies, usenetSourceIds, type UsenetCopies } from './usenet-copies.js'
+import { resolveUsenetCopies, usenetSourceIds, type NzbProblem, type UsenetCopies } from './usenet-copies.js'
 import {
   existingFields,
   extraFileFields,
@@ -18,7 +18,18 @@ import {
   type UsenetUnit,
 } from './download-client-types.js'
 
-const CHOSEN_NZB_COPY = 'The chosen NZB is no longer known or could not be fetched; search Prowlarr again.'
+function nzbBlock(problem: NzbProblem): { code: PreflightBlocked['code']; detail: { reason: string } } {
+  if (problem === 'unknown')
+    return {
+      code: 'not_searched',
+      detail: { reason: 'The chosen NZB is no longer known or could not be fetched; search Prowlarr again.' },
+    }
+  const reason =
+    problem === 'repeated'
+      ? 'This NZB would be sent for more than one upload of this release, and the others would never be downloaded. Choose a different NZB for each upload in the release details.'
+      : `Upload ${problem.uploadWithout} of this release has no NZB yet. Choose one for it in the release details, or search Prowlarr again.`
+  return { code: 'invalid', detail: { reason } }
+}
 
 const USENET_BLOCK: Partial<Record<UsenetUnitState, PreflightBlocked['code']>> = {
   not_checked: 'not_searched',
@@ -53,7 +64,10 @@ function usenetRowPlan(copies: UsenetCopies): UsenetRowPlan {
     listed,
     blocked: { code, detail },
   })
-  if (listed.length && copies.nzbUnknown) return blocked('not_searched', { reason: CHOSEN_NZB_COPY })
+  if (listed.length && copies.nzbProblem) {
+    const { code, detail } = nzbBlock(copies.nzbProblem)
+    return blocked(code, detail)
+  }
   if (copies.by === 'file_list') {
     const miss = hashes.find(copy => copy.state !== 'available')
     if (!miss) return { available: hashes, listed }
@@ -131,7 +145,9 @@ export function planUsenetUnits(
           intent,
           only: missing,
           ...(refresh ? { refresh } : {}),
-          ...(row.nzb ? { nzb: row.nzb } : {}),
+          ...(row.nzb
+            ? { nzb: row.nzb, sentNzbs: covered.get(row)?.flatMap(({ download }) => download.entry_id ?? []) }
+            : {}),
         })),
       )
       lookups.forEach(({ row }, index) => plans.set(rowKey(row), usenetRowPlan(copies[index])))

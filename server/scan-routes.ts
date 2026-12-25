@@ -1,6 +1,6 @@
 import { authenticateBasic } from './auth-routes.js'
 import { findArrInstance, instanceSourceKey, parseLibraryKey } from '../shared/arr-instances.js'
-import { credentialsProblem, loadConfig, readOnlyConfig } from './config.js'
+import { libraryCredentialsProblem, loadConfig, readOnlyConfig } from './config.js'
 import { requireReadableCredentials } from './config-service.js'
 import { libraryKeyScope } from './library.js'
 import { currentGeneration } from './config-generation.js'
@@ -33,7 +33,7 @@ function settingsChangedSinceScan(): boolean {
   if (settingsFlag?.key !== key) {
     let changed = false
     try {
-      if (credentialsProblem()) return false
+      if (libraryCredentialsProblem()) return false
       changed = resultSettingsChanged(readOnlyConfig(), loadResultSettings())
     } catch {
       /* an unreadable configuration is reported by its own endpoints */

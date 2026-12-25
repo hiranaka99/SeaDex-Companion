@@ -25,6 +25,7 @@ export interface SearchedIndexer {
   at: number
   retry_at?: number
   absences?: number
+  skipped?: boolean
 }
 
 export interface StoredCheck {
@@ -295,6 +296,7 @@ function storedIndexer(value: unknown): SearchedIndexer | undefined {
     at: value.at,
     ...(whole(value.retry_at) ? { retry_at: value.retry_at } : {}),
     ...(whole(value.absences) ? { absences: value.absences } : {}),
+    ...(value.skipped === true ? { skipped: true } : {}),
   }
 }
 

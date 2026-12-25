@@ -39,6 +39,7 @@ import {
   notConfigured,
   recordAvailability,
   recordOutcomes,
+  retryDue,
   searchRecordState,
   standing,
   type IndexerOutcome,
@@ -116,7 +117,7 @@ export class SearchParts {
 
   invalidate(config: Config): void {
     this.cancelWork()
-    if (credentialsProblem()) return
+    if (credentialsProblem() || config.lost_credentials.includes('prowlarr_key')) return
     const removed = this.store.retainFingerprint(connectionFingerprint(config))
     if (removed) log('INFO', `Usenet search store dropped ${removed} record(s) of another Prowlarr connection`)
   }
@@ -173,6 +174,7 @@ export interface UsenetSourceOutcome extends UsenetSearchSnapshot {
 interface LookupFailure {
   code: UsenetFailureCode
   message: string
+  failedAt: number
   retryAt: number
 }
 
@@ -278,6 +280,7 @@ function rememberFailure(key: string, failure: ProwlarrError): void {
   parts().failures.set(key, {
     code: failure.code,
     message: failure.message,
+    failedAt: now,
     retryAt: now + Math.max(RETRY_MIN_MS, failure.retryAfterMs ?? 0),
   })
   parts().warnings.warn('prowlarr', `Prowlarr NZB lookup failed: ${failure.message}`)
@@ -285,7 +288,7 @@ function rememberFailure(key: string, failure: ProwlarrError): void {
 
 function rememberedFailure(key: string, now = parts().now()): LookupFailure | undefined {
   const failure = parts().failures.get(key)
-  return failure && now < failure.retryAt ? failure : undefined
+  return failure && !retryDue(failure.failedAt, failure.retryAt, now) ? failure : undefined
 }
 
 function noteIndexers(fingerprint: string, indexers: ProwlarrIndexer[]): void {

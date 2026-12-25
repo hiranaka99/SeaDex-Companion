@@ -403,7 +403,9 @@ describe('manual rules and scan history', () => {
       resultItem({ library_key: `Sonarr:item${index}`, season: 1, title: `Show ${index}`, arr: 'Sonarr' }),
     )
     const description = "S01 no longer ignored: SeaDex's target changed"
-    const comparison = withEndedIgnores(compareScans([], added), [{ season: added[299], description }])
+    const comparison = withEndedIgnores(compareScans([], added), [
+      { season: added[299], description, ignore: { part: '' } },
+    ])
     const { changes } = buildScanHistoryEntry(comparison, 'today')
     assert.equal(changes.length, 250)
     assert.deepEqual([changes[0].title, changes[0].details?.[0]], ['Show 299', description])
@@ -462,25 +464,31 @@ describe('notifications and scheduling', () => {
   })
 
   test('marks only successfully delivered notifications', async () => {
-    const results = ['sent', 'failed'].map(key => seasonResult({ key, status: 'upgrade', releases: [bestRelease] }))
-    let saved = new Set<string>()
-    const sent = await autoNotifyNew(
-      { ...DEFAULT_CONFIG, webhook: 'https://discord.example/webhook' },
-      results,
-      compareScans([], results),
-      {
-        load: () => new Set(),
-        save: keys => {
-          saved = new Set(keys)
-        },
-        send: async (_webhook, results, onSent) => {
-          onSent?.(results[0])
-          return 1
-        },
-      },
+    const results = ['Sent', 'Failed'].map((title, index) =>
+      seasonResult({ key: `Sonarr:${index}:1:Best`, title, status: 'upgrade', releases: [bestRelease] }),
     )
-    assert.equal(sent, 1)
-    assert.deepEqual([...saved], ['sent'])
+    let saved = new Set<string>()
+    const tried: string[][] = []
+    const notify = () =>
+      autoNotifyNew(
+        { ...DEFAULT_CONFIG, webhook: 'https://discord.example/webhook' },
+        results,
+        compareScans([], results),
+        {
+          load: () => new Set(saved),
+          save: keys => {
+            saved = new Set(keys)
+          },
+          send: async (_webhook, results, onSent) => {
+            tried.push(results.map(result => result.title))
+            onSent?.(results[0])
+            return 1
+          },
+        },
+      )
+    assert.equal(await notify(), 1)
+    await notify()
+    assert.deepEqual(tried, [['Sent', 'Failed'], ['Failed']])
   })
 
   test('migrates legacy automatic scan intervals without changing behavior', () => {
@@ -551,9 +559,10 @@ describe('notifications and scheduling', () => {
     }
     const config = { ...DEFAULT_CONFIG, notify_enabled: true, webhook: 'https://discord.example/webhook' }
     const notify = (results: ResultItem[]) => autoNotifyNew(config, results, compareScans([], results), dependencies)
-    await notify([seasonResult({ key: 'same', status: 'upgrade', releases: [bestRelease] })])
-    await notify([seasonResult({ key: 'same', status: 'best' })])
-    await notify([seasonResult({ key: 'same', status: 'upgrade', releases: [bestRelease] })])
+    const key = 'Sonarr:1:1:Best'
+    await notify([seasonResult({ key, status: 'upgrade', releases: [bestRelease] })])
+    await notify([seasonResult({ key, status: 'best' })])
+    await notify([seasonResult({ key, status: 'upgrade', releases: [bestRelease] })])
     assert.equal(deliveries, 2)
   })
 })

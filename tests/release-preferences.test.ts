@@ -1050,6 +1050,9 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     indexers = null
     assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
     assert.equal(reads.length, 7)
+    const keyLost = { prowlarr_key: '', lost_credentials: ['prowlarr_key' as const] }
+    assert.deepEqual(await scan(keyLost), { baseline: false, assessment: covered, target: 'Vault' })
+    assert.equal(reads.length, 7)
 
     const listed = assessmentSignature({ ...config, tracker_mode: 'private' })
     assert.deepEqual(await scan({ tracker_mode: 'private' }), { baseline: true, assessment: listed, target: 'Vault' })
