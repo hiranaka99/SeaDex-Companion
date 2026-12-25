@@ -43,6 +43,16 @@ Configuration settings and their AES-GCM encrypted credentials share one atomic 
 
 Server readers that do not modify the configuration read the shared snapshot from `readOnlyConfig()`, which is never copied and is frozen in development and under the test runner, so a reader that modifies it fails there. Callers that modify the configuration, such as saving settings or building a draft to test an integration, receive their own copy from `loadConfig()`.
 
+Saved credentials cannot be read when their key file is missing, holds another key or no key, or when they are damaged. The app then starts and runs without them (they read as empty) instead of stopping, because a stopped container explains nothing in the browser. `credentialsProblem()` gives the reason or null, `/api/config` passes it on as `credentials_problem` for the notice on the Configuration page, and the log names it once. Putting the right key back restores every credential, without a restart.
+
+The encrypted credentials stay as they are until the person enters a new one. While they cannot be read, `saveConfig` carries the encrypted payload over unchanged, the startup migration of the former separate secrets file waits, and a credential written into `config.json` by hand is used and stays there. A save that brings a credential the configuration did not have replaces them all, with a new key if the key file is missing. An existing key file is never replaced, so one that holds no key refuses that save until it is moved away. Once one credential is entered the others read as empty with no problem to report, so qBittorrent is asked to sign in without its password; the notice therefore asks for all of them before saving.
+
+This covers a `config.json` that was read. One that is there but cannot be read counts as empty, with no credentials problem, and the next save replaces it, credentials included.
+
+A key file or former secrets file that is there but fails to be read (`CredentialFileReadError`, such as an I/O error of a network share) may be fine, so a save that brings a new credential is refused, and the scheduler's tick has it read again (`retryFailedCredentialsRead`). Nothing else retries it: a caller that has read its configuration and then asks `credentialsProblem()` would otherwise take the missing credentials for removed ones. The problem is part of `configRevision()`, since the files' versions stay the same when the read succeeds.
+
+Readers that would take the empty credentials for a changed or disconnected service check `credentialsProblem()` too: scans, queued imports and import follow-through wait (a scan without its libraries would drop their titles), removing status tags is refused, the results are not called outdated, the Usenet stores drop nothing for a changed connection, qBittorrent is not asked to sign in without its password, and no usage report is sent. `tests/unreadable-credentials.test.ts` covers each.
+
 Startup migration reads the former separate secrets file without replacing the existing key. Back up the complete data directory before upgrading; restore that backup for older versions that expect separate credential storage.
 
 ## Accounts and sessions

@@ -6,6 +6,7 @@ import { formatDateTime } from '../shared/datetime-format.js'
 import { isInfoHash } from '../shared/ids.js'
 import { VIDEO_FILE } from '../shared/releases.js'
 import type { ProwlarrIndexerUsage, UsenetFailureCode, UsenetHashAvailability } from '../shared/usenet-contracts.js'
+import { credentialsProblem } from './config.js'
 import { log } from './logging.js'
 import {
   ProwlarrError,
@@ -115,6 +116,7 @@ export class SearchParts {
 
   invalidate(config: Config): void {
     this.cancelWork()
+    if (credentialsProblem()) return
     const removed = this.store.retainFingerprint(connectionFingerprint(config))
     if (removed) log('INFO', `Usenet search store dropped ${removed} record(s) of another Prowlarr connection`)
   }

@@ -1,6 +1,7 @@
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import type { SelectableFile } from './download-client-types.js'
 import { normalizeTorrentPath, sameTrailingPath } from '../shared/download-plan.js'
+import { credentialsProblem } from './config.js'
 import { fetchWithTimeout, sleep } from './http.js'
 import { errorMessage } from '../shared/errors.js'
 import { settleAll } from './concurrency.js'
@@ -137,6 +138,9 @@ async function qbRequest(
   const { timeoutMs = 30_000, onDispatch, retryExpiredSession = true } = options
   const base = qbBaseUrl(config)
   if (!base) throw new Error('qBittorrent is not configured (Config tab)')
+  // qBittorrent bans an address after a few failed logins, which would outlast the key being put back.
+  if (!config.qbittorrent_pass && credentialsProblem())
+    throw new Error('The saved qBittorrent password cannot be read. See Configuration.')
   const connection = connectionFor(config)
   const login = () => {
     const pending = qbLogin(base, config.qbittorrent_user, config.qbittorrent_pass).catch((error: unknown) => {

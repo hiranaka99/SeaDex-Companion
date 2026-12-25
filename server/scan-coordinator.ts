@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { errorMessage } from '../shared/errors.js'
 import { nextScanTime } from '../shared/scan-schedule.js'
-import { libraryConnected, type ArrInstance } from '../shared/arr-instances.js'
+import { arrInstances, libraryConnected, type ArrInstance } from '../shared/arr-instances.js'
 import type { ArrSource, ArrWebhookEvent } from './arr-webhook-events.js'
 import type { Status } from '../shared/contracts.js'
+import { credentialsProblem } from './config.js'
 import { isScopedScan } from './library.js'
 import { liveChanged } from './live-changes.js'
 import { log } from './logging.js'
@@ -21,8 +22,13 @@ export function nextScheduledTime(schedule: ScanSchedule, after: number): number
   return next === null ? null : next / 1000
 }
 
+/** A library whose key cannot be read right now is not disconnected, so its next and pending runs are kept. */
+function hasLibrary(config: Config): boolean {
+  return libraryConnected(config) || (arrInstances(config).some(({ url }) => url) && credentialsProblem() !== null)
+}
+
 function scheduleActive(config: Config): boolean {
-  return config.scan_schedule.enabled && libraryConnected(config)
+  return config.scan_schedule.enabled && hasLibrary(config)
 }
 
 export type ScanProgress = Omit<ScanState, 'running'>
@@ -175,7 +181,7 @@ function buildScanCoordinator(): ScanCoordinator {
     if (!scheduleActive(config)) {
       // Reconnecting a library leaves the signature as it was, so the next run must be worked out again.
       schedule.workedOut = false
-      const signatureToSave = libraryConnected(config) && schedule.signature !== signature
+      const signatureToSave = hasLibrary(config) && schedule.signature !== signature
       // An idle inactive schedule writes nothing, so NAS drives can spin down.
       if (!signatureToSave && schedule.next === null && !schedule.pending) return
       schedule.signature = signature

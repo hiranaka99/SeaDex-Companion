@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { arrBaseUrl, forgetSonarrApiRoots } from './arr-urls.js'
 import { DEFAULT_SCAN_SCHEDULE, normalizeScanSchedule } from './config-schedule.js'
 import {
+  CredentialFileReadError,
   decryptSecretValues,
   encryptSecretValues,
   loadEncryptedSecrets,
@@ -17,6 +18,7 @@ import { readJson, writeJsonAtomic } from './persistence.js'
 import { log } from './logging.js'
 import { DEFAULT_DATETIME_FORMAT, isValidDateTimeFormat } from '../shared/datetime-format.js'
 import { SECRET_CONFIG_KEYS, type SecretConfigKey } from '../shared/contracts.js'
+import { errorMessage } from '../shared/errors.js'
 import {
   ARR_TAG_KEYS,
   ARR_TAG_PATTERN,
@@ -96,8 +98,21 @@ export function sabnzbdApiUrl(config: Config): string {
   return base ? `${base.replace(/\/api$/i, '')}/api` : ''
 }
 
-/** Shared by every read-only reader and never modified: a change replaces it. */
-let loadedConfig: { version: string; config: Readonly<Config> } | null = null
+interface CredentialsProblem {
+  reason: string
+  readFailed: boolean
+  /** As it is in config.json; undefined when the former separate secrets file holds the credentials. */
+  payload: StoredConfig['_secrets']
+}
+
+interface LoadedConfig {
+  version: string
+  /** Shared by every read-only reader and never modified: a change replaces it. */
+  config: Readonly<Config>
+  problem: CredentialsProblem | null
+}
+
+let loadedConfig: LoadedConfig | null = null
 
 const freezeShared = process.env.NODE_ENV === 'test' || import.meta.url.endsWith('.ts')
 
@@ -116,14 +131,41 @@ const configFilesVersion = (): string =>
   [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE].map(fileVersion).join('|')
 
 export function configRevision(): string {
-  return `${currentGeneration()}|${configFilesVersion()}`
+  return `${currentGeneration()}|${configFilesVersion()}|${credentialsProblem() ?? ''}`
+}
+
+function currentConfig(): LoadedConfig {
+  // Taken before reading, so a file replaced during the read is read again next time.
+  const version = configFilesVersion()
+  if (loadedConfig?.version === version) return loadedConfig
+  const before = loadedConfig?.problem?.reason
+  const read = readConfig()
+  const reason = read.problem?.reason
+  loadedConfig = { ...read, version, config: freezeOutsideProduction(read.config) }
+  if (reason && reason !== before)
+    log(
+      'ERROR',
+      `Saved credentials cannot be read: ${reason} Put back the key file they were saved with, or enter them again under Configuration. Scans wait until then.`,
+    )
+  else if (before && !reason) log('INFO', 'Saved credentials can be read again')
+  return loadedConfig
 }
 
 export function readOnlyConfig(): Readonly<Config> {
-  // Taken before reading, so a file replaced during the read is read again next time.
-  const version = configFilesVersion()
-  if (loadedConfig?.version !== version) loadedConfig = { version, config: freezeOutsideProduction(readConfig()) }
-  return loadedConfig.config
+  return currentConfig().config
+}
+
+/** Why the saved credentials cannot be read, or null. While there is a reason, the configuration lacks them all. */
+export function credentialsProblem(): string | null {
+  return currentConfig().problem?.reason ?? null
+}
+
+/**
+ * Only the scheduler's tick asks for this: a retry on every read could change the answer of `credentialsProblem` between
+ * a caller's configuration and its check, which would take the missing credentials for removed ones.
+ */
+export function retryFailedCredentialsRead(): void {
+  if (loadedConfig?.problem?.readFailed) loadedConfig = { ...loadedConfig, version: '' }
 }
 
 export function loadConfig(): Config {
@@ -137,16 +179,30 @@ type StoredConfig = Partial<Config> & {
   _secrets?: EncryptedSecretsPayload | null
 }
 
-function readConfig(): Config {
+function readStoredConfig(): StoredConfig {
   const raw = readJson<unknown>(CONFIG_FILE, {}, 'Could not read config')
-  const stored: StoredConfig = isRecord(raw) ? raw : {}
-  const encryptedSecrets =
-    '_secrets' in stored
-      ? stored._secrets
-        ? decryptSecretValues(stored._secrets, loadSecretKey())
-        : {}
-      : loadEncryptedSecrets()
-  return configFrom(stored, encryptedSecrets)
+  return isRecord(raw) ? raw : {}
+}
+
+function readSecrets(stored: StoredConfig): SecretValues {
+  if (!('_secrets' in stored)) return loadEncryptedSecrets()
+  return stored._secrets ? decryptSecretValues(stored._secrets, loadSecretKey()) : {}
+}
+
+function readConfig(): Omit<LoadedConfig, 'version'> {
+  const stored = readStoredConfig()
+  let secrets: SecretValues = {}
+  let problem: CredentialsProblem | null = null
+  try {
+    secrets = readSecrets(stored)
+  } catch (error) {
+    problem = {
+      reason: errorMessage(error),
+      readFailed: error instanceof CredentialFileReadError,
+      payload: stored._secrets,
+    }
+  }
+  return { config: configFrom(stored, secrets), problem }
 }
 
 function configFrom(stored: StoredConfig, encryptedSecrets: SecretValues): Config {
@@ -174,7 +230,7 @@ function configFrom(stored: StoredConfig, encryptedSecrets: SecretValues): Confi
   return config
 }
 
-export function publicConfig(config: Config): PublicConfig {
+export function publicConfig(config: Config, credentialsProblem: string | null = null): PublicConfig {
   const redacted = Object.fromEntries(
     SECRET_CONFIG_KEYS.flatMap(key => [
       [key, ''],
@@ -189,10 +245,39 @@ export function publicConfig(config: Config): PublicConfig {
       key: '',
       key_configured: Boolean(instance.key),
     })),
+    credentials_problem: credentialsProblem,
   } as PublicConfig
 }
 
+function entersCredentials(before: Readonly<Config>, config: Config): boolean {
+  return (
+    SECRET_CONFIG_KEYS.some(key => config[key] && config[key] !== before[key]) ||
+    config.arr_instances.some(
+      ({ id, key }) => key && key !== before.arr_instances.find(instance => instance.id === id)?.key,
+    )
+  )
+}
+
+function writeConfig(stored: JsonObject, secrets: SecretValues, problem: CredentialsProblem | null): void {
+  loadedConfig = null
+  writeJsonAtomic(CONFIG_FILE, stored, true, 0o600)
+  loadedConfig = {
+    version: configFilesVersion(),
+    config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets)),
+    problem,
+  }
+  forgetSonarrApiRoots()
+}
+
 export function saveConfig(config: Config): void {
+  const { config: before, problem } = currentConfig()
+  if (problem && !entersCredentials(before, config)) {
+    // The encrypted credentials stay as they are, so their key can still open them.
+    const { payload } = problem
+    return writeConfig({ ...config, ...(payload === undefined ? {} : { _secrets: payload }) }, {}, problem)
+  }
+  // The saved credentials may be fine, so a new one must not replace them.
+  if (problem?.readFailed) throw new Error(problem.reason)
   const stored: JsonObject = { ...config }
   const secrets: SecretValues = {}
   for (const key of SECRET_CONFIG_KEYS) {
@@ -204,22 +289,15 @@ export function saveConfig(config: Config): void {
   )
   if (Object.keys(instanceKeys).length) secrets.arr_instance_keys = instanceKeys
   stored.arr_instances = config.arr_instances.map(({ key: _key, ...instance }) => instance)
-  const previous = readJson<JsonObject | null>(CONFIG_FILE, null)
-  const mayCreateKey = !existsSync(ENCRYPTED_SECRETS_FILE) && !previous?._secrets
-  stored._secrets = Object.keys(secrets).length ? encryptSecretValues(secrets, loadSecretKey(mayCreateKey)) : null
-  loadedConfig = null
-  writeJsonAtomic(CONFIG_FILE, stored, true, 0o600)
-  loadedConfig = {
-    version: configFilesVersion(),
-    config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets)),
-  }
-  forgetSonarrApiRoots()
+  stored._secrets = Object.keys(secrets).length ? encryptSecretValues(secrets, loadSecretKey(true)) : null
+  writeConfig(stored, secrets, null)
+  if (problem) log('WARNING', 'New credentials replaced the saved ones, which could not be read')
 }
 
 export function migrateConfig(): void {
   if (!existsSync(CONFIG_FILE)) return
   const stored = readJson<JsonObject | null>(CONFIG_FILE, null)
-  if (isRecord(stored) && !('_secrets' in stored)) {
+  if (isRecord(stored) && !('_secrets' in stored) && !credentialsProblem()) {
     saveConfig(loadConfig())
     log('INFO', 'Migrated configuration to an atomic encrypted snapshot')
   }

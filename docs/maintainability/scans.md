@@ -10,7 +10,7 @@ The queue's precedence lives in it and is tested through it (`tests/scan-coordin
 
 Webhooks and import follow-through queue the titles they name (`queueWebhook`, `queueImport`) and run as one scan of those titles once the 10-second debounce elapses, and an import never postpones a scan already due; a scheduled run that comes due while a scan runs or one is queued is held as pending, once, and runs when nothing runs or is queued, or in the queue's place as one full scan when the queue comes due first.
 
-The scheduler's tick asks `runDue`, which starts what the schedule has due and then what the queue has due, with the starter it is given; it reads the clock and the configuration (the `readConfig` it is given) again before the queue's step, so a webhook scan that came due during a scheduled scan starts as soon as that scan ends, with the settings as they are saved by then.
+The scheduler's tick asks `runDue`, which starts what the schedule has due and then what the queue has due, with the starter it is given; it reads the clock and the configuration (the `readConfig` it is given) again before the queue's step, so a webhook scan that came due during a scheduled scan starts as soon as that scan ends, with the settings as they are saved by then. While the saved credentials cannot be read ([saved-data.md](saved-data.md#settings-and-credentials)), a tick starts nothing and the queue waits, and a manual scan is refused with the reason.
 
 The coordinator takes webhook events already classified: `server/arr-webhook-events.ts` holds the Sonarr and Radarr event names the app acts on and sorts an event into `add`, `import`, `attention` (an import waits for a person, which brings the next import check forward) or `other` (`arrWebhookEvent`), so a new event type is added there alone.
 
@@ -20,7 +20,7 @@ Every change to what `statusFields` reports sends `liveChanged('status')`. The s
 
 `scan_schedule_state.json` holds the automatic scan schedule's signature, next run and pending flag, so a restart keeps the next run and a missed run queued behind another scan. The scan coordinator writes it when the schedule becomes active, is edited or stops being active, when a run comes due while another scan runs or is queued, and when a scheduled scan starts and ends.
 
-The schedule is active when automatic scans are on and the library is connected (`scheduleActive`). Without a connected library the coordinator holds no next or pending run, and a restart drops an interrupted one. It saves that once if it held any, so an install with no library never creates the file.
+The schedule is active when automatic scans are on and the library is connected (`scheduleActive`). While the saved credentials cannot be read ([saved-data.md](saved-data.md#settings-and-credentials)), a library with a saved address counts as connected (`hasLibrary`): a restart or a settings save then keeps the next, pending and interrupted runs, which start once the credentials can be read, and still follows the schedule's settings, a skipped missed run included. Without a connected library the coordinator holds no next or pending run, and a restart drops an interrupted one. It saves that once if it held any, so an install with no library never creates the file.
 
 The gate leaves the saved `scan_schedule` as it is: guided setup hides that setting and saves what was loaded, so loading it as off for an unconnected install would switch automatic scans off for good.
 
