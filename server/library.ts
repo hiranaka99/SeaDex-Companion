@@ -324,6 +324,11 @@ const count = (value: unknown): number => {
   return Number.isSafeInteger(number) && number > 0 ? number : 0
 }
 
+export function firstSeasonYear(episodes: SonarrEpisode[] = []): number | undefined {
+  const years = episodes.flatMap(({ season, air_date }) => (season === 1 ? Number(air_date?.slice(0, 4)) || [] : []))
+  return years.length ? Math.min(...years) : undefined
+}
+
 export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
   const read = episodes.flatMap((episode): SonarrEpisode[] => {
     const season = Number(episode.seasonNumber ?? -1)
@@ -338,10 +343,14 @@ export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
     return [{ season, episode: number, ...numbered, ...(title ? { title } : {}), ...aired }]
   })
   read.sort((left, right) => left.season - right.season || left.episode - right.episode)
-  // A series Sonarr does not number throughout, as under an episode order without absolute numbers, is counted in
-  // order. Its specials then keep no absolute number: Sonarr's would not be read against the regular episodes' places.
+  // Without absolute numbers before a numbered episode, as under an episode order Sonarr gives none for, the series is
+  // counted in order. Its specials then keep no absolute number: Sonarr's would not be read against those places.
   const regular = read.filter(episode => episode.season > 0)
-  if (regular.some(episode => !episode.absolute)) {
+  const numberedEnd = regular.findLastIndex(episode => episode.absolute) + 1
+  if (regular.slice(0, numberedEnd).every(episode => episode.absolute) && numberedEnd > 0) {
+    let last = Math.max(...read.map(episode => episode.absolute ?? 0))
+    for (const episode of regular.slice(numberedEnd)) episode.absolute = ++last
+  } else {
     regular.forEach((episode, index) => (episode.absolute = index + 1))
     for (const special of read) if (special.season === 0) delete special.absolute
   }
@@ -357,6 +366,20 @@ function alternateTitles(show: JsonObject): { title: string; season: number | nu
     const season = typeof raw === 'number' && raw >= 0 ? raw : null
     return [{ title: title.slice(0, 200), season }]
   })
+}
+
+function movieIdentity(movie: JsonObject): Pick<LocalItem, 'year' | 'other_titles'> {
+  const alternates: unknown[] = Array.isArray(movie.alternateTitles)
+    ? movie.alternateTitles.map((entry: JsonObject) => entry?.title)
+    : []
+  const titles = [movie.originalTitle, ...alternates].flatMap(title =>
+    typeof title === 'string' && title.trim() ? [title.trim().slice(0, 200)] : [],
+  )
+  const year = Number(movie.year)
+  return {
+    ...(Number.isSafeInteger(year) && year > 0 ? { year } : {}),
+    ...(titles.length ? { other_titles: [...new Set(titles)] } : {}),
+  }
 }
 
 /** Sonarr 4, which only has the v3 API, cannot follow another order, so a series read through v3 has no known order. */
@@ -409,6 +432,7 @@ async function radarrItems(instance: ArrInstance, base: string, ids?: number[]):
       ...instanceFields(instance),
       id: movie.id,
       title: movie.title,
+      ...movieIdentity(movie),
       slug: movie.titleSlug,
       ...(Array.isArray(movie.tags) ? { tags: tagIds(movie) } : {}),
       seasons: {

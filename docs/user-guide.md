@@ -112,7 +112,7 @@ If Sonarr groups seasons differently from AniList, open the anime's details and 
 
 Season corrections affect only that season. Choose **Use automatic match** to remove a correction. Saving a correction or restoring the automatic match rescans only that title, not your whole library, also while downloads are being sent. If a scan is already running, the new match shows after the next scan. Your matching corrections and exclusions survive clearing scanned data.
 
-A movie in Radarr is matched to the movie on AniList, even when a series has the same title. If AniList finds only a series, the movie is matched to that series, and you can correct it with the match control at the top of its details. When several titles share a card because they are matched to the same AniList entry, each has its own match control there, beside its name. Once a title has another match, it gets a card of its own.
+A movie in Radarr is matched to the movie on AniList, even when a series has the same title. The year and other titles Radarr has for it tell two movies of the same title apart. If AniList finds only a series, the movie is matched to that series, and you can correct it with the match control at the top of its details. When several titles share a card because they are matched to the same AniList entry, each has its own match control there, beside its name. Once a title has another match, it gets a card of its own.
 
 ### Ignore an upgrade
 
@@ -140,7 +140,7 @@ Sonarr numbers a series in one episode order, chosen when you add it: aired orde
 
 When the number of episodes in a release cannot match your series, the release card says **Doesn't fit your episode order** and gives both counts. With Sonarr v5 it also names your series' episode order. Such a release stays listed but is never your target. It has no **Download** button and the upgrade plan skips it, because Sonarr would import its files onto the wrong episodes. You can still open its tracker page to get it yourself, for use outside Sonarr. Another listed release that fits can become your target instead. A season whose only better release doesn't fit still shows **Upgrade available**, but nothing is downloaded, notified, or tagged for it.
 
-Specials, extras, and one or two extra or missing episodes don't count as a different order. Neither does a release that holds only part of a season. If you already hold a release that doesn't fit, its card says your files follow a different episode order than your series, so Sonarr probably has them on the wrong episodes. SeaDex Companion never changes your files. Sonarr can't change the episode order of a series that already has files, so fixing it is up to you.
+Specials, extras, and one or two extra or missing episodes don't count as a different order. Neither does a release that holds only part of a season, unless it counts specials among its episodes, so that its numbers start late and run past the end of your season. If you already hold a release that doesn't fit, its card says your files follow a different episode order than your series, so Sonarr probably has them on the wrong episodes. SeaDex Companion never changes your files. Sonarr can't change the episode order of a series that already has files, so fixing it is up to you.
 
 ### Movies in a torrent with other movies
 

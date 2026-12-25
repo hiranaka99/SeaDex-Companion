@@ -46,7 +46,7 @@ S10:1	One Piece	[A&C] One Piece S10E01 (0337) (WEB HEVC 1080p) [Multi-Audio-Subs
 S10:4	One Piece	[A&C] One Piece S10E04 (0340) (WEB HEVC 1080p) [Multi-Audio-Subs] [5722E396].mkv
 -:1?	Zero no Tsukaima Princess no Rondo	[ABstinence] Zero no Tsukaima Princess no Rondo [01][Ma10p_1080p][x265_flac].mkv
 -:13?	Zero no Tsukaima Princess no Rondo	[ABstinence] Zero no Tsukaima Princess no Rondo [13(OVA)][Ma10p_1080p][x265_flac].mkv
--:12?	MM! - 08 [BD][1080p][FLAC][Dual-Audio][AC72A1CC]	[AC] MM! - 08 [BD][1080p][FLAC][Dual-Audio][AC72A1CC]-012.mkv
+-:8?	MM!	[AC] MM! - 08 [BD][1080p][FLAC][Dual-Audio][AC72A1CC]-012.mkv
 -:1	ROLL OVER AND DIE	[Acans] ROLL OVER AND DIE E01 1080p Blu-Ray HEVC Opus 2.0 Dual Audio.mkv
 -:4?	Persona	[Adosin] Persona 4 The Golden Animation - SP1 (#Another End Episode, Thank you Mr. Accomplice) (BD 1080p HEVC FLAC) [1614549E].mkv
 ∅		[Aeenald] Himouto! Umaru-chan - OVA01 [WebRip 1080p HEVC-10bit E-AC3].mkv
@@ -385,7 +385,7 @@ S3:22	Food Wars!	[crane0922] Food Wars! - S03E22 - To the Site of the Final Batt
 ∅		[Creditless Opening 01 - Punky Funky Love] Kuroko's Basketball.mkv
 ∅		[Creditless Opening]  DANDADAN - Season 02 [2025].mkv
 ∅		[Creditless Opening] Inazuma Eleven - Ares no Tenbin [2018].mkv
-∅		[Crow] Futatsu no Spica - S0107 [DVD 848x480 x264-10bit AC3].mkv
+S1:7	Futatsu no Spica	[Crow] Futatsu no Spica - S0107 [DVD 848x480 x264-10bit AC3].mkv
 S0:1	Kitakubu Katsudou Kiroku	[Crow] Kitakubu Katsudou Kiroku S00E01 Mini-Theater 1 [BDrip 1920x1080 x264 FLAC] [E66C5E5B].mkv
 S0:2	Kitakubu Katsudou Kiroku	[Crow] Kitakubu Katsudou Kiroku S00E02 Mini-Theater 2 [BDrip 1920x1080 x264 FLAC] [1AC49CB5].mkv
 S0:6	Kitakubu Katsudou Kiroku	[Crow] Kitakubu Katsudou Kiroku S00E06 Mini-Theater 6 [BDrip 1920x1080 x264 FLAC] [7298B6E2].mkv
@@ -1623,8 +1623,8 @@ S1:7	A Returner's Magic Should Be Special	[Starbez] A Returner's Magic Should Be
 ∅		[Starbez] NCED 01.mkv
 ∅		[Starbez] NCED 04 - E07.mkv
 ∅		[Starbez] NCOP.mkv
-∅		[Starbez] Tomo-chan is a Girl - 01E04 [BD 1080p x265 10bit FLAC] [A533E666].mkv
-∅		[Starbez] Tomo-chan is a Girl - 01E08 [BD 1080p x265 10bit FLAC] [FCBA1251].mkv
+S1:4	Tomo-chan is a Girl	[Starbez] Tomo-chan is a Girl - 01E04 [BD 1080p x265 10bit FLAC] [A533E666].mkv
+S1:8	Tomo-chan is a Girl	[Starbez] Tomo-chan is a Girl - 01E08 [BD 1080p x265 10bit FLAC] [FCBA1251].mkv
 -:3?	Ef - a Tale of Melodies	[SubsMix] Ef - a Tale of Melodies - 03 - Reunion (Color Ver.).mkv
 S1:1	Ghost in the Shell Stand Alone Complex 1st GIG	[SubsMix] Ghost in the Shell Stand Alone Complex 1st GIG - S01E01 - Section 9.mkv
 S1:2	Ghost in the Shell Stand Alone Complex 1st GIG	[SubsMix] Ghost in the Shell Stand Alone Complex 1st GIG - S01E02 - Testation.mkv
@@ -2983,7 +2983,7 @@ S1:1	Saikin, Imouto no Yousu ga Chotto Okashiinda ga	Saikin, Imouto no Yousu ga 
 ∅		Sand Land (2023).mkv
 S1:11	Sand.Land.The.Series	Sand.Land.The.Series.S01E11.The.Story.of.the.Angel.Hero.EP5.Flying.Fortress.Garam.1080p.DSNP.WEB-DL.DDP5.1.H.264-VARYG.mkv
 S1:12	Sand.Land.The.Series	Sand.Land.The.Series.S01E12.The.Final.Battle.1080p.DSNP.WEB-DL.DDP5.1.H.264-VARYG.mkv
-∅		SANDA.S0101.1080p.Blu-ray.Opus.2.0.x265-Izumi067.mkv
+S1:1	SANDA	SANDA.S0101.1080p.Blu-ray.Opus.2.0.x265-Izumi067.mkv
 S0:1	Sasaki.and.Miyano	Sasaki.and.Miyano.S00E01.A.Tiny.Episode.From.Before.He.Realized.His.Feelings.CR.WEB-DL.1080p.AAC2.0.H.264-HomieSexual.mkv
 S1:1	Sasami-san@Ganbaranai	Sasami-san@Ganbaranai.S01E01.I'll.Do.My.Best.Starting.Tomorrow.1080p.BluRay.REMUX.AVC.FLAC.2.0-NAN0.mkv
 S1:3	Saving.80000.Gold.in.Another.World.for.my.Retirement	Saving.80000.Gold.in.Another.World.for.my.Retirement.S01E03.Mitsuha.Plays.the.Part.1080p.CR.WEB-DL.DUAL.DDP2.0.H.264-Kitsune.mkv

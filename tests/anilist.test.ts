@@ -247,7 +247,7 @@ test('a refresh batches the known sequel graph, then follows only current links 
   const cache: JsonObject = {}
   const fetched_at = clock.now() - ANILIST_CACHE_TTL
   for (const id of ids) {
-    cache[`chain:v9:${id}`] = { chain: [{ id, ids: [id] }], fetched_at }
+    cache[`chain:v10:${id}`] = { chain: [{ id, ids: [id] }], fetched_at }
     cache[`media:v1:${id}`] = { media: media(id, id === 1 ? [81] : []), fetched_at }
   }
   cache['media:v1:81'] = { media: media(81, [82], { format: 'MOVIE' }), fetched_at }
@@ -565,7 +565,7 @@ test('derived entries inherit raw metadata age, refresh at the 24-hour boundary,
 
   const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject
   assert.equal(saved['season:v2:1'].fetched_at, 1_000_000)
-  assert.equal(saved['chain:v9:1'].fetched_at, 1_000_000)
+  assert.equal(saved['chain:v10:1'].fetched_at, 1_000_000)
 
   clock.advance(1)
   await env.runtime.resolveChain('Anime', { overrideId: 1 })
@@ -712,7 +712,7 @@ test('legacy anilist_cache.json files upgrade seamlessly, recheck OVA matches on
       'media:v1:101347': { media: media(101347, [], { format: 'TV' }), fetched_at: 999_000 },
       'lookup:v3:FailedCheck': { id: 1 },
       'media:v1:1': { media: media(1, [], { format: 'OVA' }), fetched_at: 999_000 },
-      'chain:v9:101347': {
+      'chain:v10:101347': {
         chain: [{ id: 101347, ids: [101347], season: 1, parts: [{ id: 101347, episodeCount: 12 }] }],
         fetched_at: 999_000,
       },
@@ -785,6 +785,10 @@ test('offlineMedia resolves chains without network calls and matches titles dete
   assert.equal(chain.length, 1)
   assert.deepEqual(chain[0].ids, [100, 101])
   assert.equal(chain[0].episodeCount, 25)
+  assert.deepEqual(
+    chain[0].parts.map(part => part.year),
+    [2022, 2022],
+  )
 })
 
 test('library posters keep the large AniList cover and the manual-match search shows medium thumbnails', async () => {

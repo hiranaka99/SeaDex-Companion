@@ -19,7 +19,7 @@ import { recordReleaseChanges } from './release-changes.js'
 import { compareScans, withEndedIgnores } from './scan-comparison.js'
 import { endIgnores, renewIgnores, reviewIgnores } from './ended-ignores.js'
 import { privateTrackers, seadexBest } from './catalog.js'
-import { loadLocalLibrary, arrItemUrl, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
+import { loadLocalLibrary, arrItemUrl, firstSeasonYear, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
 
 import { autoNotifyNew, forgetEndedIgnores } from './notifications.js'
@@ -229,7 +229,10 @@ function anilistRequest(item: LocalItem, rules: UserRules): ScanTitleRequest {
   return {
     title: item.title,
     kind: item.arr === 'Radarr' ? 'movie' : 'series',
+    year: item.year,
+    otherTitles: item.other_titles,
     tvdbId: item.tvdb_id,
+    firstSeasonYear: firstSeasonYear(item.episodes),
     mappingId: rules.mappings[libraryKey],
     manualSeasons,
     requiredSeasons,

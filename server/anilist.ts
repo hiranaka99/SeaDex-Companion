@@ -70,10 +70,19 @@ export interface AniListCacheInfo {
 
 export type TitleKind = 'movie' | 'series'
 
-export interface AniListTitleRequest {
+export interface MovieIdentity {
+  year?: number
+  otherTitles?: string[]
+}
+
+interface TitleSearch extends MovieIdentity {
   title: string
   kind: TitleKind
+}
+
+export interface AniListTitleRequest extends TitleSearch {
   tvdbId?: number
+  firstSeasonYear?: number
   mappingId?: number
   manualSeasons?: ReadonlyMap<number, number[]>
   requiredSeasons?: number[]
@@ -85,7 +94,7 @@ export interface AniListTitleResolution {
   groupId: number | null
 }
 
-export interface ChainOptions {
+export interface ChainOptions extends MovieIdentity {
   kind?: TitleKind
   overrideId?: number
   requiredSeasons?: number[]
@@ -590,35 +599,65 @@ function moviePreference(media: JsonObject): number {
   return media.episodes === 1 ? 1 : 0
 }
 
+const mayBeMovie = (media: JsonObject): boolean => !SEASON_FORMATS.has(media.format) || media.episodes === 1
+
+/** Symbols stay, as they can be all that tells two titles apart ("The Quintessential Quintuplets∽"). */
+function writtenKey(title: unknown): string {
+  return String(title || '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/×/g, 'x')
+    .replace(/[^\p{L}\p{N}\p{S}]+|~/gu, '')
+}
+
 function collapseRomanization(key: string): string {
   return key.replace(/uu/g, 'u').replace(/ou/g, 'o')
+}
+
+/** 0 where none of AniList's titles for the entry is the title searched for. */
+export function titleFit(media: JsonObject, title: string, kind: TitleKind, otherTitles: string[] = []): number {
+  const titles = media.title || {}
+  const names = ['english', 'romaji', 'native'].map(language => titles[language])
+  if (kind === 'movie') {
+    const written = new Set(
+      names.flatMap(name => [name, String(name || '').replace(MOVIE_MARK_RE, '')]).map(writtenKey),
+    )
+    written.delete('')
+    if (written.has(writtenKey(title)) || written.has(writtenKey(stripTitleYear(title)))) return 5
+    if (mayBeMovie(media) && otherTitles.some(other => written.has(writtenKey(other)))) return 4
+  }
+  const wanted = titleKey(title)
+  const wantedStripped = titleKey(stripTitleYear(title))
+  const wantedCollapsed = collapseRomanization(wantedStripped || wanted)
+  return Math.max(
+    0,
+    ...names
+      .flatMap(name => candidateTitleKeys(name, kind))
+      .map(candidateKey => {
+        if (candidateKey === wanted || candidateKey === wantedStripped) return 3
+        return collapseRomanization(candidateKey) === wantedCollapsed ? 2 : 0
+      }),
+  )
 }
 
 export function pickAniListSearchResult(
   candidates: JsonObject[],
   title: string,
   kind: TitleKind = 'series',
+  { year, otherTitles }: MovieIdentity = {},
 ): JsonObject | null {
-  const wanted = titleKey(title)
-  const wantedStripped = titleKey(stripTitleYear(title))
-  const wantedCollapsed = collapseRomanization(wantedStripped || wanted)
-  const wantedYear = extractTitleYear(title)
+  const wantedYear = extractTitleYear(title) ?? year
+  const isMovie = kind === 'movie'
   const score = (media: JsonObject): number[] => {
-    const titles = media.title || {}
-    const titleScore = Math.max(
-      0,
-      ...['english', 'romaji', 'native']
-        .flatMap(language => candidateTitleKeys(titles[language], kind))
-        .map(candidateKey => {
-          if (candidateKey === wanted || candidateKey === wantedStripped) return 3
-          return collapseRomanization(candidateKey) === wantedCollapsed ? 2 : 0
-        }),
-    )
-    const yearMatch = wantedYear ? (Number(media.seasonYear) === wantedYear ? 1 : 0) : 0
+    const yearsApart = wantedYear && media.seasonYear ? Math.abs(media.seasonYear - wantedYear) : null
+    const fit = titleFit(media, title, kind, otherTitles)
+    const ofItsTime = isMovie && wantedYear && fit > 0 && mayBeMovie(media) && (yearsApart ?? 0) <= 1
     return [
-      titleScore,
-      kind === 'movie' ? moviePreference(media) : 0,
-      yearMatch,
+      ofItsTime ? 1 : 0,
+      fit,
+      isMovie ? moviePreference(media) : 0,
+      yearsApart === 0 ? 1 : 0,
+      isMovie && yearsApart === 1 ? 1 : 0,
       SEASON_FORMATS.has(media.format) ? 1 : 0,
       -(media.seasonYear || 9999),
       -(media.id || 0),
@@ -653,6 +692,7 @@ function mediaPart(id: number, data: JsonObject, fallback: JsonObject = {}): Cha
     cover: cover.large || fallback.cover,
     banner: data.bannerImage || fallback.banner,
     episodeCount: data.episodes ?? null,
+    ...(data.seasonYear ? { year: data.seasonYear } : {}),
     title: titles.english || titles.romaji,
     titles: [...new Set([titles.english, titles.romaji].filter((title): title is string => Boolean(title)))],
   }
@@ -719,14 +759,12 @@ function sequelWalk(baseId: number): SequelWalk {
   }
 }
 
-/** Movies left `lookup:v3`, where a movie's saved answer may be the series that shares its title. */
-const LOOKUP_KEYS: Record<TitleKind, string> = { movie: 'movie-lookup:v1', series: 'lookup:v3' }
-
-function lookupKey(title: string, kind: TitleKind): string {
-  return `${LOOKUP_KEYS[kind]}:${title}`
+/** Earlier keys of a movie (`lookup:v3`, `movie-lookup:v1`) may hold the match of another title of the same name. */
+function lookupKey({ title, kind, year }: TitleSearch): string {
+  return kind === 'movie' ? `movie-lookup:v2:${year ?? ''}:${title}` : `lookup:v3:${title}`
 }
 
-function noMatchKey(title: string, kind: TitleKind): string {
+function noMatchKey({ title, kind }: TitleSearch): string {
   return `no-match:v1:${kind}:${title}`
 }
 
@@ -772,10 +810,22 @@ function needsLookupRecheck(entry: JsonObject, cache: JsonObject): boolean {
 }
 
 interface TitleLookup {
-  title: string
-  kind: TitleKind
+  search: TitleSearch
   seasons: number[]
   tvdbIds: number[]
+  firstSeasonYear?: number
+}
+
+/** The list numbers some series' web short as season 1 and the series Sonarr has there as season 2. */
+export function firstSeasonMedia(
+  ids: readonly number[],
+  mediaOf: (id: number) => JsonObject | null | undefined,
+  year?: number,
+): JsonObject | null | undefined {
+  const unknown = 1
+  const yearsApart = (media?: JsonObject | null) =>
+    year && media?.seasonYear ? Math.abs(media.seasonYear - year) : unknown
+  return ids.map(mediaOf).reduce((nearest, media) => (yearsApart(media) < yearsApart(nearest) ? media : nearest))
 }
 
 function lookupEntry(media: JsonObject): JsonObject {
@@ -792,20 +842,21 @@ function warmTargets(requests: readonly AniListTitleRequest[]) {
   const overrideIds: number[] = []
   const overrideSeasons = new Map<number, number[]>()
   const lookups = new Map<string, TitleLookup>()
-  for (const { title, kind, tvdbId, mappingId, manualSeasons, requiredSeasons = [] } of requests) {
+  for (const request of requests) {
+    const { tvdbId, firstSeasonYear, mappingId, manualSeasons, requiredSeasons = [] } = request
     for (const seasonIds of manualSeasons?.values() ?? []) ids.push(...seasonIds)
     if (!requiredSeasons.length) continue
     if (mappingId) {
       overrideIds.push(mappingId)
       overrideSeasons.set(mappingId, [...(overrideSeasons.get(mappingId) ?? []), ...requiredSeasons])
     } else {
-      const key = lookupKey(title, kind)
-      const { seasons = [], tvdbIds = [] } = lookups.get(key) ?? {}
+      const key = lookupKey(request)
+      const { seasons = [], tvdbIds = [], firstSeasonYear: known } = lookups.get(key) ?? {}
       lookups.set(key, {
-        title,
-        kind,
+        search: request,
         seasons: [...seasons, ...requiredSeasons],
         tvdbIds: tvdbId ? [...tvdbIds, tvdbId] : tvdbIds,
+        firstSeasonYear: firstSeasonYear ?? known,
       })
     }
   }
@@ -869,26 +920,26 @@ export function createAniList(options: AniListOptions = {}): AniList {
     return cached && !needsLookupRecheck(cached, cache) ? cached : undefined
   }
 
-  function knownUnmatched(title: string, kind: TitleKind): boolean {
+  function knownUnmatched(search: TitleSearch): boolean {
     const cache = store.data()
-    if (cache[lookupKey(title, kind)]) return false
+    if (cache[lookupKey(search)]) return false
     const current = now()
-    return freshCache(cache[noMatchKey(title, kind)], current, current, NO_MATCH_TTL_MS)
+    return freshCache(cache[noMatchKey(search)], current, current, NO_MATCH_TTL_MS)
   }
 
-  async function idMatches(lookups: ReadonlyMap<string, TitleLookup>): Promise<Map<string, number>> {
-    const matches = new Map<string, number>()
+  async function idMatches(lookups: ReadonlyMap<string, TitleLookup>): Promise<Map<string, readonly number[]>> {
+    const matches = new Map<string, readonly number[]>()
     if (!options.seriesIds || ![...lookups.values()].some(lookup => lookup.tvdbIds.length)) return matches
     const series = await options.seriesIds()
     for (const [key, { tvdbIds }] of lookups) {
-      const [id, ...others] = new Set(tvdbIds.map(tvdbId => series.get(tvdbId)))
-      if (id && !others.length) matches.set(key, id)
+      const [ids, ...others] = new Map(tvdbIds.map(tvdbId => [series.get(tvdbId)?.[0], series.get(tvdbId)])).values()
+      if (ids && !others.length) matches.set(key, ids)
     }
     return matches
   }
 
-  async function lookupTitle(title: string, kind: TitleKind): Promise<JsonObject | null> {
-    const cacheKey = lookupKey(title, kind)
+  async function lookupTitle(search: TitleSearch): Promise<JsonObject | null> {
+    const cacheKey = lookupKey(search)
     if (warmedLookups.has(cacheKey)) {
       const warmed = warmedLookups.get(cacheKey)!
       warmedLookups.delete(cacheKey)
@@ -896,11 +947,11 @@ export function createAniList(options: AniListOptions = {}): AniList {
     }
     const settled = settledLookup(cacheKey)
     if (settled) return settled
-    if (knownUnmatched(title, kind)) return null
+    if (knownUnmatched(search)) return null
     const cache = store.data()
     const cached = cache[cacheKey]
     let answered = true
-    for (const candidate of searchCandidates(title)) {
+    for (const candidate of searchCandidates(search.title)) {
       let results: JsonObject[]
       try {
         results = await source.search(candidate, LOOKUP_SEARCH_QUERY, 'paced')
@@ -914,8 +965,9 @@ export function createAniList(options: AniListOptions = {}): AniList {
       if (removed.length) await loadMedia(removed, removed)
       const data = pickAniListSearchResult(
         results.filter(result => !entryRemoved(result.id)),
-        title,
-        kind,
+        search.title,
+        search.kind,
+        search,
       )
       if (data) {
         const entry = lookupEntry(data)
@@ -926,7 +978,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
     }
     if (cached) return cached
     if (answered) {
-      cache[noMatchKey(title, kind)] = { fetched_at: now() }
+      cache[noMatchKey(search)] = { fetched_at: now() }
       store.markDirty()
     }
     return null
@@ -955,9 +1007,9 @@ export function createAniList(options: AniListOptions = {}): AniList {
     const cache = store.data()
     const base = chainOptions.overrideId
       ? { id: chainOptions.overrideId }
-      : await lookupTitle(title, chainOptions.kind ?? 'series')
+      : await lookupTitle({ ...chainOptions, title, kind: chainOptions.kind ?? 'series' })
     if (!base) return []
-    const chainKey = `chain:v9:${base.id}`
+    const chainKey = `chain:v10:${base.id}`
     const currentNow = now()
     const cached = cache[chainKey]
     const requiredSeason = Math.max(0, ...(chainOptions.requiredSeasons || []))
@@ -1025,7 +1077,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       const addChainIds = (id: unknown) => {
         if (!validId(id)) return
         collected.push(id)
-        const cached = cache[`chain:v9:${id}`]
+        const cached = cache[`chain:v10:${id}`]
         if (Array.isArray(cached?.chain)) {
           collected.push(...chainIds(cached.chain))
           if (!freshCache(cached, started)) collected.push(...cachedSequelIds(id, cache))
@@ -1034,13 +1086,13 @@ export function createAniList(options: AniListOptions = {}): AniList {
       for (const id of overrideIds) addChainIds(id)
       for (const key of lookups.keys()) addChainIds(cache[key]?.id)
       const unsettled = () =>
-        new Map([...lookups].filter(([key, { title, kind }]) => !settledLookup(key) && !knownUnmatched(title, kind)))
+        new Map([...lookups].filter(([key, { search }]) => !settledLookup(key) && !knownUnmatched(search)))
       const matchById = async (titles: ReadonlyMap<string, TitleLookup>) => {
         const matched = await idMatches(titles)
-        for (const id of matched.values()) addChainIds(id)
+        for (const id of [...matched.values()].flat()) addChainIds(id)
         if (collected.length) await loadMedia(collected)
-        for (const [key, id] of matched) {
-          const media = cache[`media:v1:${id}`]?.media
+        for (const [key, ids] of matched) {
+          const media = firstSeasonMedia(ids, id => cache[`media:v1:${id}`]?.media, titles.get(key)?.firstSeasonYear)
           if (!media || !SEASON_FORMATS.has(media.format)) continue
           cache[key] = lookupEntry(media)
           store.markDirty()
@@ -1064,9 +1116,9 @@ export function createAniList(options: AniListOptions = {}): AniList {
       for (const id of overrideIds) if (validId(id)) addRoot(id, overrideSeasons.get(id))
       const searched = unsettled()
       let searches = 0
-      for (const [key, { title, kind, seasons }] of lookups) {
-        if (searched.has(key)) onLookup?.(title, searches++, searched.size)
-        const found = await lookupTitle(title, kind)
+      for (const [key, { search, seasons }] of lookups) {
+        if (searched.has(key)) onLookup?.(search.title, searches++, searched.size)
+        const found = await lookupTitle(search)
         warmedLookups.set(key, found)
         if (validId(found?.id)) addRoot(found.id, seasons)
       }
@@ -1076,7 +1128,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       const expired = collected.filter(id => !freshCache(cache[`media:v1:${id}`], currentNow))
       const refreshIds: number[] = []
       const walked = [...roots].filter(([id, requiredSeason]) => {
-        const cached = cache[`chain:v9:${id}`]
+        const cached = cache[`chain:v10:${id}`]
         if (freshCache(cached, started) && !freshCache(cached, currentNow)) expired.push(...cachedSequelIds(id, cache))
         if (!freshCache(cached, currentNow) || !Array.isArray(cached.chain)) return true
         if (chainCovers(cached, requiredSeason)) return false
@@ -1099,11 +1151,11 @@ export function createAniList(options: AniListOptions = {}): AniList {
     },
 
     async resolveTitle(request) {
-      const { title, kind, mappingId, manualSeasons, requiredSeasons = [] } = request
+      const { title, kind, year, otherTitles, mappingId, manualSeasons, requiredSeasons = [] } = request
       const cutoff = warmedAt.get(request)
       warmedAt.delete(request)
       const chain = requiredSeasons.length
-        ? await resolveChain(title, { kind, overrideId: mappingId, requiredSeasons }, cutoff)
+        ? await resolveChain(title, { kind, year, otherTitles, overrideId: mappingId, requiredSeasons }, cutoff)
         : []
       const matches = new Map<number, SeasonMatch>()
       if (manualSeasons) {
@@ -1111,7 +1163,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
           matches.set(season, { entry: await resolveSeason(ids, cutoff), ids })
         }
       }
-      const lookup = store.data()[lookupKey(title, kind)]
+      const lookup = store.data()[lookupKey(request)]
       const cachedLookupId = isRecord(lookup) && typeof lookup.id === 'number' ? lookup.id : undefined
       const firstManualId = [...matches.values()].find(match => match.entry)?.entry?.id
       const groupId = chain[0]?.id ?? mappingId ?? cachedLookupId ?? firstManualId ?? null

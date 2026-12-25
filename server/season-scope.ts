@@ -11,6 +11,7 @@ import type {
 } from './types.js'
 import type { AbsoluteStretch, LayoutPart, SeasonLayout } from './season-layout.js'
 import {
+  ROMAN_NUMERALS,
   episodeKey,
   episodeVideo,
   heldEpisodes,
@@ -24,6 +25,7 @@ import {
   type EpisodeAnchor,
   type EpisodeFile,
   type ListedFile,
+  type ListingSeason,
   type PlacedFile,
 } from './episode-map.js'
 
@@ -32,7 +34,7 @@ import {
  * lists, which files it takes or accepts as held, or which one is the target: results judged under an earlier version are
  * not comparable, so the next full scan is a baseline.
  */
-export const SEASON_SCOPE_VERSION = 14
+export const SEASON_SCOPE_VERSION = 16
 
 function seasonEpisodes(release: ReleaseCandidate, season: number, titles: string[]): EpisodeFile[] {
   const numbered = numberedEpisodes(listedFiles(release))
@@ -115,7 +117,6 @@ function specialsScope(release: ReleaseCandidate, { season, titles, episodes, st
 }
 
 const COMMON_WORDS = new Set(['the', 'and', 'movie', 'part', 'chapter'])
-const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
 const COUNT = `(\\d{1,2}|${ROMAN_NUMERALS.join('|')})(?![\\p{L}\\p{N}])`
 const NAMED_NUMBER = new RegExp(`(?:\\b(?:part|chapter|movie)\\s+|#)${COUNT}`, 'iu')
 const BARE_NUMBER = new RegExp(`\\s${COUNT}(?=\\s*(?::|$|[-–]\\s)|\\.\\s)`, 'u')
@@ -149,7 +150,9 @@ function bestNamed(videos: ListedFile[], titles: string[]): { files: ListedFile[
     return { fit, files: videos.filter((_, index) => fits[index] === fit) }
   })
   const fit = Math.max(0, ...byTitle.map(title => title.fit))
-  const best = new Set(byTitle.filter(title => title.fit === fit).flatMap(title => title.files))
+  const fullest = byTitle.filter(title => title.fit === fit)
+  const agreed = videos.filter(file => fullest.every(title => title.files.includes(file)))
+  const best = new Set(agreed.length ? agreed : fullest.flatMap(title => title.files))
   const disputed = byTitle.filter(title => title.fit > 0 && !title.files.some(file => best.has(file)))
   for (const title of disputed) for (const file of title.files) best.add(file)
   return { files: [...best], fit }
@@ -175,25 +178,34 @@ function movieFile(videos: ListedFile[], titles: string[]): ListedFile | undefin
   return fitting.length === 1 ? fitting[0] : undefined
 }
 
+const spacedTitle = (title: string): string => (/\s/.test(title) ? title : title.replace(/[._]+/g, ' '))
+
 const countsSeries = (files: EpisodeFile[], number: number): boolean =>
   files.some(
     ({ file, episode }) =>
       (number > 1 && episode.season === number) ||
-      writtenNumber(episodeTitle(file.name) ?? '', NAMED_NUMBER, BARE_NUMBER).includes(number),
+      writtenNumber(spacedTitle(episodeTitle(file.name) ?? ''), NAMED_NUMBER, BARE_NUMBER).includes(number),
   )
+
+const BONUS_NAME =
+  /(?<![A-Za-z])(?:(?:BD|DVD)?Menus?|PV|CM|Previews?|Trailers?|Teasers?|Promos?|Omake|Interviews?|Credits)(?![A-Za-z])/i
+
+const namesBonus = (file: ListedFile, titles: string[]): boolean =>
+  BONUS_NAME.test(file.name.split(PATH_SEPARATOR).at(-1) || '') && !titles.some(title => BONUS_NAME.test(title))
 
 function movieCandidate(release: ReleaseCandidate, titles: string[]): ScopedCandidate {
   const videos = uniqueFiles(
     listedFiles(release).filter(file => VIDEO_FILE.test(file.name)),
     file => file,
   )
-  const file =
+  const found =
     videos.length > 1
       ? movieFile(
           videos.filter(video => episodeVideo(video.name)),
           titles,
         )
       : undefined
+  const file = found && !namesBonus(found, titles) ? found : undefined
   const size = file ? file.length : release.size
   return {
     release,
@@ -228,7 +240,7 @@ interface MappedPart {
 interface MappedSeason {
   episodes: SonarrEpisode[]
   parts: MappedPart[]
-  alsoListedFor: (release: ReleaseCandidate) => number[]
+  alsoListedFor: (release: ReleaseCandidate) => ListingSeason[]
   episodeOrder?: string
 }
 
@@ -252,6 +264,13 @@ function namesEveryFile(release: ReleaseCandidate, names: string[]): boolean {
   return listedFiles(release).every(file => paths.has(normalizeTorrentPath(file.name)))
 }
 
+const holdsLeadingPart = (release: ReleaseCandidate, { episodes, leading = [] }: EpisodeAnchor): boolean => {
+  const specials = new Set(leading.map(episodeKey))
+  return (
+    !episodes.length && numberedEpisodes(listedFiles(release)).some(({ episode }) => specials.has(episodeKey(episode)))
+  )
+}
+
 /**
  * Null where the part does not list the release. A release that does not fit the series' episode order selects no files
  * and carries the misfit. One none of whose files can be placed is taken whole.
@@ -264,7 +283,9 @@ function mappedSeasonScopes({
 }: MappedSeason): (ScopedRelease | null)[][] {
   const listings = parts.flatMap((part, index) =>
     part.candidates.flatMap((candidate, at) =>
-      holdsOnlySpecials(listedFiles(candidate)) ? [] : [{ index, at, candidate }],
+      holdsOnlySpecials(listedFiles(candidate)) && !holdsLeadingPart(candidate, part.anchor)
+        ? []
+        : [{ index, at, candidate }],
     ),
   )
   const scopes = parts.map(part => part.candidates.map((): ScopedRelease | null => null))
@@ -286,6 +307,7 @@ function mappedSeasonScopes({
       episodes,
       anchor,
       titles: [...new Set(listing.flatMap(part => part.titles))],
+      partSeries: listing.map(part => ({ titles: part.titles, episodes: part.anchor.episodes })),
       alsoListedFor: [...new Set(members.flatMap(({ candidate }) => alsoListedFor(candidate)))],
       anilistEpisodes: listing.reduce((sum, part) => sum + part.anilistEpisodes, 0),
       ...(episodeOrder ? { episodeOrder } : {}),
@@ -473,19 +495,17 @@ function withBundledSpecials(release: ReleaseCandidate, bundled: BundledSpecialF
 function seasonsAlsoListing(
   laid: SeasonLayout,
   catalog: Map<number, SeaDexEntry>,
-): (release: ReleaseCandidate) => number[] {
-  const split = (laid.split?.seasons || []).filter(other => other !== laid.season)
-  let listedSources: { season: number; sources: Set<string> }[] | undefined
+): (release: ReleaseCandidate) => ListingSeason[] {
+  const split = (laid.split?.seasons || []).flatMap(season => (season === laid.season ? [] : [{ season }]))
+  let listedSources: (ListingSeason & { sources: Set<string> })[] | undefined
   return release => {
     listedSources ??= laid.otherSeasons.map(other => ({
       season: other.season,
+      titles: other.titles,
       sources: new Set(other.ids.flatMap(id => (catalog.get(id)?.releases || []).flatMap(releaseSources))),
     }))
     const own = releaseSources(release)
-    return [
-      ...split,
-      ...listedSources.flatMap(other => (own.some(source => other.sources.has(source)) ? [other.season] : [])),
-    ]
+    return [...split, ...listedSources.flatMap(other => (own.some(source => other.sources.has(source)) ? [other] : []))]
   }
 }
 

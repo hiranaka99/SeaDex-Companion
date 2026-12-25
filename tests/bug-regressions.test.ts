@@ -1002,6 +1002,21 @@ test('scene tags with a dot between season and episode, such as "S05.E01", name 
   })
 })
 
+test('a label that lacks its S or its E names the episode, and a year after an S names none', () => {
+  const first = { season: 1, episode: 5, explicit: true }
+  for (const label of ['S0105', 'S0105v2', '01E05', '1E05', '01E05v2'])
+    assert.deepEqual(episodeFromFilename(`[Group] Show - ${label} [1080p].mkv`), first, label)
+  assert.equal(episodeTitle('SANDA.S0105.1080p.mkv'), 'SANDA')
+  assert.equal(episodeFromFilename('Show.S2019.1080p.mkv'), null)
+  assert.equal(episodeFromFilename('Show.S01051.1080p.mkv'), null)
+  assert.deepEqual(episodeFromFilename('Show S0105 - S02E03 [1080p].mkv'), { season: 2, episode: 3, explicit: true })
+})
+
+test('a number stuck to a closing bracket at the end of a name is its episode only when no other is set apart', () => {
+  assert.equal(episodeFromFilename('[AC] MM! - 07 [BD][1080p][84AD1FA0]-012.mkv')?.episode, 7)
+  assert.equal(episodeFromFilename('[Group][Show]-05.mkv')?.episode, 5)
+})
+
 test('one special labelled S00Exx does not hide the regular episodes of a batch numbered without labels', () => {
   const batch = Array.from({ length: 23 }, (_, index) => `[G] Show - ${String(index + 1).padStart(2, '0')} [BD].mkv`)
   assert.equal(episodeRangeLabel([...batch, '[G] Show - 17.5 (S00E01) [BD].mkv']), 'Eps 1–23')

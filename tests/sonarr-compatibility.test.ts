@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createServer, type RequestListener } from 'node:http'
 import { test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { localItems } from '../server/library.js'
+import { localItems, seriesEpisodes } from '../server/library.js'
 import { testIntegration } from '../server/integration-tests.js'
 
 async function serve(handler: RequestListener) {
@@ -333,6 +333,24 @@ test('a series where some regular episodes lack an absolute number has them coun
   } finally {
     await fixture.close()
   }
+})
+
+test('episodes after the last numbered one are numbered on, past the specials, and every number Sonarr gives is kept', () => {
+  const numbered = [
+    { seasonNumber: 1, episodeNumber: 1, absoluteEpisodeNumber: 1 },
+    { seasonNumber: 0, episodeNumber: 1, absoluteEpisodeNumber: 2 },
+    { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 3 },
+    { seasonNumber: 0, episodeNumber: 2, absoluteEpisodeNumber: 4 },
+  ]
+  const placeholders = [
+    { seasonNumber: 2, episodeNumber: 1, title: 'TBA' },
+    { seasonNumber: 2, episodeNumber: 2, title: 'TBA' },
+  ]
+  assert.deepEqual(seriesEpisodes([...numbered, ...placeholders]), [
+    ...seriesEpisodes(numbered),
+    { season: 2, episode: 1, absolute: 5 },
+    { season: 2, episode: 2, absolute: 6 },
+  ])
 })
 
 test('episode files come inline with the episodes, and only a series with some left out asks for them separately', async () => {

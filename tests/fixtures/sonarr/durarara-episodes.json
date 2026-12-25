@@ -1,0 +1,457 @@
+[
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 13,
+    "title": "Heaven's Vengeance",
+    "airDate": "2010-08-25"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 26,
+    "title": "World at Peace",
+    "airDate": "2011-02-23"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 31,
+    "title": "My Heart is Like a Hot Pot",
+    "airDate": "2015-07-22"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 41,
+    "title": "Romanticist's Chaka-Poko",
+    "airDate": "2016-01-27"
+  },
+  {
+    "seasonNumber": 0,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 60,
+    "title": "Dufufufu!!",
+    "airDate": "2016-05-21"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 1,
+    "title": "Exit 1, First Words",
+    "airDate": "2010-01-08"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 2,
+    "title": "Highly Unpredictable",
+    "airDate": "2010-01-15"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 3,
+    "title": "Rampant Evil",
+    "airDate": "2010-01-22"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 4,
+    "title": "Utterly Alone",
+    "airDate": "2010-01-29"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 5,
+    "title": "False Advertising",
+    "airDate": "2010-02-05"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 6,
+    "title": "Active Interest",
+    "airDate": "2010-02-12"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 7,
+    "title": "Bad-ass Dude",
+    "airDate": "2010-02-19"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 8,
+    "title": "Ephemeral Dream",
+    "airDate": "2010-02-26"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 9,
+    "title": "Love and Cherish",
+    "airDate": "2010-03-05"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 10,
+    "title": "Never Before Seen",
+    "airDate": "2010-03-12"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 11,
+    "title": "Storm and Stress",
+    "airDate": "2010-03-19"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 12,
+    "title": "Yin and Yang",
+    "airDate": "2010-03-26"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 14,
+    "title": "Takes A Sudden Turn",
+    "airDate": "2010-04-09"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 15,
+    "title": "Turmoil Reigns",
+    "airDate": "2010-04-16"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 16,
+    "title": "Dumb Like a Fox",
+    "airDate": "2010-04-23"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 17,
+    "title": "Mutual Love",
+    "airDate": "2010-04-30"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 18,
+    "title": "Everything Changes",
+    "airDate": "2010-05-07"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 19,
+    "title": "Out of Your Control",
+    "airDate": "2010-05-14"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 20,
+    "title": "Anarchy",
+    "airDate": "2010-05-21"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 21,
+    "title": "A New King Will Arise",
+    "airDate": "2010-05-28"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 22,
+    "title": "Everything Covered in Fog",
+    "airDate": "2010-06-04"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 23,
+    "title": "Declaration of Disbandment",
+    "airDate": "2010-06-11"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 24,
+    "title": "Complicated and Confused",
+    "airDate": "2010-06-18"
+  },
+  {
+    "seasonNumber": 1,
+    "episodeNumber": 24,
+    "absoluteEpisodeNumber": 25,
+    "title": "Selfless Devotion",
+    "airDate": "2010-06-25"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 1,
+    "absoluteEpisodeNumber": 27,
+    "title": "A Picture is Worth a Thousand Words",
+    "airDate": "2015-01-10"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 2,
+    "absoluteEpisodeNumber": 28,
+    "title": "Harmony is the Greatest of Virtues",
+    "airDate": "2015-01-17"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 3,
+    "absoluteEpisodeNumber": 29,
+    "title": "Adding Insult to Injury",
+    "airDate": "2015-01-24"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 4,
+    "absoluteEpisodeNumber": 30,
+    "title": "When in Rome, Do as the Romans Do",
+    "airDate": "2015-01-31"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 5,
+    "absoluteEpisodeNumber": 32,
+    "title": "No One Knows What the Future Holds",
+    "airDate": "2015-02-07"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 6,
+    "absoluteEpisodeNumber": 33,
+    "title": "A Crow in the Dark Night",
+    "airDate": "2015-02-14"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 7,
+    "absoluteEpisodeNumber": 34,
+    "title": "Moscow Does Not Believe in Tears",
+    "airDate": "2015-02-21"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 8,
+    "absoluteEpisodeNumber": 35,
+    "title": "The Ladies' Man Has Neither Money Nor Power",
+    "airDate": "2015-02-28"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 9,
+    "absoluteEpisodeNumber": 36,
+    "title": "The Day is Short, the Work is Long",
+    "airDate": "2015-03-07"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 10,
+    "absoluteEpisodeNumber": 37,
+    "title": "The Apple Doesn't Fall Far from the Tree",
+    "airDate": "2015-03-14"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 11,
+    "absoluteEpisodeNumber": 38,
+    "title": "No Use Crying Over Spilt Milk",
+    "airDate": "2015-03-21"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 12,
+    "absoluteEpisodeNumber": 39,
+    "title": "Adversity Makes a Man Wise",
+    "airDate": "2015-03-28"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 13,
+    "absoluteEpisodeNumber": 40,
+    "title": "Love Thy Enemy",
+    "airDate": "2015-07-04"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 14,
+    "absoluteEpisodeNumber": 42,
+    "title": "Life is But a Dream",
+    "airDate": "2015-07-11"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 15,
+    "absoluteEpisodeNumber": 43,
+    "title": "Marriages are Made in Heaven",
+    "airDate": "2015-07-18"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 16,
+    "absoluteEpisodeNumber": 44,
+    "title": "A Rumor Only Lasts Seventy-Five Days",
+    "airDate": "2015-07-25"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 17,
+    "absoluteEpisodeNumber": 45,
+    "title": "Asleep or Awake",
+    "airDate": "2015-08-01"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 18,
+    "absoluteEpisodeNumber": 46,
+    "title": "Roses Have Thorns",
+    "airDate": "2015-08-08"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 19,
+    "absoluteEpisodeNumber": 47,
+    "title": "A Cat Has Nine Lives",
+    "airDate": "2015-08-15"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 20,
+    "absoluteEpisodeNumber": 48,
+    "title": "A Mouth of Nectar, a Heart of Needles",
+    "airDate": "2015-08-22"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 21,
+    "absoluteEpisodeNumber": 49,
+    "title": "Eloquent and Competent",
+    "airDate": "2015-08-29"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 22,
+    "absoluteEpisodeNumber": 50,
+    "title": "Blessed are the Foolish",
+    "airDate": "2015-09-12"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 23,
+    "absoluteEpisodeNumber": 51,
+    "title": "Birds of a Feather",
+    "airDate": "2015-09-19"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 24,
+    "absoluteEpisodeNumber": 52,
+    "title": "It Takes a Thief to Catch a Thief",
+    "airDate": "2015-09-26"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 25,
+    "absoluteEpisodeNumber": 53,
+    "title": "Even a Chance Acquaintance is Decreed by Destiny",
+    "airDate": "2016-01-09"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 26,
+    "absoluteEpisodeNumber": 54,
+    "title": "Bell the Cat",
+    "airDate": "2016-01-16"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 27,
+    "absoluteEpisodeNumber": 55,
+    "title": "All in the Same Boat",
+    "airDate": "2016-01-23"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 28,
+    "absoluteEpisodeNumber": 56,
+    "title": "Blood is Thicker Than Water",
+    "airDate": "2016-01-30"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 29,
+    "absoluteEpisodeNumber": 57,
+    "title": "Lost in the Dark",
+    "airDate": "2016-02-06"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 30,
+    "absoluteEpisodeNumber": 58,
+    "title": "In For a Penny, In For a Pound",
+    "airDate": "2016-02-13"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 31,
+    "absoluteEpisodeNumber": 59,
+    "title": "No Love Lost",
+    "airDate": "2016-02-20"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 32,
+    "absoluteEpisodeNumber": 61,
+    "title": "A Tiger Dies and Leaves His Skin",
+    "airDate": "2016-02-27"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 33,
+    "absoluteEpisodeNumber": 62,
+    "title": "Walking on Thin Ice",
+    "airDate": "2016-03-05"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 34,
+    "absoluteEpisodeNumber": 63,
+    "title": "Telepathy",
+    "airDate": "2016-03-12"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 35,
+    "absoluteEpisodeNumber": 64,
+    "title": "Life is an Unknown Course",
+    "airDate": "2016-03-19"
+  },
+  {
+    "seasonNumber": 2,
+    "episodeNumber": 36,
+    "absoluteEpisodeNumber": 65,
+    "title": "Those Who Meet Must Part",
+    "airDate": "2016-03-26"
+  }
+]

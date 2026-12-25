@@ -1,0 +1,11 @@
+## every season
+Season 1: missing · best none · 0 bytes
+  S01: Not listed on SeaDex
+Season 2: upgrade · best Bohemia · 46353508012 bytes
+  Cour 1 · best Bohemia (Nyaa) · 10 files, Eps 1–10 · 24723473833 bytes · 1 torrent
+      target
+  Cour 1 · alt ARC (AB) · whole torrent · 15772466124 bytes · 1 private source(s)
+  Cour 2 · best Bohemia (Nyaa) · 10 files, Eps 11–20 · 21630034179 bytes · 1 torrent
+      target
+  Cour 2 · alt ARC (Nyaa) · never downloaded · 38007051942 bytes · 1 torrent
+      excluded (episode_order): Doesn't fit your episode order: ARC numbers Season 2 as 25 episodes, but your series has 20. Sonarr would import its files onto the wrong episodes.

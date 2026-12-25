@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -41,14 +41,17 @@ function temporaryDirectory(t: { after(fn: () => void): void }): string {
   return directory
 }
 
-function anilistFixture(answers: { found?: Record<string, number>; read?: (id: number) => JsonObject | null }) {
+function anilistFixture(answers: {
+  found?: Record<string, number | number[]>
+  read?: (id: number) => JsonObject | null
+}) {
   const sent: Array<string | number[]> = []
   const fetch = async (_url: string, init?: RequestInit) => {
     const { variables, pages } = parseGraphQL(init)
     if (!pages.length) {
       sent.push(String(variables.t))
-      const id = answers.found?.[String(variables.t)]
-      return Response.json({ data: { Page: { media: id ? [media(id)] : [] } } })
+      const ids = [answers.found?.[String(variables.t)] ?? []].flat()
+      return Response.json({ data: { Page: { media: ids.map(id => answers.read?.(id) ?? media(id)) } } })
     }
     sent.push(...pages)
     const read = answers.read ?? media
@@ -73,16 +76,23 @@ test('a TVDB ID leads to the one entry that starts its first season, a TV entry 
     listed(5, 51),
     listed(5, 52),
     listed(6, 60, { season: undefined }),
+    listed(8, 80, { type: 'ONA' }),
+    listed(8, 81, { season: { tvdb: 2 } }),
+    listed(8, 82, { season: { tvdb: 2 }, episode_offset: { tvdb: 12 } }),
+    listed(8, 83, { type: 'ONA', season: { tvdb: 3 } }),
+    listed(9, 90, { season: { tvdb: 2 } }),
     { type: 'TV', tvdb_id: 7, season: { tvdb: 1 } },
     null,
   ])
   assert.deepEqual(
     [...ids].sort(([left], [right]) => left - right),
     [
-      [1, 10],
-      [2, 20],
-      [3, 31],
+      [1, [10]],
+      [2, [20]],
+      [3, [31]],
+      [8, [80, 81]],
     ],
+    'Beside a web series, the later TV entries stay in question',
   )
   assert.equal(firstSeasonIds({ message: 'not a list' }).size, 0)
 })
@@ -102,22 +112,29 @@ test('the list is downloaded once a week, kept over a restart, and a failed refr
       },
     })
   const first = start()
-  assert.deepEqual([...(await first())], [[1, 10]])
+  assert.deepEqual([...(await first())], [[1, [10]]])
   await first()
-  assert.deepEqual([...(await start()())], [[1, 10]])
+  assert.deepEqual([...(await start()())], [[1, [10]]])
   assert.equal(downloads, 1)
 
   clock += 7 * DAY
   const restarted = start()
   for (const failure of [new Response('', { status: 503 }), new Response('not JSON'), Response.json([])]) {
     answer = () => failure
-    assert.deepEqual([...(await restarted())], [[1, 10]])
+    assert.deepEqual([...(await restarted())], [[1, [10]]])
   }
   assert.equal(downloads, 4)
   answer = () => Response.json([listed(1, 11)])
-  assert.deepEqual([...(await restarted())], [[1, 11]])
-  assert.deepEqual([...(await start()())], [[1, 11]])
+  assert.deepEqual([...(await restarted())], [[1, [11]]])
+  assert.deepEqual([...(await start()())], [[1, [11]]])
   assert.equal(downloads, 5)
+})
+
+test('a list an earlier version saved, which names one entry a series, is downloaded again', async t => {
+  const file = join(temporaryDirectory(t), 'anime_ids.json')
+  writeFileSync(file, JSON.stringify({ fetched_at: 100 * DAY, ids: [[1, 9]] }))
+  const seriesIds = createSeriesIds({ file, now: () => 100 * DAY, fetch: async () => Response.json([listed(1, 10)]) })
+  assert.deepEqual([...(await seriesIds())], [[1, [10]]])
 })
 
 test('without a list or a saved copy no series has an ID, and the download is tried again', async t => {
@@ -145,11 +162,11 @@ test('series with a known TVDB ID are matched in one metadata request, and only 
     fetch,
     seriesIds: async () =>
       new Map([
-        [1, 10],
-        [2, 11],
-        [3, 12],
-        [4, 13],
-        [5, 14],
+        [1, [10]],
+        [2, [11]],
+        [3, [12]],
+        [4, [13]],
+        [5, [14]],
       ]),
   })
   const requests = [
@@ -180,7 +197,7 @@ test('a title already matched keeps its match and needs no list', async () => {
     fetch,
     seriesIds: async () => {
       loads++
-      return new Map([[1, 10]])
+      return new Map([[1, [10]]])
     },
   })
   await anilist.warm([series('Show')])
@@ -231,10 +248,17 @@ test('a 404 is not remembered as a title without a match', async () => {
   assert.equal(searches, 2)
 })
 
-function removalFixture(match: { found: Record<string, number>; tvdbIds?: [number, number][] }) {
+function removalFixture(match: {
+  found: Record<string, number | number[]>
+  tvdbIds?: [number, number[]][]
+  entries?: Record<number, JsonObject>
+}) {
   const removed = new Set<number>()
   const state = { clock: 100 * DAY, failing: false }
-  const { sent, fetch } = anilistFixture({ found: match.found, read: id => (removed.has(id) ? null : media(id)) })
+  const { sent, fetch } = anilistFixture({
+    found: match.found,
+    read: id => (removed.has(id) ? null : media(id, match.entries?.[id])),
+  })
   const anilist = createAniList({
     now: () => state.clock,
     sleep: async () => {},
@@ -268,13 +292,44 @@ test('a title whose AniList entry was removed is searched again on the scan that
 })
 
 test('a series whose AniList entry was removed is matched by its TVDB ID before it is searched', async () => {
-  const tvdbIds: [number, number][] = [[1, 10]]
+  const tvdbIds: [number, number[]][] = [[1, [10]]]
   const { removed, state, scan } = removalFixture({ found: { Show: 12 }, tvdbIds })
   assert.deepEqual(await scan(series('Show', 1)), { ids: [10], groupId: 10, searched: [] })
   removed.add(10)
-  tvdbIds[0] = [1, 11]
+  tvdbIds[0] = [1, [11]]
   state.clock += DAY
   assert.deepEqual(await scan(series('Show', 1)), { ids: [11], groupId: 11, searched: [] })
+})
+
+test('a movie whose AniList entry was removed is matched to the film of its year again, not to its namesake', async () => {
+  const film = (seasonYear: number) => ({ format: 'MOVIE', episodes: 1, seasonYear, title: { english: 'Show' } })
+  const found = { Show: [10, 20] }
+  const { removed, state, scan } = removalFixture({
+    found,
+    entries: { 10: film(2019), 11: film(2019), 20: film(2016) },
+  })
+  const request = { ...series('Show'), kind: 'movie' as const, year: 2019 }
+  assert.equal((await scan(request)).groupId, 10)
+  found.Show = [10, 11, 20]
+  removed.add(10)
+  state.clock += DAY
+  assert.deepEqual(await scan(request), { ids: [11], groupId: 11, searched: ['Show'] })
+})
+
+test('a series that loses its entry is not matched to a web short of another year, but moves from the short to the series', async () => {
+  const entries = { 9: { format: 'ONA', seasonYear: 2011 }, 10: { seasonYear: 2015 }, 11: { seasonYear: 2015 } }
+  const { removed, state, scan } = removalFixture({ found: { Show: 11 }, tvdbIds: [[1, [9, 10]]], entries })
+  const request = { ...series('Show', 1), firstSeasonYear: 2015 }
+  assert.deepEqual(await scan(request), { ids: [10], groupId: 10, searched: [] })
+  removed.add(10)
+  state.clock += DAY
+  assert.deepEqual(await scan(request), { ids: [11], groupId: 11, searched: ['Show'] })
+
+  const short = removalFixture({ found: {}, tvdbIds: [[1, [9, 10]]], entries })
+  assert.equal((await short.scan({ ...request, firstSeasonYear: 2011 })).groupId, 9)
+  short.removed.add(9)
+  short.state.clock += DAY
+  assert.deepEqual(await short.scan(request), { ids: [10], groupId: 10, searched: [] })
 })
 
 test('a title whose removed entry has no successor is searched every three days, also while a search still names it', async () => {
@@ -322,7 +377,7 @@ test('an entry missing from only one AniList answer keeps its title, whatever a 
         gap = false
         return answer
       },
-      seriesIds: async () => new Map([[1, 10]]),
+      seriesIds: async () => new Map([[1, [10]]]),
     })
     const request = series('Show', tvdbId)
     await anilist.warm([request])
@@ -345,4 +400,46 @@ test('an entry AniList lists again is matched when its title is next searched', 
   removed.clear()
   state.clock += 3 * DAY
   assert.deepEqual(await scan(), { ids: [10], groupId: 10, searched: ['Show'] })
+})
+
+test('a series the list starts with an earlier web short is matched to its TV entry when season 1 aired with that', async () => {
+  const web = (id: number, seasonYear: number | null, romaji: string) =>
+    media(id, { format: 'ONA', seasonYear, episodes: 4, title: { romaji } })
+  const entries = new Map(
+    [
+      web(9911, 2011, 'Houkago no Pleiades (ONA)'),
+      media(17919, { seasonYear: 2015, title: { english: 'Wish Upon the Pleiades' } }),
+      web(15359, 2012, 'Kyousougiga (2012)'),
+      media(19703, { seasonYear: 2013, episodes: 10, title: { english: 'Kyousougiga' } }),
+      web(111433, null, 'Hentatsu'),
+      media(114417, { format: 'TV_SHORT', seasonYear: 2020, title: { romaji: 'Hentatsu (TV Short)' } }),
+    ].map(entry => [Number(entry.id), entry]),
+  )
+  const later = { season: { tvdb: 2 } }
+  const list = [
+    listed(227891, 9911, { type: 'ONA' }),
+    listed(227891, 17919, later),
+    listed(254658, 10893, { type: 'ONA', season: { tvdb: 0 } }),
+    listed(254658, 15359, { type: 'ONA' }),
+    listed(254658, 19703, later),
+    listed(358890, 111433, { type: 'ONA' }),
+    listed(358890, 114417, later),
+  ]
+  const matched = async (title: string, tvdbId: number, firstSeasonYear?: number) => {
+    const { sent, fetch } = anilistFixture({ read: id => entries.get(id) ?? null })
+    const anilist = createAniList({
+      now: () => 1_000_000,
+      sleep: async () => {},
+      fetch,
+      seriesIds: async () => firstSeasonIds(list),
+    })
+    const request = { ...series(title, tvdbId), firstSeasonYear }
+    await anilist.warm([request])
+    assert.ok(!sent.includes(title), 'The list settles it without a search')
+    return (await anilist.resolveTitle(request)).chain[0].id
+  }
+  assert.equal(await matched('Wish Upon the Pleiades', 227891, 2015), 17919)
+  assert.equal(await matched('Kyousougiga', 254658, 2013), 19703)
+  assert.equal(await matched('Hentatsu', 358890, 2018), 111433, 'Sonarr has the web short as season 1')
+  assert.equal(await matched('Kyousougiga', 254658), 15359, 'Without an air date the list decides')
 })
