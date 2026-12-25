@@ -684,6 +684,12 @@ test('a split episode takes the latest version of each file, and none where the 
     name => `[Group] Show ${name} [DVD].mkv`,
   )
   assert.deepEqual(map([first, second, revised], series([3]), FIRST_THREE).taken, [first, revised])
+  const lettered = ['01', '02a', '02b', '02bv2', '03'].map(number => `[Group] Show ${number} [DVD].mkv`)
+  const [one, a, b, bRevised, three] = lettered
+  const halves = map(lettered, series([3]), FIRST_THREE, {}, { [a]: 50, [b]: 50, [bRevised]: 52 })
+  assert.deepEqual(halves.taken, [one, a, bRevised, three])
+  const cuts = map(lettered, series([3]), FIRST_THREE, {}, { [bRevised]: 103, [a]: 102 })
+  assert.deepEqual([cuts.taken, cuts.cuts], [[one, bRevised, three], { [a]: 'S01E02' }])
   const whole = '[Group] Show 02 [DVD].mkv'
   const result = map([first, second, whole], series([3]), FIRST_THREE)
   assert.deepEqual([result.taken, result.cuts], [[whole], {}])
@@ -717,11 +723,29 @@ test('files lettered 02a and 02b that are each a whole episode are two cuts of i
   assert.deepEqual([result.missing, result.cuts], [[], { [names[1]]: 'S01E02' }])
 })
 
+test('a release that letters two cuts of one episode and the halves of another takes every file', () => {
+  const names = ['01', '02a', '02b', '03a', '03b'].map(number => `[Group] Show ${number} [1080p].mkv`)
+  const result = map(names, series([3]), FIRST_THREE, {}, { [names[3]]: 50, [names[4]]: 50 })
+  assert.deepEqual([result.taken, result.missing, result.cuts], [names, [], {}])
+})
+
+test('an episode 10 whose halves read like a bit depth counts as missing, not as its first half', () => {
+  const names = ['09', '10a', '10b', '11a', '11b'].map(number => `Show.${number}.1080p.BluRay.x264-GRP.mkv`)
+  const sizes = Object.fromEntries(names.slice(1).map(name => [name, 50]))
+  const result = map(names, series([12]), { season: 1, episodes: range(9, 11) }, {}, sizes)
+  assert.deepEqual([result.taken, result.missing], [[names[0], names[3], names[4]], [10]])
+})
+
 test('a bit depth written 10b is no episode', () => {
+  for (const depth of ['BD 10b', '10b', 'Hi10P 10b', 'BDRemux 10b', 'FLAC 24b', 'FLAC 2.0 24b']) {
+    const names = range(1, 12).map(number => `[Group] Show ${pad(number)} ${depth} [ABCD].mkv`)
+    const { taken, missing } = map(names, series([12]), { season: 1, episodes: range(1, 12) })
+    assert.deepEqual([taken, missing], [names, []], depth)
+  }
   const names = range(9, 11).map(number => `[Group]_Show_${pad(number)}_DVDrip_x264_10b_AAC.mkv`)
   const result = map(names, series([12]), { season: 1, episodes: range(1, 12) })
   assert.deepEqual(Object.values(result.placed), ['S01E09', 'S01E10', 'S01E11'])
-  for (const name of ['[Group] Movie x264 10b [ABCD].mkv', '[Group] Movie 10b HEVC [ABCD].mkv'])
+  for (const name of ['x264 10b', '10b HEVC', 'BD 10b', 'FLAC 2.0 24b'].map(tag => `[Group] Movie ${tag} [ABCD].mkv`))
     assert.deepEqual(map([name], series([12]), { season: 1, episodes: range(1, 12) }).whole, true, name)
 })
 

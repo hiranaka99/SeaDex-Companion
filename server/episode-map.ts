@@ -176,7 +176,7 @@ export function seriesFiles<File extends EpisodeFile>(
   return files.filter(item => kept.has(seriesOf.get(item) ?? ''))
 }
 
-const FILE_VERSION = /\d[ ._]?v(\d{1,2})(?!\d)/i
+const FILE_VERSION = /\d(?:(?<=\d\d)[a-d])?[ ._]?v(\d{1,2})(?!\d)/i
 
 const baseName = (name: string): string => name.split(PATH_SEPARATOR).pop() || ''
 
@@ -240,14 +240,16 @@ const FULL_LENGTH = 0.75
 const SAME_LENGTH = 0.98
 
 /**
- * Whether "09a" and "09b" are two cuts of episode 9 rather than its two halves: each as large as a whole episode of the
- * release, and nearly as large as the other.
+ * Whether "09a" and "09b" are two cuts of episode 9 rather than its two halves: each about as large as a whole episode of
+ * the release, and nearly as large as the other.
  */
 function lettersNameCuts(files: EpisodeFile[]): boolean {
   const lettered = files.filter(({ episode }) => letteredPiece(episode.piece))
   if (!lettered.length) return false
   const sizes = new Map<string, number[]>()
-  for (const item of lettered) addToList(sizes, `${episodeKey(item.episode)}\0${fileSeries(item)}`, item.file.length)
+  const keyOf = (item: EpisodeFile) => `${episodeKey(item.episode)}\0${fileSeries(item)}`
+  for (const item of preferredEach(lettered, each => `${keyOf(each)}\0${each.episode.piece}`, fileVersion))
+    addToList(sizes, keyOf(item), item.file.length)
   const several = [...sizes.values()].filter(lengths => lengths.length > 1)
   const series = new Set(lettered.map(fileSeries))
   const whole = files.filter(item => !item.episode.piece && series.has(fileSeries(item))).map(item => item.file.length)
@@ -255,7 +257,7 @@ function lettersNameCuts(files: EpisodeFile[]): boolean {
     several.length > 0 &&
     whole.length > 0 &&
     several.every(lengths => Math.min(...lengths) > 0 && Math.min(...lengths) >= Math.max(...lengths) * SAME_LENGTH) &&
-    mean(several.flat()) >= mean(whole) * FULL_LENGTH
+    Math.min(...several.flat()) >= mean(whole) * FULL_LENGTH
   )
 }
 

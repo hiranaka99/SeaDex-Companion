@@ -3329,3 +3329,17 @@ S1:1	Zetsuen no Tempest	Zetsuen no Tempest - 1x01 - The Mage in the Barrel.mkv
 ∅		[Xanth]_(PA1)_Project_A-ko_R2JDVDrip_AC3+AAC_x264_10b_[CFEAA8F5].mkv
 ∅		[OZR] The Eminence in Shadow - NCOP 01b (v2) (BD 1080p HEVC Opus) [40F19238].mkv
 ∅		Dragon Ball Super S00/Hybrid Opening 1b - Chozetsu Dynamic.mkv
+-:5?	_Show	[Group]_Show_05_BD_10b_[ABCD1234].mkv
+-:5?	Show	[Group] Show 05 Hi10P 10b [ABCD1234].mkv
+-:5?	Show	[Group] Show 05 BDRemux 10b [ABCD1234].mkv
+-:5?	Show	[Group] Show 05 FLAC 24b [ABCD1234].mkv
+-:5?	Show	Show 05 10b.mkv
+-:5?	Show	Show 05 - Room 12b.mkv
+-:5?	Show	[Group] Show [05] 10b.mkv
+-:9/a?	Show 2	[Group] Show 2 - 09a - Room 101 [1080p].mkv
+∅		[Group] Movie BD 10b [ABCD1234].mkv
+∅		Movie.2001.BDRemux.10b.mkv
+-:9/b?	Show	Show.09b.1080p.BluRay.x264-GRP.mkv
+∅		Show.10a.1080p.BluRay.x264-GRP.mkv
+∅		Show.10b.1080p.BluRay.x264-GRP.mkv
+-:2/b?	Show	[Group] Show 02bv2 [1080p].mkv

@@ -46,18 +46,20 @@ const SEASON_NUMBER =
 const ENCODE_NUMBERS = /(?<![\d.v])[1-9]\.[01](?![\d])|\b[hx][ .]?26[45]\b|\b\d{1,2}[ -]?bits?\b|\b\d{2}\.\d{2,3}\b/gi
 
 const ENCODE_WORD =
-  '(?:[xh]\\.?26[45]|HEVC|AVC|AV1|\\d{3,4}[pi]|(?:BD|DVD|HD|TV|WEB)-?(?:Rip|DL)|Blu-?Ray|FLAC|AAC|E?AC3|Opus)'
+  '(?<![A-Za-z0-9])(?:[xh][ .]?26[45]|HEVC|AVC|AV1|Hi10P?|Main10|\\d{3,4}[pi]|(?:HD|TV|WEB)-?(?:Rip|DL)|(?:BD|DVD)(?:-?(?:Rip|Remux))?|Remux|Blu-?Ray|FLAC|AAC|E?-?AC-?3|DDP?|DTS|TrueHD|L?PCM|Opus)(?![A-Za-z])'
+// All four letters, so that "10a" is not read as the whole episode where "10b" is taken for a bit depth.
 const BIT_DEPTH = new RegExp(
-  `(?<![A-Za-z0-9])1[02]b(?![A-Za-z0-9])(?:(?<=${ENCODE_WORD}(?:[\\s._-].*)?[\\s._-]\\d+b)|(?=[\\s._-]+${ENCODE_WORD}))`,
+  `(?<![A-Za-z0-9])(?:1[026]|24|32)[a-d](?![A-Za-z0-9])(?:(?<=${ENCODE_WORD}.*[\\s._-]\\d+[a-d])|(?=[\\s._-]+${ENCODE_WORD}))`,
   'gi',
 )
 
 export const BRACKETED = /\[[^\]]*\]|\([^)]*\)/g
 
-const SPACED_NUMBER =
-  /(?<![^\s_-])(\d{1,4}(?:\.\d(?!\d))?)(?!\.?\d)(?:(?<=\d\d)[a-d])?(?:[ _]?v\d{1,2}(?:\.\d)?)?(?![^\s._-])/g
+const SPACED_NUMBER = /(?<![^\s_-])(\d{1,4}(?:\.\d(?!\d))?)(?!\.?\d)(?:[ _]?v\d{1,2}(?:\.\d)?)?(?![^\s._-])/g
 
-const DOTTED_NUMBER = /(?<![^\s._-])(\d{1,4})(?!\d)(?:(?<=\d\d)[a-d])?(?:[._]?v\d{1,2})?(?![^\s._-])/g
+const DOTTED_NUMBER = /(?<![^\s._-])(\d{1,4})(?!\d)(?:[._]?v\d{1,2})?(?![^\s._-])/g
+
+const LETTERED_NUMBER = /(?<![^\s._-])(\d{2,4})[a-d](?:[ ._]?v\d{1,2})?(?![^\s._-])/g
 
 const BONUS_BEFORE_NUMBER =
   /(?<![A-Za-z])(?:OP|ED|Opening|Ending|PV|CM|(?:BD|DVD)?[ ._-]?Menu|Vol(?:ume)?\.?|Preview|Trailer|Promo|Teaser|Spot|Logo|MV|Interview|Omake|Extras?|Bonus|Dramas?|Disc)[\s._#-]*$/i
@@ -107,22 +109,30 @@ const blank = (text: string, pattern: RegExp): string => text.replace(pattern, m
 
 function locateUnlabelled(stem: string): { index: number; digits: string; last?: number; separated?: boolean } | null {
   // Each step blanks text to its own length, so a number keeps its place in the name.
-  const tagged = blank(blank(blank(blank(stem, BIT_DEPTH), AUDIO_CHANNELS), SEASON_NUMBER), ENCODE_NUMBERS)
+  const tagged = blank(blank(blank(stem, AUDIO_CHANNELS), SEASON_NUMBER), ENCODE_NUMBERS)
   const untagged = blank(tagged, BRACKETED)
-  const numbers = [...untagged.matchAll(/\s/.test(stem) ? SPACED_NUMBER : DOTTED_NUMBER)]
-    .filter(match => !isYear(match[1]))
-    .map(match => ({
-      index: match.index,
-      digits: match[1],
-      dashed: DASH_BEFORE.test(untagged.slice(0, match.index)),
-      leads: !untagged.slice(0, match.index).trim() && DASH_AFTER.test(untagged.slice(match.index + match[0].length)),
-      ends:
-        !untagged.slice(match.index + match[0].length).trim() && !JOINED_TO_BRACKET.test(tagged.slice(0, match.index)),
-    }))
+  const numbersIn = (text: string, pattern: RegExp) =>
+    [...text.matchAll(pattern)]
+      .filter(match => !isYear(match[1]))
+      .map(match => ({
+        index: match.index,
+        digits: match[1],
+        dashed: DASH_BEFORE.test(untagged.slice(0, match.index)),
+        leads: !untagged.slice(0, match.index).trim() && DASH_AFTER.test(untagged.slice(match.index + match[0].length)),
+        ends:
+          !untagged.slice(match.index + match[0].length).trim() &&
+          !JOINED_TO_BRACKET.test(tagged.slice(0, match.index)),
+      }))
+  const numbers = numbersIn(untagged, /\s/.test(stem) ? SPACED_NUMBER : DOTTED_NUMBER)
+  const lettered = numbersIn(blank(blank(stem, BRACKETED), BIT_DEPTH), LETTERED_NUMBER)
   const lastFirst = [...numbers].reverse()
   const chosen =
     numbers.find(number => number.dashed && number.ends) ||
     numbers.find(number => number.leads) ||
+    lettered.find(
+      ({ dashed, leads, index }) =>
+        (dashed || leads) && !numbers.some(other => other.index < index && TWO_DIGITS.test(other.digits)),
+    ) ||
     numbers.find(number => number.dashed) ||
     lastFirst.find(number => TWO_DIGITS.test(number.digits)) ||
     lastFirst[0]
@@ -147,7 +157,7 @@ function locateUnlabelled(stem: string): { index: number; digits: string; last?:
     }
   if (chosen) return { ...chosen, separated: chosen.dashed }
   const bracket = tagged.match(BRACKETED_EPISODE)
-  if (!bracket || isYear(bracket[1])) return null
+  if (!bracket || isYear(bracket[1])) return lettered[0] ? { ...lettered[0], separated: lettered[0].dashed } : null
   const through = bracket[2] && consecutive(bracket[1], bracket[2]) ? { last: Number(bracket[2]) } : {}
   return { index: bracket.index!, digits: bracket[1], ...through }
 }
