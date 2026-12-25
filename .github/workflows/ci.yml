@@ -15,11 +15,11 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Unit checks and two paired browser workers run side by side (two Chrome instances per 4-vCPU runner so neither
+# starves the other), cutting total runners from 7 to 4 while keeping critical-path wall time near ~20s.
 jobs:
-  # The ruleset on main requires this check by name, so keep the name. Running every check on one runner avoids
-  # multi-runner queueing, repeated installs/builds, and a second-wave gate job.
-  check:
-    name: check
+  checks:
+    name: Format, lint, typecheck and test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -73,17 +73,11 @@ jobs:
           wait "$pid_fe"
 
       - name: Build, lint, format check, and test
-        env:
-          BROWSER_PATH: /usr/bin/google-chrome
         run: |
           set -euo pipefail
-          # Overlap single-threaded Prettier with the builds, lint, and tests so it adds no wall-clock time.
-          npm run format:check > /tmp/format-check.log 2>&1 &
-          pid_fmt=$!
-
           npm run build:server &
           pid_srv=$!
-          npm --prefix frontend run build &
+          npx --prefix frontend tsc --noEmit &
           pid_web=$!
           npm run lint &
           pid_lint=$!
@@ -91,11 +85,83 @@ jobs:
           wait "$pid_web"
           wait "$pid_lint"
 
-          SKIP_BUILD=1 npm test
-          SKIP_BUILD=1 BROWSER_WORKERS=4 npm run test:browser
+          # Run Prettier in the background during the unit tests so single-threaded formatting adds no wall-clock time.
+          npm run format:check > /tmp/format-check.log 2>&1 &
+          pid_fmt=$!
+
+          SKIP_BUILD=1 TEST_WORKERS=6 npm test
 
           if ! wait "$pid_fmt"; then
             cat /tmp/format-check.log
             exit 1
           fi
           cat /tmp/format-check.log
+
+  browser:
+    name: Browser smoke test (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: '1/2'
+            parts: '1/4 4/4'
+          - label: '2/2'
+            parts: '2/4 3/4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          HUSKY=0 npm ci &
+          pid_root=$!
+          npm --prefix frontend ci &
+          pid_fe=$!
+          wait "$pid_root"
+          wait "$pid_fe"
+
+      - name: Build and run browser smoke test
+        env:
+          BROWSER_PATH: /usr/bin/google-chrome
+          PARTS: ${{ matrix.parts }}
+        run: |
+          set -euo pipefail
+          npm run build:server &
+          pid_srv=$!
+          npm --prefix frontend run build &
+          pid_web=$!
+          wait "$pid_srv"
+          wait "$pid_web"
+
+          # shellcheck disable=SC2086 -- PARTS intentionally splits into two part arguments.
+          SKIP_BUILD=1 BROWSER_WORKERS=2 npm run test:browser -- $PARTS
+
+  # The ruleset on main requires this check by name, so keep the name.
+  check:
+    needs: [checks, browser]
+    # Without this the job is skipped when a needed job fails, and a skipped required check counts as passing.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every CI job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A CI job did not succeed (results: $RESULTS)"
+              exit 1
+            fi
+          done

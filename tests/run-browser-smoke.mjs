@@ -16,6 +16,7 @@ if (!Number.isInteger(requestedWorkers) || requestedWorkers < 1) {
 }
 
 const PARTS = ['1/4', '2/4', '3/4', '4/4']
+const chosenParts = args.length === 0 ? PARTS : args
 
 async function runPart(part) {
   const child = spawn(process.execPath, ['tests/browser-smoke.ts', part], {
@@ -39,8 +40,8 @@ async function runPart(part) {
   return code
 }
 
-if (args.length === 0 && requestedWorkers > 1) {
-  const queue = [...PARTS]
+if (chosenParts.length > 1 && requestedWorkers > 1) {
+  const queue = [...chosenParts]
   const codes = []
   const runWorker = async () => {
     while (queue.length > 0) {
@@ -48,7 +49,7 @@ if (args.length === 0 && requestedWorkers > 1) {
       codes.push(await runPart(part))
     }
   }
-  await Promise.all(Array.from({ length: Math.min(requestedWorkers, PARTS.length) }, runWorker))
+  await Promise.all(Array.from({ length: Math.min(requestedWorkers, chosenParts.length) }, runWorker))
   process.exitCode = codes.find(code => code !== 0) ?? 0
 } else {
   const smoke = spawnSync(process.execPath, ['tests/browser-smoke.ts', ...args], {

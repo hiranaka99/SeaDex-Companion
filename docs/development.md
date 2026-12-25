@@ -194,13 +194,12 @@ See the [maintainability notes](maintainability/) for how each subsystem is buil
 
 ## Continuous integration
 
-The [CI workflow](../.github/workflows/ci.yml) runs on every pull request, and on every push to `main` unless only Markdown files, `docs/` or `LICENSE` change. It runs in a single **check** job on one runner so pull requests do not queue across multiple runners or duplicate installs and builds:
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request, and on every push to `main` unless only Markdown files, `docs/` or `LICENSE` change. Its jobs run side by side:
 
-- Audits workflows and Dependabot configuration with [zizmor](https://docs.zizmor.sh) (configured in `.github/zizmor.yml`) whenever `.github/` changes.
-- Installs root and frontend dependencies in parallel, then overlaps `format:check` with `build:server`, the frontend build (which type-checks and bundles), and `lint`.
-- Runs `npm test` across four workers and `npm run test:browser` across four parallel browser workers (`BROWSER_WORKERS=4`) against the compiled output (`SKIP_BUILD=1`).
+- **Format, lint, typecheck and test** runs `zizmor` (configured in `.github/zizmor.yml`) whenever `.github/` changes, builds and typechecks in parallel with `lint`, and runs `npm test` across parallel workers with `format:check` overlapping in the background.
+- **Browser smoke test** runs `npm run test:browser` in the runner's Google Chrome as two parallel jobs, each running two parts side by side (`BROWSER_WORKERS=2`).
 
-The "Require CI" ruleset requires the **check** job before a pull request merges into `main`, so renaming the job means changing the ruleset too. Repository admins can bypass the ruleset, which lets a release commit be pushed straight to `main`.
+A last job, **check**, passes only when all of them did. The "Require CI" ruleset requires it before a pull request merges into `main`, so renaming the job means changing the ruleset too. Repository admins can bypass the ruleset, which lets a release commit be pushed straight to `main`.
 
 The [Docker image workflow](../.github/workflows/docker.yml) builds the production image for amd64 and runs `tests/docker-smoke.mjs` against it. Pull requests run it when they change the image's packaging (`Dockerfile`, `.dockerignore`, `docker-entrypoint.sh`, the package and lock files, `tsconfig.json`, `scripts/`) or any server or shared code (`server/`, `shared/`), since the container checks cover startup, shutdown and updates, which code anywhere in the server can reach. Pull requests read the shared build cache without uploading intermediate layers; every push to `main` refreshes the cache for releases. It is the only run of these checks for a change made on a machine without Docker.
 

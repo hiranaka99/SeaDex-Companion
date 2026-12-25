@@ -89,9 +89,6 @@ jobs:
           wait "$pid_root"
           wait "$pid_fe"
 
-          npm run format:check > /tmp/format-check.log 2>&1 &
-          pid_fmt=$!
-
           npm run build:server &
           pid_srv=$!
           npm --prefix frontend run build &
@@ -102,8 +99,11 @@ jobs:
           wait "$pid_web"
           wait "$pid_lint"
 
-          SKIP_BUILD=1 npm test
-          SKIP_BUILD=1 BROWSER_WORKERS=4 npm run test:browser
+          npm run format:check > /tmp/format-check.log 2>&1 &
+          pid_fmt=$!
+
+          SKIP_BUILD=1 TEST_WORKERS=6 npm test
+          SKIP_BUILD=1 BROWSER_WORKERS=2 npm run test:browser
 
           if ! wait "$pid_fmt"; then
             cat /tmp/format-check.log

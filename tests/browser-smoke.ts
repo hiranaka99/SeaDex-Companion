@@ -1450,6 +1450,7 @@ const browserClock = `(() => {
     },
   }
 })()`
+const flushTick = `new Promise(resolve => (window.__seadexClock?.rawSetTimeout ?? setTimeout)(resolve, 0))`
 const oneFrame = `new Promise(resolve => requestAnimationFrame(() => resolve()))`
 const nextFrames = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`
 const advanceClock = async (ms: number) => {
@@ -1538,7 +1539,7 @@ const click = async (text: string) => {
     `(() => { const button = [...document.querySelectorAll('button, summary')].find(button => button.getClientRects().length && (button.textContent.trim() === ${JSON.stringify(text)} || button.matches('.library-view-toggle button') && button.getAttribute('aria-label') === ${JSON.stringify(text)})); if (!button) return false; button.focus(); button.click(); return true })()`,
   )
   assert.ok(found, 'Visible button: ' + text)
-  await evaluate(oneFrame)
+  await evaluate(flushTick)
 }
 const clearPlan = async () => {
   await click('Clear plan')
@@ -1655,7 +1656,7 @@ const openSettingsTab = async (label: string) => {
     `(() => { const tab = [...document.querySelectorAll('[role=tab]')].find(tab => tab.getClientRects().length && tab.textContent.trim() === ${JSON.stringify(label)}); if (!tab) return false; tab.focus(); tab.click(); return true })()`,
   )
   assert.ok(found, 'Visible settings tab: ' + label)
-  await evaluate(oneFrame)
+  await evaluate(flushTick)
 }
 const fill = async (selector: string, value: string) => {
   await wait(`document.querySelector(${JSON.stringify(selector)})`)
@@ -1689,7 +1690,7 @@ const key = async (key: string) => {
     text: key === 'Enter' ? '\r' : undefined,
   })
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: keyCode })
-  await evaluate(oneFrame)
+  await evaluate(flushTick)
 }
 const capture = async (name: string) => {
   if (!process.env.SCREENSHOT_DIR || (process.env.SCREENSHOT_FILTER && !name.startsWith(process.env.SCREENSHOT_FILTER)))
@@ -4572,6 +4573,10 @@ try {
     )
     await evaluate(`${reviewRow('Large review 199')}.scrollIntoView()`)
     await wait(`${reviewRow('Large review 199')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`)
+    await evaluate(`${reviewRow('Large review 199')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await wait(
+      `(() => { const box = ${reviewRow('Large review 199')}.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight && box.bottom > 0 })()`,
+    )
     assert.ok(
       await evaluate(
         `(() => { const box = ${reviewRow('Large review 199')}.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight && box.bottom > 0 })()`,

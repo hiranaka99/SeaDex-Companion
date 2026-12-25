@@ -44,20 +44,22 @@ const leakGuard = ['--import', './dist/tests/support/leak-guard.js']
 // Files that spawn subprocesses, hash with Argon2, or run large replays dominate wall time; seed them onto separate
 // workers before balancing the rest by compiled file size.
 const HEAVY_WEIGHTS = new Map([
+  ['seadex-listing.test.js', 360_000],
+  ['server-log.test.js', 340_000],
   ['in-app-updates.test.js', 300_000],
   ['download-tracking.test.js', 280_000],
   ['usenet-search-sweep.test.js', 240_000],
-  ['event-stream.test.js', 220_000],
+  ['anilist-integration.test.js', 220_000],
   ['usenet-prefetch.test.js', 200_000],
-  ['seadex-listing.test.js', 190_000],
-  ['server-log.test.js', 180_000],
+  ['event-stream.test.js', 190_000],
   ['frontend-live-events.test.js', 170_000],
-  ['qbittorrent-controls.test.js', 150_000],
-  ['usenet-providers.test.js', 140_000],
+  ['qbittorrent-controls.test.js', 160_000],
+  ['usenet-providers.test.js', 150_000],
+  ['seadex-replay-library.test.js', 140_000],
   ['qbittorrent-storage.test.js', 130_000],
-  ['seadex-replay-library.test.js', 120_000],
   ['download-submission-concurrency.test.js', 110_000],
-  ['anilist-integration.test.js', 100_000],
+  ['file-names.test.js', 110_000],
+  ['http-caching.test.js', 110_000],
 ])
 
 function partition(files, count) {
