@@ -90,6 +90,8 @@ const WORDED_EPISODE =
   /(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?=[a-d]?(?:v\d{1,2})?(?:[ ._[\]()-]|$))/i
 const BARE_EPISODE = /(?<![^\s._-])E(\d{2,3})(?=[a-d]?(?:v\d{1,2})?(?:[\s._'-]|$))/
 
+const ABSOLUTE_BESIDE = /^[\s._-]*[([](\d{2,4})[)\]]/
+
 const LETTERED_PIECE = /^([a-d])(?=(?:v\d{1,2})?(?![A-Za-z0-9]))/i
 const NUMBERED_PIECE = /^(?:[ _]?v\d{1,2})?[\s._]+[([]?Part[\s._]*(\d)(?!\d)/i
 
@@ -245,6 +247,7 @@ interface FileNameReading {
   episode: Readonly<ParsedEpisode> | null
   title: string | null
   separated: boolean
+  absolute?: number
 }
 
 const readFileName = boundedMemo(FILE_NAME_MEMO_LIMIT, (name: string): FileNameReading => {
@@ -256,7 +259,15 @@ const readFileName = boundedMemo(FILE_NAME_MEMO_LIMIT, (name: string): FileNameR
     .replace(TRAILING_VERSION, '')
     .replace(TRAILING_SEPARATORS, '')
     .trim()
-  return { episode: Object.freeze(located.episode), title, separated: !title || !!located.separated }
+  const { season, explicit } = located.episode
+  const beside =
+    explicit && season ? located.filename.slice(located.index + located.length).match(ABSOLUTE_BESIDE)?.[1] : undefined
+  return {
+    episode: Object.freeze(located.episode),
+    title,
+    separated: !title || !!located.separated,
+    ...(beside && !isYear(beside) ? { absolute: Number(beside) } : {}),
+  }
 })
 
 export function episodeFromFilename(name: string): Readonly<ParsedEpisode> | null {
@@ -286,12 +297,33 @@ const NAMINGS = ['labelled', 'named', 'numbered'] as const
 const naming = ({ episode }: NamedEpisode): (typeof NAMINGS)[number] =>
   !episode.explicit ? 'numbered' : episode.season === null ? 'named' : 'labelled'
 
+/** The absolute numbers of a release of one series that goes on from them to labels giving them too, "S07E12 (0207)". */
+function absoluteNumbers(files: NamedEpisode[]): Set<number> | null {
+  const ways = new Set(files.map(naming))
+  if (ways.size !== 2 || ways.has('named') || new Set(files.map(({ name }) => episodeTitle(name))).size > 1) return null
+  const seasonOffset = new Map<number | null, number>([[1, 0]])
+  const numbers: number[] = []
+  for (const { name, episode } of files) {
+    if (!episode.explicit && episode.season === null && Number.isInteger(episode.episode)) {
+      numbers.push(...episodeNumbers(episode))
+      continue
+    }
+    const { absolute } = readFileName(name)
+    if (!absolute || episode.last) return null
+    const offset = absolute - episode.episode
+    if (getOrCreate(seasonOffset, episode.season, () => offset) !== offset) return null
+    numbers.push(absolute)
+  }
+  const distinct = new Set(numbers)
+  return distinct.size === numbers.length ? distinct : null
+}
+
 /** The episode each file counts as: null for one named another way than most, unless it fills a gap they leave. */
 export function commonlyNamed(files: NamedEpisode[]): (Readonly<ParsedEpisode> | null)[] {
   const count = { labelled: 0, named: 0, numbered: 0 }
   for (const file of files) count[naming(file)]++
   const way = NAMINGS.reduce((most, next) => (count[next] > count[most] ? next : most))
-  if (count[way] === files.length) return files.map(({ episode }) => episode)
+  if (count[way] === files.length || absoluteNumbers(files)) return files.map(({ episode }) => episode)
   const common = files.filter(file => naming(file) === way)
   const fillers = gapFillers(
     common,
@@ -328,6 +360,15 @@ function gapFillers(common: NamedEpisode[], others: NamedEpisode[]): Set<string>
   )
 }
 
+function leavesOutEpisodes(files: NamedEpisode[], counted: (Readonly<ParsedEpisode> | null)[]): boolean {
+  const held = new Set(counted.flatMap(episode => (episode ? episodeNumbers(episode) : [])))
+  const titles = new Set(files.flatMap(({ name }, index) => (counted[index] ? [episodeTitle(name)] : [])))
+  return files.some(
+    ({ name, episode: { episode } }, index) =>
+      !counted[index] && Number.isInteger(episode) && !held.has(episode) && titles.has(episodeTitle(name)),
+  )
+}
+
 export function episodeRangeLabel(names: string[]): string | null {
   const parsed = names
     .filter(name => VIDEO_FILE.test(name) && !CREDITLESS.test(name))
@@ -336,10 +377,18 @@ export function episodeRangeLabel(names: string[]): string | null {
   if (!parsed.length || read.length < parsed.length) return null
   const regular = read.filter(({ episode }) => episode.season !== 0)
   const counted = regular.length ? regular : read
-  const episodes = commonlyNamed(counted).flatMap(episode =>
+  const absolute = absoluteNumbers(counted)
+  if (absolute)
+    return episodeNumbersLabel(
+      [...absolute].sort((left, right) => left - right),
+      3,
+    )
+  const named = commonlyNamed(counted)
+  const episodes = named.flatMap(episode =>
     episode ? episodeNumbers(episode).map(number => ({ season: episode.season, number })) : [],
   )
-  if (!episodes.length || episodes.some(({ number }) => !Number.isInteger(number))) return null
+  if (leavesOutEpisodes(counted, named) || !episodes.length || episodes.some(({ number }) => !Number.isInteger(number)))
+    return null
   const seasons = new Set(episodes.map(({ season }) => season).filter(season => season !== null))
   if (seasons.size > 1) return `${new Set(episodes.map(({ season, number }) => `${season}:${number}`)).size} episodes`
   const numbers = [...new Set(episodes.map(({ number }) => number))].sort((a, b) => a - b)

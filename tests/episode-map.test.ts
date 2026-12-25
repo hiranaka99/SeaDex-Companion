@@ -898,13 +898,53 @@ test('a labelled file is the episode that names numbered without a label skip', 
     '[Group] Show - S02E05 [1080p].mkv',
     ...unlabelled([2, 3, 4, 6]),
   ]
-  assert.equal(episodeRangeLabel(doubtful), 'Eps 2–4, 6')
+  assert.equal(episodeRangeLabel(doubtful), null)
 })
 
 test('the number of episodes given for labels of several seasons leaves out files named another way', () => {
   const twoSeasons = [...labelled(1, range(1, 12)), ...labelled(2, range(1, 12))]
   assert.equal(episodeRangeLabel(twoSeasons), '24 episodes')
   assert.equal(episodeRangeLabel([...twoSeasons, ...unlabelled([1, 2])]), '24 episodes')
+})
+
+test('a release that goes on from absolute numbers to labels that give them too is one run', () => {
+  const show = 'One Piece'
+  const numbered = range(196, 206).map(number => `[A&C] ${show} - 0${number} [DVDrip].mkv`)
+  const beside = (season: number, episode: number, absolute: number | string) =>
+    `[A&C] ${show} S${pad(season)}E${pad(episode)} (${absolute}) (WEB HEVC 1080p).mkv`
+  const labels = range(12, 33).map(episode => beside(7, episode, `0${episode + 195}`))
+  const later = range(1, 5).map(episode => beside(8, episode, `0${episode + 228}`))
+  const release = [...numbered, ...labels, ...later]
+  assert.equal(episodeRangeLabel(release), 'Eps 196–233')
+
+  const episodes = series([1, 1, 1, 1, 1, 190, 33, 35])
+  const seventh = map(release, episodes, { season: 7, episodes: range(1, 33) }, { titles: [show] })
+  assert.deepEqual(seventh.taken, [...numbered, ...labels])
+  assert.deepEqual(seventh.missing, [])
+  assert.equal(seventh.placed[numbered[0]], 'S07E01')
+
+  const notOneRun: Record<string, string[]> = {
+    'no absolute number beside the label': labels.map(name => name.replace(/ \(0\d+\)/, '')),
+    'one label without it': [labels[0].replace(' (0207)', ''), ...labels.slice(1)],
+    'a year beside the label': labels.map(name => name.replace(/\(0\d+\)/, '(1999)')),
+    'a resolution beside the label': labels.map(name => name.replace(/\(0\d+\)/, '(1080)')),
+    'numbers that do not follow the labels': [labels[0].replace('0207', '0300'), ...labels.slice(1)],
+    'the same episode twice': [...labels, `[A&C] ${show} - 0207 [DVDrip].mkv`],
+    'another series': labels.map(name => name.replace(show, 'Two Piece')),
+  }
+  for (const [why, names] of Object.entries(notOneRun)) {
+    const taken = map(
+      [...numbered, ...names],
+      episodes,
+      { season: 7, episodes: range(1, 33) },
+      { titles: [show] },
+    ).taken
+    assert.ok(!numbered.some(name => taken.includes(name)), why)
+    if (why !== 'another series') assert.equal(episodeRangeLabel([...numbered, ...names]), null, why)
+  }
+  const dated = ['Show S01E01 (2017) [1080p].mkv', 'Show S01E13 (0720) [1080p].mkv']
+  for (const name of dated)
+    assert.notEqual(episodeRangeLabel([name, ...unlabelled(range(2, 12))]), 'Eps 2–12, 720', name)
 })
 
 test("a batch labelled with the group's own season numbers gives each season that lists it its own label in order", () => {

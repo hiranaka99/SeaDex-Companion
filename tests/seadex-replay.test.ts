@@ -6,7 +6,9 @@ import { test } from 'node:test'
 import type { ResultItem } from '../shared/contracts.js'
 import { isUnmatched, preferencesBlockAPart, seasonAnilistIds } from '../shared/season-parts.js'
 import { discordMessageBody } from '../server/notifications.js'
-import { episodeRangeLabel } from '../shared/releases.js'
+import { VIDEO_FILE, episodeRangeLabel } from '../shared/releases.js'
+import { seadexBest } from '../server/catalog.js'
+import { listedFiles } from '../server/episode-map.js'
 import { estimateDownloads } from '../shared/download-estimate.js'
 import { planTorrents, wantedParts } from '../shared/download-plan.js'
 import { releaseOwnership } from '../shared/release-ownership.js'
@@ -508,6 +510,25 @@ test('replaying both Panty & Stocking entries in aired order keeps the 2025 seri
 
 test('replaying the real One Piece catalog lists for Season 1 only the release that holds its episodes', async () => {
   assert.deepEqual(listedReleases(await replayedSeason('one-piece.json', 1)), [[undefined, 'A&C (Nyaa)', 'Eps 1–8']])
+})
+
+test("the episodes given for A&C's whole One Piece releases are those of all their files", async () => {
+  const items = seadexCases()
+    .filter(({ fixture }) => fixture === 'one-piece.json')
+    .flatMap(fixtureItems)
+  const catalog = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
+  const videos = (catalog.get(21)?.releases || [])
+    .filter(release => release.releaseGroup === 'A&C')
+    .map(release => listedFiles(release).flatMap(({ name }) => (VIDEO_FILE.test(name) ? [name] : [])))
+  assert.deepEqual(
+    videos.map(names => [names.length, episodeRangeLabel(names)]),
+    [
+      [328, 'Eps 131–458'],
+      [130, 'Eps 1–130'],
+      [195, 'Eps 1–195'],
+      [263, 'Eps 196–458'],
+    ],
+  )
 })
 
 test("replaying the real Durarara!! catalog takes Drag's 01–24, counted past the special it files as 12.5", async () => {
