@@ -38,13 +38,15 @@ Sonarr's season 0 has no regular episodes to look files up in and takes its file
 
 A Radarr movie's facts are the size of its own file, so a torrent of six movies competes on the one.
 
-SeaDex lists one torrent for several movies, or a movie beside a series or numbered extras, so a Radarr movie takes one file of a release that holds several videos (`movieFile`), told by the movie's AniList titles. Of its videos, those in an extras folder and creditless ones aside, `bestNamed` keeps the files whose name carries the largest share of a title's telling words. Where the titles point at different files, as those of AniList's one entry for both *Date A Bullet* movies do, it keeps them all. A file left alone is the movie's.
+SeaDex lists one torrent for several movies, or a movie beside a series or numbered extras, so a Radarr movie takes one file of a release that holds several videos (`movieFile`), told by the movie's AniList titles. Of its videos, those in an extras folder and creditless ones aside, `bestNamed` keeps the files whose name carries the largest share of a title's telling words. Files that fit every such title come before those that fit one of them: *The Empire of Corpses* is also in the names of its menu and PVs, while its other title, *Shisha no Teikoku*, is in the film's alone. Where the titles point at different files, as those of AniList's one entry for both *Date A Bullet* movies do, it keeps them all. A file left alone is the movie's.
+
+A file named as bonus material (`BONUS_NAME`: a menu, a PV, a preview, an omake) is never the movie's unless one of the movie's titles has such a word. The release is then taken whole, as when no file can be told apart: such a file is only refused and never set aside to pick from the rest, since what is left could be another extra.
 
 Of several, the movie's number decides (`movieNumber`: "Part 2", "Chapter 3", "Movie 1", "#3", a bare "3" or a Roman numeral), as the episode number its file name reads as, never that of a special. A number a title writes after "Season", "Cour", "Volume", "Special" or "Episode" is not the movie's.
 
 A number is in doubt when the titles give two different ones, or when it is a bare number above 1 that not every title has: *Big Windup! 2: Goals* belongs to a second season, while *Broken Blade*, whose other title is *Break Blade 1*, is a first movie. A movie whose number is in doubt takes the release whole, never the file without a number, which could be the first movie or an extra.
 
-A number the files carry in their own series title or season label (`countsSeries`, "Spice and Wolf II - 02") is the series'. A movie none of whose titles gives it a number takes the only file without an episode number, when at least two numbered files stand beside it. Otherwise the movie takes the release whole, as a wrong file would download unnoticed while the whole release holds the right one. A release of one video is taken whole too, with the subtitles beside it.
+A number the files carry in their own series title or season label (`countsSeries`, "Spice and Wolf II - 02", "Tekkaman.Blade.II.S01E02") is the series'. A movie none of whose titles gives it a number takes the only file without an episode number, when at least two numbered files stand beside it. Otherwise the movie takes the release whole, as a wrong file would download unnoticed while the whole release holds the right one. A release of one video is taken whole too, with the subtitles beside it.
 
 ## Multi-season batches
 

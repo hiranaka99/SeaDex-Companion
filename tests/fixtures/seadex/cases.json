@@ -796,7 +796,7 @@
   {
     "fixture": "movies.json",
     "fetched": "2026-12-22",
-    "about": "Radarr movies whose releases hold several video files: Lulu's torrent of the six Broken Blade movies (AniList 9252 is the third, named \"Break Blade - 03\"), smol's torrent of the three Kizumonogatari movies and MTBB's 103-file Monogatari batch around them (21399 is the second), Reza's ten chapters of the Garden of sinners (3783 is the third), Venus Wars (544) beside numbered special features, and Pop in Q (21412), where npz's public torrent names nineteen videos \"Pop in Q - …\", and Date A Bullet (111852), one entry for two movies with a file each.",
+    "about": "Radarr movies whose releases hold several video files: Lulu's torrent of the six Broken Blade movies (AniList 9252 is the third, named \"Break Blade - 03\"), smol's torrent of the three Kizumonogatari movies and MTBB's 103-file Monogatari batch around them (21399 is the second), Reza's ten chapters of the Garden of sinners (3783 is the third), Venus Wars (544) beside numbered special features, Pop in Q (21412), where npz's public torrent names nineteen videos \"Pop in Q - …\", Date A Bullet (111852), one entry for two movies with a file each, and two movies whose one title fits every file of the release while the other names a single file: Nichijou's episode 0 (8857), in Datte13's batch of the series, and The Empire of Corpses (20965), beside a menu and three PVs.",
     "cases": [
       {
         "name": "Broken Blade 3",
@@ -862,6 +862,14 @@
         },
         "ownFile": "Date A Live S00E04v2 Date a Bullet Dead or Bullet 2020 1080p Bluray REMUX AVC TrueHD 3.1 English Subbed -ZR-.mkv",
         "trackers": "public"
+      },
+      {
+        "name": "Nichijou Episode 0",
+        "movie": { "alid": 8857, "titles": ["Nichijou - My Ordinary Life: Episode 0", "Nichijou no 0-wa"] }
+      },
+      {
+        "name": "The Empire of Corpses",
+        "movie": { "alid": 20965, "titles": ["The Empire of Corpses", "Shisha no Teikoku"] }
       }
     ]
   },

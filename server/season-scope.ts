@@ -150,7 +150,9 @@ function bestNamed(videos: ListedFile[], titles: string[]): { files: ListedFile[
     return { fit, files: videos.filter((_, index) => fits[index] === fit) }
   })
   const fit = Math.max(0, ...byTitle.map(title => title.fit))
-  const best = new Set(byTitle.filter(title => title.fit === fit).flatMap(title => title.files))
+  const fullest = byTitle.filter(title => title.fit === fit)
+  const agreed = videos.filter(file => fullest.every(title => title.files.includes(file)))
+  const best = new Set(agreed.length ? agreed : fullest.flatMap(title => title.files))
   const disputed = byTitle.filter(title => title.fit > 0 && !title.files.some(file => best.has(file)))
   for (const title of disputed) for (const file of title.files) best.add(file)
   return { files: [...best], fit }
@@ -176,25 +178,34 @@ function movieFile(videos: ListedFile[], titles: string[]): ListedFile | undefin
   return fitting.length === 1 ? fitting[0] : undefined
 }
 
+const spacedTitle = (title: string): string => (/\s/.test(title) ? title : title.replace(/[._]+/g, ' '))
+
 const countsSeries = (files: EpisodeFile[], number: number): boolean =>
   files.some(
     ({ file, episode }) =>
       (number > 1 && episode.season === number) ||
-      writtenNumber(episodeTitle(file.name) ?? '', NAMED_NUMBER, BARE_NUMBER).includes(number),
+      writtenNumber(spacedTitle(episodeTitle(file.name) ?? ''), NAMED_NUMBER, BARE_NUMBER).includes(number),
   )
+
+const BONUS_NAME =
+  /(?<![A-Za-z])(?:(?:BD|DVD)?Menus?|PV|CM|Previews?|Trailers?|Teasers?|Promos?|Omake|Interviews?|Credits)(?![A-Za-z])/i
+
+const namesBonus = (file: ListedFile, titles: string[]): boolean =>
+  BONUS_NAME.test(file.name.split(PATH_SEPARATOR).at(-1) || '') && !titles.some(title => BONUS_NAME.test(title))
 
 function movieCandidate(release: ReleaseCandidate, titles: string[]): ScopedCandidate {
   const videos = uniqueFiles(
     listedFiles(release).filter(file => VIDEO_FILE.test(file.name)),
     file => file,
   )
-  const file =
+  const found =
     videos.length > 1
       ? movieFile(
           videos.filter(video => episodeVideo(video.name)),
           titles,
         )
       : undefined
+  const file = found && !namesBonus(found, titles) ? found : undefined
   const size = file ? file.length : release.size
   return {
     release,

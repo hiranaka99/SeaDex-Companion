@@ -711,3 +711,16 @@ test('replaying the real Date A Bullet catalog takes both movies of the entry th
     result.releases.map(() => undefined),
   )
 })
+
+test("a movie takes the one file that fits all its titles, although one title fits the other files' names too", async () => {
+  const nichijou = await replaySeason('movies.json', 'Nichijou Episode 0')
+  assert.deepEqual(nichijou.violations, [])
+  assert.deepEqual(selectedFiles(nichijou.result), [
+    ['Datte13 (AnimeTosho)', ['[Datte13] Nichijou ~ My Ordinary Life - S00E01 - Episode 0.mkv']],
+  ])
+  const corpses = await replaySeason('movies.json', 'The Empire of Corpses')
+  assert.deepEqual(corpses.violations, [])
+  assert.deepEqual(selectedFiles(corpses.result), [
+    ['727 (Nyaa)', ['Shisha no Teikoku (2015) (The Empire of Corpses) (BD Remux 1080p FLAC Dual Audio) [727].mkv']],
+  ])
+})
