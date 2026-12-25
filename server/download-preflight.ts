@@ -102,6 +102,7 @@ const USENET_BESIDE: Partial<Record<PreflightBlocked['code'], true>> = {
   untracked_partial: true,
 }
 const USENET_INSTEAD = 'You can also download this release over Usenet.'
+const ADDRESS_FIRST = 'It was added through another qBittorrent address, so set that address again first.'
 
 class BlockedRows implements RowBlocks {
   readonly entries: PreflightBlocked[] = []
@@ -373,14 +374,16 @@ function otherInstance({ name, category }: Filing, result: ResultItem): string {
 }
 
 function blockHeld(config: Config, sends: readonly RowSend[], downloads: HeldDownloads, blocks: BlockedRows): void {
-  const block = (row: ResolvedRow, code: PreflightBlocked['code'], filing?: Filing) => {
+  const block = (row: ResolvedRow, code: PreflightBlocked['code'], filing?: Filing, otherAddress = false) => {
+    const instance = filing ? otherInstance(filing, row.result) : ''
+    const address = otherAddress && !filing?.name ? ADDRESS_FIRST : ''
     const usenet = USENET_BESIDE[code] && usenetOpen(config, row) ? USENET_INSTEAD : ''
-    blocks.add(row, code, [filing ? otherInstance(filing, row.result) : '', usenet].filter(Boolean).join(' '))
+    blocks.add(row, code, [instance, address, usenet].filter(Boolean).join(' '))
   }
   const filings = new Map<string, Filing>()
   for (const { row, protocol, sources } of sends) {
     const checks = sources.map(source => ({ id: source.id, held: downloads.check(protocol, source, row.result) }))
-    for (const { held } of checks) if (held.kind === 'blocked') block(row, held.code, held.filing)
+    for (const { held } of checks) if (held.kind === 'blocked') block(row, held.code, held.filing, held.otherAddress)
     if (protocol !== 'torrent' || blocks.has(row)) continue
     const added = checks.filter(({ held }) => held.kind === 'none').map(({ id }) => id)
     const other = added.flatMap(id => filings.get(id) ?? []).find(filing => !importsFiling(config, row.result, filing))

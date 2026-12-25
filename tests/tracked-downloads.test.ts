@@ -288,6 +288,16 @@ const cases: { name: string; given: Situation; expected: string[] }[] = [
     expected: ['new'],
   },
   {
+    name: 'a torrent last seen failed at another address blocks its release as a torrent',
+    given: {
+      tracked: [torrent({ endpoint: 'http://old-qb.test' })],
+      ask: { cour: 1, protocol: 'torrent' },
+      lastPhase: 'error',
+      absent: true,
+    },
+    expected: ['torrent_failed'],
+  },
+  {
     name: 'a torrent of Cour 1 is widened for Cour 2 beside a failed NZB',
     given: {
       tracked: [torrent({ scope: [COUR_1] }), nzb()],
@@ -492,6 +502,20 @@ const untracked: typeof cases = [
     'other_address',
     'existing',
   ),
+  ...eitherWay(
+    'a torrent last seen failed at another address and running here with every file on',
+    { tracked: [torrent({ endpoint: 'http://old-qb.test' })], inQbittorrent: ALL_ON, lastPhase: 'error' },
+    1,
+    'existing',
+    'existing',
+  ),
+  ...eitherWay(
+    'a torrent last seen failed at another address and running here with a file off',
+    { tracked: [torrent({ endpoint: 'http://old-qb.test' })], inQbittorrent: COUR_1_ON, lastPhase: 'error' },
+    2,
+    'torrent_failed',
+    'new',
+  ),
   {
     name: 'an unreachable qBittorrent without a tracked torrent does not stop Usenet',
     given: { inQbittorrent: ALL_ON, offline: 'torrent', ask: { cour: 1, protocol: 'usenet' } },
@@ -577,6 +601,15 @@ test('the block on a torrent already in qBittorrent suggests Usenet only when th
     /failed in qBittorrent.*send this release again\. You can also .* over Usenet\.$/,
   )
   assert.match(await reason({ download_mode: 'torrent_only' }, failed), /send this release again\.$/)
+  const elsewhere: Partial<Situation> = {
+    tracked: [torrent({ endpoint: 'http://old-qb.test' })],
+    lastPhase: 'error',
+    absent: true,
+  }
+  assert.match(
+    await reason({}, elsewhere),
+    /send this release again\. It was added through another qBittorrent address, so set that address again first\. You can also .* over Usenet\.$/,
+  )
   assert.match(
     await reason({}),
     /did not add it.*Switch them on in qBittorrent\. You can also download .* over Usenet\.$/,
@@ -936,7 +969,13 @@ async function reviewOfBoth(
     tracked = [],
     instance = {},
     config: settings,
-  }: { tracked?: NewDownloadRecord[]; instance?: Partial<typeof uhd>; config?: Partial<Config> } = {},
+    inQbittorrent,
+  }: {
+    tracked?: NewDownloadRecord[]
+    instance?: Partial<typeof uhd>
+    config?: Partial<Config>
+    inQbittorrent?: SelectableFile[]
+  } = {},
 ) {
   const restore = installRouter({ calls: [], animetosho: () => animetoshoMatch() })
   try {
@@ -950,7 +989,10 @@ async function reviewOfBoth(
     const holds = (protocol: DownloadProtocol) => tracked.some(record => record.protocol === protocol)
     const { clients } = memoryDownloadClients({
       config,
-      torrent: { jobs: new Map(holds('torrent') ? [[HASH, running]] : []) },
+      torrent: {
+        jobs: new Map(holds('torrent') ? [[HASH, running]] : []),
+        ...(inQbittorrent ? { files: new Map([[HASH, inQbittorrent]]) } : {}),
+      },
       usenet: { jobs: new Map(holds('usenet') ? [['nzo-old', running]] : []) },
     })
     const { review } = await buildDownloadPlan(config, ask, { kind: 'bulk', results: inBothInstances(), clients })
@@ -1029,6 +1071,18 @@ test('a torrent sent for an instance no longer in the settings is blocked with w
     units: [],
     blocked: [['show-1', 'other_instance', removedInstance]],
   })
+  const elsewhere = [sentFor4k({ endpoint: 'http://old-qb.test' })]
+  const { blocked } = await reviewOfBoth([forPrimary], { tracked: elsewhere, config: { arr_instances: [] } })
+  assert.deepEqual(blocked, [
+    [
+      'show-1',
+      'other_instance',
+      removedInstance.replace(
+        OVER_USENET,
+        `It was added through another qBittorrent address, so set that address again first. ${OVER_USENET}`,
+      ),
+    ],
+  ])
   const addedAgain = await reviewOfBoth([forPrimary], { tracked, instance: { id: 'another', name: 'Sonarr UHD' } })
   assert.deepEqual(addedAgain.blocked, [['show-1', 'other_instance', goesTo('Sonarr UHD', 'Sonarr')]])
   const removed = { tracked, results: season(), ask: { cour: 2, protocol: 'torrent' }, absent: true } as const
@@ -1043,6 +1097,23 @@ test('a download of another library instance does not stop a release going to th
       units: [['usenet', 'sonarr-4k', ['show-4k']]],
       blocked: [],
     })
+  const elsewhere = { tracked: [sentForCour1({ endpoint: 'http://old-qb.test' })], inQbittorrent: ALL_ON }
+  assert.deepEqual(await reviewOfBoth(fourK('torrent'), elsewhere), {
+    units: [],
+    blocked: [['show-4k', 'other_instance', goesTo('Sonarr', 'Sonarr 4K')]],
+  })
+  const overUsenet = [{ ...cour2OfBoth[0], protocol: 'usenet' as const }, ...fourK('usenet')]
+  for (const ask of [overUsenet, [...overUsenet].reverse()]) {
+    const { units, blocked } = await reviewOfBoth(ask, elsewhere)
+    assert.deepEqual(
+      units.sort((left, right) => String(left[1]).localeCompare(String(right[1]))),
+      [
+        ['usenet', 'sonarr-4k', ['show-4k']],
+        ['usenet', 'sonarr-anime', ['show-1'], 'in torrent'],
+      ],
+    )
+    assert.deepEqual(blocked, [])
+  }
   assert.deepEqual(await reviewOfBoth(fourK('torrent'), { tracked: [forPrimary] }), {
     units: [['torrent', 'sonarr-4k', ['show-4k']]],
     blocked: [],
