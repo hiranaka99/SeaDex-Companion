@@ -392,7 +392,9 @@ describe('installing an update from a release', () => {
     assert.equal((await checkForUpdates()).latest, null)
     release()
     assert.equal((await checkForUpdates()).latest, null)
-    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 5 * 60_000 })
+    const later = performance.now() + 5 * 60_000
+    t.mock.method(performance, 'now', () => later)
+    t.mock.method(Date, 'now', () => 0)
     assert.equal((await checkForUpdates()).latest, '9.9.9')
   })
 

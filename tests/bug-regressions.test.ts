@@ -1306,7 +1306,9 @@ async function assessLeadingEpisodeSeason(
   }
   const guardianFitz = { season: 0, episode: 2, title: 'Guardian Fitz', air_date: '2023-07-03' }
   const episodes = [
-    ...(special === 'none' ? [] : [special === 'numbered' ? { ...guardianFitz, absolute: 25 } : guardianFitz]),
+    ...(special === 'none'
+      ? []
+      : [special === 'numbered' ? { ...guardianFitz, absolute: 25 } : { ...guardianFitz, air_date: '2023-05-01' }]),
     ...range(1, sonarrEpisodes).map(episode => ({
       season: 2,
       episode,
@@ -1356,7 +1358,7 @@ test('a leading episode is recognised when no listed release numbers a file 0', 
   assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
 })
 
-test('a season whose special Sonarr gives no absolute number has no leading episode, and its last part takes the shortfall', async () => {
+test('a special without an absolute number that aired months before the season is no leading episode, and the last part takes the shortfall', async () => {
   for (const special of ['unnumbered', 'none'] as const) {
     const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { special })
     assert.deepEqual(holders(result), { 'Cour 1': [], 'Cour 2': ['Second'] }, special)

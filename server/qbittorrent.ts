@@ -232,16 +232,16 @@ async function qbSelectTorrentFiles(
   // changing any priorities so only the requested files download.
   if (!metadataKnown) await qbSetTorrentState(config, 'start', stateBody)
   let files: JsonObject[] | null = null
-  const metadataDeadline = Date.now() + timeoutMs
+  const metadataDeadline = performance.now() + timeoutMs
   try {
     let poll = 0
-    while (Date.now() < metadataDeadline) {
+    while (performance.now() < metadataDeadline) {
       try {
         const response = await qbRequest(
           config,
           `/api/v2/torrents/files?hash=${encodeURIComponent(hash)}`,
           {},
-          { timeoutMs: Math.max(1_000, Math.min(5_000, metadataDeadline - Date.now())) },
+          { timeoutMs: Math.max(1_000, Math.min(5_000, Math.ceil(metadataDeadline - performance.now()))) },
         )
         const text = await response.text()
         if (response.status === 200) {
@@ -488,13 +488,14 @@ export async function qbReadTorrents(config: Config, hashes: string[]): Promise<
 export async function qbGetTorrents(config: Config, hashes?: string[], fresh = false): Promise<JsonObject[]> {
   if (fresh) invalidateQbCache(config)
   const connection = connectionFor(config)
-  let torrents = connection.cache && Date.now() - connection.cache.timestamp < 2000 ? connection.cache.data : null
+  let torrents =
+    connection.cache && performance.now() - connection.cache.timestamp < 2000 ? connection.cache.data : null
   if (!torrents) {
     if (!connection.pending) {
       const revision = connection.revision
       const pending = (async () => {
         const parsed = await qbTorrentList(config)
-        if (revision === connection.revision) connection.cache = { data: parsed, timestamp: Date.now() }
+        if (revision === connection.revision) connection.cache = { data: parsed, timestamp: performance.now() }
         return parsed
       })().finally(() => {
         if (connection.pending === pending) connection.pending = null
@@ -528,9 +529,9 @@ export async function qbGetDownloadStorage(config: Config, categories: string[])
   const connection = connectionFor(config)
   const key = JSON.stringify(categories)
   const cached = connection.storage.get(key)
-  if (cached && Date.now() - cached.timestamp < QB_STORAGE_TTL_MS)
+  if (cached && performance.now() - cached.timestamp < QB_STORAGE_TTL_MS)
     return structuredClone((await cached.promise).locations)
-  const entry = { timestamp: Date.now(), promise: readDownloadStorage(config, connection, categories) }
+  const entry = { timestamp: performance.now(), promise: readDownloadStorage(config, connection, categories) }
   connection.storage.set(key, entry)
   const forget = () => {
     if (connection.storage.get(key) === entry) connection.storage.delete(key)

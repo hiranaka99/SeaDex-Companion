@@ -155,9 +155,9 @@ describe('qBittorrent storage reads', () => {
       resetQbRuntime()
       const fake = fakeQb(t)
       fake.freeSpaceStatus = status
-      const now = Date.now()
+      const now = performance.now()
       let clock = now
-      t.mock.method(Date, 'now', () => clock)
+      t.mock.method(performance, 'now', () => clock)
       const first = await qbGetDownloadStorage(config, [''])
       assert.deepEqual(
         first.map(location => [location.path, location.free_bytes]),
@@ -203,9 +203,10 @@ describe('qBittorrent storage reads', () => {
 
   test('serves a review and its confirmation from one storage read until it expires or settings change', async t => {
     const fake = fakeQb(t)
-    const now = Date.now()
+    const now = performance.now()
     let clock = now
-    t.mock.method(Date, 'now', () => clock)
+    t.mock.method(performance, 'now', () => clock)
+    t.mock.method(Date, 'now', () => 0)
     const [first, concurrent] = await Promise.all([
       qbGetDownloadStorage(config, ['anime']),
       qbGetDownloadStorage(config, ['anime']),
