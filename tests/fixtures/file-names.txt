@@ -3343,3 +3343,9 @@ S1:1	Zetsuen no Tempest	Zetsuen no Tempest - 1x01 - The Mage in the Barrel.mkv
 ∅		Show.10a.1080p.BluRay.x264-GRP.mkv
 ∅		Show.10b.1080p.BluRay.x264-GRP.mkv
 -:2/b?	Show	[Group] Show 02bv2 [1080p].mkv
+∅		Movie.2001.HDR.10b.mkv
+∅		Movie.2001.UHD.10b.mkv
+∅		Movie.2001.SDR.10b.mkv
+∅		Movie.2001.4K.10b.mkv
+∅		Movie.2001.VP9.10b.mkv
+∅		Movie.2001.DV.10b.mkv

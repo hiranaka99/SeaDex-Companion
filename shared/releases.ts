@@ -46,7 +46,7 @@ const SEASON_NUMBER =
 const ENCODE_NUMBERS = /(?<![\d.v])[1-9]\.[01](?![\d])|\b[hx][ .]?26[45]\b|\b\d{1,2}[ -]?bits?\b|\b\d{2}\.\d{2,3}\b/gi
 
 const ENCODE_WORD =
-  '(?<![A-Za-z0-9])(?:[xh][ .]?26[45]|HEVC|AVC|AV1|Hi10P?|Main10|\\d{3,4}[pi]|(?:HD|TV|WEB)-?(?:Rip|DL)|(?:BD|DVD)(?:-?(?:Rip|Remux))?|Remux|Blu-?Ray|FLAC|AAC|E?-?AC-?3|DDP?|DTS|TrueHD|L?PCM|Opus)(?![A-Za-z])'
+  '(?<![A-Za-z0-9])(?:[xh][ .]?26[45]|HEVC|AVC|AV1|Hi10P?|Main10|\\d{3,4}[pi]|(?:HD|TV|WEB)-?(?:Rip|DL)|(?:BD|DVD)(?:-?(?:Rip|Remux))?|Remux|Blu-?Ray|UHD|4K|HDR|SDR|DV|VP9|FLAC|AAC|E?-?AC-?3|DDP?|DTS|TrueHD|L?PCM|Opus)(?![A-Za-z])'
 // All four letters, so that "10a" is not read as the whole episode where "10b" is taken for a bit depth.
 const BIT_DEPTH = new RegExp(
   `(?<![A-Za-z0-9])(?:1[026]|24|32)[a-d](?![A-Za-z0-9])(?:(?<=${ENCODE_WORD}.*[\\s._-]\\d+[a-d])|(?=[\\s._-]+${ENCODE_WORD}))`,
