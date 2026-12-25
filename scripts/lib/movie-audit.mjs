@@ -28,11 +28,11 @@ export async function auditMovies({ radarr, media, catalog, anilist, now, kinds 
     for (const movie of found)
       if (movie.released.some(date => Date.parse(date) <= now))
         movies.set(movie.tmdbId, { ...movie, entries: [...(movies.get(movie.tmdbId)?.entries || []), Number(id)] })
-  for (const { tmdbId, title, year, entries } of movies.values()) {
+  for (const { tmdbId, title, year, otherTitles, entries } of movies.values()) {
     const at = `${title} (${year}, TMDB ${tmdbId})`
     const expected = `expected ${entries.map(describe).join('; ')}`
-    const named = known.filter(entry => titleFit(entry, title, 'movie') > 0)
-    const matched = pickAniListSearchResult(named, title, 'movie')?.id
+    const named = known.filter(entry => titleFit(entry, title, 'movie', otherTitles) > 0)
+    const matched = pickAniListSearchResult(named, title, 'movie', { year, otherTitles })?.id
     listing.push(`TMDB ${tmdbId} · ${matched ? `AniList ${matched}` : 'no AniList entry of its title'}`)
     if (!matched) findings['movie-inexact'].push(`${at} · ${expected}`)
     else if (!entries.includes(matched))
@@ -111,8 +111,8 @@ export async function auditMovies({ radarr, media, catalog, anilist, now, kinds 
     `${movies.size} Radarr movies, ${counts.entries} AniList entries, ${counts.releases} releases listed (${counts.single} of one video, ${counts.picked} giving one of several)`,
     `Movies matched by title to the expected entry: ${byTitle - findings['movie-mismatched'].length} of ${byTitle}`,
     `${total('movie-violations')} listing rules broken`,
-    `${total('movie-mismatched')} movies whose title is that of another AniList entry than the expected one`,
-    `${total('movie-inexact')} movies whose Radarr title is no AniList title (AniList's search decides their match)`,
+    `${total('movie-mismatched')} movies whose Radarr titles lead to another AniList entry than the expected one`,
+    `${total('movie-inexact')} movies none of whose Radarr titles is an AniList title (AniList's search decides their match)`,
     `${total('movie-whole')} releases of several videos taken whole for an entry of one episode (${counts.wholeThoughAlone} hold a file another release holds alone)`,
     `${total('movie-other')} releases giving another file than the one a second release of the entry holds alone`,
     `${total('movie-small')} releases giving a file under half the size of their largest video`,

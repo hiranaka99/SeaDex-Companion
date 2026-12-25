@@ -8,6 +8,7 @@ import {
   pickAniListSearchResult,
   type AniListOptions,
   type AniListTitleRequest,
+  type MovieIdentity,
   type TitleKind,
 } from '../server/anilist.js'
 import { metadataPages, parseGraphQL } from './support/anilist.js'
@@ -464,12 +465,57 @@ test('among equally good titles a movie takes a Movie entry, then another single
   assert.equal(await picked('Show Movie', [unrelated, series, movie]), 4, 'A title that has the mark still matches')
 })
 
+test('a movie takes the film of its year, and Radarr’s other titles only lead to an entry that can be a film', () => {
+  const entry = (id: number, format: string, seasonYear: number | null, episodes: number, title: JsonObject) => ({
+    id,
+    format,
+    seasonYear,
+    episodes,
+    title,
+  })
+  const picked = (answer: JsonObject[], title: string, identity: MovieIdentity) =>
+    pickAniListSearchResult(answer, title, 'movie', identity)?.id
+  const remake = [
+    entry(1, 'MOVIE', 1984, 1, { english: 'Show' }),
+    entry(2, 'MOVIE', 2019, 1, { english: 'Show' }),
+    entry(3, 'TV', 2021, 12, { english: 'Show' }),
+  ]
+  assert.equal(picked(remake, 'Show', { year: 2019 }), 2)
+  assert.equal(picked(remake, 'Show', { year: 2020 }), 2, 'Radarr can date a film by a later release')
+  assert.equal(picked(remake, 'Show', { year: 1984 }), 1)
+  assert.equal(picked(remake, 'Show', { year: 2022 }), 1, 'No film of the year, so the title decides as without one')
+  assert.equal(picked(remake, 'Show (2019)', {}), 2)
+  assert.equal(
+    picked([remake[0], entry(4, 'OVA', null, 1, { english: 'Show' })], 'Show', { year: 1999 }),
+    4,
+    'An entry without a year is not ruled out by it',
+  )
+  assert.equal(
+    picked(
+      [
+        entry(5, 'TV', 2018, 12, { english: 'Another', native: '別' }),
+        entry(6, 'MOVIE', 2018, 1, { english: 'Another: Reborn' }),
+        entry(7, 'MOVIE', 2018, 1, { romaji: 'Betsu Movie' }),
+      ],
+      'Another - The Movie',
+      { year: 2018, otherTitles: ['別', 'Betsu'] },
+    ),
+    7,
+  )
+})
+
 test('a movie’s match cached by an earlier version is looked up again once, and a series’ is not', async t => {
   const title = 'Fate/stay night: Unlimited Blade Works'
   const dir = mkdtempSync(join(tmpdir(), 'seadex-movie-lookup-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const cacheFile = join(dir, 'anilist_cache.json')
-  writeFileSync(cacheFile, JSON.stringify({ [`lookup:v3:${title}`]: { id: 19603, format: 'TV' } }))
+  writeFileSync(
+    cacheFile,
+    JSON.stringify({
+      [`lookup:v3:${title}`]: { id: 19603, format: 'TV' },
+      [`movie-lookup:v1:${title}`]: { id: 19603, format: 'TV' },
+    }),
+  )
 
   const { anilist, searched } = recordedAniList({ cacheFile })
   const series = await anilist.resolveTitle({ title, kind: 'series', requiredSeasons: [1] })

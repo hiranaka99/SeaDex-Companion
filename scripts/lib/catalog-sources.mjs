@@ -96,6 +96,7 @@ const radarrMovie = movie => ({
   tmdbId: movie.TmdbId,
   title: movie.Title,
   year: movie.Year,
+  otherTitles: [movie.OriginalTitle, ...(movie.AlternativeTitles || []).map(other => other.Title)].filter(Boolean),
   released: [movie.InCinema, movie.DigitalRelease, movie.PhysicalRelease].filter(Boolean),
 })
 

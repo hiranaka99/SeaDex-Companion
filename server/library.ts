@@ -353,6 +353,20 @@ function alternateTitles(show: JsonObject): { title: string; season: number | nu
   })
 }
 
+function movieIdentity(movie: JsonObject): Pick<LocalItem, 'year' | 'other_titles'> {
+  const alternates: unknown[] = Array.isArray(movie.alternateTitles)
+    ? movie.alternateTitles.map((entry: JsonObject) => entry?.title)
+    : []
+  const titles = [movie.originalTitle, ...alternates].flatMap(title =>
+    typeof title === 'string' && title.trim() ? [title.trim().slice(0, 200)] : [],
+  )
+  const year = Number(movie.year)
+  return {
+    ...(Number.isSafeInteger(year) && year > 0 ? { year } : {}),
+    ...(titles.length ? { other_titles: [...new Set(titles)] } : {}),
+  }
+}
+
 /** Sonarr 4, which only has the v3 API, cannot follow another order, so a series read through v3 has no known order. */
 function episodeOrder(base: string, show: JsonObject): string | undefined {
   if (!base.endsWith('/api/v5')) return undefined
@@ -400,6 +414,7 @@ async function radarrItems(instance: ArrInstance, base: string, ids?: number[]):
       ...instanceFields(instance),
       id: movie.id,
       title: movie.title,
+      ...movieIdentity(movie),
       slug: movie.titleSlug,
       ...(Array.isArray(movie.tags) ? { tags: tagIds(movie) } : {}),
       seasons: {

@@ -143,7 +143,7 @@ npm run replay:seadex -- --series "Tokyo Revengers" --tvdb 393478
 
 Without `--tvdb`, `--series` replays one Sonarr season of each of AniList's seasons, which is not always how TVDB cuts the title: TVDB keeps Black Lagoon's two AniList seasons as one season of 24. Where they differ, replay the season by hand with `--alid`, the parts TVDB puts in it and `--sonarr` or `--tvdb`.
 
-For a Radarr movie, start from its title with `--movie`, which looks it up on AniList as a scan does for a movie and prints the file the movie takes of each release, or `whole torrent`:
+For a Radarr movie, start from its title with `--movie`, which looks it up on AniList as a scan does for a movie and prints the file the movie takes of each release, or `whole torrent`. Radarr's year and other titles, which a scan also goes by, are not known here: where two films share a title, add the year (`"The Girl from the Other Side (2019)"`):
 
 ```sh
 npm run replay:seadex -- --movie "Broken Blade 3" --files
@@ -189,8 +189,8 @@ The first run downloads the SeaDex catalog, AniList's metadata for every entry a
 After the series, the audit replays the movies: every entry SeaDex lists that a Radarr movie stands for, with what Radarr's own metadata service, which needs no API key, says of the movie. An entry's movies are those of its TMDB IDs in Fribb's list. That list gives most films released as a set, such as *Broken Blade*, no ID, so any other movie or single episode is searched for by its AniList titles, and the one movie of such a title released within a year of it is taken. A movie's file is told by its AniList entry alone, so each entry is replayed once, whatever a scan would match the movie to. The movies' findings, each printed by `--show`, are:
 
 - `movie-violations`: listing rules broken, which also exit with code 1.
-- `movie-mismatched`: a movie whose Radarr title is that of another AniList entry than the one expected, so a scan matches it there.
-- `movie-inexact`: a movie whose Radarr title is no AniList title. A scan then takes one of the entries AniList's search answers, which the audit does not ask, so it cannot tell which.
+- `movie-mismatched`: a movie whose title, year and other titles in Radarr lead to another AniList entry than the one expected, so a scan matches it there. A `radarr.json` cached before the audit kept the other titles has none until `--refresh`.
+- `movie-inexact`: a movie none of whose Radarr titles is an AniList title. A scan then takes one of the entries AniList's search answers, which the audit does not ask, so it cannot tell which.
 - `movie-whole`: a release of several videos taken whole for an entry of one episode. Where another release of the entry holds one of those videos alone, as AnimeBytes' listing of a batch often does, the finding names it: that is the movie's file.
 - `movie-other`: a release giving another file than that one.
 - `movie-small`: a release giving a file under half the size of its largest video, which may be an extra or a trailer. A short special beside a series is meant.

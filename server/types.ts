@@ -135,6 +135,8 @@ export interface LocalItem {
   id: number
   tvdb_id?: number
   title: string
+  year?: number
+  other_titles?: string[]
   slug?: string
   tags?: number[]
   alternate_titles?: { title: string; season: number | null }[]
