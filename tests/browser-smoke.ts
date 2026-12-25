@@ -27,6 +27,7 @@ import type {
   Status,
   TitleFiles,
 } from '../shared/contracts.js'
+import type { UpdateStatus } from '../shared/update-contracts.js'
 import type {
   AllDownloadProgress,
   CancelableDownload,
@@ -391,6 +392,7 @@ const bulkRequests: (DownloadSubmission & { action: 'start'; selections: Downloa
 const optionRequests: { service: string; config: ConfigUpdate }[] = []
 const scanRequests: unknown[] = []
 let scanRefusal: string | null = null
+let updateServer: { status: UpdateStatus; latest: string } | null = null
 const controlRequests: ControlRequest[] = []
 const capabilities = { pause: true, resume: true, remove: true, remove_files: true }
 const findItem = (selection: DownloadSelectionRef) =>
@@ -1192,7 +1194,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         res.statusCode = 409
         response = { ok: false, error: scanRefusal }
       } else response = { ok: true }
-    } else if (path === '/api/update-check') response = { current: '1.7.0', latest: null, url: null }
+    } else if (path === '/api/update-check')
+      response = updateServer
+        ? { ...updateServer.status, latest: updateServer.latest, url: null, install: { mode: 'in_app', reasons: [] } }
+        : { current: '1.7.0', latest: null, url: null }
+    else if (path === '/api/update/install' && updateServer) {
+      const attempt = new URL(req.url!, base).searchParams.get('attempt')!
+      updateServer.status = { ...updateServer.status, install_run: { attempt, state: 'installing' } }
+      res.writeHead(504, { 'Content-Type': 'text/html' }).end('<h1>504 Gateway Time-out</h1>')
+      return
+    } else if (path === '/api/update/status' && updateServer) response = updateServer.status
     else if (path === '/api/download-space') response = { ok: true, locations: [] }
     else if (path === '/api/scanned-data')
       response = { results: 2, cache_entries: 1, last_run: null, cache_valid: true, results_valid: true }
@@ -8220,6 +8231,38 @@ try {
       await key('Escape')
       bulkState = bulkBefore
       console.log('PASS a match corrected during a bulk download, during a scan and with its rescan refused')
+    }
+    {
+      const running: UpdateStatus = {
+        current: '1.7.0',
+        image: '1.7.0',
+        managed: true,
+        last_failure: null,
+        install_run: null,
+      }
+      const server = (updateServer = { status: running, latest: '1.8.0' })
+      const shown = (text: string) => wait(`document.querySelector('dialog[open]')?.textContent.includes('${text}')`)
+      await reload()
+      const details = `document.querySelector('aside button[title*="installed — "]')`
+      await wait(details)
+      await evaluate(`${details}.click()`)
+      await shown('Install and restart')
+      await click('Install and restart')
+      await shown('Downloading and verifying')
+      for (let attempt = 0; attempt < 500 && !server.status.install_run; attempt++) await pause(10)
+      const { attempt } = server.status.install_run!
+      await advanceClock(10 * 60_000)
+      await shown('Downloading and verifying')
+      server.status = { ...server.status, install_run: { attempt, state: 'restarting', version: '1.8.0' } }
+      await advanceClock(2_000)
+      await shown('Restarting into v1.8.0')
+      await evaluate(`window.__seadexBeforeReload = true`)
+      server.status = { ...server.status, current: '1.8.0', install_run: null }
+      await advanceClock(2_000).catch(() => {})
+      await wait(`!window.__seadexBeforeReload && document.body.textContent.includes('was updated to v1.8.0')`)
+      updateServer = null
+      await reload()
+      console.log('PASS an update goes on in its dialog after a proxy drops the install request')
     }
     bulkState = {
       ...bulkState,

@@ -16,7 +16,7 @@ import { LOG_LINES_KEPT, recentLog } from './logging.js'
 import { route, type Route } from './router.js'
 import { scanCoordinator } from './scan-coordinator.js'
 import { downloadOperationRunning } from './download-operation.js'
-import { endInstallHold, holdForInstall, requestRestart } from './lifecycle.js'
+import { endInstallHold, holdForInstall, installFailed, installFinished, requestRestart } from './lifecycle.js'
 import { checkForUpdates, installUpdate, updateStatus } from './updates.js'
 import { errorMessage } from '../shared/errors.js'
 import { asRecord } from '../shared/guards.js'
@@ -67,8 +67,8 @@ export const configRoutes: Route[] = [
   }),
   route('GET', '/api/update-check', async ({ response }) => sendJson(response, 200, await checkForUpdates())),
   route('GET', '/api/update/status', ({ response }) => sendJson(response, 200, updateStatus())),
-  route('POST', '/api/update/install', async ({ response }) => {
-    holdForInstall()
+  route('POST', '/api/update/install', async ({ response, url }) => {
+    holdForInstall(url.searchParams.get('attempt')?.slice(0, 64))
     let version: string
     try {
       if (scanCoordinator().scanning()) throw new HttpError(409, 'Wait for the current scan to finish before updating')
@@ -77,9 +77,10 @@ export const configRoutes: Route[] = [
       await scanCoordinator().postScanSettled()
       version = (await installUpdate()).version
     } catch (error) {
-      endInstallHold()
+      installFailed(errorMessage(error))
       throw error
     }
+    installFinished(version)
     // Not 'finish', which never comes once the browser or a proxy has dropped the connection.
     const restart = () => setTimeout(() => requestRestart() || endInstallHold(), 250)
     if (response.destroyed) restart()

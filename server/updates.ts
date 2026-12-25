@@ -21,6 +21,7 @@ import {
   type ActiveBundle,
   type BundleFailure,
 } from './launcher.js'
+import { installRun } from './lifecycle.js'
 import { log } from './logging.js'
 import { BASE_DIR, DATA_DIR } from './paths.js'
 import {
@@ -233,6 +234,7 @@ export function updateStatus(): UpdateStatus {
     image: imageVersion(),
     managed: managed(),
     last_failure: failureRecord.read(failureFile(DATA_DIR)),
+    install_run: installRun(),
   }
 }
 
