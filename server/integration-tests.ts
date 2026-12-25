@@ -1,10 +1,10 @@
 import type { Config, JsonObject } from './types.js'
 import type { ArrScopeOptions } from '../shared/contracts.js'
-import { arrApiUrl } from './arr-urls.js'
+import { arrApiUrl, arrBaseUrl } from './arr-urls.js'
 import { sabnzbdCategories } from './config.js'
 import { sabSettings } from './client-identity.js'
 import { USENET_PROVIDERS } from './usenet-providers.js'
-import { api, fetchWithTimeout } from './http.js'
+import { api, apiFollowed, fetchWithTimeout } from './http.js'
 import { ARR_NAMES, findArrInstance, type ArrInstance } from '../shared/arr-instances.js'
 import { withArrApi } from './library.js'
 import { qbTestConnection } from './qbittorrent.js'
@@ -44,20 +44,34 @@ export async function arrScopeOptions(config: Config, service: string): Promise<
   }
 }
 
+async function testArrInstance(instance: ArrInstance): Promise<string> {
+  const { asked, answer } = await withArrApi(instance, async base => {
+    const asked = `${base}/system/status`
+    return { asked, answer: await apiFollowed(asked, instance.key) }
+  })
+  const status = answer.data as { appName?: unknown; instanceName?: unknown; version?: unknown } | null
+  const name = String(status?.appName || status?.instanceName || ARR_NAMES[instance.kind])
+  const connected = `Connected to ${name}${status?.version ? ` ${String(status.version)}` : ''}`
+  if (answer.url === asked) return connected
+  const address = redirectedBase(instance.url, asked, answer.url)
+  if (address) throw new Error(`${connected}, but only through a redirect. Enter ${address} as its Server URL.`)
+  if (instance.kind !== 'sonarr') throw new Error(`${connected}, but only through a redirect to ${answer.url}`)
+  return connected
+}
+
+/** The base URL a redirect led to, or null when it is the one entered or cannot be told from the redirect. */
+function redirectedBase(entered: string, asked: string, answered: string): string | null {
+  const base = arrBaseUrl(entered)
+  const route = asked.slice(base.length)
+  const { origin, pathname } = new URL(answered)
+  const reached = `${origin}${pathname}`.replace(/\/+$/, '')
+  if (!reached.endsWith(route)) return null
+  const address = reached.slice(0, -route.length)
+  return address === arrBaseUrl(new URL(base).href) ? null : address
+}
+
 export async function testIntegration(config: Config, service: string): Promise<string> {
-  if (isArrService(service)) {
-    const instance = arrInstanceFor(config, service)
-    const status = (await withArrApi(instance, base =>
-      api(`${base}/system/status`, instance.key, {}, instance.kind === 'sonarr'),
-    )) as {
-      appName?: unknown
-      instanceName?: unknown
-      version?: unknown
-    } | null
-    const name = String(status?.appName || status?.instanceName || ARR_NAMES[instance.kind])
-    const version = status?.version ? ` ${String(status.version)}` : ''
-    return `Connected to ${name}${version}`
-  }
+  if (isArrService(service)) return testArrInstance(arrInstanceFor(config, service))
   if (service === 'qbittorrent') {
     await qbTestConnection(config)
     return 'Connected to qBittorrent'

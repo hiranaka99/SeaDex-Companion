@@ -28,7 +28,7 @@ All integrations are configured in the WebUI; no integration credentials need to
 
 Use addresses reachable from the SeaDex Companion container. Inside a container, `localhost` refers to that container, so it usually cannot reach Sonarr or qBittorrent running elsewhere through `localhost`.
 
-Sonarr v3, v4, and v5 are supported. Enter each service's base URL, including any reverse-proxy path, such as `http://sonarr:8989/sonarr`. If your proxy redirects to a different address or from HTTP to HTTPS, enter the final URL directly.
+Sonarr v3, v4, and v5 are supported. Enter each service's base URL, including any reverse-proxy path, such as `http://sonarr:8989/sonarr`. If you leave out Sonarr's or Radarr's URL base, **Test connection** names the full address to enter; until you enter it, Sonarr can be scanned but not tagged or unmonitored. If your proxy redirects to a different address or from HTTP to HTTPS, enter the final URL directly.
 
 ### Limit what is scanned
 
