@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { rmSync } from 'node:fs'
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { test, type TestContext } from 'node:test'
+import { after, test, type TestContext } from 'node:test'
 import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
 import { createEventHub, statusChanges, LOG_REPLAY_LINES, MAX_STREAMS_PER_SESSION } from '../server/event-stream.js'
 import { closeServer, makeServer } from '../server/index.js'
@@ -24,26 +24,36 @@ import { resultItem } from './support/season-result.js'
 
 const PASSWORD = 'correct horse battery staple'
 
-async function serve(t: TestContext): Promise<{ baseUrl: string; session: string; server: Server }> {
+let sharedSession: string | undefined
+
+after(() => {
+  sharedSession = undefined
   rmSync(AUTH_FILE, { force: true })
+  rmSync(AUTH_SESSIONS_FILE, { force: true })
+})
+
+async function serve(t: TestContext): Promise<{ baseUrl: string; session: string; server: Server }> {
   const server = makeServer()
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(async () => {
     if (server.listening) await new Promise<void>(resolve => closeServer(server, () => resolve()))
-    rmSync(AUTH_FILE, { force: true })
-    rmSync(AUTH_SESSIONS_FILE, { force: true })
   })
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const setup = await fetch(`${baseUrl}/api/auth/setup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: PASSWORD }),
-  })
-  assert.equal(setup.status, 201)
-  const cookie = setup.headers.get('set-cookie')
-  assert.ok(cookie, 'account setup should start a session')
-  return { baseUrl, session: cookie.split(';', 1)[0], server }
+  if (!sharedSession) {
+    rmSync(AUTH_FILE, { force: true })
+    rmSync(AUTH_SESSIONS_FILE, { force: true })
+    const setup = await fetch(`${baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'administrator', password: PASSWORD }),
+    })
+    assert.equal(setup.status, 201)
+    const cookie = setup.headers.get('set-cookie')
+    assert.ok(cookie, 'account setup should start a session')
+    sharedSession = cookie.split(';', 1)[0]
+  }
+  return { baseUrl, session: sharedSession, server }
 }
 
 test('the event stream needs a session', async t => {
@@ -337,7 +347,8 @@ test('an open stream carries a heartbeat event as it opens and every 20 seconds,
 })
 
 test('signing out ends the stream at its next heartbeat', async t => {
-  const { baseUrl, session } = await serve(t)
+  const { baseUrl } = await serve(t)
+  const session = await signIn(baseUrl)
   t.mock.timers.enable({ apis: ['setInterval'] })
   const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
   t.after(() => stream.close())
@@ -609,7 +620,7 @@ test('with log lines asked for, a line written on the server arrives as one log 
   assert.equal(event.id, line.id)
   assert.equal(event.id, await lastLogId(baseUrl, session), 'the id is the one a full read names for that line')
   assert.equal(sequenceOf(event.id), sequenceOf(reset.id) + 1, 'the next line has the next sequence number')
-  await assert.rejects(nextLogEvent(stream, 300), /No event arrived/, 'one line is one event')
+  await assert.rejects(nextLogEvent(stream, 80), /No event arrived/, 'one line is one event')
   assert.equal(stream.heartbeats().length, 1, 'the stream opened with its heartbeat')
   assert.doesNotMatch(stream.received(), /id: [^\n]*\nevent: heartbeat/, 'a heartbeat carries no event id')
 })
@@ -622,14 +633,14 @@ test('a stream that did not ask for log lines is sent none', async t => {
   t.after(() => quiet.close())
   await nextStatus(quiet)
   log('INFO', 'A line nobody asked for')
-  await assert.rejects(nextLogEvent(quiet, 300), /No event arrived/)
+  await assert.rejects(nextLogEvent(quiet, 80), /No event arrived/)
 
   const asking = await openEventStream(`${baseUrl}/api/events?opt_in=log`, { Cookie: session })
   t.after(() => asking.close())
   assert.equal((await nextLogEvent(asking)).event, 'log_reset')
   log('INFO', 'A line one stream asked for')
   assert.equal((await nextLogEvent(asking)).event, 'log')
-  await assert.rejects(nextLogEvent(quiet, 300), /No event arrived/, 'only the stream that asked is sent lines')
+  await assert.rejects(nextLogEvent(quiet, 80), /No event arrived/, 'only the stream that asked is sent lines')
   assert.ok(!quiet.received().includes('A line'), 'no log line reached the stream that did not ask')
 })
 
@@ -638,7 +649,7 @@ async function loggedLines(stream: OpenEventStream): Promise<string[]> {
   for (;;) {
     let event: StreamedEvent
     try {
-      event = await nextLogEvent(stream, 300)
+      event = await nextLogEvent(stream, 80)
     } catch {
       return lines
     }
@@ -684,7 +695,7 @@ test('an id the log no longer holds, or one from before a restart, is answered w
       const event = await nextLogEvent(stream)
       assert.equal(event.event, 'log_reset', `${id} is answered with a reset`)
       assert.deepEqual(JSON.parse(event.data), { id: await lastLogId(baseUrl, session) })
-      await assert.rejects(nextLogEvent(stream, 300), /No event arrived/, 'and no lines')
+      await assert.rejects(nextLogEvent(stream, 80), /No event arrived/, 'and no lines')
     } finally {
       stream.close()
     }

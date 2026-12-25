@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # ---------------------------------------------------------------------------
-# Stage 1: Build the TypeScript backend
+# Stage 1: Build the TypeScript backend on the build host (arch-independent JS)
 # ---------------------------------------------------------------------------
-FROM node:26-alpine AS backend
+FROM --platform=$BUILDPLATFORM node:26-alpine AS backend
 
 WORKDIR /app
 
@@ -18,13 +18,21 @@ RUN npm run build:server
 # Describe what this image provides to in-app updates (Node.js, system setup,
 # launcher, and production packages). Releases built for another runtime need a new image.
 RUN node scripts/release-bundle.mjs runtime runtime.json
-# Retain production dependencies, including Alpine's prebuilt Argon2 binary.
-RUN npm prune --omit=dev
 
 # ---------------------------------------------------------------------------
-# Stage 2: Build the React + TypeScript frontend (Vite)
+# Stage 2: Production dependencies for the target platform (native Argon2 binary)
 # ---------------------------------------------------------------------------
-FROM node:26-alpine AS frontend
+FROM node:26-alpine AS prod-deps
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
+
+# ---------------------------------------------------------------------------
+# Stage 3: Build the React + TypeScript frontend on the build host
+# ---------------------------------------------------------------------------
+FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
 
 WORKDIR /app/frontend
 
@@ -42,7 +50,7 @@ COPY shared/ /app/shared/
 RUN npm run build
 
 # ---------------------------------------------------------------------------
-# Stage 3: Runtime — Node.js backend + the compiled frontend
+# Stage 4: Runtime — Node.js backend + the compiled frontend
 # ---------------------------------------------------------------------------
 FROM node:26-alpine
 
@@ -57,7 +65,7 @@ RUN apk upgrade --no-cache \
 COPY package.json ./
 COPY --from=backend /app/runtime.json ./runtime.json
 COPY --from=backend /app/dist ./dist
-COPY --from=backend /app/node_modules ./node_modules
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=frontend /app/static ./static
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # Windows checkouts can contain CRLF; Linux requires an LF-only shebang.
