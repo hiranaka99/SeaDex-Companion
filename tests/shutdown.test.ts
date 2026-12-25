@@ -3,8 +3,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { arrWebhookEvent } from '../server/arr-webhook-events.js'
+import { flushState } from '../server/index.js'
 import { RESTART_EXIT_CODE } from '../server/launcher.js'
+import { DATA_DIR } from '../server/paths.js'
 import { writeJsonAtomicAsync } from '../server/persistence.js'
+import { createScanCoordinator } from '../server/scan-coordinator.js'
 import { shutDown, type ShutdownSteps } from '../server/shutdown.js'
 
 async function shutdownOutcome(
@@ -58,4 +62,18 @@ test('a shutdown whose background writes outlast its deadline still flushes befo
 test('a restart exits with the launcher restart code, and a failed flush fails any other shutdown', async () => {
   assert.equal(await shutdownOutcome({ flush: () => false }, true), RESTART_EXIT_CODE)
   assert.equal(await shutdownOutcome({ flush: () => false }), 1)
+})
+
+test('a restart carries over the scans webhooks asked for', async t => {
+  t.after(() => {
+    createScanCoordinator()
+    rmSync(join(DATA_DIR, 'scan_schedule_state.json'), { force: true })
+  })
+  createScanCoordinator().queueWebhook(arrWebhookEvent('radarr', 'MovieAdded'), 21)
+  await shutdownOutcome({ flush: () => flushState({ flush: () => true }) }, true)
+  const restarted = createScanCoordinator()
+  assert.equal(restarted.statusFields().webhook_scan.queued, false)
+  restarted.restoreSchedule(null)
+  const { queued, sources } = restarted.statusFields().webhook_scan
+  assert.deepEqual({ queued, sources }, { queued: true, sources: ['radarr'] })
 })

@@ -51,7 +51,7 @@ The step runs its writers one after the other in a fixed order, never at the sam
 
 A writer's failure is logged as a warning naming the writer, and the next one still runs; once the scan is cancelled, the writer cut off and every one not started yet are logged as cancelled and write nothing. The step never fails the scan.
 
-The step starts together with the upgrade notifications once the scan commits, and both go on after the scan unlocks. The next scan waits for them under its own cancellation: it reads the library only after the last scan's Sonarr and Radarr writes and sends its notifications only after the last ones, so neither overlaps (the admitted scan's `previousPostScan`: `arrWrites` and `notifications`). Removing status tags and installing an update wait for them too (the coordinator's `idle`), and cancelling the scan after it unlocks cancels them. Discord messages are 500 ms apart, with no pause after the last.
+The step starts together with the upgrade notifications once the scan commits, and both go on after the scan unlocks. The next scan waits for them under its own cancellation: it reads the library only after the last scan's Sonarr and Radarr writes and sends its notifications only after the last ones, so neither overlaps (the admitted scan's `previousPostScan`: `arrWrites` and `notifications`). Removing status tags and installing an update wait for them too (the coordinator's `idle` and `postScanSettled`), and cancelling the scan after it unlocks cancels them. Discord messages are 500 ms apart, with no pause after the last.
 
 ## Status tags
 

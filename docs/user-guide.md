@@ -28,7 +28,7 @@ All integrations are configured in the WebUI; no integration credentials need to
 
 Use addresses reachable from the SeaDex Companion container. Inside a container, `localhost` refers to that container, so it usually cannot reach Sonarr or qBittorrent running elsewhere through `localhost`.
 
-Sonarr v3, v4, and v5 are supported. Enter each service's base URL, including any reverse-proxy path, such as `http://sonarr:8989/sonarr`. If your proxy redirects to a different address or from HTTP to HTTPS, enter the final URL directly.
+Sonarr v3, v4, and v5 are supported. Enter each service's base URL, including any reverse-proxy path, such as `http://sonarr:8989/sonarr`. If you leave out Sonarr's or Radarr's URL base, **Test connection** names the full address to enter; until you enter it, Sonarr can be scanned but not tagged or unmonitored. If your proxy redirects to a different address or from HTTP to HTTPS, enter the final URL directly.
 
 ### Limit what is scanned
 
@@ -418,7 +418,7 @@ The interface is password-protected and works on desktop and mobile. Integration
 
 When a new version is available, the version label at the bottom of the sidebar says so; on phones, a button with the new version number appears in the header. Select it to see how that release installs:
 
-- **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute. Settings and library data stay where they are. Wait for a running scan to finish and for current downloads to be sent first.
+- **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute. Settings and library data stay where they are. Wait for a running scan to finish and for current downloads to be sent first. While an update installs, you cannot start a scan, send downloads or cancel them. Scans that Sonarr or Radarr ask for wait and run after the restart, and so does a scheduled scan unless missed scans are set to be skipped. If the install fails, waiting scans run right away.
 - **Needs a new Docker image**: some releases change the container itself, for example the Node.js version or server components. The label turns amber, and the details list what changed and the commands to run on the host. These releases cannot be installed from the app; update the image as described in the [README](../README.md#updating-and-backups).
 
 If an update installed from the app fails to start, SeaDex Companion returns to the version you had and explains what happened the next time you open the update details. The Server log has the details.

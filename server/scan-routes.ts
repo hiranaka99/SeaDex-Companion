@@ -22,6 +22,7 @@ import { importFollowTimer } from './scheduler.js'
 import { usenetPrefetchProgress } from './usenet-prefetch.js'
 import { activeDownloads } from './download-progress.js'
 import { downloadJobs } from './download-jobs.js'
+import { refuseDuringInstall } from './lifecycle.js'
 import { errorMessage } from '../shared/errors.js'
 import type { Status } from '../shared/contracts.js'
 import type { Config, ScanScope } from './types.js'
@@ -106,6 +107,7 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
       const { library_key: libraryKey } = await readJson(request)
       if (libraryKey !== undefined && (typeof libraryKey !== 'string' || !parseLibraryKey(libraryKey)))
         throw new HttpError(400, 'Invalid library key', { ok: false })
+      refuseDuringInstall()
       const scans = scanCoordinator()
       const alreadyRunning = () => {
         log('WARNING', 'Manual scan request ignored: a scan is already running')

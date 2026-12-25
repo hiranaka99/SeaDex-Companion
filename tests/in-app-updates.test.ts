@@ -12,10 +12,11 @@ import fs, {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { createServer, request as httpRequest } from 'node:http'
+import { createServer, request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
+import { json } from 'node:stream/consumers'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -23,15 +24,18 @@ import { afterEach, beforeEach, describe, mock, test, type TestContext } from 'n
 import { setTimeout as delay } from 'node:timers/promises'
 import { configRoutes } from '../server/config-routes.js'
 import { HttpError } from '../server/http-error.js'
+import { sendJson } from '../server/http-response.js'
 import {
   activeFile,
   bundleDir,
+  compareVersions,
   failureFile,
   readActiveBundle,
   updatesDir,
   writeJsonAtomic,
 } from '../server/launcher.js'
-import { onRestartRequest } from '../server/lifecycle.js'
+import { claimOperation } from '../server/download-operation.js'
+import { endInstallHold, onRestartRequest, updateInstalling } from '../server/lifecycle.js'
 import { DATA_DIR } from '../server/paths.js'
 import { routeTable } from '../server/router.js'
 import {
@@ -40,7 +44,7 @@ import {
   runtimeDifferences,
   type RuntimeIdentity,
 } from '../server/runtime-identity.js'
-import { createScanCoordinator } from '../server/scan-coordinator.js'
+import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import { packTarGz, unpackTarGz } from '../server/tar.js'
 import {
   APP_VERSION,
@@ -91,6 +95,26 @@ describe('update bundle archives', () => {
     await assert.rejects(unpackTarGz(Buffer.from('not gzip')), /incorrect header check/)
     assert.throws(() => packTarGz([{ path: '../escape', data: Buffer.alloc(0) }]), /Unsafe archive path/)
   })
+})
+
+test('versions are ordered with each prerelease before its finished version', () => {
+  const ordered = [
+    '3.9.10',
+    '4.0.0-alpha',
+    '4.0.0-alpha.1',
+    '4.0.0-alpha.beta',
+    '4.0.0-beta.2',
+    '4.0.0-beta.11',
+    '4.0.0-rc.1',
+    '4.0.0-rc-1',
+    '4.0.0',
+    '4.0.1-rc.1',
+    '4.0.1',
+    '4.0.10',
+  ]
+  for (const [a, left] of ordered.entries())
+    for (const [b, right] of ordered.entries())
+      assert.equal(Math.sign(compareVersions(left, right)), Math.sign(a - b), `${left} against ${right}`)
 })
 
 describe('deciding how a release installs', () => {
@@ -390,31 +414,41 @@ describe('installing an update from a release', () => {
     assert.equal((await checkForUpdates()).install?.mode, 'image_required')
   })
 
+  const answerOf = async (sent: ClientRequest) => {
+    sent.end()
+    const [response] = (await once(sent, 'response')) as [IncomingMessage]
+    return { status: response.statusCode, body: (await json(response)) as { error?: string } }
+  }
+
   async function installRequest(t: TestContext) {
     let restarts = 0
     onRestartRequest(() => void (restarts += 1))
     createScanCoordinator()
     const { route } = routeTable(configRoutes).match('POST', '/api/update/install')!
-    const server = createServer(
-      (request, response) =>
-        void route.handle({ request, response, url: new URL('http://companion.test/api/update/install'), params: [] }),
-    )
+    const url = new URL('http://companion.test/api/update/install')
+    const server = createServer((request, response) => {
+      void (async () => route.handle({ request, response, url, params: [] }))().catch((error: unknown) => {
+        assert.ok(error instanceof HttpError)
+        sendJson(response, error.status, { error: error.message })
+      })
+    })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     t.after(async () => {
       onRestartRequest(null)
+      endInstallHold()
       server.close()
       server.closeAllConnections()
       await once(server, 'close')
     })
     const { port } = server.address() as AddressInfo
-    const sent = httpRequest({ host: '127.0.0.1', port, method: 'POST' })
+    const request = () => httpRequest({ host: '127.0.0.1', port, method: 'POST' })
     const restarted = async () => {
       for (let attempt = 0; attempt < 500 && !restarts; attempt += 1) await delay(10)
       await delay(300)
       return restarts
     }
-    return { server, sent, restarted }
+    return { server, sent: request(), another: request, restarted }
   }
 
   test('restarts once into the update it installed, after answering the browser', async t => {
@@ -448,6 +482,88 @@ describe('installing an update from a release', () => {
     downloaded.resolve()
     assert.equal(await restarted(), 1)
     assert.equal(readActiveBundle(DATA_DIR)?.version, '9.9.9')
+  })
+
+  test('starts no scan or send while the update downloads or until the restart', async t => {
+    const downloading = Promise.withResolvers<void>()
+    const downloaded = Promise.withResolvers<void>()
+    release({
+      bundleArrives: () => {
+        downloading.resolve()
+        return downloaded.promise
+      },
+    })
+    const { sent, another, restarted } = await installRequest(t)
+    const answer = answerOf(sent)
+    await downloading.promise
+    const startsNothing = () => {
+      assert.equal(
+        scanCoordinator().admit(async () => {}),
+        null,
+      )
+      assert.throws(() => claimOperation('busy'), /An update is being installed/)
+    }
+    startsNothing()
+    assert.deepEqual(await answerOf(another()), {
+      status: 409,
+      body: { error: 'An update is already being installed' },
+    })
+    startsNothing()
+    downloaded.resolve()
+    assert.equal((await answer).status, 202)
+    startsNothing()
+    assert.equal(await restarted(), 1)
+    startsNothing()
+  })
+
+  test('waits for the last scan to finish its Sonarr and Radarr writes before it installs', async t => {
+    const steps: string[] = []
+    release({ bundleArrives: async () => void steps.push('download') })
+    const { sent } = await installRequest(t)
+    const writes = Promise.withResolvers<void>()
+    await scanCoordinator().admit(async scan =>
+      scan.afterScan({ arrWrites: writes.promise, notifications: Promise.resolve() }),
+    )
+    const answer = answerOf(sent)
+    while (!updateInstalling()) await delay(5)
+    await delay(100)
+    steps.push('writes done')
+    writes.resolve()
+    assert.equal((await answer).status, 202)
+    assert.deepEqual(steps, ['writes done', 'download'])
+  })
+
+  test('lets scans and sends start again when no restart can be asked for', async t => {
+    release()
+    const { sent } = await installRequest(t)
+    onRestartRequest(null)
+    assert.equal((await answerOf(sent)).status, 202)
+    for (let attempt = 0; attempt < 500 && updateInstalling(); attempt += 1) await delay(10)
+    assert.equal(updateInstalling(), false)
+  })
+
+  test('lets scans and sends start again once an install fails', async t => {
+    release({ corrupt: true })
+    const { sent } = await installRequest(t)
+    assert.equal((await answerOf(sent)).status, 502)
+    assert.equal(updateInstalling(), false)
+    await scanCoordinator().admit(async () => {})
+    claimOperation('busy')()
+  })
+
+  test('refuses to install during a scan, a send or a cancellation, and holds nothing back afterwards', async t => {
+    release()
+    const { sent, another } = await installRequest(t)
+    const gate = Promise.withResolvers<void>()
+    const scan = scanCoordinator().admit(() => gate.promise)
+    assert.match((await answerOf(sent)).body.error!, /Wait for the current scan/)
+    gate.resolve()
+    await scan
+    const finish = claimOperation('busy')
+    assert.match((await answerOf(another())).body.error!, /Wait for the current downloads/)
+    finish()
+    assert.equal(updateInstalling(), false)
+    assert.equal(existsSync(activeFile(DATA_DIR)), false)
   })
 
   test('cannot install outside the Docker launcher', async () => {
@@ -526,7 +642,7 @@ setTimeout(() => process.exit(0), 50)
       rmSync(imageRoot, { recursive: true, force: true })
       rmSync(dataDir, { recursive: true, force: true })
     }
-    return { dataDir, run, cleanup }
+    return { imageRoot, dataDir, run, cleanup }
   }
 
   test('restarts into an installed update and keeps it once it is ready', async () => {
@@ -556,6 +672,17 @@ setTimeout(() => process.exit(0), 50)
       assert.equal(failure.version, '2.0.0')
       assert.equal(failure.restored, '1.0.0')
       assert.match(failure.reason, /before it finished starting/)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('runs the finished version installed on a prerelease image', async () => {
+    const { imageRoot, dataDir, run, cleanup } = setup({ '2.0.0-rc.1': ['ready'], '2.0.0': ['ready'] })
+    try {
+      app(imageRoot, '2.0.0-rc.1')
+      writeFileSync(activeFile(dataDir), JSON.stringify({ version: '2.0.0', previous: null, pending: true }))
+      assert.deepEqual(await run(), { code: 0, runs: ['2.0.0'] })
     } finally {
       cleanup()
     }

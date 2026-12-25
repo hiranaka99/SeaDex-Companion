@@ -272,13 +272,9 @@ async function stageBundle(manifest: UpdateManifest, archive: Buffer): Promise<v
   }
 }
 
-let installing = false
-
 export async function installUpdate(): Promise<{ version: string }> {
   if (!managed())
     throw new HttpError(409, 'In-app updates are available only when SeaDex Companion runs from its Docker image')
-  if (installing) throw new HttpError(409, 'An update is already being installed')
-  installing = true
   try {
     const check = await freshRelease().catch((error: unknown) => {
       throw new HttpError(502, `Could not check GitHub for the latest release: ${errorMessage(error)}`)
@@ -322,8 +318,6 @@ export async function installUpdate(): Promise<{ version: string }> {
     if (!(error instanceof HttpError)) throw error
     log('WARNING', `In-app update refused: ${error.message}`)
     throw error
-  } finally {
-    installing = false
   }
 }
 

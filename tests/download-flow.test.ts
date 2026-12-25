@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { bumpGeneration, currentGeneration } from '../server/config-generation.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
+import { endInstallHold, holdForInstall } from '../server/lifecycle.js'
 import { HttpError } from '../server/http-error.js'
 import { routeTable } from '../server/router.js'
 import { consumePlan, putPlan } from '../server/download-plans.js'
@@ -862,6 +863,35 @@ for (const [kind, path] of [
     }
   })
 }
+
+test('a send while an update installs is refused with that reason and keeps its review usable', async () => {
+  const cleanup = installRouter({ calls: [] })
+  try {
+    for (const [kind, path] of [
+      ['single', '/api/download'],
+      ['bulk', '/api/download-jobs'],
+    ] as const) {
+      const plan = putTorrentPlan(kind, 'show-1')
+      const body = new PassThrough()
+      const request = body as unknown as IncomingMessage
+      request.method = 'POST'
+      const url = new URL(path, 'http://companion.test')
+      const { route } = routeTable(downloadRoutes).match('POST', url.pathname)!
+      const sent = Promise.resolve(route.handle({ request, response: {} as ServerResponse, url, params: [] }))
+      holdForInstall()
+      body.end(JSON.stringify({ plan_id: plan.id }))
+      await assert.rejects(
+        sent,
+        (error: HttpError) => error.status === 409 && error.message.startsWith('An update is being installed'),
+      )
+      endInstallHold()
+      assert.ok(consumePlan(plan.id), 'the refused send did not burn its review')
+    }
+  } finally {
+    endInstallHold()
+    cleanup()
+  }
+})
 
 test('an intent write failure finalizes every pending unit without submitting to a client', async () => {
   const state: RouterState = { calls: [] }

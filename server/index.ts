@@ -22,11 +22,12 @@ import { committedResults } from './current-results.js'
 import { routeTable } from './router.js'
 import { scanRoutes } from './scan-routes.js'
 import { shutDown } from './shutdown.js'
+import { scanCoordinator } from './scan-coordinator.js'
 import { startScheduler } from './scheduler.js'
 import { APP_VERSION, reportUpdateState } from './updates.js'
 import { staticFiles } from './static-files.js'
 import { startUsageReports } from './usage-report.js'
-import { createUsenetRuntime, scheduleStartupSweep, usenetRuntime } from './usenet-runtime.js'
+import { createUsenetRuntime, scheduleStartupSweep, usenetRuntime, type UsenetRuntime } from './usenet-runtime.js'
 import { errorMessage } from '../shared/errors.js'
 
 const routes = routeTable([
@@ -112,6 +113,21 @@ export function closeServer(server: Server, done: (error?: Error) => void): void
   server.closeIdleConnections()
 }
 
+export function flushState(usenet: Pick<UsenetRuntime, 'flush'>): boolean {
+  scanCoordinator().saveQueue()
+  try {
+    downloadJobs.flush()
+  } catch (error) {
+    log('ERROR', `Download job progress could not be saved: ${errorMessage(error)}`)
+  }
+  try {
+    anilistRuntime().flush()
+  } catch (error) {
+    log('ERROR', `AniList cache could not be saved: ${errorMessage(error)}`)
+  }
+  return usenet.flush()
+}
+
 function reportRestoredState(): void {
   const config = readOnlyConfig()
   const saved = committedResults().results.length
@@ -141,19 +157,7 @@ function main(): void {
     shutDown(
       {
         close: done => closeServer(server, done),
-        flush: () => {
-          try {
-            downloadJobs.flush()
-          } catch (error) {
-            log('ERROR', `Download job progress could not be saved: ${errorMessage(error)}`)
-          }
-          try {
-            anilistRuntime().flush()
-          } catch (error) {
-            log('ERROR', `AniList cache could not be saved: ${errorMessage(error)}`)
-          }
-          return usenet.flush()
-        },
+        flush: () => flushState(usenet),
         exit: code => process.exit(code),
       },
       restart,

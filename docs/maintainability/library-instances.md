@@ -22,4 +22,6 @@ Each Sonarr address's API root (`/api/v3` or `/api/v5`, as its `/api` advertises
 
 Sonarr reads go through `withArrApi` (`server/library.ts`), which forgets that address's root when a read fails with HTTP 404, so an upgraded Sonarr is asked again; a read of one title by its ID that finds it missing (`apiResource`, as a webhook scan for a deleted series does) answers null and keeps the root. A failed probe, such as an unsupported version, is not remembered.
 
+Sonarr reads follow redirects within the same origin, but writes (`arrWrite`) and Radarr reads follow none. A Sonarr entered without its URL base, which redirects to it, would therefore be scanned while its status tags and monitoring changes are refused. The connection test (`testArrInstance` in `server/integration-tests.ts`) follows such a redirect for both kinds and fails with the full address to enter. The API key is never sent to another origin.
+
 Sonarr episodes are requested for eight series at a time, each series in one request with its episode files inline (`includeEpisodeFile=true` on API v3 and `includeSubresources=episodeFile` on API v5); only a series where some episode has a file ID but no inline file also asks for its episode files (`/episodefile`), and its library item is the same either way. The library keeps Sonarr's order.
