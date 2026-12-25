@@ -4,7 +4,7 @@ import { stampedFile } from './file-version.js'
 import { ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.js'
 import { createFileOnce } from './persistence.js'
 import { log } from './logging.js'
-import { SECRET_CONFIG_KEYS, type SecretConfigKey } from '../shared/contracts.js'
+import { SECRET_CONFIG_KEYS, type CredentialId, type SecretConfigKey } from '../shared/contracts.js'
 import { errorMessage } from '../shared/errors.js'
 import type { JsonObject } from './types.js'
 
@@ -16,6 +16,10 @@ export interface EncryptedSecretsPayload {
   iv: string
   tag: string
   ciphertext: string
+  /** The credentials encrypted here, named so that a lost key does not hide which they were. Absent in what 3.6.3 saved. */
+  holds?: CredentialId[]
+  /** The credentials an earlier lost key took along, still to be entered again. */
+  lost?: CredentialId[]
 }
 
 const SECRETS_AAD = Buffer.from('seadex-companion:secrets:v1', 'utf8')

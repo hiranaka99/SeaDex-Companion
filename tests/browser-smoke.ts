@@ -5452,6 +5452,7 @@ try {
       sonarr_key_configured: false,
       arr_instances: [{ ...storedInstance, key: '', key_configured: false }],
       credentials_problem: 'The encryption key file /app/data/.seadex-key is missing.',
+      lost_credentials: ['sonarr_key', 'arr:aaaa1111'],
     }
     await reload(`location.hash='config'`)
     const notice = `document.body.textContent.includes('Your saved credentials cannot be read')`
@@ -5461,10 +5462,36 @@ try {
       true,
       'Credentials that cannot be read do not start the guided setup again',
     )
+    assert.equal(
+      await evaluate(`document.body.textContent.includes('enter these again: Sonarr API key, Sonarr 4K API key.')`),
+      true,
+    )
     await fill('input[name=sonarr_key]', 'entered again')
     await saveChanges()
     assert.equal(storedConfig.sonarr_key, 'entered again', 'One key can be saved while another instance has none')
     await wait(`!${notice}`)
+
+    config = {
+      ...config,
+      sonarr_key_configured: false,
+      qbittorrent_pass_configured: false,
+      lost_credentials: ['sonarr_key', 'qbittorrent_pass', 'arr:aaaa1111'],
+    }
+    await reload(`location.hash='config'`)
+    const lostNotice = `[...document.querySelectorAll('[role=alert]')].find(alert => alert.textContent.includes('credentials were lost'))`
+    const lostNames = () =>
+      evaluate(`[...(${lostNotice}?.querySelectorAll('li > span') ?? [])].map(name => name.textContent)`)
+    await wait(`${lostNotice} && document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    assert.deepEqual(await lostNames(), ['Sonarr API key', 'qBittorrent password', 'Sonarr 4K API key'])
+    assert.equal(await evaluate(`document.querySelector('section[aria-label="Connection checklist"]') === null`), true)
+    await fill('input[name=sonarr_key]', 'entered again')
+    await evaluate(`document.querySelector('[aria-label="qBittorrent password is not needed"]').click()`)
+    await saveChanges()
+    assert.deepEqual(await lostNames(), ['Sonarr 4K API key'], 'What was entered or not needed is no longer named')
+    assert.deepEqual(saved.at(-1)?.clear_secrets, ['qbittorrent_pass'])
+    await fill('#instance-aaaa1111 input[type=password]', 'entered again')
+    await saveChanges()
+    await wait(`!${lostNotice}`)
 
     const tagSwitch = `document.querySelector('[aria-labelledby="arr-status-tags-label"]')`
     const tagField = 'input[name=arr_tag_best]'

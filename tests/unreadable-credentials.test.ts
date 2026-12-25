@@ -17,7 +17,7 @@ import {
   saveConfig,
 } from '../server/config.js'
 import { encryptSecretValues, type SecretValues } from '../server/config-secrets.js'
-import { saveSettings } from '../server/config-service.js'
+import { requireReadableCredentials, saveSettings } from '../server/config-service.js'
 import { DEFAULT_SCAN_SCHEDULE } from '../server/config-schedule.js'
 import { commitResults } from '../server/current-results.js'
 import { addDownloadRecord, setDownloadPhase } from '../server/download-store.js'
@@ -30,6 +30,7 @@ import { assessmentSignature, librarySignature } from '../server/scan.js'
 import { startScheduler } from '../server/scheduler.js'
 import { reportUsage } from '../server/usage-report.js'
 import { cachedHashState, resolveUsenetHash } from '../server/usenet.js'
+import { missingCredentials } from '../shared/lost-credentials.js'
 import { keepConfigFiles } from './support/config-files.js'
 import { seasonResult, seedResults } from './support/results.js'
 import { resetRuntimeForTests } from './support/runtime.js'
@@ -301,6 +302,45 @@ for (const [entered, read] of [
     assert.equal(loadConfig().qbittorrent_pass, '')
   })
 
+const rereadConfig = () => writeFileSync(CONFIG_FILE, `${readFileSync(CONFIG_FILE, 'utf8')}\n`)
+const missing = () => missingCredentials(readOnlyConfig()).map(({ label }) => label)
+
+test('credentials lost with the key stay named until each is entered again, whatever else is saved', t => {
+  loseKey(t)
+  const lost = ['Sonarr API key', 'qBittorrent password', 'AmeNZB API key', 'Prowlarr API key']
+  assert.deepEqual(missing(), [...lost, 'Discord webhook', 'Sonarr 4K API key'])
+  saveSettings({ sonarr_key: 'entered', clear_secrets: ['webhook'] })
+  rereadConfig()
+  assert.deepEqual(missing(), [...lost.slice(1), 'Sonarr 4K API key'])
+  saveSettings({ qbittorrent_pass: 'entered', amenzb_enabled: false, notify_enabled: false })
+  rereadConfig()
+  assert.deepEqual(missing(), ['Prowlarr API key', 'Sonarr 4K API key'])
+  saveSettings({ prowlarr_key: 'entered', arr_instances: [], amenzb_enabled: true })
+  assert.deepEqual(missing(), ['AmeNZB API key'], 'A service switched on again still misses its key')
+  saveSettings({ clear_secrets: ['amenzb_key'], sonarr_key: 'other' })
+  rereadConfig()
+  assert.deepEqual(readOnlyConfig().lost_credentials, [])
+  const { sonarr_key, qbittorrent_pass, prowlarr_key } = readOnlyConfig()
+  assert.deepEqual([sonarr_key, qbittorrent_pass, prowlarr_key], ['other', 'entered', 'entered'])
+})
+
+test('only the credentials that were saved are missing when their key is lost', t => {
+  const { restoreKey } = loseKey(t)
+  restoreKey()
+  saveSettings({ notify_enabled: true, clear_secrets: ['qbittorrent_pass', 'amenzb_key'] })
+  assert.deepEqual(missing(), [])
+  rmSync(SECRETS_KEY_FILE)
+  assert.deepEqual(missing(), ['Sonarr API key', 'Prowlarr API key', 'Sonarr 4K API key'])
+  saveSettings({ prowlarr_key: 'entered' })
+  rmSync(SECRETS_KEY_FILE)
+  assert.deepEqual(
+    missing(),
+    ['Sonarr API key', 'Prowlarr API key', 'Sonarr 4K API key'],
+    'A second loss adds to the first',
+  )
+  assert.doesNotMatch(readFileSync(CONFIG_FILE, 'utf8'), /secret"|entered/)
+})
+
 test('a key file that holds no key is never overwritten, and the saved credentials stay', t => {
   const { restoreKey } = loseKey(t)
   writeFileSync(SECRETS_KEY_FILE, 'broken')
@@ -337,6 +377,16 @@ test('cached Usenet answers outlast credentials that cannot be read', async t =>
   usenet.configChanged(undefined, readOnlyConfig())
   assert.equal(cachedHashState(readOnlyConfig(), HASH), answered)
   assert.ok(usenet.searchStore.get(fingerprint, HASH))
+
+  rmSync(SECRETS_KEY_FILE)
+  saveSettings({ sonarr_key: 'entered' })
+  rereadConfig()
+  usenet.configChanged(undefined, readOnlyConfig())
+  saveSettings({ amenzb_key: CREDENTIALS.amenzb_key, prowlarr_key: CREDENTIALS.prowlarr_key })
+  assert.equal(cachedHashState(readOnlyConfig(), HASH), answered)
+  assert.ok(usenet.searchStore.get(fingerprint, HASH))
+  saveSettings({ prowlarr_key: 'another' })
+  assert.equal(usenet.searchStore.get(fingerprint, HASH), undefined)
 })
 
 test('qBittorrent is not asked to sign in without the password that cannot be read', async t => {
@@ -344,6 +394,64 @@ test('qBittorrent is not asked to sign in without the password that cannot be re
   const asked = t.mock.method(globalThis, 'fetch', async () => new Response('Fails.'))
   await assert.rejects(qbGetTorrents(loadConfig()), /password cannot be read/)
   assert.equal(asked.mock.callCount(), 0)
+
+  saveSettings({ sonarr_key: 'entered' })
+  rereadConfig()
+  await assert.rejects(qbGetTorrents(loadConfig()), /password cannot be read/)
+  saveSettings({ notify_enabled: false, qbittorrent_pass: '' })
+  await assert.rejects(qbGetTorrents(loadConfig()), /password cannot be read/)
+  assert.equal(asked.mock.callCount(), 0)
+})
+
+for (const { state, stored, changes, password } of [
+  { state: 'the password is entered', stored: {}, changes: { qbittorrent_pass: 'entered' }, password: 'entered' },
+  { state: 'it is said to have none', stored: {}, changes: { clear_secrets: ['qbittorrent_pass'] }, password: '' },
+  { state: 'it is used without a username', stored: { qbittorrent_user: '' }, changes: {}, password: '' },
+])
+  test(`qBittorrent is asked to sign in after its credentials were lost once ${state}`, async t => {
+    loseKey(t, { stored })
+    saveSettings({ sonarr_key: 'entered', ...changes })
+    rereadConfig()
+    const signIns: (string | null)[] = []
+    t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/auth/login')) return Response.json([])
+      signIns.push((init!.body as URLSearchParams).get('password'))
+      return new Response('Ok.')
+    })
+    assert.deepEqual(await qbGetTorrents(loadConfig()), [])
+    assert.deepEqual(signIns, [password])
+  })
+
+test('scans and imports wait until every Sonarr and Radarr key lost is entered again, and for no other', async t => {
+  const { restoreKey } = loseKey(t)
+  restoreKey()
+  const config = loadConfig()
+  await commitResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', {
+    assessment: assessmentSignature(config),
+    library: librarySignature(config),
+  })
+  t.after(async () => {
+    await seedResults([])
+    resetRuntimeForTests()
+  })
+  rmSync(SECRETS_KEY_FILE)
+  saveSettings({ sonarr_key: 'entered', clear_secrets: ['prowlarr_key'] })
+  rereadConfig()
+  assert.throws(requireReadableCredentials, /Enter the Sonarr 4K API key again/)
+  assert.equal(currentStatus().settings_changed, false)
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const scheduler = startScheduler()
+  t.after(() => clearInterval(scheduler))
+  const before = scanCoordinator().statusFields().scan_revision
+  scanCoordinator().queueImport({ id: 'sonarr' }, 1, 1)
+  t.mock.timers.tick(5_000)
+  await nextTurn()
+  assert.equal(scanCoordinator().statusFields().scan_revision, before)
+
+  saveSettings({ arr_instances: [{ ...SETTINGS.arr_instances[0], key: 'entered' }] })
+  assert.deepEqual(missing(), ['qBittorrent password', 'AmeNZB API key', 'Discord webhook'])
+  requireReadableCredentials()
+  assert.equal(currentStatus().settings_changed, false)
 })
 
 test('queued scans wait until the credentials can be read', async t => {
@@ -517,6 +625,8 @@ test('the library is not called outdated because its credentials cannot be read'
 test('no usage report is sent about services whose credentials cannot be read', async t => {
   loseKey(t)
   const sent = t.mock.fn(async () => new Response(null, { status: 204 }))
+  assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
+  saveSettings({ sonarr_key: 'entered' })
   assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
   assert.equal(sent.mock.callCount(), 0)
 })

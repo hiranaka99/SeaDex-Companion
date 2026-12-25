@@ -1,4 +1,4 @@
-import { applyConfigUpdate, credentialsProblem, integrationConfig, loadConfig, saveConfig } from './config.js'
+import { applyConfigUpdate, integrationConfig, libraryCredentialsProblem, loadConfig, saveConfig } from './config.js'
 import { bumpGeneration } from './config-generation.js'
 import { invalidatePlans } from './download-plans.js'
 import { HttpError } from './http-error.js'
@@ -24,9 +24,8 @@ function validated<Result>(build: () => Result): Result {
 
 /** Without their credentials every library looks disconnected, and a scan would drop its titles. */
 export function requireReadableCredentials(): void {
-  const problem = credentialsProblem()
-  if (problem)
-    throw new HttpError(409, `Your saved credentials cannot be read. ${problem} See Configuration.`, { ok: false })
+  const problem = libraryCredentialsProblem()
+  if (problem) throw new HttpError(409, problem, { ok: false })
 }
 
 function describeSave(config: Config, data: JsonObject): string {

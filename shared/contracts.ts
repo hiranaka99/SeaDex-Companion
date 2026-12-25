@@ -341,6 +341,8 @@ export interface Config {
   datetime_format: string
   scan_schedule: ScanSchedule
   send_usage_data: boolean
+  /** Credentials lost with their encryption key and not entered again, nor said to be unneeded. */
+  lost_credentials: CredentialId[]
 }
 
 export const SECRET_CONFIG_KEYS = [
@@ -353,6 +355,8 @@ export const SECRET_CONFIG_KEYS = [
   'webhook',
 ] as const
 export type SecretConfigKey = (typeof SECRET_CONFIG_KEYS)[number]
+/** An additional Sonarr or Radarr instance's key is named by its ID. */
+export type CredentialId = SecretConfigKey | `arr:${string}`
 
 export type PublicConfig = Omit<Config, 'arr_instances'> & {
   arr_instances: PublicArrInstance[]

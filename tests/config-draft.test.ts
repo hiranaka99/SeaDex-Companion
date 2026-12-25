@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pickDraft, sameDraft, type ConfigDraft } from '../frontend/src/config-services.js'
+import {
+  clearedSecrets,
+  pickDraft,
+  sameDraft,
+  withoutSavedFlags,
+  type ConfigDraft,
+} from '../frontend/src/config-services.js'
 
 const saved: ConfigDraft = {
   sonarr_url: 'http://sonarr.local',
@@ -43,4 +49,14 @@ test('a draft slice holds only the settings it names', () => {
     notify_enabled: false,
     webhook: undefined,
   })
+})
+
+test('a lost credential marked as not needed is cleared, unless a new one was typed', () => {
+  const lost: ConfigDraft = { ...saved, lost_credentials: ['qbittorrent_pass', 'webhook'] }
+  const dismissed: ConfigDraft = { ...lost, qbittorrent_pass: '', lost_credentials: ['webhook'] }
+  assert.equal(sameDraft(lost, dismissed), false)
+  assert.deepEqual(clearedSecrets(lost, lost), [])
+  assert.deepEqual(clearedSecrets(lost, dismissed), ['qbittorrent_pass'])
+  assert.deepEqual(clearedSecrets(lost, { ...dismissed, qbittorrent_pass: ' ' }), [])
+  assert.equal('lost_credentials' in withoutSavedFlags(dismissed), false)
 })

@@ -17,7 +17,7 @@ import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.j
 import { readJson, writeJsonAtomic } from './persistence.js'
 import { log } from './logging.js'
 import { DEFAULT_DATETIME_FORMAT, isValidDateTimeFormat } from '../shared/datetime-format.js'
-import { SECRET_CONFIG_KEYS, type SecretConfigKey } from '../shared/contracts.js'
+import { SECRET_CONFIG_KEYS, type CredentialId, type SecretConfigKey } from '../shared/contracts.js'
 import { errorMessage } from '../shared/errors.js'
 import {
   ARR_TAG_KEYS,
@@ -31,6 +31,7 @@ import {
   normalizeReleasePreferences,
   normalizeTrackerMode,
 } from '../shared/settings.js'
+import { credentialNames, instanceCredential, missingCredentials } from '../shared/lost-credentials.js'
 import { configuredArrInstances, PRIMARY_INSTANCE_IDS } from '../shared/arr-instances.js'
 import type { ArrInstanceConfig, Config, JsonObject, PublicConfig } from './types.js'
 
@@ -75,6 +76,7 @@ export const DEFAULT_CONFIG: Config = {
   datetime_format: DEFAULT_DATETIME_FORMAT,
   scan_schedule: DEFAULT_SCAN_SCHEDULE,
   send_usage_data: true,
+  lost_credentials: [],
 }
 
 export const MAX_ARR_INSTANCES = 10
@@ -171,6 +173,16 @@ export function credentialsProblem(): string | null {
   return currentConfig().problem?.reason ?? null
 }
 
+/** Why a Sonarr or Radarr library lacks its credentials, or null. Until then it must not be taken for disconnected. */
+export function libraryCredentialsProblem(): string | null {
+  const { config, problem } = currentConfig()
+  if (problem) return `Your saved credentials cannot be read. ${problem.reason} See Configuration.`
+  const missing = missingCredentials(config).filter(({ library }) => library)
+  return missing.length
+    ? `Enter the ${credentialNames(missing)} again under Configuration: the key that encrypted the saved credentials was lost.`
+    : null
+}
+
 /**
  * Only the scheduler's tick asks for this: a retry on every read could change the answer of `credentialsProblem` between
  * a caller's configuration and its check, which would take the missing credentials for removed ones.
@@ -234,10 +246,40 @@ function readConfig(): Omit<LoadedConfig, 'version'> {
       payload: stored?._secrets,
     }
   }
-  return { config: configFrom(stored ?? {}, secrets), problem }
+  return { config: configFrom(stored ?? {}, secrets, problem), problem }
 }
 
-function configFrom(stored: StoredConfig, encryptedSecrets: SecretValues): Config {
+const credentialValue = (config: Config, id: CredentialId): string | undefined =>
+  id.startsWith('arr:')
+    ? config.arr_instances.find(instance => instanceCredential(instance.id) === id)?.key
+    : config[id as SecretConfigKey]
+
+const credentialIds = (config: Config): CredentialId[] => [
+  ...SECRET_CONFIG_KEYS,
+  ...config.arr_instances.map(({ id }) => instanceCredential(id)),
+]
+
+/** What 3.6.3 and earlier saved does not say which credentials it holds, so that of every service set up may be there. */
+function possiblyHeld(config: Config, ids: CredentialId[]): CredentialId[] {
+  const switchedOn = { ...config, amenzb_enabled: true, prowlarr_enabled: true, notify_enabled: true }
+  return missingCredentials({ ...switchedOn, lost_credentials: ids }).map(({ id }) => id)
+}
+
+function lostCredentials(stored: StoredConfig, config: Config, problem: CredentialsProblem | null): CredentialId[] {
+  if (problem?.settingsUnread) return []
+  const ids = credentialIds(config)
+  const named = (list: unknown) => (Array.isArray(list) ? ids.filter(id => list.includes(id)) : [])
+  const { holds, lost } = stored._secrets ?? {}
+  const held = !problem ? [] : Array.isArray(holds) ? named(holds) : possiblyHeld(config, ids)
+  const marked = new Set([...held, ...named(lost)])
+  return ids.filter(id => marked.has(id) && !credentialValue(config, id))
+}
+
+function configFrom(
+  stored: StoredConfig,
+  encryptedSecrets: SecretValues,
+  problem: CredentialsProblem | null = null,
+): Config {
   const plaintextSecrets: Partial<Record<SecretConfigKey, string>> = {}
   for (const key of SECRET_CONFIG_KEYS) {
     if (typeof stored[key] === 'string' && stored[key]) plaintextSecrets[key] = stored[key]
@@ -259,6 +301,7 @@ function configFrom(stored: StoredConfig, encryptedSecrets: SecretValues): Confi
   }))
   config.sonarr_url = arrBaseUrl(config.sonarr_url)
   config.radarr_url = arrBaseUrl(config.radarr_url)
+  config.lost_credentials = lostCredentials(stored, config, problem)
   return config
 }
 
@@ -281,7 +324,7 @@ export function publicConfig(config: Config, credentialsProblem: string | null =
   } as PublicConfig
 }
 
-function entersCredentials(before: Readonly<Config>, config: Config): boolean {
+function entersCredentials(before: Readonly<Config>, config: Omit<Config, 'lost_credentials'>): boolean {
   return (
     SECRET_CONFIG_KEYS.some(key => config[key] && config[key] !== before[key]) ||
     config.arr_instances.some(
@@ -295,13 +338,13 @@ function writeConfig(stored: JsonObject, secrets: SecretValues, problem: Credent
   writeJsonAtomic(CONFIG_FILE, stored, true, 0o600)
   loadedConfig = {
     version: configFilesVersion(),
-    config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets)),
+    config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets, problem)),
     problem,
   }
   forgetSonarrApiRoots()
 }
 
-export function saveConfig(config: Config): void {
+export function saveConfig({ lost_credentials: lost, ...config }: Config): void {
   const { config: before, problem } = savedConfig()
   if (problem && !entersCredentials(before, config)) {
     // The encrypted credentials stay as they are, so their key can still open them.
@@ -321,9 +364,21 @@ export function saveConfig(config: Config): void {
   )
   if (Object.keys(instanceKeys).length) secrets.arr_instance_keys = instanceKeys
   stored.arr_instances = config.arr_instances.map(({ key: _key, ...instance }) => instance)
-  stored._secrets = Object.keys(secrets).length ? encryptSecretValues(secrets, loadSecretKey(true)) : null
+  const holds = [
+    ...SECRET_CONFIG_KEYS.filter(key => secrets[key]),
+    ...Object.keys(instanceKeys).map(instanceCredential),
+  ]
+  stored._secrets =
+    holds.length || lost.length
+      ? { ...encryptSecretValues(secrets, loadSecretKey(true)), holds, ...(lost.length ? { lost } : {}) }
+      : null
   writeConfig(stored, secrets, null)
-  if (problem) log('WARNING', 'New credentials replaced the saved ones, which could not be read')
+  const missing = problem ? missingCredentials({ ...config, lost_credentials: lost }) : []
+  if (problem)
+    log(
+      'WARNING',
+      `New credentials replaced the saved ones, which could not be read${missing.length ? `. Still to be entered again: ${credentialNames(missing)}` : ''}`,
+    )
 }
 
 export function migrateConfig(): void {
@@ -466,6 +521,7 @@ export function applyConfigUpdate(config: Config, input: unknown): Config {
     next.arr_instances = normalizeArrInstances(data.arr_instances, config.arr_instances || [])
   if ('release_preferences' in data) next.release_preferences = normalizeReleasePreferences(data.release_preferences)
   if ('tracker_mode' in data) next.tracker_mode = normalizeTrackerMode(data.tracker_mode)
+  next.lost_credentials = config.lost_credentials.filter(id => !cleared.has(id) && !credentialValue(next, id))
   for (const key of ARR_TAG_KEYS) {
     if (!(key in data)) continue
     const label = String(data[key] ?? '')

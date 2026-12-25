@@ -117,7 +117,7 @@ export class SearchParts {
 
   invalidate(config: Config): void {
     this.cancelWork()
-    if (credentialsProblem()) return
+    if (credentialsProblem() || config.lost_credentials.includes('prowlarr_key')) return
     const removed = this.store.retainFingerprint(connectionFingerprint(config))
     if (removed) log('INFO', `Usenet search store dropped ${removed} record(s) of another Prowlarr connection`)
   }
