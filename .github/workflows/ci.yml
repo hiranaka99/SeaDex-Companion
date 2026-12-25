@@ -89,7 +89,7 @@ jobs:
           npm run format:check > /tmp/format-check.log 2>&1 &
           pid_fmt=$!
 
-          SKIP_BUILD=1 TEST_WORKERS=6 npm test
+          SKIP_BUILD=1 TEST_WORKERS=3 npm test
 
           if ! wait "$pid_fmt"; then
             cat /tmp/format-check.log

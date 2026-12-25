@@ -1461,7 +1461,7 @@ const wait = async (expression: string) => {
   const deadline = performance.now() + 5_000
   const check = `document.readyState !== 'loading' && Boolean(${expression})`
   while (performance.now() < deadline) {
-    const remaining = Math.max(20, Math.ceil(deadline - performance.now()))
+    const remaining = Math.max(25, Math.ceil(deadline - performance.now()))
     try {
       const matched = await evaluate<boolean>(
         `new Promise(resolve => {
@@ -1475,22 +1475,18 @@ const wait = async (expression: string) => {
           const finish = ok => {
             if (done) return
             done = true
-            observer?.disconnect()
             rawClearInterval(poll)
             rawClearTimeout(timer)
             resolve(ok)
           }
-          const probe = () => { if (check()) finish(true) }
-          const observer = document.documentElement ? new MutationObserver(probe) : null
-          observer?.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true })
-          const poll = rawSetInterval(probe, 10)
+          const poll = rawSetInterval(() => { if (check()) finish(true) }, 25)
           const timer = rawSetTimeout(() => finish(check()), ${remaining})
         })`,
       )
       if (matched) return
     } catch {
       /* A navigation can destroy the execution context mid-wait; retry on the new document. */
-      await pause(10)
+      await pause(15)
     }
   }
   throw new Error('UI did not reach expected state: ' + expression)
@@ -1535,8 +1531,10 @@ const countReads = async (path: string) => {
   }
 }
 const click = async (text: string) => {
+  const findButton = `[...document.querySelectorAll('button, summary')].find(button => button.getClientRects().length && (button.textContent.trim() === ${JSON.stringify(text)} || button.matches('.library-view-toggle button') && button.getAttribute('aria-label') === ${JSON.stringify(text)}))`
+  await wait(findButton)
   const found = await evaluate(
-    `(() => { const button = [...document.querySelectorAll('button, summary')].find(button => button.getClientRects().length && (button.textContent.trim() === ${JSON.stringify(text)} || button.matches('.library-view-toggle button') && button.getAttribute('aria-label') === ${JSON.stringify(text)})); if (!button) return false; button.focus(); button.click(); return true })()`,
+    `(() => { const button = ${findButton}; if (!button) return false; button.focus(); button.click(); return true })()`,
   )
   assert.ok(found, 'Visible button: ' + text)
   await evaluate(flushTick)

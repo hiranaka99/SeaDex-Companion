@@ -102,7 +102,7 @@ jobs:
           npm run format:check > /tmp/format-check.log 2>&1 &
           pid_fmt=$!
 
-          SKIP_BUILD=1 TEST_WORKERS=6 npm test
+          SKIP_BUILD=1 TEST_WORKERS=3 npm test
           SKIP_BUILD=1 BROWSER_WORKERS=2 npm run test:browser
 
           if ! wait "$pid_fmt"; then
