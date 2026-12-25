@@ -1,7 +1,7 @@
 import { sourceKeyOf } from '../shared/arr-instances.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
-import { groupKey, preferencesBlockAPart, seasonPart, seasonParts } from '../shared/season-parts.js'
+import { groupKey, preferencesBlockAPart, relabelledParts, seasonPart, seasonParts } from '../shared/season-parts.js'
 import { seasonStatusWithoutIgnores, upgradeAvailable } from '../shared/season-status.js'
 import type { EndedIgnore } from './ended-ignores.js'
 import { listingChanges } from './seadex-listing.js'
@@ -70,8 +70,8 @@ export function compareScans(
   const seasons = current.map((result): SeasonComparison => {
     const { settingsChanged = false, publicOnly = false } = typeof settings === 'function' ? settings(result) : settings
     const baseline = firstScan || settingsChanged
-    const old = byKey.get(resultIdentity(result))?.shift() || byTitle.get(titleIdentity(result))?.shift()
-    if (!old)
+    const found = byKey.get(resultIdentity(result))?.shift() || byTitle.get(titleIdentity(result))?.shift()
+    if (!found)
       return {
         current: result,
         previous: null,
@@ -82,7 +82,8 @@ export function compareScans(
         endedIgnores: [],
         baseline,
       }
-    matched.add(old)
+    matched.add(found)
+    const old = relabelledParts(found, result)
     const { changes: releaseChanges, newBest } = listingChanges(old, result, { publicOnly, settingsChanged })
     return {
       current: result,

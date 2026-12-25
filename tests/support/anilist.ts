@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   createAniListRuntime,
+  titleGroupId,
   type AniList,
   type AniListOptions,
   type AniListScanner,
@@ -88,7 +89,6 @@ export function testAniListRuntime(
 export interface AniListStubOptions {
   chain?: ChainEntry[] | ((title: string, request: AniListTitleRequest) => ChainEntry[] | Promise<ChainEntry[]>)
   season?: (ids: number[], season: number) => ChainEntry | null | Promise<ChainEntry | null>
-  cachedIds?: Readonly<Record<string, number>>
   onWarm?: (
     requests: readonly AniListTitleRequest[],
     onLookup?: (title: string, done: number, total: number) => void,
@@ -121,9 +121,7 @@ export function stubAniList(options: AniListStubOptions = {}): AniListScanner {
           matches.set(season, { entry, ids })
         }
       }
-      const firstManualId = [...matches.values()].find(match => match.entry)?.entry?.id
-      const groupId = chain[0]?.id ?? request.mappingId ?? options.cachedIds?.[request.title] ?? firstManualId ?? null
-      return { chain, matches, groupId }
+      return { chain, matches, groupId: titleGroupId(request, chain, matches) }
     },
     save: async () => options.onSave?.() ?? false,
   }

@@ -6,7 +6,7 @@ import {
   savedBeforeListing,
   type IgnoredTarget,
 } from '../shared/ignore-targets.js'
-import { sameGroup, seasonPart, seasonParts, unnamedPartName } from '../shared/season-parts.js'
+import { sameGroup, samePart, savedPart, seasonPart, seasonParts, unnamedPartName } from '../shared/season-parts.js'
 import { trackerKey } from '../shared/send-routes.js'
 import { log } from './logging.js'
 import type { ScanComparison, SeasonComparison } from './scan-comparison.js'
@@ -14,6 +14,7 @@ import { editedReleases } from './seadex-listing.js'
 import {
   endTargetIgnores,
   libraryItemKey,
+  nameIgnoredEntries,
   renewTargetIgnores,
   targetIgnoresByTitle,
   type TargetIgnore,
@@ -47,7 +48,7 @@ const sameRelease = (left: ReleaseName, right: ReleaseName): boolean =>
 /** An episode another part had before, or has now, only moved: AniList's episode counts decide where a part ends. */
 function changedSonarrEpisodes(previous: ResultItem, current: ResultItem, part: string) {
   const episodesOf = (season: ResultItem, only: string) =>
-    seasonParts(season).flatMap(({ key, sonarrEpisodes }) => (!only || key === only ? sonarrEpisodes : []))
+    seasonParts(season).flatMap(({ key, sonarrEpisodes }) => (!only || samePart(key, only) ? sonarrEpisodes : []))
   const [before, after] = [previous, current].map(season => new Set(episodesOf(season, '')))
   if (!before.size || !after.size) return { added: false, removed: false }
   return {
@@ -67,7 +68,7 @@ function endedReason(
   const rematched = (key: string) => seasonPart(previous, key)?.anilistId !== seasonPart(current, key)?.anilistId
   if (changed.some(target => rematched(target.part))) return 'its AniList match changed'
   const edited = editedReleases(previous, current)?.filter(
-    release => (!part || release.part === part) && !rematched(release.part),
+    release => (!part || samePart(release.part, part)) && !rematched(release.part),
   )
   if (!edited) return TARGET_CHANGED
   const editedTargets = changed.filter(target => edited.some(release => sameRelease(release, target)))
@@ -122,7 +123,8 @@ export function reviewIgnores(
         if (savedBeforeListing(ignore.targets)) outdated.push({ ignore, current: ignoreTargets(season, ignore.part) })
         return []
       }
-      const name = seasonPart(season, ignore.part)?.name ?? (ignore.part || unnamedPartName(season))
+      const covered = ignore.part ? savedPart(season, ignore.part) : seasonPart(season, '')
+      const name = covered?.name ?? (ignore.part || unnamedPartName(season))
       const reason = endedReason(ignore, compared, preferencesChanged(item))
       return [{ ignore, title: item.title, season, description: `${name} no longer ignored: ${reason}` }]
     })
@@ -130,10 +132,10 @@ export function reviewIgnores(
   return { ending, outdated }
 }
 
-export async function renewIgnores(outdated: readonly OutdatedIgnore[]): Promise<void> {
-  if (!outdated.length) return
+export async function renewIgnores(outdated: readonly OutdatedIgnore[], results: readonly ResultItem[]): Promise<void> {
   try {
-    await renewTargetIgnores(outdated.map(({ ignore, current }) => ({ ...ignore, current })))
+    if (outdated.length) await renewTargetIgnores(outdated.map(({ ignore, current }) => ({ ...ignore, current })))
+    await nameIgnoredEntries(results)
   } catch (error) {
     log('WARNING', `Ignores saved by an earlier version could not be saved again: ${errorMessage(error)}`)
   }

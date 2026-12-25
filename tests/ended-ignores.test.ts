@@ -334,6 +334,50 @@ describe('an ignore until SeaDex changes', () => {
     }
   })
 
+  test('holds for a first cour at every episode count, whether AniList lists a second one or not', async () => {
+    for (const until of [true, false]) {
+      const show = library([remux], {}, { cours: { counts: [12, 12], secondReleases: [second] } })
+      show.listEpisodes('Show', 7)
+      await show.scan()
+      if (until) await show.ignorePart('Show', 'Cour 1')
+      else await setExclusion('Sonarr:item1', 1, 'Cour 1', true)
+      const airing: [number, number[]][] = [
+        [7, [12, 12]],
+        [11, [12, 12]],
+        [12, [12, 12]],
+        [12, [12]],
+        [12, [12, 12]],
+        [13, [12, 12]],
+        [24, [12, 12]],
+      ]
+      for (const [episodes, counts] of airing) {
+        show.listEpisodes('Show', episodes)
+        show.countCours('Show', counts)
+        await show.scan()
+        const at = `${episodes} episodes of ${counts.join(' + ')}`
+        assert.deepEqual(
+          seasonParts(show.season('Show')).map(part => part.ignored),
+          episodes > 12 ? [true, false] : [true],
+          at,
+        )
+        assert.deepEqual(show.endedLines(), [], at)
+        if (episodes === 12) assert.deepEqual(show.recordedChanges('Show'), [], at)
+        assert.equal(show.ignored('Show') !== null, counts.length === 1, `The season is ignored whole: ${at}`)
+      }
+    }
+  })
+
+  test('holds for a season whose only part gets a name', async () => {
+    const show = library([remux], {}, { cours: { counts: [12], secondReleases: [] } })
+    await show.scan()
+    await show.ignoreUntilChanged('Show')
+    show.countCours('Show', [12, 12])
+    await show.scan()
+    assert.equal(seasonParts(show.season('Show'))[0].key, 'Cour 1')
+    assert.equal(show.ignored('Show'), 'until_targets_change')
+    assert.deepEqual([show.endedLines(), show.recordedChanges('Show')], [[], []])
+  })
+
   test('names the AniList match when AniList splits an ignored season into cours', async () => {
     const show = library([remux], {}, { cours: { counts: [24], secondReleases: [second] } })
     await show.scan()

@@ -247,6 +247,9 @@ export function scannedLibrary(
       const listed = episodes.get(title) ?? EPISODES
       episodes.set(title, firstEpisodes(listed.length + count))
     },
+    listEpisodes(title: string, count: number) {
+      episodes.set(title, firstEpisodes(count))
+    },
     countCours(title: string, counts: SplitSeason['counts']) {
       shown.get(title)!.cours!.counts = counts
     },

@@ -5,6 +5,16 @@ import { ignoreKindOf } from './ignore-kinds.js'
 
 export const groupKey = (group: string): string => group.trim().toLowerCase()
 
+export const partLabel = (index: number): string => `Cour ${index + 1}`
+
+/**
+ * A season's only part has no label, and is "Cour 1" once AniList announces another. What is saved under either label
+ * means the same part, as no season has both.
+ */
+export const lastingPart = (label: string): string => label || partLabel(0)
+
+export const samePart = (left: string, right: string): boolean => lastingPart(left) === lastingPart(right)
+
 export const sameGroup = (left: string, right: string): boolean => groupKey(left) === groupKey(right)
 
 export const isUnmatched = (season: Pick<SeasonPartsSource, 'match_status' | 'anilist_id' | 'status'>): boolean =>
@@ -130,6 +140,29 @@ export function seasonPart<R extends PartRelease>(
   key: string | undefined,
 ): SeasonPart<R> | undefined {
   return seasonParts(season).find(part => part.key === (key || ''))
+}
+
+/** The part something was saved for, which a scan may have renamed since. */
+export function savedPart<R extends PartRelease>(season: SeasonPartsSource<R>, key: string): SeasonPart<R> | undefined {
+  return seasonParts(season).find(part => samePart(part.key, key))
+}
+
+/** `previous` with the labels `current` has, where one of the two has a single part: a new label alone is no change. */
+export function relabelledParts<S extends SeasonPartsSource>(previous: S, current: SeasonPartsSource): S {
+  const [before, after] = [previous, current].map(season => seasonParts(season))
+  if (before.length !== 1 && after.length !== 1) return previous
+  const renamed = before.find(({ key, anilistId }) =>
+    after.some(part => anilistId !== null && part.anilistId === anilistId && part.key !== key),
+  )
+  if (!renamed) return previous
+  const label = after.find(part => part.anilistId === renamed.anilistId)!.key
+  const relabelled = <R extends PartRelease>({ part: _part, ...release }: R) =>
+    label ? { ...release, part: label } : release
+  return {
+    ...previous,
+    parts: previous.parts!.map(record => (record.label === renamed.key ? { ...record, label } : record)),
+    releases: previous.releases.map(release => ((release.part || '') === renamed.key ? relabelled(release) : release)),
+  }
 }
 
 export function seasonAnilistIds(

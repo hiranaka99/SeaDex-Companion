@@ -2,6 +2,7 @@ import type { ChainEntry, ChainPart, LocalItem, LocalSeason, SonarrEpisode } fro
 import { regularEpisodes, type EpisodeAnchor, type EpisodeRef } from './episode-map.js'
 import { seriesEpisodes } from './library.js'
 import { addToList, getOrCreate } from '../shared/maps.js'
+import { partLabel } from '../shared/season-parts.js'
 
 export interface SeasonMatch {
   entry: ChainEntry | null
@@ -53,7 +54,8 @@ export interface TitleLayoutInput {
 interface ResolvedSeason {
   entry: ChainEntry | undefined
   split?: SeasonSplit
-  laterPartAnnounced?: boolean
+  /** The entry's next part, which no season the library shows takes. */
+  laterPartAwaited?: ChainPart
 }
 
 export function entryParts(entry: ChainEntry): ChainPart[] {
@@ -95,6 +97,7 @@ const WITH_LEADING = 95
 const NEAR_EPISODES = 2
 const SPECIALS_EPISODES = 6
 const NEAR_YEARS = 1
+const WEEK_MS = 7 * 86_400_000
 
 /**
  * Of all alignments that keep seasons and entries in order, the one that explains most episode counts is kept: exact
@@ -167,6 +170,7 @@ function alignSeasons(
         aired &&= airedTogether(season + 1, added.part)
         if (!grouped && !aired) break
         const over = total === null ? 0 : total - count
+        const airing = grouped && total !== null && over > 0 && over < Number(added.count)
         const onlySpecials = current.count !== null && current.count <= over && maySkip
         const score =
           total !== null && over === 0
@@ -178,7 +182,9 @@ function alignSeasons(
                 leading(season + 1, total) === over
               ? WITH_LEADING * length
               : grouped
-                ? closeness(count, total)
+                ? airing
+                  ? NEAR
+                  : closeness(count, total)
                 : 0
         if (score)
           offer(
@@ -244,17 +250,20 @@ function resolveSeason(
   const whole = entryParts(first.entry).length === aligned.steps.length && !first.continues
   return {
     entry: whole ? first.entry : partsEntry(season, aligned.steps),
-    laterPartAnnounced: partAnnouncedAfter(aligned.steps[aligned.steps.length - 1], alignedSeasons),
+    laterPartAwaited: partAwaitedAfter(aligned.steps[aligned.steps.length - 1], alignedSeasons),
   }
 }
 
-function partAnnouncedAfter({ entry, part }: ChainStep, alignedSeasons: Map<number, AlignedSeason>): boolean {
+function partAwaitedAfter(
+  { entry, part }: ChainStep,
+  alignedSeasons: Map<number, AlignedSeason>,
+): ChainPart | undefined {
   const parts = entryParts(entry)
   const next = parts[parts.indexOf(part) + 1]
-  if (!next || next.episodeCount) return false
-  return ![...alignedSeasons.values()].some(
-    aligned => 'steps' in aligned && aligned.steps.some(step => step.part === next),
+  const taken = [...alignedSeasons.values()].some(aligned =>
+    'steps' in aligned ? aligned.steps.some(step => step.part === next) : aligned.split.part === next,
   )
+  return taken ? undefined : next
 }
 
 function partsEntry(season: number, steps: ChainStep[]): ChainEntry {
@@ -291,21 +300,22 @@ function matchedChain(
 }
 
 /**
- * The k specials Sonarr's absolute numbering puts directly before a season whose AniList count is k more than its
- * regular episodes.
+ * The k specials directly before a season whose AniList count is k more than its regular episodes: by Sonarr's absolute
+ * numbers, else the only k without one that aired in the k weeks before it.
  */
-function leadingSpecials(
-  byAbsolute: ReadonlyMap<number, SonarrEpisode>,
-  own: SonarrEpisode[],
-  anilistEpisodes: number,
-): EpisodeRef[] {
+function leadingSpecials(specials: SonarrEpisode[], own: SonarrEpisode[], anilistEpisodes: number): EpisodeRef[] {
   const leading = anilistEpisodes - own.length
-  const start = own[0]?.absolute
-  if (!own.length || leading <= 0 || !start) return []
-  const before = Array.from({ length: leading }, (_, index) => byAbsolute.get(start - leading + index))
-  return before.every(special => special !== undefined)
-    ? before.map(special => ({ season: special.season, episode: special.episode }))
-    : []
+  if (!own.length || leading <= 0) return []
+  const [first] = own
+  const start = first.absolute ?? 0
+  const numbered = specials.filter(({ absolute }) => absolute && absolute < start && absolute >= start - leading)
+  const premiere = Date.parse(first.air_date ?? '')
+  const aired = specials.filter(({ absolute, air_date }) => {
+    const before = premiere - Date.parse(air_date ?? '')
+    return !absolute && before > 0 && before <= leading * WEEK_MS
+  })
+  const before = [numbered, aired].find(found => found.length === leading) ?? []
+  return before.map(({ season, episode }) => ({ season, episode }))
 }
 
 /** The last part takes what is left, correcting stale AniList totals, and so does one AniList has no count for yet. */
@@ -331,9 +341,9 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   }
   for (const own of bySeason.values()) own.sort((left, right) => left.episode - right.episode)
   const ownEpisodes = (season: number) => bySeason.get(season) ?? []
-  const specialsByAbsolute = new Map(
-    episodes.flatMap(episode => (episode.season === 0 && episode.absolute ? [[episode.absolute, episode]] : [])),
-  )
+  const specials = episodes
+    .filter(episode => episode.season === 0)
+    .sort((left, right) => (left.absolute ?? 0) - (right.absolute ?? 0) || left.episode - right.episode)
   const specialAbsolute = new Map(
     episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),
   )
@@ -343,8 +353,9 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   const shown = shownSeasons.filter(season => Number.isInteger(season) && season > 0)
   const unbroken = shown.filter((number, index) => number === index + 1)
   const count = (season: number) => ownEpisodes(season).length
+  const lastSeason = Math.max(...bySeason.keys())
   const leadingOf = (season: number, anilistEpisodes: number) =>
-    item.arr === 'Sonarr' ? leadingSpecials(specialsByAbsolute, ownEpisodes(season), anilistEpisodes).length : 0
+    item.arr === 'Sonarr' ? leadingSpecials(specials, ownEpisodes(season), anilistEpisodes).length : 0
   const airYears = new Map(
     [...bySeason].map(([season, own]) => {
       const years = own.flatMap(({ air_date: date }) => Number(date?.slice(0, 4)) || [])
@@ -384,7 +395,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     const {
       entry,
       split,
-      laterPartAnnounced: announced,
+      laterPartAwaited: awaited,
     }: ResolvedSeason = match ? (sameContinuousEntry ? resolved : { entry: match.entry ?? undefined }) : resolved
     const matched = match ? { match } : {}
     if (!entry) return { season, ...matched, entry: null, parts: [], otherSeasons: [] }
@@ -395,7 +406,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       const leading = split
         ? []
         : leadingSpecials(
-            specialsByAbsolute,
+            specials,
             own,
             anilistParts.reduce((sum, part) => sum + Math.max(0, Number(part.episodeCount || 0)), 0),
           )
@@ -411,7 +422,8 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     while (!match && own.length && division.anilistParts.length > 1 && !division.numbers.at(-1)?.length)
       division = divide(division.anilistParts.slice(0, -1))
     const { anilistParts, leading, numbers } = division
-    const laterPartAnnounced = announced || anilistParts.length < listedParts.length
+    const laterPartAnnounced = (awaited && !awaited.episodeCount) || anilistParts.length < listedParts.length
+    const named = listedParts.length > 1 || (awaited !== undefined && season === lastSeason)
     const counted = anilistParts.map((part, index) => ({
       episodeCount: numbers[index]?.length ?? Number(part.episodeCount || 0),
       ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),
@@ -427,7 +439,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       ]
       const known = absolutes.filter((absolute): absolute is number => absolute !== undefined)
       return {
-        label: listedParts.length > 1 ? `Cour ${index + 1}` : null,
+        label: named ? partLabel(index) : null,
         id: part.id,
         anilistEpisodes: split ? split.spanEpisodes : Number(part.episodeCount || 0),
         ...counted[index],

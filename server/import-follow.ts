@@ -14,7 +14,7 @@ import {
   type OwnedDownloadRecord,
 } from './download-store.js'
 import { releaseOwnership, requestedEpisodesOwned } from '../shared/release-ownership.js'
-import { sameGroup, seasonPart } from '../shared/season-parts.js'
+import { sameGroup, samePart, savedPart, seasonParts } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
 import type { Config, JsonObject, Release, ResultItem } from './types.js'
 import type { AllDownloadProgress, DownloadPhase } from '../shared/download-contracts.js'
@@ -52,20 +52,35 @@ const resultOf = (results: SeasonResults, target: LibraryTarget) => results.get(
 
 export const MISMATCH_MESSAGE = 'The downloaded files are not the release SeaDex lists; their sizes differ.'
 
+/** A download sent for a season while it was one part without a label can hold the parts it has been split into since. */
+const partsOf = (result: ResultItem, target: LibraryTarget) => {
+  if (!target.part) return seasonParts(result)
+  const part = savedPart(result, target.part)
+  return part ? [part] : []
+}
+
+function localSizeOf(result: ResultItem | undefined, target: LibraryTarget): number | undefined {
+  const sizes = result ? partsOf(result, target).map(part => part.localSize) : []
+  return sizes.length && sizes.every(size => size !== undefined)
+    ? sizes.reduce((sum, size) => sum + size, 0)
+    : undefined
+}
+
 function targetOwned(results: SeasonResults, target: LibraryTarget): boolean | null {
   const result = resultOf(results, target)
   if (!result) return null
   const releases = groupReleases(result, target)
   if (releases.length) return requestedEpisodesOwned(releases, target.episodes)
   if (target.episodes?.length && result.precise_part_ownership) return false
-  const part = seasonPart(result, target.part)
+  const part = savedPart(result, target.part)
   if (part) return part.holds(target.group)
   if (target.part && result.precise_part_ownership) return false
   return result.have.some(group => sameGroup(group, target.group))
 }
 
 const groupReleases = (result: ResultItem, target: LibraryTarget) =>
-  (seasonPart(result, target.part)?.releases || [])
+  partsOf(result, target)
+    .flatMap(part => part.releases)
     .map(({ release }) => release)
     .filter(release => sameGroup(release.releaseGroup, target.group))
 
@@ -80,7 +95,7 @@ function newFilesDiffer(release: Release, target: LibraryTarget): boolean {
 
 function targetMismatched(results: SeasonResults, target: LibraryTarget): boolean {
   const result = resultOf(results, target)
-  const size = result && seasonPart(result, target.part)?.localSize
+  const size = localSizeOf(result, target)
   if (!result || target.local_size === undefined || size === undefined || size === target.local_size) return false
   const mismatched = groupReleases(result, target).some(
     release => releaseOwnership(release) === 'mismatched' && newFilesDiffer(release, target),
@@ -91,7 +106,7 @@ function targetMismatched(results: SeasonResults, target: LibraryTarget): boolea
 const sharesTarget = (left: LibraryTarget, right: LibraryTarget): boolean =>
   left.key === right.key &&
   left.season === right.season &&
-  left.part === right.part &&
+  samePart(left.part, right.part) &&
   sameGroup(left.group, right.group) &&
   (!left.episodes || !right.episodes || left.episodes.some(episode => right.episodes!.includes(episode)))
 
@@ -144,7 +159,7 @@ export function releaseAges(now: number): (record: OwnedDownloadRecord) => numbe
 /** False where the library holds what it held at the send, so a release already owned then proves nothing. */
 const filesChanged = (results: SeasonResults, target: LibraryTarget): boolean => {
   const result = resultOf(results, target)
-  const size = result && seasonPart(result, target.part)?.localSize
+  const size = localSizeOf(result, target)
   return target.local_size === undefined || size === undefined || size !== target.local_size
 }
 

@@ -373,6 +373,40 @@ test("a season whose match needs review since the download confirms the import b
   assert.equal(tracking(download.id).state, 'imported')
 })
 
+for (const [sent, listed] of [
+  ['', ['Cour 1']],
+  ['', ['Cour 1', 'Cour 2']],
+  ['Cour 1', ['']],
+] as const) {
+  const names = [sent || 'the unnamed part', listed.map(label => label || 'the unnamed part').join(' and ')]
+  test(`a download sent for ${names[0]} is confirmed by a season that now has ${names[1]}`, () => {
+    const download = record({
+      library: [{ key: 'Sonarr:item10', season: 1, part: sent, group: 'Best', episodes: [1, 2], local_size: 0 }],
+    })
+    setDownloadPhase(download.id, 'complete')
+    const season = (have: string, held: number[], size: number) =>
+      result({
+        have: [have],
+        precise_part_ownership: true,
+        releases: listed.map((label, index) => ({
+          ...result().releases[0],
+          part: label || undefined,
+          ...(held.length ? { ownership: 'partial' as const } : {}),
+          episode_selection: {
+            covered: [index + 1, index + 3],
+            held: held.filter(episode => listed.length === 1 || episode === index + 1),
+            target: [index + 1, index + 3],
+            wanted: [index + 3],
+          },
+        })),
+        parts: listed.map(key => ({ key, holders: [], localSize: size })),
+      })
+    assert.equal(settleImports([season('Old', [], 0)]), 0)
+    assert.equal(settleImports([season('Best', [1, 2], 900)]), 1)
+    assert.equal(tracking(download.id).state, 'imported')
+  })
+}
+
 test('a file-size mismatch after import keeps the download unconfirmed', () => {
   const download = record()
   setDownloadPhase(download.id, 'complete')

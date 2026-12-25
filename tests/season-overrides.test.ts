@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { afterEach, beforeEach, describe, test } from 'node:test'
 import { createAniList } from '../server/anilist.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
@@ -13,6 +13,7 @@ import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinat
 import { loadUserRules, saveUserRules, type UserRules } from '../server/user-rules.js'
 import type { ChainEntry, JsonObject, SeaDexEntry } from '../server/types.js'
 import { groupResults } from '../frontend/src/utils.js'
+import type { GroupedCard } from '../frontend/src/types.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
 import { stubAniList } from './support/anilist.js'
 import { seadexEntry } from './support/seadex-entry.js'
@@ -136,6 +137,71 @@ test('manual season matches take priority over automatic and show-level matches'
     [100, 100],
     'Changing season one preserves the show anchor',
   )
+})
+
+describe('the card of a series whose title was matched to another anime', () => {
+  const card = (cards: GroupedCard[], title: string) =>
+    cards
+      .filter(({ titles }) => titles.some(shown => shown.title === title))
+      .map(shown => [shown.title, shown.anilist_id, shown.image, shown.titles.length])
+
+  async function cards(seasons: number[], corrected: Record<number, number[]>, mapping?: number) {
+    const anilist = createAniList({
+      offlineMedia: Object.fromEntries(
+        [100, 200, 900, 901].map(id => [
+          id,
+          { ...media(id, id === 100 ? 200 : undefined), coverImage: { large: `cover ${id}` } },
+        ]),
+      ),
+      cacheFile: join(cacheDir, 'anilist_cache.json'),
+    })
+    const results = await scan(
+      {
+        mappings: mapping ? { 'Sonarr:item11': mapping } : {},
+        season_mappings: Object.fromEntries(
+          Object.entries(corrected).map(([season, ids]) => [`Sonarr:item11:${season}`, ids]),
+        ),
+        exclusions: [],
+      },
+      {
+        anilist,
+        localItems: async () => [
+          { arr: 'Sonarr', id: 10, title: 'Bleach', seasons: { 1: local } },
+          { arr: 'Sonarr', id: 11, title: 'Other', seasons: Object.fromEntries(seasons.map(each => [each, local])) },
+        ],
+      },
+    )
+    return groupResults(libraryResults(results))
+  }
+
+  let cacheDir = ''
+  beforeEach(() => {
+    cacheDir = mkdtempSync(join(tmpdir(), 'seadex-card-'))
+    const lookup = { id: 100, format: 'TV' }
+    writeFileSync(
+      join(cacheDir, 'anilist_cache.json'),
+      JSON.stringify({ 'lookup:v3:Bleach': lookup, 'lookup:v3:Other': lookup }),
+    )
+  })
+  afterEach(() => rmSync(cacheDir, { recursive: true, force: true }))
+
+  const wrong = [['Bleach', 100, 'cover 100', 2]]
+  const moved = [['Other', 900, 'cover 900', 1]]
+
+  test('moves with the match of its only season, as it does with the match of its title', async () => {
+    assert.deepEqual(card(await cards([1], {}), 'Other'), wrong)
+    assert.deepEqual(card(await cards([1], {}, 900), 'Other'), moved)
+    assert.deepEqual(card(await cards([1], { 1: [900, 901] }), 'Other'), moved)
+    assert.deepEqual(card(await cards([2], { 2: [900] }), 'Other'), moved)
+    assert.deepEqual(card(await cards([1], { 1: [901] }, 900), 'Other'), [['Other', 900, 'cover 901', 1]])
+  })
+
+  test('stays while a season keeps its own match, and moves once every season from the first has another', async () => {
+    assert.deepEqual(card(await cards([1, 2], { 1: [900] }), 'Other'), wrong)
+    assert.deepEqual(card(await cards([1, 2], { 2: [900] }), 'Other'), wrong)
+    assert.deepEqual(card(await cards([2, 3], { 2: [900], 3: [901] }), 'Other'), wrong)
+    assert.deepEqual(card(await cards([1, 2], { 1: [900], 2: [901] }), 'Other'), moved)
+  })
 })
 
 test('ordered manual cour entries preserve per-cour recommendations and ownership', async () => {

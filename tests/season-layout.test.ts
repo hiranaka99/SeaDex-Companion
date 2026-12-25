@@ -5,7 +5,9 @@ import type { ChainEntry, LocalItem, LocalSeason, SonarrEpisode } from '../serve
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
 
-type Run = { season: number; episodes: number; year?: number } | { special: number; title: string; numbered?: boolean }
+type Run =
+  | { season: number; episodes: number; year?: number }
+  | { special: number; title: string; numbered?: boolean; aired?: string }
 
 function series(...runs: Run[]): SonarrEpisode[] {
   let absolute = 0
@@ -13,7 +15,8 @@ function series(...runs: Run[]): SonarrEpisode[] {
   for (const run of runs) {
     if ('special' in run) {
       const numbered = run.numbered === false ? {} : { absolute: ++absolute }
-      episodes.push({ season: 0, episode: run.special, title: run.title, ...numbered })
+      const aired = run.aired ? { air_date: run.aired } : {}
+      episodes.push({ season: 0, episode: run.special, title: run.title, ...numbered, ...aired })
       continue
     }
     const aired = run.year ? { air_date: `${run.year}-10-02` } : {}
@@ -362,7 +365,7 @@ test('an announced part is no part of the season until Sonarr lists episodes of 
     return layoutSeasons({ item: title(listed), chain: [entry(1, 100, 11, 12), entry(2, 200, ...counts)] }).seasons
   }
   assert.deepEqual(parts(season(mushoku(12, 13, null), 2)), [['Cour 1', 200, '1–12', ['S00E2']]])
-  assert.deepEqual(parts(season(mushoku(12, 13, 12), 2)), [[null, 200, '1–12', ['S00E2']]])
+  assert.deepEqual(parts(season(mushoku(12, 13, 12), 2)), [['Cour 1', 200, '1–12', ['S00E2']]])
   assert.deepEqual(parts(season(mushoku(5, 13, 12), 2)), [['Cour 1', 200, '1–5', []]])
   assert.deepEqual(parts(season(mushoku(14, 13, null), 2)), [
     ['Cour 1', 200, '1–13', []],
@@ -385,6 +388,25 @@ test('an announced part is no part of the season until Sonarr lists episodes of 
     matches: new Map([[1, { entry: chosen, ids: chosen.ids }]]),
   })
   assert.deepEqual(aligned(matched.seasons), [[100, 101]])
+})
+
+test('the first part keeps its name and its episodes at every episode count Sonarr goes through', () => {
+  for (const announced of [null, 12])
+    for (const episodes of range(1, 25)) {
+      const laid = season(alignedWith([episodes], entry(1, 100, 13, announced)), 1)
+      assert.deepEqual(
+        parts(laid),
+        episodes <= 13
+          ? [['Cour 1', 100, `1–${episodes}`, []]]
+          : [
+              ['Cour 1', 100, '1–13', []],
+              ['Cour 2', 101, `14–${episodes}`, []],
+            ],
+      )
+    }
+  const listed = series({ season: 1, episodes: 13 }, { season: 2, episodes: 1 })
+  const { seasons } = layoutSeasons({ item: title(listed, { shown: [1] }), chain: [entry(1, 100, 13, 13)] })
+  assert.deepEqual(parts(season(seasons, 1)), [[null, 100, '1–13', []]], 'Sonarr lists a later season')
 })
 
 test('entries the chain groups as parts of one season are separate seasons where TVDB counts them so', () => {
@@ -422,6 +444,32 @@ test('entries that add up to a season and its leading episode share the season',
   const unnumbered = series({ special: 2, title: 'Prologue', numbered: false }, { season: 1, episodes: 25 })
   const alone = layoutSeasons({ item: title(unnumbered), chain: [entry(1, 100, 13), entry(2, 200, 13)] })
   assert.deepEqual(aligned(alone.seasons), [[100]])
+})
+
+test('a special without an absolute number is a leading episode when it aired in the week before the season', () => {
+  const chain = [entry(1, 100, 13), entry(2, 200, 13)]
+  const laid = (...specials: Run[]) =>
+    parts(
+      season(
+        layoutSeasons({ item: title(series(...specials, { season: 1, episodes: 25, year: 2014 })), chain }).seasons,
+        1,
+      ),
+    )
+  const special = (number: number, aired: string): Run => ({
+    special: number,
+    title: `Special ${number}`,
+    numbered: false,
+    aired,
+  })
+  const prologue = special(1, '2014-09-25')
+  assert.deepEqual(laid(prologue, special(2, '2015-10-07')), [
+    ['Cour 1', 100, '1–12', ['S00E1']],
+    ['Cour 2', 200, '13–25', []],
+  ])
+  const firstAlone = [[null, 100, '1–25', []]]
+  assert.deepEqual(laid(special(1, '2014-09-24')), firstAlone, 'more than a week before the season')
+  assert.deepEqual(laid(special(1, '2014-10-02')), firstAlone, 'on the day the season began')
+  assert.deepEqual(laid(prologue, special(2, '2014-09-28')), firstAlone, 'two specials for one missing episode')
 })
 
 test('a long-running title lays out every season against its chain promptly', () => {

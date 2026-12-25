@@ -10,7 +10,7 @@ import { routeTable } from '../server/router.js'
 import { ignoreRuleOf, loadUserRules } from '../server/user-rules.js'
 import { withIgnoreRule } from '../frontend/src/ignore-rules.js'
 import { releaseResultIdentity } from '../shared/release-changes.js'
-import { seasonPart } from '../shared/season-parts.js'
+import { seasonPart, seasonParts } from '../shared/season-parts.js'
 import type { ReleaseChange, Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, seedResults } from './support/results.js'
 import { libraryResults } from '../server/results-view.js'
@@ -374,6 +374,40 @@ test('ignores stored before they had a kind last always', async () => {
   assert.equal(seasonPart(season, 'Cour 1')?.ignoreKind, 'always')
   assert.equal(film.excluded, true)
   assert.equal(film.ignore_kind, 'always')
+})
+
+test("a season that is an ignored cour alone reads ignored, and restoring it removes the cour's rule", async () => {
+  const seasonOf = (label: string, anilistId: number) =>
+    seasonResult({
+      key: 'Sonarr:20:1',
+      library_key: 'Sonarr:item20',
+      arr: 'Sonarr',
+      title: 'Split anime',
+      season: 1,
+      releases: [target(label, 'c')],
+      parts: [{ key: label, anilistId }],
+    })
+  const shown = () => {
+    const [season] = currentResults().results
+    return [season.excluded, seasonParts(season)[0].ignored, season.ignore_kind]
+  }
+  await startTargeted()
+  await seedResults([seasonOf('Cour 1', 500)])
+  await ignore('Sonarr:item20', 1, 'Cour 1', 'always')
+
+  await seedResults([seasonOf('', 501)])
+  assert.deepEqual(shown(), [false, false, undefined], 'Another match was never ignored')
+  await seedResults([seasonOf('', 500)])
+  assert.deepEqual(shown(), [true, true, 'always'])
+
+  await ignore('Sonarr:item20', 1, '', 'until_targets_change')
+  assert.deepEqual(shown(), [true, true, 'until_targets_change'])
+  assert.deepEqual(loadUserRules().exclusions, ['Sonarr:item20:1:Cour 1'], 'The rule stays that of the cour')
+
+  await ignore('Sonarr:item20', 1, '', undefined, false)
+  assert.deepEqual(shown(), [false, false, undefined])
+  await seedResults([seasonOf('Cour 1', 500)])
+  assert.equal(seasonParts(currentResults().results[0])[0].ignored, false, 'No rule is left')
 })
 
 test('a movie can be ignored either way', async () => {

@@ -210,7 +210,7 @@ export interface TitleReplayOptions {
 export async function replayTitle(
   items: JsonObject[],
   options: TitleReplayOptions,
-): Promise<{ results: ResultItem[]; violations: string[]; item: LocalItem; chain: ChainEntry[] }> {
+): Promise<ReturnType<typeof replayCatalogTitle>> {
   const best = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
   return replayCatalogTitle(best, options)
 }

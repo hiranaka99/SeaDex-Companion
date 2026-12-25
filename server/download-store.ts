@@ -1,5 +1,6 @@
 import { FILES_SOURCE_PATTERN, normalizeInfoHash, normalizeSourceId, rowKey } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
+import { lastingPart, samePart } from '../shared/season-parts.js'
 import { randomUUID } from 'node:crypto'
 import { runRevision } from './run-revision.js'
 import { join } from 'node:path'
@@ -656,7 +657,7 @@ export function widenDownloadRecord(
   record.labels = [...new Set([...record.labels, ...change.labels])].slice(0, 16)
   const library = new Map<string, LibraryTarget>()
   for (const target of [...(record.library || []), ...structuredClone(change.library)]) {
-    const key = JSON.stringify([target.key, target.season, target.part, target.group])
+    const key = JSON.stringify([target.key, target.season, lastingPart(target.part), target.group])
     const previous = library.get(key)
     if (previous?.episodes && target.episodes)
       library.set(key, { ...target, episodes: [...new Set([...previous.episodes, ...target.episodes])] })
@@ -672,7 +673,7 @@ export function widenDownloadRecord(
 }
 
 const sameTarget = (a: LibraryTarget, b: LibraryTarget): boolean =>
-  a.key === b.key && a.season === b.season && a.part === b.part && a.group === b.group
+  a.key === b.key && a.season === b.season && samePart(a.part, b.part) && a.group === b.group
 
 /** Attaches what a download already fetches to more releases. Its import is followed afresh only for a new target. */
 export function linkDownloadRecord(
