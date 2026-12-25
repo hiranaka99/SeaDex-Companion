@@ -16,7 +16,12 @@ function monitoredBestOwned(result: ResultItem, loaded: LocalSeason | undefined)
 }
 
 export function seasonToUnmonitor(result: ResultItem, season: LocalSeason | undefined): boolean {
-  return monitoredBestOwned(result, season) && !!result.season && season.every_episode_has_file === true
+  return (
+    monitoredBestOwned(result, season) &&
+    !!result.season &&
+    !result.later_part_announced &&
+    season.every_episode_has_file === true
+  )
 }
 
 interface SeriesToUnmonitor {

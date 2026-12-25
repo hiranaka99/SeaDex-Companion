@@ -196,6 +196,7 @@ export interface ResultItem {
   title: string
   season: number | null
   split_seasons?: number[]
+  later_part_announced?: boolean
   status: 'upgrade' | 'best' | 'missing' | 'partial' | 'uncovered'
   match_status?: 'matched' | 'unmatched'
   missing_episode_count?: number

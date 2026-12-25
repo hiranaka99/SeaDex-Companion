@@ -353,21 +353,31 @@ test('new episodes belong to the first part AniList gives no count for, not to a
     ['Cour 1', 100, '1–24', []],
     ['Cour 2', 101, '25–27', []],
   ])
-  assert.deepEqual(parts(season(alignedWith([5], entry(1, 100, null, null)), 1)), [[null, 100, '1–5', []]])
+  assert.deepEqual(parts(season(alignedWith([5], entry(1, 100, null, null)), 1)), [['Cour 1', 100, '1–5', []]])
 })
 
-test('an announced part is no part of the season until Sonarr lists episodes of it', () => {
+test('an announced part is no part of the season until Sonarr lists episodes of it, and the others keep their names', () => {
   const mushoku = (episodes: number, ...counts: (number | null)[]) => {
     const listed = series({ season: 1, episodes: 23 }, { special: 2, title: 'Guardian Fitz' }, { season: 2, episodes })
     return layoutSeasons({ item: title(listed), chain: [entry(1, 100, 11, 12), entry(2, 200, ...counts)] }).seasons
   }
-  assert.deepEqual(parts(season(mushoku(12, 13, null), 2)), [[null, 200, '1–12', ['S00E2']]])
+  assert.deepEqual(parts(season(mushoku(12, 13, null), 2)), [['Cour 1', 200, '1–12', ['S00E2']]])
   assert.deepEqual(parts(season(mushoku(12, 13, 12), 2)), [[null, 200, '1–12', ['S00E2']]])
-  assert.deepEqual(parts(season(mushoku(5, 13, 12), 2)), [[null, 200, '1–5', []]])
+  assert.deepEqual(parts(season(mushoku(5, 13, 12), 2)), [['Cour 1', 200, '1–5', []]])
   assert.deepEqual(parts(season(mushoku(14, 13, null), 2)), [
     ['Cour 1', 200, '1–13', []],
     ['Cour 2', 201, '14–14', []],
   ])
+  assert.equal(season(mushoku(12, 13, null), 2).laterPartAnnounced, true)
+  assert.equal(season(mushoku(13, 13, null), 2).laterPartAnnounced, true)
+  assert.equal(season(mushoku(14, 13, null), 2).laterPartAnnounced, undefined)
+  const seasons = alignedWith([12, 5], entry(1, 100, 12, null))
+  assert.deepEqual(aligned(seasons), [[100], [101]])
+  assert.deepEqual(
+    seasons.map(laid => laid.laterPartAnnounced),
+    [undefined, undefined],
+    'Sonarr lists the second part as a season of its own',
+  )
   const chosen = entry(1, 100, 12, 12)
   const matched = layoutSeasons({
     item: title(series({ season: 1, episodes: 12 })),

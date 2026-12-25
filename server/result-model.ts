@@ -440,6 +440,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
         title: text(item.title) || '',
         season: typeof item.season === 'number' ? item.season : null,
         ...(seasonList(item.split_seasons).length > 1 ? { split_seasons: seasonList(item.split_seasons) } : {}),
+        ...(item.later_part_announced === true ? { later_part_announced: true } : {}),
         status,
         have: strings(item.have),
         local_size: number(item.local_size),

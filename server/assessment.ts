@@ -130,6 +130,7 @@ function assessSeason(
     ...searchTitles,
     season,
     ...(split?.seasons.length ? { split_seasons: split.seasons } : {}),
+    ...(laid.laterPartAnnounced ? { later_part_announced: true } : {}),
     have: [...localGroups].sort(),
     match_status: 'matched',
     upgrade_available: false,

@@ -35,6 +35,7 @@ export interface SeasonLayout {
   entry: ChainEntry | null
   parts: LayoutPart[]
   split?: SeasonSplit
+  laterPartAnnounced?: boolean
   otherSeasons: { season: number; ids: number[]; titles: string[] }[]
 }
 
@@ -52,6 +53,7 @@ export interface TitleLayoutInput {
 interface ResolvedSeason {
   entry: ChainEntry | undefined
   split?: SeasonSplit
+  laterPartAnnounced?: boolean
 }
 
 export function entryParts(entry: ChainEntry): ChainPart[] {
@@ -227,7 +229,8 @@ function resolveSeason(
 ): ResolvedSeason {
   if (season === 0) return { entry: chain[0] }
   if (shown[0] !== 1 || !shown.includes(season)) return { entry: chain.find(entry => entry.season === season) }
-  const aligned = alignment(chain).get(season)
+  const alignedSeasons = alignment(chain)
+  const aligned = alignedSeasons.get(season)
   if (!aligned || !unbroken.includes(season)) return { entry: undefined }
   if ('split' in aligned) {
     const { part, entry } = aligned.split
@@ -239,7 +242,19 @@ function resolveSeason(
   }
   const [first] = aligned.steps
   const whole = entryParts(first.entry).length === aligned.steps.length && !first.continues
-  return { entry: whole ? first.entry : partsEntry(season, aligned.steps) }
+  return {
+    entry: whole ? first.entry : partsEntry(season, aligned.steps),
+    laterPartAnnounced: partAnnouncedAfter(aligned.steps[aligned.steps.length - 1], alignedSeasons),
+  }
+}
+
+function partAnnouncedAfter({ entry, part }: ChainStep, alignedSeasons: Map<number, AlignedSeason>): boolean {
+  const parts = entryParts(entry)
+  const next = parts[parts.indexOf(part) + 1]
+  if (!next || next.episodeCount) return false
+  return ![...alignedSeasons.values()].some(
+    aligned => 'steps' in aligned && aligned.steps.some(step => step.part === next),
+  )
 }
 
 function partsEntry(season: number, steps: ChainStep[]): ChainEntry {
@@ -366,11 +381,11 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     const resolved = resolve(season, automatic)
     const sameContinuousEntry =
       match?.entry && resolved.split && match.entry.ids.length === 1 && match.entry.id === resolved.entry?.id
-    const { entry, split } = match
-      ? sameContinuousEntry
-        ? resolved
-        : { entry: match.entry, split: undefined }
-      : resolved
+    const {
+      entry,
+      split,
+      laterPartAnnounced: announced,
+    }: ResolvedSeason = match ? (sameContinuousEntry ? resolved : { entry: match.entry ?? undefined }) : resolved
     const matched = match ? { match } : {}
     if (!entry) return { season, ...matched, entry: null, parts: [], otherSeasons: [] }
 
@@ -391,10 +406,12 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       )
       return { anilistParts, leading, numbers }
     }
-    let division = divide(entryParts(entry))
+    const listedParts = entryParts(entry)
+    let division = divide(listedParts)
     while (!match && own.length && division.anilistParts.length > 1 && !division.numbers.at(-1)?.length)
       division = divide(division.anilistParts.slice(0, -1))
     const { anilistParts, leading, numbers } = division
+    const laterPartAnnounced = announced || anilistParts.length < listedParts.length
     const counted = anilistParts.map((part, index) => ({
       episodeCount: numbers[index]?.length ?? Number(part.episodeCount || 0),
       ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),
@@ -410,7 +427,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       ]
       const known = absolutes.filter((absolute): absolute is number => absolute !== undefined)
       return {
-        label: anilistParts.length > 1 ? `Cour ${index + 1}` : null,
+        label: listedParts.length > 1 ? `Cour ${index + 1}` : null,
         id: part.id,
         anilistEpisodes: split ? split.spanEpisodes : Number(part.episodeCount || 0),
         ...counted[index],
@@ -433,6 +450,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       entry,
       parts,
       ...(split ? { split } : {}),
+      ...(laterPartAnnounced ? { laterPartAnnounced } : {}),
       otherSeasons: otherSeasons.flatMap(other => {
         if (other.season === season) return []
         const parts = entryParts(other.entry).filter(part => !ownIds.has(part.id))

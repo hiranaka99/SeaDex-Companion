@@ -33,6 +33,7 @@ const RESULT_FIELDS: Record<OptionalKeys<ResultItem>, 'scan' | 'read'> = {
   instance: 'scan',
   instance_name: 'scan',
   split_seasons: 'scan',
+  later_part_announced: 'scan',
   match_status: 'scan',
   missing_episode_count: 'scan',
   upgrade_available: 'scan',
@@ -131,7 +132,7 @@ function instanceTitle(): ResultItem[] {
   })
 }
 
-/** Two private uploads of one release, and a library that holds an older version of its first episode. */
+/** Two private uploads of one release, an older version of its first episode in the library, and an announced cour. */
 function mergedPrivateTitle(): ResultItem[] {
   const files = [1, 2].map(number => ({ name: `Merged.S01E0${number}.mkv`, length: 100 + number }))
   return assessTitle({
@@ -151,7 +152,18 @@ function mergedPrivateTitle(): ResultItem[] {
         },
       },
     },
-    chain: [{ season: 1, id: 101, ids: [101], episodeCount: 2, parts: [{ id: 101, episodeCount: 2 }] }],
+    chain: [
+      {
+        season: 1,
+        id: 101,
+        ids: [101, 102],
+        episodeCount: null,
+        parts: [
+          { id: 101, episodeCount: 2 },
+          { id: 102, episodeCount: null },
+        ],
+      },
+    ],
     catalog: new Map([
       [
         101,

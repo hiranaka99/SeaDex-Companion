@@ -228,13 +228,14 @@ test('a season is left monitored unless it is Best owned, not Ignored, a regular
     ['Best owned', season(0), {}],
     ['Best owned', season(8), { every_episode_has_file: false }],
     ['Best owned', season(9), { monitored: false }],
+    ['Best owned', season(10, { later_part_announced: true }), {}],
   ]
   assert.deepEqual(
     cases.map(([, result]) => seasonStatus(result).precise.label),
     cases.map(([label]) => label),
   )
   const calls: Call[] = []
-  await withFetch(fakeSonarr({ 'sonarr/10': sonarrSeries(10, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) }, calls), () =>
+  await withFetch(fakeSonarr({ 'sonarr/10': sonarrSeries(10, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) }, calls), () =>
     unmonitorBestOwned(
       config(),
       input(
@@ -243,7 +244,11 @@ test('a season is left monitored unless it is Best owned, not Ignored, a regular
       ),
     ),
   )
-  assert.deepEqual(calls, [], 'Ignored, season 0, a season with an episode without a file and an unmonitored one too')
+  assert.deepEqual(
+    calls,
+    [],
+    'Also not one Ignored, season 0, short of a file, unmonitored, or with a cour still to come',
+  )
 })
 
 test('a season with an ignored part stays monitored, whether one of its parts is ignored or each of them', async () => {

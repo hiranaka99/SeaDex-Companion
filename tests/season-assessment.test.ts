@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { seriesEpisodes } from '../server/library.js'
 import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { normalizeResults } from '../server/result-model.js'
+import { applyUserRulesToResults } from '../server/user-rules.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
@@ -823,6 +824,29 @@ test('a file named only by number or by title is never a bundled special', () =>
   }
 })
 
+test('an ignored cour stays ignored while the cour after it is only announced, and once Sonarr lists it', () => {
+  const rules = { mappings: {}, exclusions: ['Sonarr:item1:1:Cour 1'] }
+  const cours = (episodes: number, secondCour: number | null) => {
+    const results = assessTitle({
+      item: { arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: localSeason(episodes) } },
+      chain: [entry(1, 100, 12, secondCour)],
+      catalog: new Map([[100, seadexEntry([release('Best', labelled('Best', 1, range(1, 12)))])]]),
+      libraryKey: 'Sonarr:item1',
+      arrUrl: null,
+    })
+    const [season] = applyUserRulesToResults(results, rules)
+    return [season.later_part_announced, season.parts?.map(part => [part.label, part.ignored])]
+  }
+  assert.deepEqual(cours(11, null), [true, [['Cour 1', true]]])
+  assert.deepEqual(cours(24, 12), [
+    undefined,
+    [
+      ['Cour 1', true],
+      ['Cour 2', false],
+    ],
+  ])
+})
+
 test("a split season's special goes with the split season whose stretch holds it, else the last", () => {
   const batch = release('Batch', [
     ...labelled('Batch', 1, range(1, 12)),
@@ -1018,7 +1042,7 @@ test('a season held whole reads Best owned while its next part is only announced
     best: new Map([[100, seadexEntry([batch])]]),
     holding: 'MTBB',
   })
-  assert.deepEqual([result.status, outcomes(result)], ['best', [['', 'listed']]])
+  assert.deepEqual([result.status, outcomes(result)], ['best', [['Cour 1', 'listed']]])
 })
 
 test('a part that is only the leading episode before the season lists the release labelled as that special', () => {

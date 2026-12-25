@@ -375,6 +375,7 @@ Sonarr keeps a season monitored after you have its best release, and Radarr a mo
 - the release details read the season **Best owned** (not **Ownership unconfirmed** or **Episodes missing**, and its match is confirmed);
 - you have not ignored it or any of its cours, since Sonarr would stop grabbing releases for the ignored cour too;
 - it is not Sonarr's season of specials;
+- it has no further cour that is only announced, with no episode count on AniList yet, so Sonarr picks that cour up when it airs;
 - every episode Sonarr lists for it has a file, including episodes that have not aired yet, so a season still airing stays monitored.
 
 It also unmonitors each Radarr movie it scanned that the release details read **Best owned** and that you have not ignored.
