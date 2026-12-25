@@ -69,26 +69,26 @@ const BONUS_AFTER_NUMBER = /^[a-d]?[\s._-]*(?:Preview|Trailer|(?:Picture|Audio)[
 const SEASON_TAG = /(?<![A-Za-z0-9])S(\d{1,2})[\s_]+-[\s_]*$/
 
 const JOINED_EPISODES = /(?<![^\s_-])(\d{2,4})(?:v\d{1,2})?[+&-](\d{2,4})(?:v\d{1,2})?(?![^\s._-])/g
-const DASHED_EPISODES = /(?<![^\s_-])(\d{2,4})[\s_]+-[\s_]+(\d{2,4})[\s_]*$/
+const DASHED_EPISODES = /(?<![^\s_-])(\d{2,4})(?:v\d{1,2})?[\s_]+-[\s_]+(\d{2,4})(?:v\d{1,2})?[\s_]*$/
 
 const DASH_BEFORE = /[\s_]-[\s_]*$/
 const DASH_AFTER = /^[\s_]*-[\s_]/
 const JOINED_TO_BRACKET = /[\])]-$/
 const TWO_DIGITS = /^\d{2,}/
-const BRACKETED_EPISODE = /\[(\d{1,4})(?:v\d{1,2})?(?:-(\d{1,4}))?[\](]/
+const BRACKETED_EPISODE = /\[(\d{1,4})(?:v\d{1,2})?(?:-(\d{1,4})(?:v\d{1,2})?)?[\](]/
 
 export const PATH_SEPARATOR = /[\\/]/
 
 const SEASON_EPISODE =
   /S(\d{1,3})[._]?EP?(\d{1,3}(?:\.5(?=(?:v\d{1,2})?(?:[ ._[\]()-]|E\d|$))|\.\d(?=(?:v\d{1,2})?(?:[ [\]()]|$)))?)/i
-const FURTHER_EPISODES = /^(?:-?E\d{1,3})+(?!\d)/i
+const FURTHER_EPISODES = /^(?:(?:v\d{1,2})?-?E\d{1,3})+(?!\d)/i
 const TRAILING_NUMBER = /(\d+)$/
-const CROSSED_EPISODE = /(?<![^\s._-])(\d{1,2})x(\d{2,3})(?=[a-d]?(?:[\s._-]|$))/
+const CROSSED_EPISODE = /(?<![^\s._-])(\d{1,2})x(\d{2,3})(?=[a-d]?(?:v\d{1,2})?(?:[\s._-]|$))/
 const LABEL_WITHOUT_S = /(?<![^\s._-])(\d{1,2})E(\d{2,3})(?:v\d{1,2})?(?![^\s._-])/
 const LABEL_WITHOUT_E = /(?<![^\s._-])S(?!19|20)(\d{2})(\d{2})(?:v\d{1,2})?(?![^\s._-])/i
 const WORDED_EPISODE =
-  /(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?:v\d{1,2})?(?=[a-d]?(?:[ ._[\]()-]|$))/i
-const BARE_EPISODE = /(?<![^\s._-])E(\d{2,3})(?:v\d{1,2})?(?=[a-d]?(?:[\s._'-]|$))/
+  /(?<![A-Za-z])(?:[EÉ]pisode|Ep\.?)\s*[._-]*\s*(\d{1,3}(?:\.\d)?)(?=[a-d]?(?:v\d{1,2})?(?:[ ._[\]()-]|$))/i
+const BARE_EPISODE = /(?<![^\s._-])E(\d{2,3})(?=[a-d]?(?:v\d{1,2})?(?:[\s._'-]|$))/
 
 const LETTERED_PIECE = /^([a-d])(?=(?:v\d{1,2})?(?![A-Za-z0-9]))/i
 const NUMBERED_PIECE = /^(?:[ _]?v\d{1,2})?[\s._]+[([]?Part[\s._]*(\d)(?!\d)/i

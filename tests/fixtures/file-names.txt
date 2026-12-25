@@ -80,7 +80,7 @@ S10:4	One Piece	[A&C] One Piece S10E04 (0340) (WEB HEVC 1080p) [Multi-Audio-Subs
 -:2	Yosuga no Sora	[ANE] Yosuga no Sora - Ep02v2 [BDRip 1080p x264 FLAC] [CB548276].mkv
 ∅		[ANE]_Amagami_SS_-_Creditless_Ending_1_[BDRip_1080p_x264_FLAC].mkv
 ∅		[ANE]_Amagami_SS_-_Creditless_Opening_1_[BDRip_1080p_x264_FLAC].mkv
--:2?	Kami-sama Hajimemashita OVA 01	[Anime-Koi] Kami-sama Hajimemashita OVA 01 - 02v2 [h264-576p][3A75D356].mkv
+-:1-2?	Kami-sama Hajimemashita OVA	[Anime-Koi] Kami-sama Hajimemashita OVA 01 - 02v2 [h264-576p][3A75D356].mkv
 ∅		[AOmundson] Hajimete no Gal - OVA.mkv
 ∅		[AOmundson] My Girlfriend is Shobitch - ED.mkv
 ∅		[AOmundson] My Girlfriend is Shobitch - OP.mkv
@@ -3250,7 +3250,7 @@ S1:1	Vivy.Fluorite.Eyes.Song	Vivy.Fluorite.Eyes.Song.S01E01.1080p.BluRay.Opus2.0
 S0:1	W'z	W'z.S00E01.Ep.#0.1080p.BluRay.REMUX.AVC.FLAC.2.0-NAN0.mkv
 ∅		WataMote.S01.NCED01.Dou.Kangaete.mo.Watashi.wa.Warukunai.1080p.BluRay.Opus2.0.x265-smol.mkv
 ∅		WataMote.S01.NCOP01.Watashi.ga.Motenai.no.wa.Dou.Kangaete.mo.Omaera.ga.Warui.1080p.BluRay.Opus2.0.x265-smol.mkv
-∅		Watashi ni Tenshi ga Maiorita! - 0x01v2 - You Never Let Us Down - Always Growing Closer - Let's Change You Into This! - I'm Your Big Sister [BD-1080p x265 FLAC2.0] [Smoke] [4BC43008].mkv
+S0:1	Watashi ni Tenshi ga Maiorita!	Watashi ni Tenshi ga Maiorita! - 0x01v2 - You Never Let Us Down - Always Growing Closer - Let's Change You Into This! - I'm Your Big Sister [BD-1080p x265 FLAC2.0] [Smoke] [4BC43008].mkv
 S1:9	Watashi ni Tenshi ga Maiorita!	Watashi ni Tenshi ga Maiorita! - 1x09 - Please Stay Until I Fall Asleep [BD-1080p x265 FLAC2.0] [Smoke] [CD8CF6E7].mkv
 ∅		Watashi ni Tenshi ga Maiorita! NCED1v2 [BD-1080p x265 FLAC2.0] [Smoke].mkv
 ∅		Watashi ni Tenshi ga Maiorita! NCOP1 [BD-1080p x265 FLAC2.0] [Smoke].mkv

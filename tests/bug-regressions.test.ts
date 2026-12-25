@@ -1520,6 +1520,30 @@ test("a group's own season tag ahead of the number names the season, and stays o
   assert.equal(episodeFromFilename('[Okay-Subs] Assassination Classroom S1 - OVA [22DF575B].mkv'), null)
 })
 
+test('a version behind the number is read in every way of writing an episode', () => {
+  const versioned: Array<[string, ReturnType<typeof episodeFromFilename>]> = [
+    [
+      "Watashi ni Tenshi ga Maiorita! - 0x01v2 - You Never Let Us Down - Always Growing Closer - Let's Change You Into This! - I'm Your Big Sister [BD-1080p x265 FLAC2.0] [Smoke] [4BC43008].mkv",
+      { season: 0, episode: 1, explicit: true },
+    ],
+    ['Show - 1x05av2 - Title [1080p].mkv', { season: 1, episode: 5, explicit: true, piece: 'a' }],
+    ['Show - Episode 05av2 [1080p].mkv', { season: null, episode: 5, explicit: true, piece: 'a' }],
+    ['Show - E05bv2 [1080p].mkv', { season: null, episode: 5, explicit: true, piece: 'b' }],
+    ['Show.S01E14v2-E15v2.1080p.mkv', { season: 1, episode: 14, explicit: true, last: 15 }],
+    ['[Group] Show - 109v2 - 110v2 [1080p].mkv', { season: null, episode: 109, explicit: false, last: 110 }],
+    ['[Group][Show][01-02v2][1080p].mkv', { season: null, episode: 1, explicit: false, last: 2 }],
+  ]
+  for (const [name, episode] of versioned) assert.deepEqual(episodeFromFilename(name), episode, name)
+  const none = [
+    'Show (1920x1080v2).mkv',
+    'Show 16x9v2 [1080p].mkv',
+    'Show 1x05vs06 [1080p].mkv',
+    'Show 0x01v2x [BD].mkv',
+  ]
+  for (const name of none) assert.notEqual(episodeFromFilename(name)?.explicit, true, name)
+  assert.equal(episodeFromFilename('Show S01E14v2 - E15 [1080p].mkv')?.last, undefined)
+})
+
 test('a file of two episodes names both', () => {
   const doubles: Array<[string, number | null, number, number, boolean]> = [
     [
