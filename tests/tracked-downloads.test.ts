@@ -785,6 +785,20 @@ test('asking again for a part a download was sent for leaves its import as it is
   assert.equal(record.import?.state, 'imported')
 })
 
+test('asking again for a part that got its name since the send leaves its import as it is', async () => {
+  const { rows, record } = await sendCovered(
+    {
+      tracked: [sentForCour1({ library: [target('')] })],
+      ask: { cour: 1, protocol: 'torrent' },
+      results: season(),
+    },
+    id => updateDownloadImport(id, { state: 'imported' }),
+  )
+  assert.deepEqual(rows, [0])
+  assert.equal(record.library?.length, 1)
+  assert.equal(record.import?.state, 'imported')
+})
+
 test('linking a part keeps the finding that the files are not the listed release', async () => {
   const { rows, record } = await sendCovered(
     { tracked: [sentForCour1()], ask: { cour: 2, protocol: 'torrent' }, results: season() },
