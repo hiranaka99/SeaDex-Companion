@@ -8,7 +8,13 @@ import { routeTable } from '../server/router.js'
 import { consumePlan, putPlan } from '../server/download-plans.js'
 import { acceptDownloadPlan, type PlanRejected, receiptFromJob } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
-import { addDownloadRecord, allDownloadRecords, downloadRecords, findDownloadRecord } from '../server/download-store.js'
+import {
+  addDownloadRecord,
+  allDownloadRecords,
+  downloadRecords,
+  findDownloadRecord,
+  setDownloadPhase,
+} from '../server/download-store.js'
 import { findTorrentRecord } from './support/ledger.js'
 import { collectDownloadProgress, cancelRecords, controlRecord, OwnershipError } from '../server/download-progress.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
@@ -605,6 +611,10 @@ test('progress maps both clients to labeled phases and refuses endpoint-mismatch
     assert.equal(progress.downloads[foreignRecord.id].state, 'unbound')
     assert.equal(progress.downloads[foreignRecord.id].capabilities.remove, false)
     assert.equal(progress.downloads[unknownRecord.id].phase, 'acceptance_unknown')
+
+    setDownloadPhase(foreignRecord.id, 'error')
+    const failed = (await collectDownloadProgress(config, downloadClients(config))).downloads[foreignRecord.id]
+    assert.deepEqual([failed.phase, failed.state], ['error', 'unbound'], 'Its release can be sent again')
 
     await assert.rejects(
       controlRecord(config, foreignRecord.id, 'pause', false, downloadClients(config)),

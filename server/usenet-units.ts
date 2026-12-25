@@ -102,7 +102,7 @@ export function planUsenetUnits(
       const lookups: { row: UnitRow; missing: string[] }[] = []
       for (const row of rows) {
         if (blocks.has(row)) continue
-        const required = sourcesOf(row).map(source => ({ id: source.id, held: check(source) }))
+        const required = sourcesOf(row).map(source => ({ id: source.id, held: check(source, row) }))
         if (!required.length) {
           const detail = row.source.private_sources?.length
             ? 'Private-tracker releases are found on Usenet through Prowlarr; set it up under Configuration.'

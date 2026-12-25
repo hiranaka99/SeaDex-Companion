@@ -16,16 +16,10 @@ import type {
   ReviewKind,
 } from '../shared/download-contracts.js'
 import type { Config, Release, ResultItem } from './types.js'
-import {
-  findArrInstance,
-  instanceCategoryOf,
-  instanceFinder,
-  parseLibraryKey,
-  sourceNameOf,
-} from '../shared/arr-instances.js'
+import { instanceCategoryOf, instanceFinder, sourceNameOf } from '../shared/arr-instances.js'
 import { currentGeneration } from './config-generation.js'
 import { putPlan, type StoredPlan, type StoredPlanSelection } from './download-plans.js'
-import { findDownloadRecord } from './download-store.js'
+import { importsFiling, rowFiling, type Filing } from './download-filing.js'
 import { readHeldDownloads, type HeldDownloads, type SendSource } from './tracked-downloads.js'
 import { prowlarrHasUsenet } from './usenet-copies.js'
 import {
@@ -41,6 +35,7 @@ import {
 import { HttpError } from './http-error.js'
 import { searchContext } from './private-sources.js'
 import { settleAll } from './concurrency.js'
+import { addToList } from '../shared/maps.js'
 
 export interface PlannedDownloads {
   review: Omit<DownloadPreflight, 'plan_id' | 'expires_in'>
@@ -101,7 +96,11 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
     'SABnzbd has no category with this name, so the download would never be imported. Create the category in SABnzbd or change it under Configuration → Downloads.',
 }
 
-const USENET_BESIDE: Partial<Record<PreflightBlocked['code'], true>> = { torrent_failed: true, untracked_partial: true }
+const USENET_BESIDE: Partial<Record<PreflightBlocked['code'], true>> = {
+  other_instance: true,
+  torrent_failed: true,
+  untracked_partial: true,
+}
 const USENET_INSTEAD = 'You can also download this release over Usenet.'
 
 class BlockedRows implements RowBlocks {
@@ -361,44 +360,32 @@ function usenetOpen(config: Config, { result, release, whole_release: whole }: R
   return Boolean((whole ? routes.sendWhole(result, listed) : routes.send(result, listed))?.usenet.open)
 }
 
-interface Filing {
-  instanceId: string
-  name: string
-  category: string
+interface RowSend {
+  row: ResolvedRow
+  protocol: DownloadProtocol
+  sources: readonly SendSource[]
 }
 
-function recordFiling(config: Config, recordId: string): Filing | undefined {
-  const record = findDownloadRecord(recordId)
-  const library = parseLibraryKey(record?.library?.[0]?.key || '')
-  if (!record || !library) return undefined
-  const name = findArrInstance(config, library.instanceId)?.name || library.arr
-  return { instanceId: library.instanceId, name, category: record.category }
+function otherInstance({ name, category }: Filing, result: ResultItem): string {
+  if (name) return `This one goes to ${name}, not to ${sourceNameOf(result)}.`
+  const filed = category ? `, under the category ${category}` : ''
+  return `This one was sent for an instance that is no longer in the settings${filed}. Remove it from qBittorrent, then send this release again.`
 }
 
-function blockOtherInstances(
-  config: Config,
-  sends: readonly { row: ResolvedRow; protocol: DownloadProtocol; sources: readonly SendSource[] }[],
-  downloads: HeldDownloads,
-  blocks: BlockedRows,
-): void {
+function blockHeld(config: Config, sends: readonly RowSend[], downloads: HeldDownloads, blocks: BlockedRows): void {
+  const block = (row: ResolvedRow, code: PreflightBlocked['code'], filing?: Filing) => {
+    const usenet = USENET_BESIDE[code] && usenetOpen(config, row) ? USENET_INSTEAD : ''
+    blocks.add(row, code, [filing ? otherInstance(filing, row.result) : '', usenet].filter(Boolean).join(' '))
+  }
   const filings = new Map<string, Filing>()
   for (const { row, protocol, sources } of sends) {
-    const instanceId = parseLibraryKey(row.result.library_key || '')?.instanceId
-    if (protocol !== 'torrent' || !instanceId || blocks.has(row)) continue
-    const own: Filing = { instanceId, name: sourceNameOf(row.result), category: row.category }
-    const filed = new Map<string, Filing>()
-    for (const source of sources) {
-      const held = downloads.check(protocol, source)
-      const download = held.kind === 'covered' || held.kind === 'widen' ? held.download : undefined
-      if (download && (download.protocol !== 'torrent' || !download.id)) continue
-      const filing = download?.id ? recordFiling(config, download.id) : (filings.get(source.id) ?? own)
-      if (filing) filed.set(source.id, filing)
-    }
-    const other = [...filed.values()].find(
-      filing => filing.instanceId !== own.instanceId && filing.category !== own.category,
-    )
-    if (other) blocks.add(row, 'other_instance', `This one goes to ${other.name}, not to ${own.name}.`)
-    else for (const [id, filing] of filed) filings.set(id, filing)
+    const checks = sources.map(source => ({ id: source.id, held: downloads.check(protocol, source, row.result) }))
+    for (const { held } of checks) if (held.kind === 'blocked') block(row, held.code, held.filing)
+    if (protocol !== 'torrent' || blocks.has(row)) continue
+    const added = checks.filter(({ held }) => held.kind === 'none').map(({ id }) => id)
+    const other = added.flatMap(id => filings.get(id) ?? []).find(filing => !importsFiling(config, row.result, filing))
+    if (other) block(row, 'other_instance', other)
+    else for (const id of added) if (!filings.has(id)) filings.set(id, rowFiling(config, row.result, protocol))
   }
 }
 
@@ -419,16 +406,29 @@ function linkWholeReleases(units: SubmissionUnit[], rows: ResolvedRow[]): void {
   }
 }
 
-function blockContestedSources(units: readonly SubmissionUnit[], blocks: BlockedRows): void {
-  const protocolsByHash = new Map<string, Set<DownloadProtocol>>()
-  const sourceOf = (unit: SubmissionUnit) => unit.sourceAlias ?? unit.source_hash
-  for (const unit of units) {
-    if (unit.status === 'new')
-      protocolsByHash.set(sourceOf(unit), (protocolsByHash.get(sourceOf(unit)) || new Set()).add(unit.protocol))
-  }
-  const contested = (unit: SubmissionUnit) =>
-    unit.status === 'new' && (protocolsByHash.get(sourceOf(unit))?.size || 0) > 1
-  for (const unit of units.filter(contested)) {
+function blockContestedSources(
+  config: Config,
+  units: readonly SubmissionUnit[],
+  rows: readonly ResolvedRow[],
+  blocks: BlockedRows,
+): void {
+  const resultOf = new Map(rows.map(row => [rowKey(row), row.result]))
+  const resultsOf = (unit: SubmissionUnit) => unit.selections.flatMap(row => resultOf.get(rowKey(row)) ?? [])
+  const bySource = new Map<string, SubmissionUnit[]>()
+  for (const unit of units) if (unit.status === 'new') addToList(bySource, unit.sourceAlias ?? unit.source_hash, unit)
+  // Two library instances can each get their own copy of a release, one over each protocol.
+  const importedBySame = (unit: SubmissionUnit, other: SubmissionUnit) =>
+    resultsOf(unit).some(result =>
+      resultsOf(other).some(
+        each =>
+          importsFiling(config, result, rowFiling(config, each, other.protocol)) ||
+          importsFiling(config, each, rowFiling(config, result, unit.protocol)),
+      ),
+    )
+  const contested = [...bySource.values()].flatMap(group =>
+    group.filter(unit => group.some(other => other.protocol !== unit.protocol && importedBySame(unit, other))),
+  )
+  for (const unit of contested) {
     for (const selection of unit.selections)
       blocks.add(selection, 'conflict', `(${unit.source_hash.slice(0, 12)}… via ${unit.protocol})`)
   }
@@ -474,15 +474,8 @@ export async function planDownloads(
   const sends = rows
     .filter(row => !blocks.has(row))
     .map(row => ({ row, protocol: row.protocol, sources: plans.get(row.protocol)?.sources(row) ?? [] }))
-  const downloads = await readHeldDownloads(clients, sends, config.download_mode)
-  for (const { row, protocol, sources } of sends)
-    for (const source of sources) {
-      const held = downloads.check(protocol, source)
-      if (held.kind !== 'blocked') continue
-      const suggestUsenet = USENET_BESIDE[held.code] && usenetOpen(config, row)
-      blocks.add(row, held.code, suggestUsenet ? USENET_INSTEAD : undefined)
-    }
-  blockOtherInstances(config, sends, downloads, blocks)
+  const downloads = await readHeldDownloads(config, clients, sends)
+  blockHeld(config, sends, downloads, blocks)
   const sendable = (protocol: DownloadProtocol) => rows.filter(row => row.protocol === protocol && !blocks.has(row))
 
   // A client files a download with an unknown category under its default one, where Sonarr and Radarr never import it.
@@ -500,12 +493,12 @@ export async function planDownloads(
   const clientUnits = await everyClient(adapters, (client, index) =>
     planned[index].units({
       presence: downloads.presence(client.protocol),
-      check: source => downloads.check(client.protocol, source),
+      check: (source, row) => downloads.check(client.protocol, source, row.result),
     }),
   )
   flushBlocks()
   const units = clientUnits.flat()
-  blockContestedSources(units, blocks)
+  blockContestedSources(config, units, rows, blocks)
   const all = mergeUnits(
     units.flatMap(unit => {
       const selections = unit.selections.filter(selection => !blocks.has(selection))

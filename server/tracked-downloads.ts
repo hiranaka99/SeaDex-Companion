@@ -1,15 +1,12 @@
 import { downloadCovers, missingFiles, type WantedFiles } from '../shared/download-coverage.js'
 import { normalizeTorrentPath, sameTrailingPath } from '../shared/download-plan.js'
-import {
-  modeAllowsProtocol,
-  type DownloadMode,
-  type DownloadProtocol,
-  type PreflightBlocked,
-} from '../shared/download-contracts.js'
+import { modeAllowsProtocol, type DownloadProtocol, type PreflightBlocked } from '../shared/download-contracts.js'
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import { forEachBounded, settleAll } from './concurrency.js'
 import type { ClientPresence, CoveringDownload, DownloadClients, SelectableFile } from './download-client-types.js'
+import { importsFiling, recordFiling, type Filing } from './download-filing.js'
 import { downloadRecords, type OwnedDownloadRecord } from './download-store.js'
+import type { Config, ResultItem } from './types.js'
 
 export interface SendSource extends WantedFiles {
   id: string
@@ -21,11 +18,12 @@ export type SendCheck =
   | { kind: 'none' }
   | { kind: 'covered'; download: CoveringDownload }
   | { kind: 'widen'; download: OwnedDownloadRecord; files: string[] }
-  | { kind: 'blocked'; code: PreflightBlocked['code'] }
+  | { kind: 'blocked'; code: PreflightBlocked['code']; filing?: Filing }
 
 export interface HeldDownloads {
   presence: (protocol: DownloadProtocol) => ClientPresence
-  check: (protocol: DownloadProtocol, source: SendSource) => SendCheck
+  /** `result` is the season that asks, whose library instance has to import the files. */
+  check: (protocol: DownloadProtocol, source: SendSource, result: ResultItem) => SendCheck
 }
 
 const NOT_READ: ClientPresence = { ids: new Set(), failed: new Set(), complete: false }
@@ -52,34 +50,46 @@ function untrackedCoverage(files: readonly SelectableFile[], wanted: WantedFiles
   return scope.length && downloadCovers(scope, wanted) ? { scope } : null
 }
 
+/** qBittorrent holds one torrent per hash, and so does the ledger. */
+const sameTorrent = (protocol: DownloadProtocol, record: OwnedDownloadRecord, source: SendSource): boolean =>
+  protocol === 'torrent' && record.protocol === 'torrent' && record.source_hash === source.id
+
 export async function readHeldDownloads(
+  config: Config,
   clients: DownloadClients,
-  sends: readonly { protocol: DownloadProtocol; sources: readonly SendSource[] }[],
-  mode: DownloadMode,
+  sends: readonly { protocol: DownloadProtocol; sources: readonly SendSource[]; row: { result: ResultItem } }[],
 ): Promise<HeldDownloads> {
   const bySource = new Map<string, OwnedDownloadRecord[]>()
   for (const record of downloadRecords())
     for (const id of new Set([record.source_hash, record.source_alias]))
       if (id) bySource.set(id, [...(bySource.get(id) || []), record])
 
+  const importsRecord = (record: OwnedDownloadRecord, result: ResultItem) =>
+    importsFiling(config, result, recordFiling(config, record, result))
+
   // A download in the other client matters only when it covers the send; one in the same client can also be widened.
-  const downloadsOf = (protocol: DownloadProtocol, source: SendSource) =>
+  // One another library instance imports matters only as the torrent qBittorrent cannot hold twice.
+  const downloadsOf = (protocol: DownloadProtocol, source: SendSource, result: ResultItem) =>
     [...new Set([source.id, source.alias].flatMap(id => (id && bySource.get(id)) || []))].filter(
-      record => record.protocol === protocol || downloadCovers(record.scope, source),
+      record =>
+        (record.protocol === protocol || downloadCovers(record.scope, source)) &&
+        (sameTorrent(protocol, record, source) || importsRecord(record, result)),
     )
   const atOtherAddress = (record: OwnedDownloadRecord) =>
     !record.endpoint || record.endpoint !== clients[record.protocol].endpointId
 
   const { torrent } = clients
   const mayBeUntracked = ({ id }: SendSource) =>
-    modeAllowsProtocol(mode, 'torrent') &&
+    modeAllowsProtocol(config.download_mode, 'torrent') &&
     Boolean(torrent.endpointId) &&
     INFO_HASH_PATTERN.test(id) &&
     !bySource.get(id)?.some(record => record.protocol === 'torrent' && !atOtherAddress(record))
 
   const adapters = Object.values(clients)
-  const wanted = sends.flatMap(({ protocol, sources }) => sources.map(source => ({ protocol, source })))
-  const tracked = [...new Set(wanted.flatMap(({ protocol, source }) => downloadsOf(protocol, source)))]
+  const wanted = sends.flatMap(({ protocol, sources, row: { result } }) =>
+    sources.map(source => ({ protocol, source, result })),
+  )
+  const tracked = [...new Set(wanted.flatMap(({ protocol, source, result }) => downloadsOf(protocol, source, result)))]
   const reads = await settleAll(
     adapters.map(async client => {
       const sources = wanted.filter(
@@ -103,18 +113,27 @@ export async function readHeldDownloads(
   const failed = (record: OwnedDownloadRecord) =>
     present(record) && presence(record.protocol).failed.has(record.native_id)
 
-  const checkTracked = (protocol: DownloadProtocol, source: SendSource): SendCheck => {
-    const downloads = downloadsOf(protocol, source)
+  const checkTracked = (protocol: DownloadProtocol, source: SendSource, result: ResultItem): SendCheck => {
+    const downloads = downloadsOf(protocol, source, result)
     if (downloads.some(record => record.state === 'acceptance_unknown' || !record.native_id))
       return { kind: 'blocked', code: 'acceptance_unknown' }
     const covering = downloads.filter(record => downloadCovers(record.scope, source))
-    const download = covering.find(record => present(record) && !failed(record)) ?? covering.find(atOtherAddress)
+    const imported = covering.filter(record => importsRecord(record, result))
+    const download =
+      imported.find(record => present(record) && !failed(record)) ??
+      imported.find(
+        record => atOtherAddress(record) && (record.last_phase !== 'error' || sameTorrent(protocol, record, source)),
+      )
     if (download) return { kind: 'covered', download }
     if (downloads.some(unread)) return { kind: 'blocked', code: 'client_unreachable' }
+    if (covering.some(record => sameTorrent(protocol, record, source) && failed(record)))
+      return { kind: 'blocked', code: 'torrent_failed' }
+    const elsewhere = downloads.find(
+      record => (present(record) || atOtherAddress(record)) && !importsRecord(record, result),
+    )
+    if (elsewhere) return { kind: 'blocked', code: 'other_instance', filing: recordFiling(config, elsewhere, result) }
     const partial = downloads.filter(record => !covering.includes(record))
     if (partial.some(atOtherAddress)) return { kind: 'blocked', code: 'other_address' }
-    if (covering.some(record => protocol === 'torrent' && record.native_id === source.id && failed(record)))
-      return { kind: 'blocked', code: 'torrent_failed' }
     const widened = partial.find(present)
     return widened
       ? { kind: 'widen', download: widened, files: missingFiles(widened.scope, source) ?? [] }
@@ -126,12 +145,12 @@ export async function readHeldDownloads(
   const untrackedIds = new Set(
     wanted
       .filter(
-        ({ protocol, source }) =>
+        ({ protocol, source, result }) =>
           mayBeUntracked(source) &&
           presence('torrent').complete &&
           presence('torrent').ids.has(source.id) &&
           !untrackedFailed(source) &&
-          checkTracked(protocol, source).kind === 'none',
+          checkTracked(protocol, source, result).kind === 'none',
       )
       .map(({ source }) => source.id),
   )
@@ -156,8 +175,8 @@ export async function readHeldDownloads(
 
   return {
     presence,
-    check(protocol, source) {
-      const held = checkTracked(protocol, source)
+    check(protocol, source, result) {
+      const held = checkTracked(protocol, source, result)
       return held.kind === 'none' ? checkUntracked(protocol, source) : held
     },
   }

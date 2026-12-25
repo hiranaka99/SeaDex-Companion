@@ -15,7 +15,7 @@ import {
 import { settleImports } from '../server/import-follow.js'
 import type { LiveJob, SelectableFile } from '../server/download-client-types.js'
 import type { Config, ResultItem } from '../server/types.js'
-import type { DownloadProtocol } from '../shared/download-contracts.js'
+import type { DownloadPhase, DownloadProtocol } from '../shared/download-contracts.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 import {
   HASH,
@@ -98,10 +98,21 @@ interface Situation {
   offline?: DownloadProtocol
   absent?: boolean
   failed?: DownloadProtocol[]
+  lastPhase?: DownloadPhase
 }
 
 async function situation<T>(
-  { tracked = [], inQbittorrent, config: settings, ask, results = publicSeason(), offline, absent, failed }: Situation,
+  {
+    tracked = [],
+    inQbittorrent,
+    config: settings,
+    ask,
+    results = publicSeason(),
+    offline,
+    absent,
+    failed,
+    lastPhase,
+  }: Situation,
   use: (world: {
     config: ReturnType<typeof baseConfig>
     results: ResultItem[]
@@ -117,7 +128,10 @@ async function situation<T>(
         : {}),
       ...settings,
     })
-    for (const record of tracked) addDownloadRecord(record)
+    for (const record of tracked) {
+      const { id } = addDownloadRecord(record)
+      if (lastPhase) setDownloadPhase(id, lastPhase)
+    }
     const jobs = (protocol: DownloadProtocol, id: string) => {
       const job: LiveJob = failed?.includes(protocol) ? { ...running, phase: 'error' } : running
       return new Map<string, LiveJob>(absent ? [] : [[id, job]])
@@ -253,6 +267,24 @@ const cases: { name: string; given: Situation; expected: string[] }[] = [
   {
     name: 'a failed NZB is sent again over Usenet',
     given: { tracked: [nzb()], ask: { cour: 1, protocol: 'usenet' }, failed: ['usenet'] },
+    expected: ['new'],
+  },
+  ...(['torrent', 'usenet'] as const).map(protocol => ({
+    name: `an NZB last seen failed at another address does not cover its release for ${protocol}`,
+    given: {
+      tracked: [nzb({ endpoint: 'http://old-sab.test' })],
+      ask: { cour: 1 as const, protocol },
+      lastPhase: 'error' as const,
+    },
+    expected: ['new'],
+  })),
+  {
+    name: 'a torrent last seen failed at another address leaves its release to Usenet',
+    given: {
+      tracked: [torrent({ endpoint: 'http://old-qb.test' })],
+      ask: { cour: 1, protocol: 'usenet' },
+      lastPhase: 'error',
+    },
     expected: ['new'],
   },
   {
@@ -900,19 +932,35 @@ const uhd = {
 
 async function reviewOfBoth(
   ask: { key: string; release: number; protocol: DownloadProtocol }[],
-  { tracked = [], instance = {} }: { tracked?: NewDownloadRecord[]; instance?: Partial<typeof uhd> } = {},
+  {
+    tracked = [],
+    instance = {},
+    config: settings,
+  }: { tracked?: NewDownloadRecord[]; instance?: Partial<typeof uhd>; config?: Partial<Config> } = {},
 ) {
   const restore = installRouter({ calls: [], animetosho: () => animetoshoMatch() })
   try {
-    const config = baseConfig({ arr_instances: [{ ...uhd, ...instance }] })
+    const config = baseConfig({
+      sonarr_url: 'http://sonarr.test',
+      sonarr_key: 'key',
+      arr_instances: [{ ...uhd, ...instance }],
+      ...settings,
+    })
     for (const record of tracked) addDownloadRecord(record)
+    const holds = (protocol: DownloadProtocol) => tracked.some(record => record.protocol === protocol)
     const { clients } = memoryDownloadClients({
       config,
-      torrent: { jobs: new Map(tracked.length ? [[HASH, running]] : []) },
+      torrent: { jobs: new Map(holds('torrent') ? [[HASH, running]] : []) },
+      usenet: { jobs: new Map(holds('usenet') ? [['nzo-old', running]] : []) },
     })
     const { review } = await buildDownloadPlan(config, ask, { kind: 'bulk', results: inBothInstances(), clients })
     return {
-      units: review.units.map(unit => [unit.protocol, unit.category, unit.selections.map(row => row.key)]),
+      units: review.units.map(unit => [
+        unit.protocol,
+        unit.category,
+        unit.selections.map(row => row.key),
+        ...(unit.status === 'existing' ? [`in ${unit.existing_protocol}`] : []),
+      ]),
       blocked: review.blocked.map(row => [row.key, row.code, row.reason]),
     }
   } finally {
@@ -920,8 +968,11 @@ async function reviewOfBoth(
   }
 }
 
-const goesTo = (one: string, other: string) =>
-  `qBittorrent holds a torrent once, under one category, so only one Sonarr or Radarr instance imports it. This one goes to ${one}, not to ${other}.`
+const HELD_ONCE =
+  'qBittorrent holds a torrent once, under one category, so only one Sonarr or Radarr instance imports it.'
+const OVER_USENET = 'You can also download this release over Usenet.'
+const goesTo = (one: string, other: string) => `${HELD_ONCE} This one goes to ${one}, not to ${other}. ${OVER_USENET}`
+const removedInstance = `${HELD_ONCE} This one was sent for an instance that is no longer in the settings, under the category sonarr-4k. Remove it from qBittorrent, then send this release again. ${OVER_USENET}`
 
 test('a torrent asked for in two library instances is blocked for the second, which would not import it', async () => {
   assert.deepEqual(await reviewOfBoth(cour2OfBoth), {
@@ -940,6 +991,101 @@ test('a torrent already sent for one library instance is blocked for another, wi
       units: [],
       blocked: [['show-4k', 'other_instance', goesTo('Sonarr', 'Sonarr 4K')]],
     })
+})
+
+test('a torrent recorded before library targets were stored is taken to be for the instance of its result key, or the primary one', async () => {
+  const bySonarr = goesTo('Sonarr', 'Sonarr 4K')
+  for (const [record, reason] of [
+    [{ rows: [{ key: 'Sonarr:123:1:Group', release: 0 }] }, bySonarr],
+    [{ category: '', rows: [{ key: `torrent:${HASH}`, release: 0 }] }, bySonarr],
+    [{ category: '' }, bySonarr],
+    [
+      { category: 'radarr-anime', rows: [{ key: 'Radarr:123:0:Group', release: 0 }] },
+      `${HELD_ONCE} This one was sent for an instance that is no longer in the settings, under the category radarr-anime. Remove it from qBittorrent, then send this release again. ${OVER_USENET}`,
+    ],
+  ] as const) {
+    const tracked = [torrent(record as Partial<NewDownloadRecord>)]
+    assert.deepEqual(await reviewOfBoth([cour2OfBoth[1]], { tracked }), {
+      units: [],
+      blocked: [['show-4k', 'other_instance', reason]],
+    })
+  }
+  const asked = await reviewOfBoth([cour2OfBoth[0]], { tracked: [torrent({ category: '' })] })
+  assert.deepEqual(asked, { units: [['torrent', 'sonarr-anime', ['show-1'], 'in torrent']], blocked: [] })
+  const shared = await reviewOfBoth([cour2OfBoth[1]], {
+    tracked: [torrent({ category: '' })],
+    instance: { category: 'sonarr-anime' },
+  })
+  assert.deepEqual(shared, { units: [['torrent', 'sonarr-anime', ['show-4k'], 'in torrent']], blocked: [] })
+})
+
+const sentFor4k = (record: Partial<NewDownloadRecord> = {}) =>
+  sentForCour1({ category: 'sonarr-4k', library: [target('Cour 1', FOUR_K_KEY)], ...record })
+
+test('a torrent sent for an instance no longer in the settings is blocked with what to do about it', async () => {
+  const tracked = [sentFor4k()]
+  const [forPrimary] = cour2OfBoth
+  assert.deepEqual(await reviewOfBoth([forPrimary], { tracked, config: { arr_instances: [] } }), {
+    units: [],
+    blocked: [['show-1', 'other_instance', removedInstance]],
+  })
+  const addedAgain = await reviewOfBoth([forPrimary], { tracked, instance: { id: 'another', name: 'Sonarr UHD' } })
+  assert.deepEqual(addedAgain.blocked, [['show-1', 'other_instance', goesTo('Sonarr UHD', 'Sonarr')]])
+  const removed = { tracked, results: season(), ask: { cour: 2, protocol: 'torrent' }, absent: true } as const
+  assert.deepEqual(await answer(removed), ['new'], 'Removing it from qBittorrent opens the way')
+})
+
+test('a download of another library instance does not stop a release going to the other client', async () => {
+  const fourK = (protocol: DownloadProtocol) => [{ ...cour2OfBoth[1], protocol }]
+  const forPrimary = nzb({ library: [target('Cour 1')] })
+  for (const tracked of [[sentForCour1()], [forPrimary], [sentForCour1(), forPrimary]])
+    assert.deepEqual(await reviewOfBoth(fourK('usenet'), { tracked }), {
+      units: [['usenet', 'sonarr-4k', ['show-4k']]],
+      blocked: [],
+    })
+  assert.deepEqual(await reviewOfBoth(fourK('torrent'), { tracked: [forPrimary] }), {
+    units: [['torrent', 'sonarr-4k', ['show-4k']]],
+    blocked: [],
+  })
+  const own = nzb({ category: 'sonarr-4k', library: [target('Cour 2', FOUR_K_KEY)] })
+  for (const protocol of ['torrent', 'usenet'] as const)
+    assert.deepEqual(await reviewOfBoth(fourK(protocol), { tracked: [sentForCour1(), own] }), {
+      units: [[protocol, 'sonarr-4k', ['show-4k'], 'in usenet']],
+      blocked: [],
+    })
+})
+
+test('one review sends a release to one library instance as a torrent and to the other over Usenet', async () => {
+  const [primary, fourK] = cour2OfBoth
+  const ask = [primary, { ...fourK, protocol: 'usenet' as const }]
+  assert.deepEqual(await reviewOfBoth(ask), {
+    units: [
+      ['torrent', 'sonarr-anime', ['show-1']],
+      ['usenet', 'sonarr-4k', ['show-4k']],
+    ],
+    blocked: [],
+  })
+  const sharing = await reviewOfBoth(ask, { instance: { category: 'sonarr-anime' } })
+  assert.deepEqual(
+    sharing.blocked.map(([key, code]) => [key, code]),
+    [
+      ['show-1', 'conflict'],
+      ['show-4k', 'conflict'],
+    ],
+    'Both instances import the torrent',
+  )
+})
+
+test('an NZB covers only its own instance among those that share a torrent category', async () => {
+  const { units, blocked } = await reviewOfBoth(cour2OfBoth, {
+    tracked: [nzb({ library: [target('Cour 1')] })],
+    instance: { category: 'sonarr-anime' },
+  })
+  assert.deepEqual(units, [
+    ['torrent', 'sonarr-anime', ['show-1'], 'in usenet'],
+    ['torrent', 'sonarr-anime', ['show-4k']],
+  ])
+  assert.deepEqual(blocked, [])
 })
 
 test('two library instances that watch one category share a torrent', async () => {

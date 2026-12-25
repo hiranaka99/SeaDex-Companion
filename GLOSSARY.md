@@ -144,7 +144,7 @@ The server's check of releases chosen for download before they are sent, which t
 _Avoid_: preflight (for the concept), batch
 
 **Tracked download**:
-A download the app asked a client for and still follows, whether or not the client confirmed it. It **covers** a new send when it fetches every file that send asks for and its client does not report it as failed.
+A download the app asked a client for and still follows, whether or not the client confirmed it. It **covers** a new send when it fetches every file that send asks for, the library instance that asks imports it, and it did not fail in its client.
 _Avoid_: owned download (ownership is what the library holds), acquisition
 
 **Untracked torrent**:

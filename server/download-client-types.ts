@@ -96,7 +96,7 @@ export interface RowBlocks {
 
 export interface UnitPlanning {
   presence: ClientPresence
-  check: (source: SendSource) => SendCheck
+  check: (source: SendSource, row: UnitRow) => SendCheck
 }
 
 export interface UnitPlan<U extends SubmissionUnit = SubmissionUnit> {
