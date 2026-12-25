@@ -165,6 +165,27 @@ test('history search matches titles and season tokens', () => {
   assert.equal(matches('other'), false)
 })
 
+test('history search matches the release groups a change names, not the words around them', () => {
+  const found = (query: string, details: string[], best_group: string | null = null) =>
+    historyQueryMatcher(query)!(change({ details, best_group }))
+  assert.equal(found('-zr', [], '-ZR-'), true, 'The best release when the change was found')
+  const named: [string, string[]][] = [
+    ['Best release changed: LostYears, Kulot → Arid', ['lostyears', 'kulot', 'arid']],
+    ['New alternative: LostYears (Nyaa) · 1080p', ['lostyears']],
+    ['Best release removed: LostYears (AB)', ['lostyears']],
+    ['LostYears (Nyaa) · Torrent changed; Tags: tv → bd', ['lostyears']],
+    ['Your files changed: none → LostYears', ['lostyears']],
+    ['Your LostYears, Arid files differ from the listed release', ['lostyears', 'arid']],
+  ]
+  for (const [detail, groups] of named)
+    for (const group of groups) assert.equal(found(group, [detail]), true, `${group} in: ${detail}`)
+  const words = ['best', 'release', 'changed', 'files', 'torrent', 'nyaa', 'ab)', '1080p', 'tags', 'none', '→']
+  for (const [detail] of named)
+    for (const word of words) assert.equal(found(word, [detail]), false, `${word} in: ${detail}`)
+  assert.equal(found('seadex', ["S01 no longer ignored: SeaDex's target changed"]), false)
+  assert.equal(historyQueryMatcher('arid')!(change({ details: undefined, best_group: null })), false)
+})
+
 test('a search is read once into a matcher, and a blank one filters nothing', () => {
   const changes = [
     change(),

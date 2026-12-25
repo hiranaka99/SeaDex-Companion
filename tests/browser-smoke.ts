@@ -5586,7 +5586,7 @@ try {
       `[...${historyRoot}.querySelectorAll('button')].find(button => button.textContent.includes('Show 4 older scans')).click()`,
     )
     await wait(`${historyCards}.length === 14`)
-    await fill('[placeholder^="Search titles or season"]', 's02')
+    await fill('[placeholder^="Search titles, release groups"]', 's02')
     await wait(`${historyCards}.length === 1`)
     assert.ok(
       await evaluate(
@@ -5709,7 +5709,7 @@ try {
     )
     await evaluate(`${steadyGroup}.querySelector('summary').click()`)
     await wait(`${steadyGroup}.open && ${steadyGroup}.querySelectorAll('li').length === 6`)
-    await evaluate(`document.querySelector('[placeholder^="Search titles or season"]').focus()`)
+    await evaluate(`document.querySelector('[placeholder^="Search titles, release groups"]').focus()`)
     const hashBeforeTyping = await evaluate<string>(`location.hash`)
     assert.equal(hashBeforeTyping, '#history')
     for (const character of 'Steady') {

@@ -9,7 +9,7 @@ import {
   STATUS_LABEL,
   upgradeWanted,
 } from '../../shared/season-status.js'
-import { presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
+import { groupsNamed, presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
 export const changeTypeOrder = ['regression', 'upgrade', 'resolved', 'changed', 'new', 'removed'] as const
 type ChangeType = (typeof changeTypeOrder)[number]
@@ -110,7 +110,11 @@ export function historyQueryMatcher(query: string): ((change: ScanHistoryChange)
     const number = Number(season[1])
     return change => change.season === number
   }
-  return change => change.title.toLowerCase().includes(text)
+  const matches = (name: string) => name.toLowerCase().includes(text)
+  return change =>
+    matches(change.title) ||
+    matches(change.best_group || '') ||
+    Boolean(change.details?.some(detail => matches(detail) && groupsNamed(detail).some(matches)))
 }
 
 const lookupKey = (...parts: Array<string | number | null | undefined>) => parts.map(String).join('\u0000')

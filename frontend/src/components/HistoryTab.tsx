@@ -1118,11 +1118,11 @@ function HistoryTab({
       )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <label className="relative min-w-0 basis-48 flex-1">
-          <span className="sr-only">Search history by title or season</span>
+          <span className="sr-only">Search history by title, release group or season</span>
           <input
             className={cx(control, 'w-full')}
             type="search"
-            placeholder="Search titles or season (S02)"
+            placeholder="Search titles, release groups or S02"
             value={query}
             onChange={event => setQuery(event.target.value)}
           />
