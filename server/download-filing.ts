@@ -1,5 +1,5 @@
 import {
-  configuredArrInstances,
+  arrInstances,
   downloadCategory,
   findArrInstance,
   instanceCategory,
@@ -38,7 +38,8 @@ export function recordFiling(config: Config, record: OwnedDownloadRecord, asking
   const instanceId = home?.instanceId ?? instanceIdOf({ arr: asking.arr })
   const arr = home?.arr ?? asking.arr
   const category = record.category || (library ? '' : instanceCategoryOf(findArrInstance(config, instanceId), protocol))
-  const instances = configuredArrInstances(config)
+  // One whose key is missing, as after a lost encryption key, is still in the settings.
+  const instances = arrInstances(config).filter(({ url }) => url)
   const importing =
     instances.find(instance => instance.id === instanceId) ??
     instances.find(instance => instance.arr === arr && instanceCategory(instance, protocol) === category)

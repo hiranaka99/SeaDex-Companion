@@ -1085,6 +1085,8 @@ test('a torrent sent for an instance no longer in the settings is blocked with w
   ])
   const addedAgain = await reviewOfBoth([forPrimary], { tracked, instance: { id: 'another', name: 'Sonarr UHD' } })
   assert.deepEqual(addedAgain.blocked, [['show-1', 'other_instance', goesTo('Sonarr UHD', 'Sonarr')]])
+  const withoutKey = await reviewOfBoth([forPrimary], { tracked, instance: { key: '' } })
+  assert.deepEqual(withoutKey.blocked, [['show-1', 'other_instance', goesTo('Sonarr 4K', 'Sonarr')]])
   const removed = { tracked, results: season(), ask: { cour: 2, protocol: 'torrent' }, absent: true } as const
   assert.deepEqual(await answer(removed), ['new'], 'Removing it from qBittorrent opens the way')
 })
