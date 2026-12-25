@@ -15,6 +15,7 @@ import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import {
+  failedJobs,
   spaceVerdict,
   unitSizing,
   type DownloadClientAdapter,
@@ -88,6 +89,9 @@ function liveTorrent(torrent: JsonObject): LiveJob {
     active: true,
   }
 }
+
+const liveTorrents = (torrents: readonly JsonObject[]): Map<string, LiveJob> =>
+  new Map(torrents.map(torrent => [torrentHash(torrent), liveTorrent(torrent)]))
 
 async function pauseOrResume(config: Config, hash: string, action: 'pause' | 'resume'): Promise<LiveJob | void> {
   const torrent = await qbControlUntil(config, hash, action, read => !liveTorrent(read).capabilities[action])
@@ -203,7 +207,7 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
         config,
         records.map(record => record.native_id || record.source_hash),
       )
-      return { jobs: new Map(torrents.map(torrent => [torrentHash(torrent), liveTorrent(torrent)])), complete: true }
+      return { jobs: liveTorrents(torrents), complete: true }
     },
     async presence(records, sources) {
       const wanted = [
@@ -211,10 +215,11 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
         ...records.filter(record => record.protocol === 'torrent' && record.native_id).map(record => record.native_id),
       ]
       try {
-        return { ids: new Set((await qbReadTorrents(config, wanted)).map(torrentHash)), complete: true }
+        const jobs = liveTorrents(await qbReadTorrents(config, wanted))
+        return { ids: new Set(jobs.keys()), failed: failedJobs(jobs), complete: true }
       } catch (error) {
         log('WARNING', `qBittorrent existing-torrent check failed during preflight: ${errorMessage(error)}`)
-        return { ids: new Set(), complete: false }
+        return { ids: new Set(), failed: new Set(), complete: false }
       }
     },
     async fileSelection(nativeId) {

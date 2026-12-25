@@ -8,7 +8,13 @@ import { routeTable } from '../server/router.js'
 import { consumePlan, putPlan } from '../server/download-plans.js'
 import { acceptDownloadPlan, type PlanRejected, receiptFromJob } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
-import { addDownloadRecord, allDownloadRecords, downloadRecords, findDownloadRecord } from '../server/download-store.js'
+import {
+  addDownloadRecord,
+  allDownloadRecords,
+  downloadRecords,
+  findDownloadRecord,
+  setDownloadPhase,
+} from '../server/download-store.js'
 import { findTorrentRecord } from './support/ledger.js'
 import { collectDownloadProgress, cancelRecords, controlRecord, OwnershipError } from '../server/download-progress.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
@@ -606,6 +612,10 @@ test('progress maps both clients to labeled phases and refuses endpoint-mismatch
     assert.equal(progress.downloads[foreignRecord.id].capabilities.remove, false)
     assert.equal(progress.downloads[unknownRecord.id].phase, 'acceptance_unknown')
 
+    setDownloadPhase(foreignRecord.id, 'error')
+    const failed = (await collectDownloadProgress(config, downloadClients(config))).downloads[foreignRecord.id]
+    assert.deepEqual([failed.phase, failed.state], ['error', 'unbound'], 'Its release can be sent again')
+
     await assert.rejects(
       controlRecord(config, foreignRecord.id, 'pause', false, downloadClients(config)),
       OwnershipError,
@@ -985,6 +995,39 @@ test('a cut the release no longer lists, or one no torrent can single out, is re
     await refused({ cuts: ['Show - 02 (Uncut).mkv'] }, 409)
     await refused({ cuts: ['Show - 02.mkv'] }, 409)
     await refused({ cuts: [CUT.file], protocol: 'usenet' }, 400)
+  } finally {
+    cleanup()
+  }
+})
+
+test('SABnzbd downloads show no speed, since it reports one for its whole queue and calls waiting jobs downloading', async () => {
+  const jobs = ['nzo-1', 'nzo-2']
+  const cleanup = installRouter({
+    calls: [],
+    sabQueue: jobs.map(nzo_id => ({ nzo_id, filename: nzo_id, status: 'Downloading', mb: '1000', mbleft: '400' })),
+    sabDisk: { kbpersec: '1024.00' },
+  })
+  try {
+    const config = baseConfig()
+    jobs.forEach((native_id, index) =>
+      addDownloadRecord({
+        protocol: 'usenet',
+        client: 'sabnzbd',
+        endpoint: SAB,
+        native_id,
+        state: 'accepted',
+        source_hash: String(index + 1).repeat(40),
+        category: 'sonarr-anime',
+      }),
+    )
+    const { downloads } = await collectDownloadProgress(config, downloadClients(config))
+    assert.deepEqual(
+      Object.values(downloads).map(download => [download.phase, download.progress, download.speed]),
+      [
+        ['downloading', 0.6, 0],
+        ['downloading', 0.6, 0],
+      ],
+    )
   } finally {
     cleanup()
   }

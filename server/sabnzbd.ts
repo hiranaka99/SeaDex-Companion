@@ -27,7 +27,6 @@ export interface SabQueueJob {
   total_bytes: number
   remaining_bytes: number
   downloaded_bytes: number
-  speed_bytes_per_sec: number
   percentage: number
   labels: string[]
 }
@@ -120,19 +119,13 @@ function toNumber(value: unknown): number {
 }
 
 // SABnzbd reports sizes in binary units whatever the field names say: its `mb` and `mbleft` are bytes divided by
-// 2^20, `kbpersec` by 2^10 and `diskspace1`/`diskspace2` by 2^30 (`MEBI`, `KIBI` and `GIGI` in its constants).
-const KIBI = 1024
-const MEBI = KIBI * KIBI
-const GIBI = KIBI * MEBI
+// 2^20 and `diskspace1`/`diskspace2` by 2^30 (`MEBI` and `GIGI` in its constants).
+const MEBI = 1024 ** 2
+const GIBI = 1024 ** 3
 
 function mbToBytes(value: unknown): number {
   const n = toNumber(value)
   return Number.isFinite(n) && n > 0 ? Math.round(n * MEBI) : 0
-}
-
-function kbToBytes(value: unknown): number {
-  const n = toNumber(value)
-  return Number.isFinite(n) && n > 0 ? Math.round(n * KIBI) : 0
 }
 
 // Queue diskspace values are gibibyte-float strings; absence or an
@@ -245,14 +238,13 @@ function readSection(result: JsonResult, section: 'queue' | 'history', apiKey: s
   return result.payload[section]
 }
 
-function parseQueueSlot(slot: unknown, queue: Record<string, unknown>): SabQueueJob | null {
+function parseQueueSlot(slot: unknown): SabQueueJob | null {
   if (!isRecord(slot)) return null
   const nzoId = text(slot.nzo_id).trim()
   if (nzoId === '') return null
   const total = mbToBytes(slot.mb)
   const remaining = mbToBytes(slot.mbleft)
   const status = text(slot.status)
-  const transferring = status.toLowerCase() === 'downloading'
   const percentage = toNumber(slot.percentage)
   return {
     nzo_id: nzoId,
@@ -262,7 +254,6 @@ function parseQueueSlot(slot: unknown, queue: Record<string, unknown>): SabQueue
     total_bytes: total,
     remaining_bytes: remaining,
     downloaded_bytes: Math.max(0, total - remaining),
-    speed_bytes_per_sec: transferring ? kbToBytes(queue.kbpersec) : 0,
     percentage: Number.isFinite(percentage) && percentage > 0 ? percentage : 0,
     labels: Array.isArray(slot.labels) ? slot.labels.filter((label): label is string => typeof label === 'string') : [],
   }
@@ -336,7 +327,7 @@ export async function sabQueueJobs(
     if (queue.paused_all === true) globalPaused = true
     incompleteFreeBytes ??= gbToBytes(queue.diskspace1)
     completeFreeBytes ??= gbToBytes(queue.diskspace2)
-    if (!collectJobs(queue.slots, slot => parseQueueSlot(slot, queue), jobs)) readComplete = false
+    if (!collectJobs(queue.slots, parseQueueSlot, jobs)) readComplete = false
   }
   return {
     jobs: [...jobs.values()],
@@ -452,7 +443,7 @@ export async function sabFindJobsByName(
     )
     if (!Array.isArray(body.slots)) throw new SabnzbdError(`SABnzbd did not return ${section} slots`)
     for (const slot of body.slots) {
-      const job = section === 'queue' ? parseQueueSlot(slot, body) : parseHistorySlot(slot)
+      const job = section === 'queue' ? parseQueueSlot(slot) : parseHistorySlot(slot)
       if (job && sabListsAs(wanted, sabJobName(job.name)) && !found.has(job.nzo_id))
         found.set(job.nzo_id, { nzo_id: job.nzo_id, category: job.category })
     }

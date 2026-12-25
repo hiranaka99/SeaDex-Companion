@@ -77,7 +77,7 @@ export interface RouterState {
   qbWritesBeforeFailing?: number
   qbDeleteStatus?: number
   qbFreeBytes?: string
-  sabDisk?: { diskspace1?: string; diskspace2?: string }
+  sabDisk?: { diskspace1?: string; diskspace2?: string; kbpersec?: string }
   sabCategories?: string[]
 }
 

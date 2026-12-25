@@ -25,6 +25,7 @@ export interface DownloadEntry {
   error?: string
   unbound?: boolean
   source_hash?: string
+  source_alias?: string
   scope?: string[]
   import?: DownloadImport
 }
@@ -49,6 +50,7 @@ export function toDownloadEntry(p: DownloadProgress): DownloadEntry {
     error: p.error,
     unbound: p.state === 'unbound',
     source_hash: p.source_hash,
+    ...(p.source_alias ? { source_alias: p.source_alias } : {}),
     ...(p.scope ? { scope: p.scope } : {}),
     ...(p.import ? { import: p.import } : {}),
   }
@@ -59,6 +61,22 @@ export const importUnsettled = (entry: Pick<DownloadEntry, 'import'>) =>
   entry.import?.state === 'blocked' ||
   entry.import?.state === 'not_imported' ||
   entry.import?.state === 'mismatch'
+
+const sourceOf = (entry: DownloadEntry) => entry.source_alias ?? entry.source_hash
+
+/** A failed download whose source another download of the release fetches. */
+export const replacedFailure = (entry: DownloadEntry, entries: readonly DownloadEntry[]): boolean =>
+  entry.phase === 'error' && entries.some(other => other.phase !== 'error' && sourceOf(other) === sourceOf(entry))
+
+/**
+ * The downloads that stand in the way of sending their release again: none once one failed that can be sent again. A
+ * failed torrent can only be sent again over Usenet, since qBittorrent holds a torrent once.
+ */
+export function heldDownloads(entries: readonly DownloadEntry[], usenetUsable: boolean): DownloadEntry[] {
+  const held = entries.filter(entry => !replacedFailure(entry, entries))
+  const failed = held.filter(entry => entry.phase === 'error')
+  return failed.length && (usenetUsable || failed.every(entry => entry.protocol === 'usenet')) ? [] : held
+}
 
 export const clientName = (client: DownloadClient) => (client === 'sabnzbd' ? 'SABnzbd' : 'qBittorrent')
 

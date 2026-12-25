@@ -30,9 +30,11 @@ import type {
 } from './api.js'
 import {
   clientName,
+  heldDownloads,
   importUnsettled,
   phaseLabel,
   protocolClientName,
+  replacedFailure,
   toDownloadEntry,
   type DownloadEntry,
 } from './download-entry.js'
@@ -725,13 +727,15 @@ function multiTransferProgress(
   let unknown = 0
   let attention = 0
   const counts = new Map<DownloadPhase, number>()
-  for (const transfer of transfers) {
+  for (const transfer of transfers.filter(each => !replacedFailure(each, transfers))) {
     const bytes = expectedBytes(transfer) || (transfer.phase === 'complete' ? transfer.downloaded : 0)
     if (bytes > 0) {
       total += bytes
       downloaded += transfer.phase === 'complete' ? bytes : Math.min(transfer.downloaded, bytes)
     } else unknown++
-    if (transfer.phase === 'downloading' && transfer.client === 'qbittorrent') speed += transfer.speed
+    if (transfer.phase === 'downloading') speed += transfer.speed
+  }
+  for (const transfer of transfers) {
     if (ATTENTION_PHASES.has(transfer.phase) || transfer.unbound) attention++
     counts.set(transfer.phase, (counts.get(transfer.phase) || 0) + 1)
   }
@@ -1013,6 +1017,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const fileScope = fileScopeOf(sent)
     const inspection = inspectionOf(item, index)
     const inspected = inspection.state === 'ready' ? inspection.release : null
+    const usenetUsable = sendRoute.usenet.sendable || Boolean(wholeRoute?.usenet.sendable)
+    const held = heldDownloads(entries, usenetUsable)
     const verdictInput: SendVerdictInput = {
       result: item,
       release: rel,
@@ -1020,16 +1026,16 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       sendRoutes: send,
       sendRoute,
       availability: rowAvailability,
-      transfers: entries,
+      transfers: held,
       recommended,
       inspected,
     }
     const verdict = sendVerdict(verdictInput)
     const wholeVerdict = wholeRoute ? wholeReleaseVerdict({ ...verdictInput, sendRoute: wholeRoute }) : null
-    const wholeTransfers = entries.filter(wholeTransfer)
+    const wholeTransfers = held.filter(wholeTransfer)
 
-    const active = entries.filter(transfer => transfer.phase !== 'complete')
-    const complete = entries.length > 0 && active.length === 0
+    const active = held.filter(transfer => transfer.phase !== 'complete')
+    const complete = held.length > 0 && active.length === 0
     const inClient = active.length > 0
     const ownership = releaseOwnership(rel)
     const owned = releaseOwned(rel)
@@ -1040,7 +1046,6 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const protocol = verdict.protocol
     const torrentRoute = (wholeRoute ?? sendRoute).torrent
     const torrentUsable = torrentRoute.open
-    const usenetUsable = sendRoute.usenet.sendable || Boolean(wholeRoute?.usenet.sendable)
     const manualOnly = protocol === 'torrent' && torrentPrivate(torrentRoute) && !inClient && !complete && !usenetUsable
     const forbidden = releaseForbidden(rel) && !inClient && !complete
     const tracker = rel.tracker.trim()
@@ -1158,7 +1163,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       inClient,
       complete,
       status: complete
-        ? `Download completed in ${clientName(entries[0].client)}`
+        ? `Download completed in ${clientName(held[0].client)}`
         : inClient
           ? `${phaseLabel(active[0].phase)} in ${clientName(active[0].client)}`
           : null,

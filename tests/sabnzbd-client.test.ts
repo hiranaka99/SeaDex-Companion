@@ -230,7 +230,7 @@ describe('sabAddNzb', () => {
 })
 
 describe('sabQueueJobs', () => {
-  test('converts binary megabytes, speed strings and diskspace gigabytes, as SABnzbd reports them', async () => {
+  test('converts binary megabytes and diskspace gigabytes, as SABnzbd reports them', async () => {
     const { fetchImpl } = recordingFetch(() =>
       queueResponse(
         [
@@ -256,7 +256,7 @@ describe('sabQueueJobs', () => {
             labels: [],
           },
         ],
-        { kbpersec: '1296.02', diskspace1: '161.16', diskspace2: '0.5' },
+        { diskspace1: '161.16', diskspace2: '0.5' },
       ),
     )
     const read = await sabQueueJobs(settings, ['q1', 'q2'], fetchImpl)
@@ -273,7 +273,6 @@ describe('sabQueueJobs', () => {
         total_bytes: 10.5 * 2 ** 20,
         remaining_bytes: 5.25 * 2 ** 20,
         downloaded_bytes: 5.25 * 2 ** 20,
-        speed_bytes_per_sec: Math.round(1296.02 * 1024),
         percentage: 50.5,
         labels: ['DUPLICATE'],
       },
@@ -285,7 +284,6 @@ describe('sabQueueJobs', () => {
         total_bytes: 2 ** 20,
         remaining_bytes: 2 ** 20,
         downloaded_bytes: 0,
-        speed_bytes_per_sec: 0,
         percentage: 0,
         labels: [],
       },

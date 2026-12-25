@@ -322,6 +322,57 @@ test('fresh client presence distinguishes accepted, missing, unknown, and unboun
   }
 })
 
+test('a download its client reports as failed does not stop the release going to the other client, and stays tracked', async () => {
+  const failed = {
+    qbTorrents: ['error', 'missingFiles'].map(state => ({
+      qbTorrents: [{ hash: HASH, state, progress: 0.4 }],
+    })),
+    sabHistory: [{ sabHistory: [{ nzo_id: 'failed', status: 'Failed', fail_message: 'Aborted' }] }],
+  }
+  for (const [held, protocol, states] of [
+    ['usenet', 'torrent', failed.sabHistory],
+    ['torrent', 'usenet', failed.qbTorrents],
+  ] as const)
+    for (const state of states) {
+      const cleanup = installRouter({ calls: [], animetosho: animetoshoMatch, ...state })
+      try {
+        const config = baseConfig()
+        const clients = downloadClients(config)
+        const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+        const { id } = addDownloadRecord({
+          protocol: held,
+          client: held === 'torrent' ? 'qbittorrent' : 'sabnzbd',
+          endpoint: held === 'torrent' ? QB : SAB,
+          native_id: held === 'torrent' ? HASH : 'failed',
+          state: 'accepted',
+          source_hash: HASH,
+          category: 'sonarr-anime',
+        })
+        const { review, plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol }], {
+          kind: 'bulk',
+          results,
+          clients,
+        })
+        assert.deepEqual(
+          review.units.map(unit => [unit.protocol, unit.status, unit.existing_protocol]),
+          [[protocol, 'new', undefined]],
+        )
+        const acknowledged = { whole_source: true, disk_space: true }
+        await (
+          await acceptDownloadPlan(config, consumePlan(plan.id)!, acknowledged, results, clients)
+        ).completion
+        const { downloads } = await collectDownloadProgress(config, clients)
+        assert.equal(downloads[id].phase, 'error', 'The failed download stays until it is removed')
+        assert.deepEqual(
+          downloadRecords().map(record => record.protocol),
+          [held, protocol],
+        )
+      } finally {
+        cleanup()
+      }
+    }
+})
+
 test('approximate payloads fit only with headroom and each SABnzbd folder retains its unknown report', async t => {
   const state: RouterState = { calls: [], animetosho: animetoshoMatch, sabDisk: { diskspace1: '931.5' } }
   const cleanup = installRouter(state)

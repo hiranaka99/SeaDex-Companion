@@ -10,6 +10,8 @@ The card holds at most one prompt at a time (re-download, whole release, unprove
 
 Whether a row can send a torrent, and whether it is a manual download, is read from the whole release's send route where the row offers one, and from its own files' otherwise. A public release whose episodes cannot be separated therefore keeps both methods for its whole release, and only a private-tracker release is marked as a manual download, on its row and in the note of its season or part.
 
+A failed download does not stop its row from sending the release again (`heldDownloads` in `frontend/src/download-entry.ts`), except a failed torrent while the row has no Usenet copy to send, since the server refuses the same torrent. The row and the card list the failed download until it is removed. Once another download of the same source runs beside it, the row reads that one's status and leaves the failed one out of its totals.
+
 A failed send keeps what it sent (the season's files, the whole release, or the chosen NZB), so Try again repeats exactly that, and only while it can still be sent.
 
 The store reaches the outside world through four ports: the single review and send (`api.ts`), Usenet availability (`usenet-observation.ts` and the availability revision), owned downloads (`download-store.ts`, whose progress rows the card reads by each season's lasting key through `bySeason()`), and the card itself for notifications and the remove confirmation.

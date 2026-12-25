@@ -110,7 +110,7 @@ export async function planTorrentUnits(
       const sized = estimatePlannedDownloads(planned, [...presence.ids], normalize)
       const estimates = new Map(sized.torrents.map(entry => [entry.hash, entry]))
       const order = new Map(planned.map((entry, index) => [entry.hash, index]))
-      const checks = new Map(planned.map(entry => [entry.hash, check(sourceOf(entry))]))
+      const sourceByHash = new Map(planned.map(entry => [entry.hash, sourceOf(entry)]))
       const units: TorrentUnit[] = []
       for (const row of usable) {
         const sources = torrentHashes(release(row))
@@ -122,7 +122,7 @@ export async function planTorrentUnits(
           continue
         }
         for (const entry of sources) {
-          const held = checks.get(entry.hash)!
+          const held = check(sourceByHash.get(entry.hash)!, row)
           if (held.kind === 'blocked') {
             blocks.add(row, held.code)
             continue
@@ -158,8 +158,10 @@ export async function planTorrentUnits(
             continue
           }
           const covering = held.kind === 'covered' ? held.download : undefined
+          // Instances that share a torrent category can differ in SABnzbd category, so an NZB may cover only one row.
+          const nzb = covering && covering.protocol !== 'torrent' ? `:${covering.id}` : ''
           units.push({
-            unit_id: `torrent:${entry.hash}:${entry.category}`,
+            unit_id: `torrent:${entry.hash}:${entry.category}${nzb}`,
             protocol: 'torrent',
             client: client.client,
             source_hash: entry.hash,

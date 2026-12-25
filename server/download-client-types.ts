@@ -96,7 +96,7 @@ export interface RowBlocks {
 
 export interface UnitPlanning {
   presence: ClientPresence
-  check: (source: SendSource) => SendCheck
+  check: (source: SendSource, row: UnitRow) => SendCheck
 }
 
 export interface UnitPlan<U extends SubmissionUnit = SubmissionUnit> {
@@ -156,8 +156,13 @@ export interface ClientSnapshot {
 
 export interface ClientPresence {
   ids: Set<string>
+  /** Those of `ids` the client reports as failed. */
+  failed: Set<string>
   complete: boolean
 }
+
+export const failedJobs = (jobs: ReadonlyMap<string, LiveJob>): Set<string> =>
+  new Set([...jobs].filter(([, job]) => job.phase === 'error').map(([id]) => id))
 
 export interface SelectableFile {
   name: string

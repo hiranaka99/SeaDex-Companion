@@ -116,7 +116,7 @@ function unconfirmedView(record: OwnedDownloadRecord, client: DownloadClientAdap
 function unboundView(record: OwnedDownloadRecord, client: DownloadClientAdapter): DownloadProgress {
   return {
     ...baseProgress(record),
-    phase: 'unavailable',
+    phase: record.last_phase === 'error' ? 'error' : 'unavailable',
     state: 'unbound',
     error: `Saved from a different ${client.label} URL; controls are disabled until it is restored.`,
   }
