@@ -12,7 +12,7 @@ import type { Config, PrivateSource, ResultItem } from '../server/types.js'
 import { resolveUsenetHash } from '../server/usenet.js'
 import type { UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { LookupScheduler, ProviderPausedError, type LookupPacing } from '../server/usenet-scheduler.js'
-import { searchRecordState } from '../server/usenet-search-state.js'
+import { recordOutcomes, searchRecordState, type IndexerOutcome } from '../server/usenet-search-state.js'
 import type { SearchRecord, StoredCandidate, StoredCheck } from '../server/usenet-search-store.js'
 import { settleOnFakeClock } from './support/fake-clock.js'
 import { holdJob, runJob } from './support/lookup-jobs.js'
@@ -1998,4 +1998,139 @@ test('the held-back indexer is asked although the joined search found a poor pos
   const outcome = await waiting
   assert.equal(searches(fake, 2).length, 1)
   assert.equal(outcome.availability.state, 'available')
+})
+
+test('an indexer skipped for its daily limit is asked at the next search, whatever the others answered', () => {
+  const outcome = (id: number, name: string, result: IndexerOutcome['outcome']): IndexerOutcome => ({
+    id,
+    name,
+    outcome: result,
+    retry_at: result === 'failed' ? AT + DAY + HOUR : 0,
+  })
+  const others = [
+    undefined,
+    { id: 5, name: 'Slug', answered: true, at: AT - HOUR },
+    { id: 5, name: 'Slug', answered: true, at: AT + HOUR },
+    { id: 5, name: 'Slug', answered: false, at: AT, retry_at: AT + HOUR },
+  ]
+  for (const other of others)
+    for (const result of ['answered', 'failed', 'not_asked', 'skipped'] as const)
+      for (const found of [true, false])
+        for (const reversed of [true, false]) {
+          const candidates = found ? [stored(5, 'a')] : []
+          const indexers = [{ id: 2, name: 'Geek', answered: true, at: AT }, ...(other ? [other] : [])]
+          const before = searched(candidates, { indexers, searched_at: Math.min(...indexers.map(({ at }) => at)) })
+          const outcomes = [outcome(2, 'Geek', 'skipped'), outcome(5, 'Slug', result)]
+          const at = AT + DAY
+          const after = searched(
+            candidates,
+            recordOutcomes(before, reversed ? outcomes.reverse() : outcomes, at, { found }),
+          )
+          const { ask, stale } = searchRecordState(after, at, [GEEK, SLUG])
+          const order = JSON.stringify({ other, result, found, reversed })
+          assert.ok(stale && ask.includes(2), order)
+          const later = recordOutcomes(
+            after,
+            [outcome(2, 'Geek', 'not_asked'), outcome(5, 'Slug', 'answered')],
+            at + HOUR,
+            {
+              found,
+            },
+          )
+          assert.ok(searchRecordState(searched(candidates, later), at + HOUR, [GEEK, SLUG]).ask.includes(2), order)
+        }
+})
+
+test('an indexer held back by its daily limit is searched the next day, also after a restart', async t => {
+  let now = AT
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t, { indexers: [{ ...GEEK, fields: [{ name: 'baseSettings.queryLimit', value: 2 }] }, SLUG] })
+  await searchSource(config(), SOURCE, TERMS)
+  now += 2 * DAY
+  fake.calls.length = 0
+  usenet.runtime.searchStore.countSearch(FINGERPRINT, 2)
+  fake.search = () =>
+    searches(fake, 5).length > 1
+      ? new Response('', { status: 500 })
+      : feed(5, [{ title: '[Vault] Show', link: 'poor' }])
+  const held = await searchSource(config(), SOURCE, TERMS, { background: true })
+  assert.deepEqual([held.availability.state, held.deferred, held.stale], ['unverified', true, true])
+  assert.equal(searches(fake, 2).length, 0)
+
+  now += 2 * DAY
+  usenet.runtime.flush()
+  usenet.restart()
+  fake.search = indexerId => feed(indexerId)
+  await searchSource(config(), SOURCE, TERMS, { background: true })
+  assert.equal(searches(fake, 2).length > 0, true)
+})
+
+test('an NZB check that failed before the system clock was set back is repeated', async t => {
+  let now = AT
+  const fake = setup(
+    t,
+    {
+      search: indexerId => feed(indexerId, [{ title: '[Vault] Show', link: 'post', size: 1.08 }]),
+      download: () => new Response('', { status: 429 }),
+    },
+    {},
+    { now: () => now },
+  )
+  const failed = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(failed.availability.state, 'lookup_failed')
+  fake.download = () => new Response(EXACT_NZB)
+  now += 40_000
+  await verifySource(config(), SOURCE, { limit: 3 })
+  assert.equal(downloads(fake).length, 1, 'a failure is kept for a minute')
+
+  now -= HOUR
+  const snapshot = searchSnapshot(config(), SOURCE.id).availability
+  assert.deepEqual([snapshot.state, snapshot.candidates?.[0].unavailable], ['unverified', undefined])
+  assert.equal((await verifySource(config(), SOURCE, { limit: 3 })).availability.state, 'available')
+})
+
+test('an indexer and a Prowlarr that failed before the system clock was set back are asked again', async t => {
+  let now = AT
+  const fake = setup(t, { search: () => new Response('', { status: 500 }) }, {}, { now: () => now })
+  assert.equal((await searchSource(config(), SOURCE, TERMS)).availability.state, 'lookup_failed')
+  now -= HOUR
+  fake.search = () => new Response('no', { status: 401 })
+  assert.match((await searchSource(config(), SOURCE, TERMS)).availability.refresh_error ?? '', /Prowlarr API key/)
+  now -= HOUR
+  fake.search = indexerId => feed(indexerId)
+  assert.equal((await searchSource(config(), SOURCE, TERMS)).availability.state, 'no_match')
+})
+
+test('a system clock set back does not ask an indexer before the time Prowlarr gave or its Retry-After', async t => {
+  let now = AT
+  const fake = setup(
+    t,
+    {
+      indexers: [{ ...GEEK, status: { disabledTill: new Date(AT + 6 * HOUR).toISOString() } }],
+      search: indexerId => feed(indexerId, [{ title: '[Vault] Show', link: 'post', size: 1.08 }]),
+      download: () => new Response('', { status: 429, headers: { 'Retry-After': '1800' } }),
+    },
+    {},
+    { now: () => now },
+  )
+  await searchSource(config(), SOURCE, TERMS)
+  now -= HOUR
+  await searchSource(config(), SOURCE, TERMS)
+  now += 6 * HOUR
+  await searchSource(config(), SOURCE, TERMS)
+  assert.equal(searches(fake).length, 0)
+
+  now += 2 * HOUR
+  await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
+  assert.equal(downloads(fake).length, 1)
+  now += 10 * MINUTE
+  await verifySource(config(), SOURCE, { limit: 3 })
+  now -= HOUR
+  await verifySource(config(), SOURCE, { limit: 3 })
+  now += 19 * MINUTE
+  await verifySource(config(), SOURCE, { limit: 3 })
+  assert.equal(downloads(fake).length, 1)
+  now += 2 * MINUTE
+  await verifySource(config(), SOURCE, { limit: 3 })
+  assert.equal(downloads(fake).length, 2)
 })

@@ -93,7 +93,7 @@ After XML validation, plain NZB segment lists with decimal byte counts, positive
 
 ## Freshness
 
-Freshness intervals are 7 days for a usable source and 10 minutes for processing. For no match or deletion they grow with consecutive absences: 1 hour, 6 hours, 1 day, then 7 days. A match resets that count. Lookup failures retry after one minute, or after the provider pause if that is longer; a failure dated later than now, from before the system clock was set back, may be retried at once. The finder's stored retry times are not corrected that way, because some are Prowlarr's `disabledTill`.
+Freshness intervals are 7 days for a usable source and 10 minutes for processing. For no match or deletion they grow with consecutive absences: 1 hour, 6 hours, 1 day, then 7 days. A match resets that count. Lookup failures retry after one minute, or after the provider pause if that is longer; a failure dated later than now, from before the system clock was set back, may be retried at once. The finder's stored failures follow the same rule ([usenet-finder.md](usenet-finder.md#freshness)).
 
 An AnimeTosho entry without an NZB counts as processing only while its status is `processing` or it is under 48 hours old (or has no timestamp). Older entries are reported as no match, because AnimeTosho marks never-mirrored releases with status `unknown` indefinitely. AnimeTosho lookups use a 16 MiB response cap, because their per-file hashes and media info reach about 45 KB per file. AmeNZB lookups and capability probes keep the 512 KiB cap.
 
