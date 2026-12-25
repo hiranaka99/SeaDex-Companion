@@ -516,6 +516,32 @@ describe('installing an update from a release', () => {
     startsNothing()
   })
 
+  test('waits for the last scan to finish its Sonarr and Radarr writes before it installs', async t => {
+    const steps: string[] = []
+    release({ bundleArrives: async () => void steps.push('download') })
+    const { sent } = await installRequest(t)
+    const writes = Promise.withResolvers<void>()
+    await scanCoordinator().admit(async scan =>
+      scan.afterScan({ arrWrites: writes.promise, notifications: Promise.resolve() }),
+    )
+    const answer = answerOf(sent)
+    while (!updateInstalling()) await delay(5)
+    await delay(100)
+    steps.push('writes done')
+    writes.resolve()
+    assert.equal((await answer).status, 202)
+    assert.deepEqual(steps, ['writes done', 'download'])
+  })
+
+  test('lets scans and sends start again when no restart can be asked for', async t => {
+    release()
+    const { sent } = await installRequest(t)
+    onRestartRequest(null)
+    assert.equal((await answerOf(sent)).status, 202)
+    for (let attempt = 0; attempt < 500 && updateInstalling(); attempt += 1) await delay(10)
+    assert.equal(updateInstalling(), false)
+  })
+
   test('lets scans and sends start again once an install fails', async t => {
     release({ corrupt: true })
     const { sent } = await installRequest(t)

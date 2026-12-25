@@ -118,6 +118,7 @@ function buildScanCoordinator(): ScanCoordinator {
     repeat: false,
     running: false,
   }
+  let savedQueue: SavedQueue | null = null
   let scheduleUnsaved = false
 
   const held = (): boolean => active !== null || updateInstalling()
@@ -133,6 +134,10 @@ function buildScanCoordinator(): ScanCoordinator {
     queue.sonarrIds.clear()
     queue.radarrIds.clear()
     queue.instanceIds.clear()
+    if (savedQueue) {
+      savedQueue = null
+      persistSchedule()
+    }
     liveChanged('status')
   }
 
@@ -146,6 +151,7 @@ function buildScanCoordinator(): ScanCoordinator {
     for (const source of saved.sources) queue.sources.add(source)
     for (const { instance, ids } of saved.titles) for (const id of ids) queueItem(instance, id)
     queue.dueAt = now
+    savedQueue = saved
     liveChanged('status')
   }
 
@@ -155,14 +161,14 @@ function buildScanCoordinator(): ScanCoordinator {
   }
 
   /** A failed write never stops the scan it belongs to: it is logged once and repeated on the next tick. */
-  function persistSchedule(queued?: SavedQueue): void {
+  function persistSchedule(): void {
     try {
       writeJsonAtomic(SCHEDULE_STATE_FILE, {
         signature: schedule.signature,
         next: schedule.next,
         pending: schedule.pending,
         ...(schedule.running ? { running: true } : {}),
-        ...(queued ? { queued } : {}),
+        ...(savedQueue ? { queued: savedQueue } : {}),
       })
       scheduleUnsaved = false
     } catch (error) {
@@ -376,10 +382,7 @@ function buildScanCoordinator(): ScanCoordinator {
           schedule.repeat = stored.running === true
           schedule.pending = stored.pending === true || schedule.repeat
         }
-        if (stored.queued) {
-          restoreQueue(stored.queued, now)
-          persistSchedule()
-        }
+        if (stored.queued) restoreQueue(stored.queued, now)
       } catch {
         /* A missing or damaged state file starts a fresh schedule. */
       }
@@ -397,10 +400,11 @@ function buildScanCoordinator(): ScanCoordinator {
     saveQueue() {
       if (queue.dueAt === null) return
       const titles = [['sonarr', queue.sonarrIds], ['radarr', queue.radarrIds], ...queue.instanceIds] as const
-      persistSchedule({
+      savedQueue = {
         sources: [...queue.sources],
         titles: titles.map(([instance, ids]) => ({ instance, ids: [...ids] })),
-      })
+      }
+      persistSchedule()
     },
     clearProgress() {
       report({ ...IDLE })

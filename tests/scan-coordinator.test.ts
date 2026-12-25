@@ -491,13 +491,14 @@ test('manual, scheduled and webhook scans wait while an update installs, and run
   assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }], 'One full scan covers both')
 })
 
-test('webhook and import scans still queued at a restart run once after it', async () => {
+test('webhook and import scans still queued at a restart run once, also when the first start after it fails', async () => {
   const coordinator = freshCoordinator()
   coordinator.queueWebhook(arrWebhookEvent('radarr', 'MovieAdded'), 21, 1_000)
   coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 1_000)
   coordinator.queueImport({ id: 'abc' }, 3, 1_000)
   coordinator.saveQueue()
   const config = withSchedule({ enabled: false, missed_run: 'skip' })
+  createScanCoordinator().restoreSchedule(config, 1_003)
   const restarted = createScanCoordinator()
   restarted.restoreSchedule(config, 1_005)
   assert.deepEqual(restarted.statusFields().webhook_scan.sources, ['radarr', 'sonarr'])
