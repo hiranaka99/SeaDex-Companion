@@ -232,6 +232,54 @@ test("a part-sized upload labelled from past the part's start to past the season
   assert.equal(map(withRecap, series([26, 20]), secondHalf, { anilistEpisodes: 10 }).misfit, undefined)
 })
 
+test("numbers past a labelled season's end are absolute when they lie in that season", () => {
+  const second = { season: 2, episodes: range(1, 13) }
+  const names = labelled(2, range(14, 26))
+  const result = map(names, series([13, 13]), second)
+  assert.equal(result.placed['Show.S02E14.1080p.mkv'], 'S02E01')
+  assert.deepEqual([result.taken, result.missing, result.misfit], [names, [], undefined])
+  const continuous = [...labelled(1, range(1, 13)), ...names]
+  assert.deepEqual(map(continuous, series([13, 13]), second).taken, names)
+})
+
+test('a release that labels two seasons as one gives each its own episodes when both list it', () => {
+  const names = labelled(2, range(1, 26))
+  const own = (season: number, listed: number[]) =>
+    map(
+      names,
+      series([13, 13]),
+      { season, episodes: range(1, 13) },
+      { alsoListedFor: listed.map(other => ({ season: other })) },
+    )
+  assert.deepEqual(own(1, [2]).taken, names.slice(0, 13))
+  assert.deepEqual(own(2, [1]).taken, names.slice(13))
+  assert.deepEqual(own(2, []).misfit, { release_episodes: 26, series_episodes: 13 })
+})
+
+test('labels that may only count a special, or that run on into a listed season, are not read as absolute', () => {
+  const beside = labelled(2, range(5, 14))
+  const fitting = map(beside, series([4, 12]), { season: 2, episodes: range(1, 12) })
+  assert.deepEqual(fitting.taken, beside.slice(0, 8))
+  assert.equal(fitting.placed['Show.S02E05.1080p.mkv'], 'S02E05')
+  const third = labelled(2, range(13, 24))
+  assert.deepEqual(map(third, series([12, 12, 12]), { season: 3, episodes: range(1, 12) }).taken, third)
+  const listed = map(
+    third,
+    series([12, 12, 12]),
+    { season: 2, episodes: range(1, 12) },
+    { alsoListedFor: [{ season: 3 }] },
+  )
+  assert.deepEqual(listed.taken, [])
+})
+
+test("a refused release says how far its numbers run, never the season's own count", () => {
+  const { misfit } = map(labelled(7, range(14, 20)), series([12, 7, 1, 1, 1, 1, 1]), {
+    season: 2,
+    episodes: range(1, 7),
+  })
+  assert.deepEqual(misfit, { release_episodes: 20, series_episodes: 7 })
+})
+
 test('an unlabelled batch longer than the series is never excluded for it', () => {
   const result = map(unlabelled(range(1, 30)), series([13]), { season: 1, episodes: range(1, 13) })
   assert.equal(result.misfit, undefined)

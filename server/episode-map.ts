@@ -469,7 +469,7 @@ interface NumberingEvidence {
 
 /**
  * The ways a release can number its episodes, in the order they win a tie: as Sonarr numbers them (a season label, or
- * an absolute number); counted through the regular episodes, as TVDB numbers some specials among the absolute ones;
+ * an absolute number); by absolute numbers behind a season label, where they lie in that season; counted through the regular episodes, as TVDB numbers some specials among the absolute ones;
  * from the first episode of the entry's season or of the entry; from the first episode of the anchor; each stretch
  * of the season from 1; on from the season before, or from the first of the `listed` seasons right before the anchor's.
  * Numbers run past a season's end only into `listed` seasons, the evidence of a multi-season batch.
@@ -514,6 +514,21 @@ function numberings(
       return !to || known(to.season)
     })
   const sonarr = runsOn ? runOn : exact
+  const absoluteUnderLabel: Numbering = ({ episode }) => {
+    if (episode.season === null) return null
+    const to = index.byAbsolute.get(episode.episode)
+    return to && (to.season === episode.season || listed.has(to.season)) ? to : null
+  }
+  // Beside labels that do name episodes of their season, a number past its end may only count a special too, unless
+  // the release counts from 1 through the seasons before.
+  const labelsAbsolutely =
+    !runsOn &&
+    numbered.some(item => {
+      const { season } = item.episode
+      if (season === null || exact(item) || absoluteUnderLabel(item)?.season !== season) return false
+      const beside = numbered.filter(other => other.episode.season === season)
+      return !beside.some(exact) || beside.some(other => other.episode.episode === 1)
+    })
   const evidenced = (from: number, to: SonarrEpisode) => {
     for (let season = from; season <= to.season; season++) if (!known(season)) return false
     return true
@@ -570,6 +585,7 @@ function numberings(
   const ways: NumberingWay[] = [
     ...(countsPastSpecials ? [{ numbering: throughSeries }] : []),
     { numbering: sonarr },
+    ...(labelsAbsolutely ? [{ numbering: absoluteUnderLabel }] : []),
     ...(countsSpecials && !countsPastSpecials ? [{ numbering: throughSeries, byCoverageAlone: true }] : []),
     // Counted from the entry's start, an upload of a later split season would read as the entry's first episodes.
     ...(entryStart === undefined || labelsSplitSeasons || labelsLaterSeason || runsThroughBefore
@@ -853,8 +869,9 @@ function episodeMisfit(
     own.flatMap(({ file, episode }) => (episode.season === null ? [] : (placed.get(file)?.season ?? []))),
   )
   const overrunsBatch = beyond.size > 0 && labelledSeasons.size > 1
-  if (beyond.size > FIT_ALLOWANCE || combined || overrunsBatch)
-    return { release_episodes: count, series_episodes: seriesEpisodes }
+  if (combined) return { release_episodes: count, series_episodes: seriesEpisodes }
   const shifted = beyond.size > 0 && count === anchor.episodes.length && Math.min(...numbers) > anchor.episodes[0]
-  return shifted ? { release_episodes: highest, series_episodes: seriesEpisodes } : undefined
+  return beyond.size > FIT_ALLOWANCE || overrunsBatch || shifted
+    ? { release_episodes: Math.max(count, highest), series_episodes: seriesEpisodes }
+    : undefined
 }

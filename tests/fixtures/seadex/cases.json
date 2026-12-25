@@ -709,6 +709,24 @@
     ]
   },
   {
+    "fixture": "build-divers-rerise.json",
+    "fetched": "2026-12-24",
+    "about": "Gundam Build Divers Re:RISE (AniList 110786 and 114233), two TVDB seasons of 13: hchcsen and Headpatter label them as the second season of Build Divers, S02E01–S02E13 and S02E14–S02E26, which are Sonarr's absolute numbers. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [{ "alid": 110786, "episodes": 13, "titles": ["Gundam Build Divers Re:RISE"] }],
+          [{ "alid": 114233, "episodes": 13, "titles": ["Gundam Build Divers Re:RISE 2nd Season"] }],
+          [{ "alid": 126662, "episodes": 1, "titles": ["Gundam Build Divers Battlogue"] }]
+        ],
+        "sonarrEpisodes": "build-divers-rerise-episodes.json",
+        "now": "2026-12-24",
+        "title": "Gundam Build Divers Re:Rise"
+      }
+    ]
+  },
+  {
     "fixture": "hunter-x-hunter.json",
     "fetched": "2026-12-23",
     "about": "Hunter x Hunter (2011) (AniList 11061): one entry of 148 episodes, sam's best release covering episodes 1–75 and Vodes's alternative covering all but 13 and 26. TVDB splits the entry into three Sonarr seasons of 58, 78 and 12 episodes, so sam ends partway through the second (issue #365).",

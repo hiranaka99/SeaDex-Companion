@@ -447,6 +447,19 @@ test("smol's Monogatari batch of 20 episodes for Seasons 4 and 5 of 19 fits neit
   }
 })
 
+test("replaying the real Re:RISE catalog gives Season 2 the files labelled S02E14–S02E26, Sonarr's absolute numbers", async () => {
+  const { results, violations } = await replayCase('build-divers-rerise.json', 'every season')
+  assert.deepEqual(violations, [])
+  const [first, second] = results
+  for (const group of ['hchcsen', 'Headpatter']) {
+    assert.equal(releaseRow(first, group).excluded_by, undefined, group)
+    assert.equal(releaseRow(second, group).excluded_by, undefined, group)
+  }
+  assert.equal(episodeRangeLabel(releaseRow(first, 'Headpatter').selected_files ?? []), 'Eps 1–13')
+  assert.equal(episodeRangeLabel(releaseRow(second, 'Headpatter').selected_files ?? []), 'Eps 14–26')
+  assert.equal(releaseRow(second, 'hchcsen').target, true)
+})
+
 test('replaying both Panty & Stocking entries in aired order keeps the 2025 series on Season 2', async () => {
   const cases = seadexCases().filter(({ fixture }) => fixture.startsWith('panty-stocking-'))
   const { results } = await replayTitle(cases.flatMap(fixtureItems), {
