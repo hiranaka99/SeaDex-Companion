@@ -38,7 +38,7 @@ function GeneralPanel({ base, active, draft, savedFormat, lastRun, username, set
         </label>
         <p className="mt-1 mb-3 text-xs text-muted">
           Used for scan times, history, and detected changes. Tokens:{' '}
-          <code className="rounded bg-canvas-soft px-1 py-0.5 text-ink">YYYY YY MM M DD D HH H mm m ss s</code>; other
+          <code className="rounded bg-canvas-soft px-1 py-0.5 text-ink">YYYY YY Y MM M DD D HH H mm m ss s</code>; other
           characters are kept literally.
         </p>
         <div className="flex flex-wrap items-center gap-3">

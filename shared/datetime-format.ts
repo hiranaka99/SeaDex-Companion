@@ -15,6 +15,7 @@ export function formatDateTime(date: Date, pattern: string): string {
   const parts: Record<string, string> = {
     YYYY: pad(date.getFullYear(), 4),
     YY: pad(date.getFullYear() % 100),
+    Y: String(date.getFullYear()),
     MM: pad(date.getMonth() + 1),
     M: String(date.getMonth() + 1),
     DD: pad(date.getDate()),
@@ -26,7 +27,7 @@ export function formatDateTime(date: Date, pattern: string): string {
     ss: pad(date.getSeconds()),
     s: String(date.getSeconds()),
   }
-  return pattern.replace(TOKEN_PATTERN, token => parts[token] ?? token)
+  return pattern.replace(TOKEN_PATTERN, token => parts[token])
 }
 
 export function parseTimestamp(value: string | null | undefined): Date | null {

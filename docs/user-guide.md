@@ -404,7 +404,7 @@ Filter by library app, by scans with changes or failed scans, or search a title,
 
 ## General settings
 
-Under **Configuration → General** you can set the **Date & time format** used for scan times, history, and detected changes. Build a pattern from the tokens `YYYY YY MM M DD D HH H mm m ss s`. For example, `DD.MM.YYYY HH:mm:ss` shows `21.11.2026 18:40:29`. A live preview updates as you type, and the default is `YYYY-MM-DD HH:mm:ss`.
+Under **Configuration → General** you can set the **Date & time format** used for scan times, history, and detected changes. Build a pattern from the tokens `YYYY YY Y MM M DD D HH H mm m ss s`; `Y` shows the full year, as `YYYY` does. For example, `DD.MM.YYYY HH:mm:ss` shows `21.11.2026 18:40:29`. A live preview updates as you type, and the default is `YYYY-MM-DD HH:mm:ss`.
 
 **Send anonymous usage data** is on by default. Once a day it sends the app version, platform, a range for your library's size and which integrations are set up, under a random ID for this install. It never sends addresses, names, API keys or titles. Switch it off to stop the reports and delete the ID; setting `DO_NOT_TRACK=1` in the container's environment also stops them. The README's **Anonymous usage data** section lists every field.
 
