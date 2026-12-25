@@ -21,9 +21,11 @@ import {
   upgradeSeasonCount,
   visitDigest,
 } from '../frontend/src/history.js'
+import { buildScanHistoryEntry } from '../server/history.js'
+import { compareScans, withEndedIgnores, type ScanComparison } from '../server/scan-comparison.js'
 import { releaseChangeDetail } from '../frontend/src/release-changes.js'
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../shared/contracts.js'
-import { libraryItem } from './support/results.js'
+import { libraryItem, resultItem } from './support/results.js'
 
 const change = (overrides: Partial<ScanHistoryChange> = {}): ScanHistoryChange => ({
   key: 'Sonarr:item1:2',
@@ -133,6 +135,23 @@ test('long runs of bare library additions and removals fold into one group behin
     1,
     'Removals that carry release details are never folded away',
   )
+})
+
+test('titles a scan adds fold into one group, but for one whose ignore ended', () => {
+  const added = Array.from({ length: 6 }, (_, index) =>
+    resultItem({ library_key: `Sonarr:item${index}`, season: 1, title: `Show ${index}`, arr: 'Sonarr' }),
+  )
+  const compared = compareScans([resultItem({ title: 'Other', arr: 'Sonarr' })], added)
+  const comparison = withEndedIgnores(compared, [
+    { season: added[5], description: 'S01 no longer ignored: its target changed', ignore: { part: '' } },
+  ])
+  const rows = (seasons: ScanComparison) =>
+    groupChanges(buildScanHistoryEntry(seasons, 'today').changes).map(row =>
+      row.kind === 'group' ? row.type + ':' + row.changes.length : row.change.title,
+    )
+  assert.deepEqual(rows(compared), ['new:6', 'Other'])
+  assert.deepEqual(rows(comparison), ['Show 5', 'new:5', 'Other'])
+  assert.equal(rows(compareScans([resultItem({ title: 'Other' })], added.slice(0, 4))).length, 5)
 })
 
 test('scan summaries lead with actionable change types and pluralize counts', () => {

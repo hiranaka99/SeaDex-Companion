@@ -8,6 +8,8 @@ export const RELEASE_CHANGE_LABELS: Record<ReleaseChange['kind'], string> = {
   regression: 'No longer the best release',
 }
 
+export const NEWLY_ADDED = 'Newly added to your library'
+
 export function releaseResultIdentity(
   result: Pick<ResultItem, 'library_key' | 'arr' | 'group_id' | 'anilist_id' | 'title' | 'season'>,
 ): string {

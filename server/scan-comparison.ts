@@ -1,4 +1,5 @@
 import { sourceKeyOf } from '../shared/arr-instances.js'
+import { NEWLY_ADDED } from '../shared/release-changes.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import type { ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
 import { groupKey, preferencesBlockAPart, seasonPart, seasonParts } from '../shared/season-parts.js'
@@ -77,7 +78,7 @@ export function compareScans(
         previous: null,
         releaseChanges: [],
         newBest: [],
-        libraryChanges: ['Newly added to your library'],
+        libraryChanges: [NEWLY_ADDED],
         regression: null,
         endedIgnores: [],
         baseline,
