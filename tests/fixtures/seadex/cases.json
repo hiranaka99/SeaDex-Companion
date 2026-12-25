@@ -218,6 +218,64 @@
           { "season": 3, "episodes": 14 }
         ],
         "sonarrEpisodes": "mushoku-tensei-episodes.json"
+      },
+      {
+        "name": "season 2, holding Diddy from episode 4",
+        "season": 2,
+        "seasons": [
+          { "season": 1, "episodes": 23 },
+          {
+            "season": 2,
+            "episodes": 24,
+            "parts": [{ "alid": 146065, "episodes": 13 }, { "alid": 166873, "episodes": 12 }]
+          },
+          { "season": 3, "episodes": 14 }
+        ],
+        "sonarrEpisodes": "mushoku-tensei-episodes.json",
+        "own": ["Diddy:4-24"]
+      },
+      {
+        "name": "season 2, holding Diddy up to episode 3",
+        "season": 2,
+        "seasons": [
+          { "season": 1, "episodes": 23 },
+          {
+            "season": 2,
+            "episodes": 24,
+            "parts": [{ "alid": 146065, "episodes": 13 }, { "alid": 166873, "episodes": 12 }]
+          },
+          { "season": 3, "episodes": 14 }
+        ],
+        "sonarrEpisodes": "mushoku-tensei-episodes.json",
+        "own": ["Diddy:1-3"]
+      }
+    ]
+  },
+  {
+    "fixture": "arpeggio.json",
+    "fetched": "2026-12-24",
+    "about": "Arpeggio of Blue Steel (AniList 18893), 12 episodes: MD's torrent on Nyaa holds two cuts of episodes 9, 10 and 12, named \"09a\" and \"09b\"; its AB copy holds the second cut of each as \"09\", \"10\" and \"12\". The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [{ "alid": 18893, "episodes": 12, "titles": ["Arpeggio of Blue Steel", "Aoki Hagane no Arpeggio: Ars Nova"] }]
+        ],
+        "sonarrEpisodes": "arpeggio-episodes.json",
+        "now": "2026-12-24",
+        "title": "Arpeggio of Blue Steel"
+      }
+    ]
+  },
+  {
+    "fixture": "kare-kano.json",
+    "fetched": "2026-12-24",
+    "about": "Kare Kano (AniList 145), 26 episodes: WSE's torrent holds episode 15 as two files, \"15 Part 1\" and \"15 Part 2\", its first half from another video source.",
+    "cases": [
+      {
+        "name": "season 1",
+        "season": 1,
+        "seasons": [{ "season": 1, "episodes": 26, "parts": [{ "alid": 145, "episodes": 26, "title": "Kareshi Kanojo no Jijou" }] }]
       }
     ]
   },
@@ -675,6 +733,24 @@
         "season": 1,
         "seasons": [{ "season": 1, "episodes": 170, "parts": [{ "alid": 97940, "episodes": 170 }] }],
         "own": ["CloverKnights:1-51", "iAHD:52-100", "iAHD:101-170"]
+      }
+    ]
+  },
+  {
+    "fixture": "build-divers-rerise.json",
+    "fetched": "2026-12-24",
+    "about": "Gundam Build Divers Re:RISE (AniList 110786 and 114233), two TVDB seasons of 13: hchcsen and Headpatter label them as the second season of Build Divers, S02E01–S02E13 and S02E14–S02E26, which are Sonarr's absolute numbers. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [{ "alid": 110786, "episodes": 13, "titles": ["Gundam Build Divers Re:RISE"] }],
+          [{ "alid": 114233, "episodes": 13, "titles": ["Gundam Build Divers Re:RISE 2nd Season"] }],
+          [{ "alid": 126662, "episodes": 1, "titles": ["Gundam Build Divers Battlogue"] }]
+        ],
+        "sonarrEpisodes": "build-divers-rerise-episodes.json",
+        "now": "2026-12-24",
+        "title": "Gundam Build Divers Re:Rise"
       }
     ]
   },

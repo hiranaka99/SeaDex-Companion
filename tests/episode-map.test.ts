@@ -28,8 +28,10 @@ function map(
   episodes: SonarrEpisode[],
   anchor: EpisodeAnchor,
   given: Partial<Omit<EpisodeMapInput, 'files' | 'episodes' | 'anchor'>> = {},
+  sizes: Record<string, number> = {},
 ) {
-  const result = mapEpisodes({ files: names.map(name => ({ name, length: 100 })), episodes, anchor, ...given })
+  const files = names.map(name => ({ name, length: sizes[name] ?? 100 }))
+  const result = mapEpisodes({ files, episodes, anchor, ...given })
   return {
     placed: Object.fromEntries(result.files.map(file => [file.file.name, tag(file.episode)])),
     taken: result.taken.map(file => file.name),
@@ -230,6 +232,87 @@ test("a part-sized upload labelled from past the part's start to past the season
   assert.deepEqual(shifted.misfit, { release_episodes: 22, series_episodes: 20 })
   const withRecap = labelled(2, [...range(11, 12), ...range(14, 21)])
   assert.equal(map(withRecap, series([26, 20]), secondHalf, { anilistEpisodes: 10 }).misfit, undefined)
+})
+
+test("numbers past a labelled season's end are absolute when they lie in that season", () => {
+  const second = { season: 2, episodes: range(1, 13) }
+  const names = labelled(2, range(14, 26))
+  const result = map(names, series([13, 13]), second)
+  assert.equal(result.placed['Show.S02E14.1080p.mkv'], 'S02E01')
+  assert.deepEqual([result.taken, result.missing, result.misfit], [names, [], undefined])
+  const continuous = [...labelled(1, range(1, 13)), ...names]
+  assert.deepEqual(map(continuous, series([13, 13]), second).taken, names)
+})
+
+test('a release that labels two seasons as one gives each its own episodes when both list it', () => {
+  const names = labelled(2, range(1, 26))
+  const own = (season: number, listed: number[]) =>
+    map(
+      names,
+      series([13, 13]),
+      { season, episodes: range(1, 13) },
+      { alsoListedFor: listed.map(other => ({ season: other })) },
+    )
+  assert.deepEqual(own(1, [2]).taken, names.slice(0, 13))
+  assert.deepEqual(own(2, [1]).taken, names.slice(13))
+  assert.deepEqual(own(2, []).misfit, { release_episodes: 26, series_episodes: 13 })
+})
+
+test('labels past a season longer than the one before it are refused, as some of its files name other episodes', () => {
+  for (const length of [13, 24]) {
+    const result = map(
+      labelled(2, range(1, 12 + length)),
+      series([12, length]),
+      { season: 2, episodes: range(1, length) },
+      { alsoListedFor: [{ season: 1 }] },
+    )
+    assert.equal(result.placed['Show.S02E13.1080p.mkv'], 'S02E13')
+    assert.deepEqual(result.misfit, { release_episodes: 12 + length, series_episodes: length })
+  }
+  const shorter = labelled(2, range(1, 23))
+  const second = { season: 2, episodes: range(1, 11) }
+  assert.deepEqual(map(shorter, series([12, 11]), second, { alsoListedFor: [{ season: 1 }] }).taken, shorter.slice(12))
+})
+
+test('a season labelled twice as long as it is stays refused when an early file is absent', () => {
+  const anchor = { season: 2, episodes: range(1, 12) }
+  const names = labelled(
+    2,
+    range(1, 24).filter(number => number !== 3),
+  )
+  const refused = (files: string[], listed: number[]) => {
+    const result = map(files, series([12, 12, 12]), anchor, {
+      alsoListedFor: listed.map(season => ({ season })),
+    })
+    assert.deepEqual(result.misfit, { release_episodes: 24, series_episodes: 12 })
+    assert.equal(result.placed['Show.S02E13.1080p.mkv'], null)
+  }
+  refused(names, [])
+  refused([...labelled(1, range(1, 12)), ...names], [1])
+})
+
+test('labels that may only count a special, or that run on into a listed season, are not read as absolute', () => {
+  const beside = labelled(2, range(5, 14))
+  const fitting = map(beside, series([4, 12]), { season: 2, episodes: range(1, 12) })
+  assert.deepEqual(fitting.taken, beside.slice(0, 8))
+  assert.equal(fitting.placed['Show.S02E05.1080p.mkv'], 'S02E05')
+  const third = labelled(2, range(13, 24))
+  assert.deepEqual(map(third, series([12, 12, 12]), { season: 3, episodes: range(1, 12) }).taken, third)
+  const listed = map(
+    third,
+    series([12, 12, 12]),
+    { season: 2, episodes: range(1, 12) },
+    { alsoListedFor: [{ season: 3 }] },
+  )
+  assert.deepEqual(listed.taken, [])
+})
+
+test("a refused release says how far its numbers run, never the season's own count", () => {
+  const { misfit } = map(labelled(7, range(14, 20)), series([12, 7, 1, 1, 1, 1, 1]), {
+    season: 2,
+    episodes: range(1, 7),
+  })
+  assert.deepEqual(misfit, { release_episodes: 20, series_episodes: 7 })
 })
 
 test('an unlabelled batch longer than the series is never excluded for it', () => {
@@ -596,6 +679,106 @@ test('the latest version of each other cut of an episode is an alternate cut', (
     edition => `[Group] Show - 13 (${edition} Edition) [1080p].mkv`,
   )
   assert.deepEqual(cutsOf(first, second, third), { [second]: 'S01E13', [third]: 'S01E13' })
+})
+
+const FIRST_THREE = { season: 1, episodes: range(1, 3) }
+
+test('both files of an episode split in "Part 1" and "Part 2" after its number are taken', () => {
+  for (const [first, second] of [
+    ['[Group] Show 02 Part 1 [DVD].mkv', '[Group] Show 02 Part 2 [DVD 10bit].mkv'],
+    ['[Group] Show - 02 (Part 1) [DVD].mkv', '[Group] Show - 02 (Part 2) [DVD].mkv'],
+    ['Show.S01E02.Part.1.DVD.mkv', 'Show.S01E02.Part.2.DVD.mkv'],
+  ]) {
+    const names = [first.replace(/ ?\(?.Part.1\)?/, '').replace('02', '01'), first, second]
+    const result = map(names, series([2]), { season: 1, episodes: [1, 2] })
+    assert.deepEqual([result.taken, result.missing, result.cuts], [names, [], {}], first)
+  }
+})
+
+test('a split episode takes the latest version of each file, and none where the release also holds it whole', () => {
+  const [first, second, revised] = ['02 Part 1', '02 Part 2', '02 Part 2 v2'].map(
+    name => `[Group] Show ${name} [DVD].mkv`,
+  )
+  assert.deepEqual(map([first, second, revised], series([3]), FIRST_THREE).taken, [first, revised])
+  const lettered = ['01', '02a', '02b', '02bv2', '03'].map(number => `[Group] Show ${number} [DVD].mkv`)
+  const [one, a, b, bRevised, three] = lettered
+  const halves = map(lettered, series([3]), FIRST_THREE, {}, { [a]: 50, [b]: 50, [bRevised]: 52 })
+  assert.deepEqual(halves.taken, [one, a, bRevised, three])
+  const cuts = map(lettered, series([3]), FIRST_THREE, {}, { [bRevised]: 103, [a]: 102 })
+  assert.deepEqual([cuts.taken, cuts.cuts], [[one, bRevised, three], { [a]: 'S01E02' }])
+  const whole = '[Group] Show 02 [DVD].mkv'
+  const result = map([first, second, whole], series([3]), FIRST_THREE)
+  assert.deepEqual([result.taken, result.cuts], [[whole], {}])
+})
+
+test('a whole episode is taken before its lettered or numbered pieces, however long its name', () => {
+  const whole = range(1, 3).map(number => `[Group] Show - 0${number} - A Long Episode Title [BD 1080p].mkv`)
+  for (const pieces of [['02b - Picnic'], ['02bv2'], ['02a', '02b'], ['02 Part 1', '02 Part 2']]) {
+    const extras = pieces.map(piece => `[Group] Show - ${piece} [BD].mkv`)
+    const sizes = Object.fromEntries(extras.map(name => [name, 50]))
+    const result = map([...extras, ...whole], series([3]), FIRST_THREE, {}, sizes)
+    assert.deepEqual([result.taken, result.cuts], [whole, {}], pieces[0])
+  }
+  const cuts = ['03a', '03b'].map(piece => `[Group] Show - ${piece} [BD].mkv`)
+  const extra = '[Group] Show - 02b - Picnic [BD].mkv'
+  const besideCuts = map([whole[0], whole[1], extra, ...cuts], series([3]), FIRST_THREE, {}, { [extra]: 20 })
+  assert.deepEqual(besideCuts.taken, [whole[0], whole[1], cuts[1]])
+  const extended = whole[1].replace(' [BD', ' (Extended) [BD')
+  assert.deepEqual(map([extra, extended], series([3]), FIRST_THREE).taken, [extended])
+})
+
+test('"Part 1" in an episode title splits nothing', () => {
+  const titled = ['Part 1', 'Part 2'].map(part => `[Group] Show - 02 - ${part} [1080p].mkv`)
+  assert.deepEqual(map(titled, series([3]), FIRST_THREE).taken, [titled[0]])
+  const numbered = range(1, 3).map(number => `Show.S01E0${number}.Part.${number}.1080p.mkv`)
+  assert.deepEqual(map(numbered, series([3]), FIRST_THREE).taken, numbered)
+})
+
+test('files lettered 02a and 02b are the halves of an episode, and both are taken', () => {
+  const names = ['01', '02a', '02b', '03'].map(number => `[Group] Show ${number} - Title [1080p].mkv`)
+  const halves = { [names[1]]: 50, [names[2]]: 51 }
+  const result = map(names, series([3]), FIRST_THREE, {}, halves)
+  assert.deepEqual([result.taken, result.missing, result.cuts], [names, [], {}])
+  const uneven = map(names, series([3]), FIRST_THREE, {}, { [names[1]]: 90, [names[2]]: 120 })
+  assert.deepEqual(uneven.taken, names, 'a double-length episode in two files of different length')
+  const labelled = ['S01E01', 'S01E02a', 'S01E02b', 'S01E03'].map(label => `Show.${label}.1080p.mkv`)
+  assert.deepEqual(
+    map(labelled, series([3]), FIRST_THREE, {}, { [labelled[1]]: 50, [labelled[2]]: 51 }).taken,
+    labelled,
+  )
+})
+
+test('files lettered 02a and 02b that are each a whole episode are two cuts of it, and the later letter is taken', () => {
+  const names = ['01', '02a', '02b', '03'].map(number => `[Group] Show ${number} - Title [1080p].mkv`)
+  const result = map(names, series([3]), FIRST_THREE, {}, { [names[1]]: 101, [names[2]]: 100 })
+  assert.deepEqual(result.taken, [names[0], names[2], names[3]])
+  assert.deepEqual([result.missing, result.cuts], [[], { [names[1]]: 'S01E02' }])
+})
+
+test('a release that letters two cuts of one episode and the halves of another takes every file', () => {
+  const names = ['01', '02a', '02b', '03a', '03b'].map(number => `[Group] Show ${number} [1080p].mkv`)
+  const result = map(names, series([3]), FIRST_THREE, {}, { [names[3]]: 50, [names[4]]: 50 })
+  assert.deepEqual([result.taken, result.missing, result.cuts], [names, [], {}])
+})
+
+test('an episode 10 whose halves read like a bit depth counts as missing, not as its first half', () => {
+  const names = ['09', '10a', '10b', '11a', '11b'].map(number => `Show.${number}.1080p.BluRay.x264-GRP.mkv`)
+  const sizes = Object.fromEntries(names.slice(1).map(name => [name, 50]))
+  const result = map(names, series([12]), { season: 1, episodes: range(9, 11) }, {}, sizes)
+  assert.deepEqual([result.taken, result.missing], [[names[0], names[3], names[4]], [10]])
+})
+
+test('a bit depth written 10b is no episode', () => {
+  for (const depth of ['BD 10b', '10b', 'Hi10P 10b', 'BDRemux 10b', 'FLAC 24b', 'FLAC 2.0 24b']) {
+    const names = range(1, 12).map(number => `[Group] Show ${pad(number)} ${depth} [ABCD].mkv`)
+    const { taken, missing } = map(names, series([12]), { season: 1, episodes: range(1, 12) })
+    assert.deepEqual([taken, missing], [names, []], depth)
+  }
+  const names = range(9, 11).map(number => `[Group]_Show_${pad(number)}_DVDrip_x264_10b_AAC.mkv`)
+  const result = map(names, series([12]), { season: 1, episodes: range(1, 12) })
+  assert.deepEqual(Object.values(result.placed), ['S01E09', 'S01E10', 'S01E11'])
+  for (const name of ['x264 10b', '10b HEVC', 'BD 10b', 'FLAC 2.0 24b'].map(tag => `[Group] Movie ${tag} [ABCD].mkv`))
+    assert.deepEqual(map([name], series([12]), { season: 1, episodes: range(1, 12) }).whole, true, name)
 })
 
 test('a superseded version or other content of an episode number is no alternate cut', () => {

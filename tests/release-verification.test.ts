@@ -169,6 +169,38 @@ test('either cut of an episode a release holds twice is that release, and a down
   assert.deepEqual(narrowed.selected_files, [plain.name], 'A download of one episode takes the plain cut alone')
 })
 
+test('two cuts of an episode a release tells apart by letter are offered by it', () => {
+  const [first, a, b] = ['01', '02a', '02b'].map((number, index) => ({
+    name: `[Best] Show ${number} - Title [1080p].mkv`,
+    length: gb(1.5) + index,
+  }))
+  const [missing] = assess(localSeason('Other', [gb(1), gb(1)]), [cutRelease([first, a, b])]).releases
+  assert.deepEqual(missing.selected_files, [first.name, b.name])
+  assert.deepEqual(
+    missing.cuts?.map(({ cuts }) => cuts.map(cut => [cut.file, cut.label])),
+    [
+      [
+        [b.name, 'Cut B'],
+        [a.name, 'Cut A'],
+      ],
+    ],
+  )
+})
+
+test('an episode split over two files offers no other cut in place of one of them', () => {
+  const files = ['01', '02 Part 1', '02 Part 2', '02 (Extended)'].map((number, index) => ({
+    name: `[Best] Show ${number} [1080p].mkv`,
+    length: gb(1) + index,
+  }))
+  const [missing] = assess(localSeason('Other', [gb(2), gb(2)]), [cutRelease(files)]).releases
+  assert.deepEqual(
+    missing.selected_files,
+    files.slice(0, 3).map(file => file.name),
+  )
+  assert.equal(missing.size, 3 * gb(1) + 3)
+  assert.equal(missing.cuts, undefined)
+})
+
 test('a version of an episode its release supersedes stays an upgrade', () => {
   const { first, plain } = CUT_FILES
   const revised = { name: '[Best] Show - 02v2 [1080p].mkv', length: gb(3) }

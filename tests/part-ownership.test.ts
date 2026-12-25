@@ -86,6 +86,28 @@ const withCut = candidate(
     alternate_cuts: [{ file: { name: 'Show - 02 (Extended).mkv', length: gb(3.9) }, episodes: [2] }],
   },
 )
+const split = candidate(
+  'Best',
+  [gb(1.5), gb(0.4), gb(1)],
+  {},
+  {
+    size: gb(2.9),
+    file_count: 2,
+    missing_episodes: [],
+    episode_files: [
+      { file: { name: 'Show 01.mkv', length: gb(1.5) }, episodes: [1] },
+      { file: { name: 'Show 02 Part 1.mkv', length: gb(0.4) }, episodes: [2] },
+      { file: { name: 'Show 02 Part 2.mkv', length: gb(1) }, episodes: [2] },
+    ],
+  },
+)
+const holdingBoth = (second: number) => ({
+  episodes: [1, 2],
+  episodesByGroup: new Map([['best', new Set([1, 2])]]),
+  files: filesOf('Best', [gb(1.5), second]),
+  named: ['Best'],
+  partial: ['Best'],
+})
 
 const cases: Case[] = [
   {
@@ -226,6 +248,20 @@ const cases: Case[] = [
     target: withCut,
     ownership: ['verified'],
     settled: true,
+  },
+  {
+    name: 'an episode split over two files is held by the larger, the one Sonarr keeps',
+    holdings: holdingBoth(gb(1)),
+    target: split,
+    ownership: ['verified'],
+    settled: true,
+  },
+  {
+    name: 'the smaller file of a split episode leaves the release partially held, not mismatched',
+    holdings: holdingBoth(gb(0.4)),
+    target: split,
+    ownership: ['partial'],
+    settled: false,
   },
   {
     name: 'an episode known only by its group name keeps a release from reading as verified',

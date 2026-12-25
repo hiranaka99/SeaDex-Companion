@@ -5,10 +5,12 @@ import type { SeasonScope } from './types.js'
 
 /** Only cuts that fill the same episodes can take each other's place in a download. */
 export function episodeCuts(scope: SeasonScope | undefined, selected: readonly string[] = []): EpisodeCuts[] {
-  return (scope?.episode_files || []).flatMap(({ file, episodes }) => {
+  const taken = scope?.episode_files || []
+  return taken.flatMap(({ file, episodes }) => {
     if (!selected.includes(file.name)) return []
-    const others = (scope?.alternate_cuts || []).filter(cut => sameEpisodes(new Set(cut.episodes), new Set(episodes)))
-    if (!others.length) return []
+    const fillsSame = (other: { episodes: number[] }) => sameEpisodes(new Set(other.episodes), new Set(episodes))
+    const others = (scope?.alternate_cuts || []).filter(fillsSame)
+    if (!others.length || taken.filter(fillsSame).length > 1) return []
     const files = [file, ...others.map(cut => cut.file)]
     const labels = cutNames(files.map(each => each.name))
     return [

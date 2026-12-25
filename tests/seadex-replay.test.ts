@@ -102,6 +102,60 @@ test("replaying the real Mushoku Tensei Season 2 catalog gives the first part ea
   )
 })
 
+test("a download of a season's missing episodes brings its leading episode only with the season's first one", async () => {
+  const taken = async (name: string) => {
+    const { result, violations } = await replaySeason('mushoku-tensei-s2.json', name)
+    assert.deepEqual(violations, [], name)
+    const release = result.releases.find(({ part, releaseGroup }) => part === 'Cour 1' && releaseGroup === 'Diddy')
+    const files = release?.torrent_files?.flatMap(torrent => torrent.files) ?? []
+    const names = release?.selected_files ?? []
+    assert.equal(
+      release?.size,
+      files.reduce((sum, file) => sum + (names.includes(file.name) ? file.length : 0), 0),
+    )
+    return names.map(file => file.match(/S\d\dE\d\d/)?.[0])
+  }
+  assert.deepEqual((await taken('season 2, holding Diddy from episode 4')).sort(), [
+    'S00E02',
+    'S02E01',
+    'S02E02',
+    'S02E03',
+  ])
+  assert.deepEqual(
+    (await taken('season 2, holding Diddy up to episode 3')).sort(),
+    Array.from({ length: 9 }, (_, index) => `S02E${String(index + 4).padStart(2, '0')}`),
+  )
+})
+
+test('replaying the real Kare Kano catalog takes both files of episode 15 and counts both sizes', async () => {
+  const { result, violations } = await replaySeason('kare-kano.json', 'season 1')
+  assert.deepEqual(violations, [])
+  const [release] = result.releases
+  const files = release.torrent_files?.flatMap(torrent => torrent.files) ?? []
+  const parts = files.filter(file => file.name.includes('Kare Kano 15 Part'))
+  assert.equal(parts.length, 2)
+  assert.equal(release.selected_files, undefined, 'the whole torrent is taken')
+  assert.equal(
+    release.size,
+    files.reduce((sum, file) => sum + file.length, 0),
+  )
+})
+
+test("replaying the real Arpeggio of Blue Steel catalog takes MD's second cut of each lettered episode, as its AB copy does", async () => {
+  const { results, violations } = await replayCase('arpeggio.json', 'every season')
+  assert.deepEqual(violations, [])
+  const release = results[0].releases.find(({ releaseGroup, tracker }) => releaseGroup === 'MD' && tracker === 'Nyaa')
+  assert.equal(episodeRangeLabel(release?.selected_files ?? []), 'Eps 1–12')
+  assert.deepEqual(
+    release?.selected_files?.flatMap(name => name.match(/Blue Steel (\d\d[a-z])/)?.[1] ?? []),
+    ['09b', '10b', '12b'],
+  )
+  assert.deepEqual(
+    release?.cuts?.map(({ episodes, cuts }) => [episodes, cuts.map(cut => cut.label)]),
+    [9, 10, 12].map(episode => [[episode], ['Cut B', 'Cut A']]),
+  )
+})
+
 test('replaying the real Attack on Titan Season 3 catalog reads Lulu\'s "Season 3 - 14" as episode 14', async () => {
   const { result, violations } = await replaySeason('attack-on-titan-s3.json', 'season 3')
   assert.deepEqual(violations, [])
@@ -420,6 +474,19 @@ test("smol's Monogatari batch of 20 episodes for Seasons 4 and 5 of 19 fits neit
     const smol = releaseRow(await replayedSeason('monogatari.json', season), 'smol')
     assert.equal(smol.excluded_kind, 'episode_order')
   }
+})
+
+test("replaying the real Re:RISE catalog gives Season 2 the files labelled S02E14–S02E26, Sonarr's absolute numbers", async () => {
+  const { results, violations } = await replayCase('build-divers-rerise.json', 'every season')
+  assert.deepEqual(violations, [])
+  const [first, second] = results
+  for (const group of ['hchcsen', 'Headpatter']) {
+    assert.equal(releaseRow(first, group).excluded_by, undefined, group)
+    assert.equal(releaseRow(second, group).excluded_by, undefined, group)
+  }
+  assert.equal(episodeRangeLabel(releaseRow(first, 'Headpatter').selected_files ?? []), 'Eps 1–13')
+  assert.equal(episodeRangeLabel(releaseRow(second, 'Headpatter').selected_files ?? []), 'Eps 14–26')
+  assert.equal(releaseRow(second, 'hchcsen').target, true)
 })
 
 test('replaying both Panty & Stocking entries in aired order keeps the 2025 series on Season 2', async () => {
