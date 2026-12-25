@@ -283,13 +283,77 @@ export function candidateFacts(candidate: UsenetCandidate): string {
     .join(' · ')
 }
 
-export function candidatesIntro(candidates: UsenetCandidate[]): string {
+export function candidatesIntro(candidates: UsenetCandidate[], uploads = 1): string {
+  if (uploads > 1)
+    return `${candidatesIntro(candidates)} ${uploads} uploads of this release have no proven copy, and each needs its own NZB.`
   const one = candidates.length === 1
   if (candidates.some(candidateChoosable))
     return `Found but not proven. Check ${one ? 'it' : 'them'} on the indexer; if one is this release, you can still download it.`
   if (candidates.every(candidate => !candidate.checked && !candidate.rejected && !candidate.unavailable))
     return `Found by the search and not checked yet. ${one ? 'It' : 'A result'} can be chosen once its NZB was fetched and read.`
   return `Found but not proven. ${one ? 'It cannot' : 'None can'} be downloaded from here.`
+}
+
+export interface CandidateItem {
+  candidate: UsenetCandidate
+  facts: string
+  finding: CandidateFinding
+  choosable: boolean
+  chosen: boolean
+}
+
+export interface UploadCandidates {
+  source: string
+  number: number
+  list: CandidateItem[]
+}
+
+/** The uploads without a proven copy, each with its own results. The proven copy of one upload is no choice for another. */
+export function uploadCandidates(
+  row: UsenetAvailabilityResult,
+  chosen: Readonly<Record<string, string>>,
+): UploadCandidates[] {
+  const proven = new Set(row.hashes.flatMap(hash => (hash.state === 'available' && hash.entry_id) || []))
+  return row.hashes.flatMap((hash, index) => {
+    if (hash.state === 'available') return []
+    const list = (hash.candidates || []).map((candidate): CandidateItem => {
+      const elsewhere = proven.has(candidate.entry_id)
+      const choosable = candidateChoosable(candidate) && !elsewhere
+      return {
+        candidate,
+        facts: candidateFacts(candidate),
+        finding: elsewhere
+          ? { text: 'This is the copy of another upload of this release', tone: 'quiet' }
+          : candidateFinding(candidate),
+        choosable,
+        chosen: choosable && chosen[hash.hash] === candidate.entry_id,
+      }
+    })
+    return [{ source: hash.hash, number: index + 1, list }]
+  })
+}
+
+export function uploadChoice(uploads: readonly UploadCandidates[]): {
+  nzbs: Record<string, string>
+  waits: string | null
+} {
+  const nzbs: Record<string, string> = {}
+  const waiting: UploadCandidates[] = []
+  for (const upload of uploads) {
+    const item = upload.list.find(each => each.chosen)
+    if (item) nzbs[upload.source] = item.candidate.entry_id
+    else waiting.push(upload)
+  }
+  const named = (list: UploadCandidates[]) => list.map(({ number }) => `upload ${number}`).join(' and ')
+  const without = waiting.filter(({ list }) => !list.some(item => item.choosable))
+  return {
+    nzbs,
+    waits: without.length
+      ? `This release cannot be downloaded from here yet: there is no NZB to choose for ${named(without)}.`
+      : waiting.length
+        ? `Choose an NZB for ${named(waiting)}.`
+        : null,
+  }
 }
 
 export function candidateConfirmText(candidate: UsenetCandidate, group: string): string {

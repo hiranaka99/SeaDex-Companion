@@ -2,6 +2,7 @@ import type { Config, ResultItem } from './types.js'
 import { log } from './logging.js'
 import { releaseForbidden, torrentHashes } from '../shared/download-plan.js'
 import { releaseIdentity } from '../shared/releases.js'
+import type { NzbChoice } from '../shared/download-contracts.js'
 import type { PrivateSource, Release } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { knownProwlarrIndexers, prowlarrSettings } from './prowlarr.js'
@@ -49,8 +50,8 @@ import {
  * (2) Started work is reported through later snapshots; the answer never waits for it.
  * (3) Also for a source already `no_match` or `lookup_failed`.
  *
- * A chosen NZB (`nzb`) is used for the sources that know it and have no proven copy of their own. It is read as it
- * was checked and costs nothing. Submission fetches an NZB again only when
+ * A chosen NZB (`nzb`) is used for a source that knows it and has no proven copy of its own, and for one source only.
+ * It is read as it was checked and costs nothing. Submission fetches an NZB again only when
  * its stored bytes were evicted (`searchNzbBytes`); that is not a lookup and does not pass through here.
  */
 export type CopyIntent = 'look' | 'search' | 'check' | 'single_review' | 'bulk_review' | 'acceptance' | 'sweep'
@@ -86,9 +87,12 @@ export interface CopyRequest {
   result: ResultItem | undefined
   intent: CopyIntent
   only?: readonly string[]
-  nzb?: string
+  nzb?: NzbChoice
+  sentNzbs?: readonly string[]
   refresh?: boolean
 }
+
+export type NzbProblem = 'unknown' | 'repeated' | { uploadWithout: number }
 
 export interface UsenetCopies {
   by: 'hash' | 'file_list'
@@ -96,7 +100,7 @@ export interface UsenetCopies {
   aggregate: UsenetUnitState
   prowlarr?: 'found' | 'searchable'
   fileListSources: PrivateSource[]
-  nzbUnknown?: true
+  nzbProblem?: NzbProblem
 }
 
 export function prowlarrHasUsenet(config: Config): boolean | undefined {
@@ -186,6 +190,9 @@ const noUsenetIndexer = (source: PrivateSource): UsenetHashAvailability => ({
   refreshing: false,
 })
 
+const nzbFor = (choice: NzbChoice, sourceId: string): string | undefined =>
+  typeof choice === 'string' ? choice : choice[sourceId]
+
 async function prowlarrCopy(
   config: Config,
   source: PrivateSource,
@@ -193,8 +200,9 @@ async function prowlarrCopy(
   call: CallState,
 ): Promise<UsenetHashAvailability> {
   regradeSource(config, source)
-  if (request.nzb && searchSnapshot(config, source.id).availability.state !== 'available') {
-    const chosen = chosenSearchCandidate(config, source.id, request.nzb)
+  const choice = request.nzb && nzbFor(request.nzb, source.id)
+  if (choice && searchSnapshot(config, source.id).availability.state !== 'available') {
+    const chosen = chosenSearchCandidate(config, source.id, choice)
     if (chosen) return chosen
   }
   const spend = BUDGETS[request.intent].prowlarr
@@ -233,10 +241,30 @@ async function hashAnswers(
 }
 
 async function resolveCopies(config: Config, request: CopyRequest, call: CallState): Promise<UsenetCopies> {
-  const { release, nzb } = request
   const copies = await sourceCopies(config, request, call)
-  if (!nzb || usenetSourceIds(config, release).some(id => chosenSearchCandidate(config, id, nzb))) return copies
-  return { ...copies, nzbUnknown: true }
+  const nzbProblem = request.nzb && problemOf(config, request, request.nzb, copies)
+  return nzbProblem ? { ...copies, nzbProblem } : copies
+}
+
+function problemOf(
+  config: Config,
+  { release, sentNzbs = [] }: CopyRequest,
+  nzb: NzbChoice,
+  { hashes, fileListSources: listed }: UsenetCopies,
+): NzbProblem | undefined {
+  const ids = usenetSourceIds(config, release)
+  const known = (id: string) => {
+    const entry = nzbFor(nzb, id)
+    return Boolean(entry && chosenSearchCandidate(config, id, entry))
+  }
+  const without = hashes.filter(
+    ({ hash, state }) =>
+      state !== 'available' && state !== 'not_configured' && listed.some(source => source.id === hash),
+  )
+  if (!ids.some(known) || (typeof nzb !== 'string' && without.some(({ hash }) => nzbFor(nzb, hash)))) return 'unknown'
+  const sending = hashes.flatMap(copy => (copy.state === 'available' && copy.entry_id) || [])
+  if (new Set(sending).size < sending.length || sending.some(entry => sentNzbs.includes(entry))) return 'repeated'
+  return ids.length > 1 && without.length ? { uploadWithout: ids.indexOf(without[0].hash) + 1 } : undefined
 }
 
 async function sourceCopies(config: Config, request: CopyRequest, call: CallState): Promise<UsenetCopies> {

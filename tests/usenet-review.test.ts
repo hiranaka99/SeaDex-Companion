@@ -12,7 +12,7 @@ import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan, parseSelections } from '../server/download-preflight.js'
 import { downloadRoutes } from '../server/download-routes.js'
 import { settleImports } from '../server/import-follow.js'
-import { downloadRecords, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
+import { downloadRecords, markDownloadRemoved, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { acceptDownloadPlan, type PlanRejected } from '../server/download-submit.js'
 import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
@@ -27,6 +27,7 @@ import { awaitsCheck } from '../frontend/src/send-routes.js'
 import { chosenSearchCandidate, prowlarrIndexerUsage, searchSnapshot, searchSource } from '../server/usenet-search.js'
 import { candidateEntryId } from '../server/usenet-search-terms.js'
 import type { LookupPacing } from '../server/usenet-scheduler.js'
+import type { DownloadSelection, ReviewKind } from '../shared/download-contracts.js'
 import { releaseOwnership } from '../shared/release-ownership.js'
 import type { UsenetAvailabilityResponse, UsenetAvailabilityResult } from '../shared/usenet-contracts.js'
 import {
@@ -544,6 +545,8 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
   const torrent = { ...row('Alpha'), protocol: 'torrent', nzb: entryOf('probable') }
   assert.throws(() => parseSelections([torrent]), /A chosen NZB needs the Usenet protocol/)
   assert.throws(() => parseSelections([{ ...row('Alpha'), nzb: entryOf('probable') }]), /needs the Usenet protocol/)
+  for (const nzb of [{}, { source: 'nzb' }, [entryOf('probable')], null])
+    assert.throws(() => parseSelections([{ ...row('Alpha'), protocol: 'usenet', nzb }]), /a valid entry ID/)
   const chooseConfig = config({ download_mode: 'choose' })
   const asTorrent = await buildDownloadPlan(
     chooseConfig,
@@ -1657,6 +1660,114 @@ test('an NZB chosen for one source of a release leaves the proven copy of its ot
     [
       [first.id, entryOf('packed'), 'size_only'],
       [second.id, entryOf('Show S2'), 'exact'],
+    ],
+  )
+})
+
+async function twoUnprovenUploads(t: TestContext, bodies: Record<string, Nzb> = {}) {
+  const fake = setup(t)
+  const uploads = [show('Show S1'), show('Show S2')]
+  const results = [privateRow('Show', { private_sources: uploads })]
+  fake.posts.Show = [
+    { title: '[Vault] Show Part 1 (BD 1080p)', link: 'packed-1', size: 1.08 },
+    { title: '[Vault] Show Part 2 (BD 1080p)', link: 'packed-2', size: 1.09 },
+  ]
+  Object.assign(fake.bodies, { 'packed-1': SIZE_ONLY_NZB, 'packed-2': SIZE_ONLY_NZB, ...bodies })
+  const settings = config()
+  await observe(settings, [row('Show')], results, { search: [row('Show')] })
+  const review = async (nzb: DownloadSelection['nzb'], kind: ReviewKind = 'single') =>
+    buildDownloadPlan(settings, parseSelections([{ ...row('Show'), protocol: 'usenet', nzb }]), {
+      kind,
+      results,
+      clients: downloadClients(settings),
+    })
+  return { uploads: uploads.map(source => source.id), results, settings, review }
+}
+
+test('one chosen NZB is never sent for two uploads of a release', async t => {
+  const { uploads, review } = await twoUnprovenUploads(t)
+  const packed = entryOf('packed-1')
+  const both = { [uploads[0]]: packed, [uploads[1]]: packed }
+  for (const kind of ['single', 'bulk'] as const)
+    for (const nzb of [packed, both]) {
+      const { review: answer } = await review(nzb, kind)
+      assert.deepEqual(answer.units, [])
+      assert.deepEqual(
+        answer.blocked.map(({ code, reason }) => [code, reason]),
+        [
+          [
+            'invalid',
+            'This NZB would be sent for more than one upload of this release, and the others would never be downloaded. Choose a different NZB for each upload in the release details.',
+          ],
+        ],
+      )
+    }
+})
+
+test('a release of two uploads waits until each of them has an NZB, then sends the one chosen for each', async t => {
+  const { uploads, results, settings, review } = await twoUnprovenUploads(t)
+  const { review: half } = await review({ [uploads[0]]: entryOf('packed-1') })
+  assert.deepEqual(half.units, [])
+  assert.deepEqual(
+    half.blocked.map(({ code, reason }) => [code, reason]),
+    [
+      [
+        'invalid',
+        'Upload 2 of this release has no NZB yet. Choose one for it in the release details, or search Prowlarr again.',
+      ],
+    ],
+  )
+  const { review: unknown } = await review({ [uploads[0]]: entryOf('packed-1'), [uploads[1]]: entryOf('elsewhere') })
+  assert.match(unknown.blocked[0].reason, /The chosen NZB is no longer known/)
+
+  const { review: whole, plan } = await review({
+    [uploads[0]]: entryOf('packed-2'),
+    [uploads[1]]: entryOf('packed-1'),
+  })
+  assert.deepEqual(whole.blocked, [])
+  await accept(settings, plan, results)
+  assert.deepEqual(
+    downloadRecords().map(record => [record.source_hash, record.entry_id]),
+    [
+      [uploads[0], entryOf('packed-2')],
+      [uploads[1], entryOf('packed-1')],
+    ],
+  )
+})
+
+test('the proven copy of one upload is not sent again as the choice for the other', async t => {
+  const { uploads, review } = await twoUnprovenUploads(t, { 'packed-2': exactNzb('Show S2') })
+  for (const nzb of [entryOf('packed-2'), { [uploads[0]]: entryOf('packed-2') }]) {
+    const { review: answer } = await review(nzb)
+    assert.deepEqual(answer.units, [])
+    assert.match(answer.blocked[0].reason, /would be sent for more than one upload/)
+  }
+  const { review: apart } = await review({ [uploads[0]]: entryOf('packed-1') })
+  assert.deepEqual(apart.blocked, [])
+  assert.deepEqual(
+    apart.units.map(unit => [unit.source_hash, unit.proof]),
+    [
+      [uploads[0], 'size_only'],
+      [uploads[1], 'exact'],
+    ],
+  )
+})
+
+test('an NZB already sent for one upload is not sent again for the other', async t => {
+  const { uploads, results, settings, review } = await twoUnprovenUploads(t)
+  const { plan } = await review({ [uploads[0]]: entryOf('packed-1'), [uploads[1]]: entryOf('packed-2') })
+  await accept(settings, plan, results)
+  markDownloadRemoved(downloadRecords().find(record => record.source_hash === uploads[1])!.id)
+  const { review: again } = await review(entryOf('packed-1'))
+  assert.deepEqual(again.units, [])
+  assert.match(again.blocked[0].reason, /would be sent for more than one upload/)
+  const { review: rest } = await review({ [uploads[0]]: entryOf('packed-1'), [uploads[1]]: entryOf('packed-2') })
+  assert.deepEqual(rest.blocked, [])
+  assert.deepEqual(
+    rest.units.map(unit => [unit.source_hash, unit.status]),
+    [
+      [uploads[0], 'existing'],
+      [uploads[1], 'new'],
     ],
   )
 })

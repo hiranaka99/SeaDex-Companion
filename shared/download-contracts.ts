@@ -40,10 +40,13 @@ export interface DownloadImport {
   completed_at?: string
 }
 
+/** The entry ID for the only upload without a copy, or one for each upload by its source ID. */
+export type NzbChoice = string | Record<string, string>
+
 export interface DownloadSelection extends DownloadSelectionRef {
   identity?: string
   protocol?: DownloadProtocol
-  nzb?: string
+  nzb?: NzbChoice
   whole_release?: boolean
   /** Files taken in place of the default cut of their episodes. */
   cuts?: string[]

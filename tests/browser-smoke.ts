@@ -1042,7 +1042,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       } else {
         const selection = plan.selections[0]
         const sourceHash =
-          itemFor(selection).releases[selection.release].info_hashes[0] ?? (selection.nzb ?? 'private').padEnd(40, '0')
+          itemFor(selection).releases[selection.release].info_hashes[0] ??
+          (typeof selection.nzb === 'string' ? selection.nzb : 'private').padEnd(40, '0')
         const usenet = selection.protocol === 'usenet'
         const receipt: DownloadReceipt = {
           ok: singleSendMode !== 'unknown',
@@ -8364,6 +8365,59 @@ try {
     await capture('nzb-sent')
     assert.equal(last(preflightRequests).selections[0].nzb, 'nzb-7', 'Try again repeats the NZB, not the season')
     assert.equal(last(preflightRequests).selections[0].protocol, 'usenet', 'Try again keeps the NZB on Usenet')
+
+    const uploadIds = ['e', 'f'].map(digit => 'files:' + digit.repeat(40))
+    fixtureResults = [
+      {
+        ...fixtureResults[0],
+        releases: [
+          {
+            ...fixtureResults[0].releases[0],
+            private_sources: uploadIds.map((id, index) => ({
+              id,
+              files: [{ name: `Example - 0${index + 1}.mkv`, length: 200 }],
+            })),
+          },
+        ],
+      },
+    ]
+    const oneUpload = availabilityOverride
+    availabilityOverride = selection => {
+      const answer = oneUpload(selection)
+      const found = answer.hashes[0].candidates![0]
+      const candidates = ['nzb-1', 'nzb-2'].map((entry_id, index) => ({
+        ...found,
+        entry_id,
+        title: `Example S01 Private group part ${index + 1}`,
+      }))
+      return { ...answer, hashes: uploadIds.map(hash => ({ ...answer.hashes[0], hash, candidates })) }
+    }
+    revision++
+    await reload()
+    await wait(`document.querySelector('button[aria-label^="Details for"]')`)
+    await evaluate(`document.querySelector('button[aria-label^="Details for"]').click()`)
+    await wait(`document.querySelectorAll('.release-nzb-candidates input[type=radio]').length === 4`)
+    const sendChosen = `document.querySelector('.release-nzb-candidates button')`
+    assert.ok(await evaluate(`${sendChosen}.disabled`), 'Nothing is sent before each upload has an NZB')
+    const pickNzb = (at: number) =>
+      evaluate(`document.querySelectorAll('.release-nzb-candidates input[type=radio]')[${at}].click()`)
+    await pickNzb(0)
+    await wait(
+      `document.querySelector('.release-nzb-candidates [role=status]').textContent === 'Choose an NZB for upload 2.'`,
+    )
+    await capture('nzb-uploads')
+    await pickNzb(3)
+    await wait(`!${sendChosen}.disabled`)
+    await evaluate(`${sendChosen}.click()`)
+    await wait(`document.activeElement?.textContent.trim() === 'Download anyway'`)
+    await capture('nzb-uploads-prompt')
+    await evaluate(`document.activeElement.click()`)
+    await wait(`document.body.textContent.includes('Sent S01')`)
+    assert.deepEqual(
+      last(preflightRequests).selections[0].nzb,
+      { [uploadIds[0]]: 'nzb-1', [uploadIds[1]]: 'nzb-2' },
+      'Each upload is reviewed with its own NZB',
+    )
     availabilityOverride = null
     fixtureResults = null
     config = configBeforeNzb

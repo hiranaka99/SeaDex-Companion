@@ -12,7 +12,9 @@ Whether a row can send a torrent, and whether it is a manual download, is read f
 
 A failed download does not stop its row from sending the release again (`heldDownloads` in `frontend/src/download-entry.ts`), except a failed torrent while the row has no Usenet copy to send, since the server refuses the same torrent. The row and the card list the failed download until it is removed. Once another download of the same source runs beside it, the row reads that one's status and leaves the failed one out of its totals.
 
-A failed send keeps what it sent (the season's files, the whole release, or the chosen NZB), so Try again repeats exactly that, and only while it can still be sent.
+A row whose release has more than one upload without a proven copy lists the results per upload (`uploadCandidates` in `frontend/src/usenet-review.ts`). The store keeps the NZB picked for each, moves an NZB picked again to the later upload, and offers the send only once every upload has its own (`uploadChoice`). With one such upload, its result is sent directly.
+
+A failed send keeps what it sent (the season's files, the whole release, or the chosen NZBs), so Try again repeats exactly that, and only while it can still be sent.
 
 The store reaches the outside world through four ports: the single review and send (`api.ts`), Usenet availability (`usenet-observation.ts` and the availability revision), owned downloads (`download-store.ts`, whose progress rows the card reads by each season's lasting key through `bySeason()`), and the card itself for notifications and the remove confirmation.
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { DownloadProtocol, ReviewKind } from '../shared/download-contracts.js'
+import type { DownloadProtocol, NzbChoice, ReviewKind } from '../shared/download-contracts.js'
 
 /**
  * Server-side submission plans. The browser keeps only selections and a plan ID;
@@ -12,7 +12,7 @@ export interface StoredPlanSelection {
   release: number
   identity?: string
   protocol: DownloadProtocol
-  nzb?: string
+  nzb?: NzbChoice
   whole_release?: boolean
   cuts?: string[]
 }
