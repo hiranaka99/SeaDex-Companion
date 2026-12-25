@@ -21,7 +21,7 @@ import { resultItem, seasonResult, seedResults } from './support/results.js'
 import { seasonPart, seasonParts } from '../shared/season-parts.js'
 import { nextScheduledTime } from '../server/scan-coordinator.js'
 import { buildScanHistoryEntry } from '../server/history.js'
-import { compareScans } from '../server/scan-comparison.js'
+import { compareScans, withEndedIgnores } from '../server/scan-comparison.js'
 import { createAniList } from '../server/anilist.js'
 import {
   beginScanResults,
@@ -396,6 +396,17 @@ describe('manual rules and scan history', () => {
       ],
     )
     assert.ok(entry.changes.every(change => change.type !== 'removed'))
+  })
+
+  test('a scan that adds more titles than its entry holds keeps the one whose ignore ended', () => {
+    const added = Array.from({ length: 300 }, (_, index) =>
+      resultItem({ library_key: `Sonarr:item${index}`, season: 1, title: `Show ${index}`, arr: 'Sonarr' }),
+    )
+    const description = "S01 no longer ignored: SeaDex's target changed"
+    const comparison = withEndedIgnores(compareScans([], added), [{ season: added[299], description }])
+    const { changes } = buildScanHistoryEntry(comparison, 'today')
+    assert.equal(changes.length, 250)
+    assert.deepEqual([changes[0].title, changes[0].details?.[0]], ['Show 299', description])
   })
 
   test('records trigger, duration, scope size, and partial source failures', () => {

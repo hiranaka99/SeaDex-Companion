@@ -5666,6 +5666,7 @@ try {
         run_at: '2026-11-19 08:00:00',
         trigger: 'manual',
         counts: { best: 3 },
+        change_counts: { upgrade: 1, removed: 2 },
         changes: [historyChange('other', 'Other steady', 'upgrade')],
       },
     ]
@@ -5696,6 +5697,13 @@ try {
         `[...${historyScan('big-0')}.querySelectorAll('button')].some(button => button.textContent.includes('remaining') || button.textContent.startsWith('Show'))`,
       ),
       'The rest of the scan stays behind "Show more"',
+    )
+    assert.deepEqual(
+      await evaluate(
+        `(() => { const header = ${historyScan('big-2')}.querySelector('header'); return [header.textContent.includes('2 removed'), [...header.querySelectorAll('p button')].map(button => button.textContent)] })()`,
+      ),
+      [true, ['1upgrade available']],
+      'A count whose changes were all left out of the list is plain text, as there is no section to jump to',
     )
     const steadyToggle = `${historyScan('big-1')}.querySelector('[aria-expanded]')`
     const expandRenders = await recordRenders(async () => {

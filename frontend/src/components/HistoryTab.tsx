@@ -503,6 +503,7 @@ const ScanCard = memo(function ScanCard({
           ? 'text-muted'
           : 'text-accent-bright'
   const summary = useMemo(() => summarizeScan(scan), [scan])
+  const listedTypes = useMemo(() => new Set<string>(changes.map(change => change.type)), [changes])
   const meta = [age, triggerLabel(scan), durationText(scan)].filter(Boolean).join(' · ')
   const rows = useMemo(() => (open && expandable ? groupChanges(changes) : []), [open, expandable, changes])
   const [jumpTo, setJumpTo] = useState<string | null>(null)
@@ -555,9 +556,9 @@ const ScanCard = memo(function ScanCard({
             {meta}
           </p>
           {summary.length > 0 ? (
-            <p className="relative z-10 m-0 mt-1 flex w-fit flex-wrap gap-x-5 text-[13px] max-[600px]:gap-x-3">
+            <p className="relative z-10 m-0 mt-1 flex w-fit flex-wrap items-center gap-x-5 text-[13px] max-[600px]:gap-x-3">
               {summary.map(item =>
-                expandable ? (
+                expandable && listedTypes.has(item.type) ? (
                   <button
                     key={item.type}
                     type="button"
