@@ -308,28 +308,41 @@ test('a failed AniList request keeps the match and searches nothing', async () =
   assert.deepEqual(await scan(), { ids: [10], groupId: 10, searched: [] })
 })
 
-test('an entry missing from only one AniList answer keeps its title', async () => {
-  const found = { Show: 10 }
-  const asked: string[] = []
-  let gap = false
-  let clock = 100 * DAY
-  const { sent, fetch } = anilistFixture({ found })
-  const anilist = createAniList({
-    now: () => clock,
-    sleep: async () => {},
-    fetch: async (url, init) => {
-      if (!gap || !parseGraphQL(init).pages.length) return fetch(url, init)
-      gap = false
-      asked.push('gap')
-      return Response.json({ data: { Page: { media: [] } } })
-    },
-  })
-  await anilist.warm([series('Show')])
-  gap = true
-  clock += DAY
-  sent.length = 0
-  await anilist.warm([series('Show')])
-  assert.equal((await anilist.resolveTitle(series('Show'))).groupId, 10)
-  assert.deepEqual(asked, ['gap'])
-  assert.deepEqual(sent, ['Show', [10]])
+test('an entry missing from only one AniList answer keeps its title, whatever a search would answer', async () => {
+  for (const tvdbId of [undefined, 1]) {
+    const found = { Show: 10 }
+    let clock = 100 * DAY
+    let gap = false
+    const { sent, fetch } = anilistFixture({ found, read: id => (gap ? null : media(id)) })
+    const anilist = createAniList({
+      now: () => clock,
+      sleep: async () => {},
+      fetch: async (url, init) => {
+        const answer = await fetch(url, init)
+        gap = false
+        return answer
+      },
+      seriesIds: async () => new Map([[1, 10]]),
+    })
+    const request = series('Show', tvdbId)
+    await anilist.warm([request])
+    found.Show = 11
+    gap = true
+    clock += DAY
+    sent.length = 0
+    await anilist.warm([request])
+    assert.equal((await anilist.resolveTitle(request)).groupId, 10)
+    assert.deepEqual(sent, [[10], [10]])
+  }
+})
+
+test('an entry AniList lists again is matched when its title is next searched', async () => {
+  const { removed, state, scan } = removalFixture({ found: { Show: 10 } })
+  await scan()
+  removed.add(10)
+  state.clock += DAY
+  assert.equal((await scan()).groupId, null)
+  removed.clear()
+  state.clock += 3 * DAY
+  assert.deepEqual(await scan(), { ids: [10], groupId: 10, searched: ['Show'] })
 })

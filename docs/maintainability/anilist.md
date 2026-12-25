@@ -28,9 +28,9 @@ A title AniList answers every search for with an empty page is remembered under 
 
 ## Removed entries
 
-AniList sometimes removes an entry, or merges it into another. When a successful answer to `warm`'s first metadata request leaves out the entry of a saved title match, `warm` drops that match and looks the title up again in the same scan, by TVDB ID and then by search. A lookup without a result is remembered like any other title without a match, so it is tried again after three days. A failed request drops nothing. A match made by hand stays, also when its entry is gone.
+AniList sometimes removes an entry, or merges it into another. When a successful answer to `warm`'s first metadata request leaves out the entries of saved title matches, `warm` asks for those entries once more, together. It drops the matches whose entry is still missing and looks their titles up again in the same scan, by TVDB ID and then by search. The second request is there because a saved match is not reconsidered while its entry exists: a match dropped over one incomplete answer could end on another entry for good. A lookup without a result is remembered like any other title without a match, so it is tried again after three days. A failed request drops nothing. A match made by hand stays, also when its entry is gone.
 
-AniList's search can still name an entry that a metadata answer left out. `lookupTitle` then asks for that entry once more: if AniList returns it, the title keeps it, and if not, the search's other answers count.
+AniList's search can name an entry that an earlier metadata answer left out, for example one that AniList has restored since. `lookupTitle` then asks for that entry again: if AniList returns it, it can be matched like any other, and if not, the search's other answers count.
 
 ## Matching a title
 

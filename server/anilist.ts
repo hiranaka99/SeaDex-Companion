@@ -909,7 +909,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
         throw error
       }
       if (results === NOT_FOUND) answered = false
-      // AniList's search can still name an entry its metadata answer left out: asking again tells a gap from a removal.
+      // AniList's search can name an entry an earlier metadata answer left out, so only a new answer rules it out.
       const removed = results.map(result => Number(result.id)).filter(entryRemoved)
       if (removed.length) await loadMedia(removed, removed)
       const data = pickAniListSearchResult(
@@ -1047,7 +1047,11 @@ export function createAniList(options: AniListOptions = {}): AniList {
         }
       }
       await matchById(unsettled())
-      const removed = new Map([...lookups].filter(([key]) => cache[key] && entryRemoved(cache[key].id)))
+      const removedMatches = () => new Map([...lookups].filter(([key]) => cache[key] && entryRemoved(cache[key].id)))
+      // A dropped match can end on another entry for good, so one incomplete answer must not drop it.
+      const missing = [...removedMatches().keys()].map(key => Number(cache[key].id))
+      if (missing.length) await loadMedia(missing, missing)
+      const removed = removedMatches()
       if (removed.size) {
         for (const key of removed.keys()) delete cache[key]
         store.markDirty()
