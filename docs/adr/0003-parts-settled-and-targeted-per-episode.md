@@ -14,6 +14,7 @@ The first scan after the change is a baseline scan, so the statuses that move be
 ## Downloads and review
 
 - A wanted download takes only the unsettled episodes of each target. Ranges assigned to the same release share a file selection, so gaps stay out of the download. Saved results without episode selections keep their original part choices until the next scan.
+- A download narrowed to some episodes takes the season's **leading episode** (episode 0, which Sonarr files as a special) only when the season's first episode is among them (issue #416). The app does not know whether the library holds that special, so taking it always would download it again with every later episode, and never taking it would leave a library that is missing the start of the season without its first file.
 - The upgrade plan shows one row per wanted target. Each row follows [ADR 0002](0002-lead-release-rules-differ-on-purpose.md). Size estimates, notifications and upgrade tags use those same wanted targets.
 - Selecting some episodes from a release requires a torrent. An NZB would bring the other episodes too and Sonarr could import them over better files. If the file list cannot isolate the episodes, the upgrade plan omits that selection. Release details still offer **Download whole release** as an explicit choice.
 
@@ -23,3 +24,4 @@ The first scan after the change is a baseline scan, so the statuses that move be
 - **Let only SeaDex's best releases settle, per episode.** Rejected: episodes no best release covers could then never be settled under the default preferences.
 - **Rank releases per episode, such as by average episode size over each stretch.** Rejected: it would split a part between releases more often for no gain the person asked for.
 - **An ignore per target.** Rejected: stretches move whenever SeaDex replaces a release, and ignoring the group in the preferences already skips one.
+- **Never take a leading episode in a narrowed download, as it is no unsettled episode.** Rejected: once the season's first episodes are in, the season is settled and the file is not offered again.

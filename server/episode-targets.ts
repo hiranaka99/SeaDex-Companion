@@ -68,7 +68,8 @@ export function applyEpisodeTargets(
     const localSize = needed.length ? replacedBytes(holdings, needed) : undefined
     if (localSize !== undefined) selection.local_size = localSize
     row.episode_selection = selection
-    if (needsFileSelection(selection)) narrow(row, selection, candidate.scope, new Set(selectedEpisodes(selection)))
+    if (needsFileSelection(selection))
+      narrow(row, selection, candidate.scope, new Set(selectedEpisodes(selection)), holdings.episodes?.[0])
   }
 }
 
@@ -85,7 +86,13 @@ function replacedBytes(holdings: PartHoldings, episodes: number[]): number | und
 }
 
 /** A missing placement or a video spanning an unwanted episode must never turn a partial send into a whole one. */
-function narrow(row: Release, selection: EpisodeSelection, scope: SeasonScope | undefined, wanted: Set<number>) {
+function narrow(
+  row: Release,
+  selection: EpisodeSelection,
+  scope: SeasonScope | undefined,
+  wanted: Set<number>,
+  firstEpisode: number | undefined,
+) {
   const files = scope?.episode_files?.filter(item => item.episodes.some(episode => wanted.has(episode))) ?? []
   const selected = new Set(files.flatMap(item => item.episodes))
   if (!sameEpisodes(selected, wanted)) {
@@ -93,7 +100,12 @@ function narrow(row: Release, selection: EpisodeSelection, scope: SeasonScope | 
     return
   }
   selection.scope = 'narrowed'
-  const taken = [...files.map(item => item.file), ...(scope?.bundled_specials ?? []).map(item => item.file)]
+  // A leading episode is on none of the season's episodes, and the library does not say whether it is held.
+  const leading =
+    firstEpisode !== undefined && wanted.has(firstEpisode)
+      ? (scope?.episode_files?.filter(item => !item.episodes.length) ?? [])
+      : []
+  const taken = [...leading, ...files, ...(scope?.bundled_specials ?? [])].map(item => item.file)
   row.selected_files = taken.map(file => file.name)
   row.size = taken.reduce((sum, file) => sum + file.length, 0)
   row.info_hashes = scopeHashes(row)

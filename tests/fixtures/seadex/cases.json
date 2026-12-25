@@ -218,6 +218,36 @@
           { "season": 3, "episodes": 14 }
         ],
         "sonarrEpisodes": "mushoku-tensei-episodes.json"
+      },
+      {
+        "name": "season 2, holding Diddy from episode 4",
+        "season": 2,
+        "seasons": [
+          { "season": 1, "episodes": 23 },
+          {
+            "season": 2,
+            "episodes": 24,
+            "parts": [{ "alid": 146065, "episodes": 13 }, { "alid": 166873, "episodes": 12 }]
+          },
+          { "season": 3, "episodes": 14 }
+        ],
+        "sonarrEpisodes": "mushoku-tensei-episodes.json",
+        "own": ["Diddy:4-24"]
+      },
+      {
+        "name": "season 2, holding Diddy up to episode 3",
+        "season": 2,
+        "seasons": [
+          { "season": 1, "episodes": 23 },
+          {
+            "season": 2,
+            "episodes": 24,
+            "parts": [{ "alid": 146065, "episodes": 13 }, { "alid": 166873, "episodes": 12 }]
+          },
+          { "season": 3, "episodes": 14 }
+        ],
+        "sonarrEpisodes": "mushoku-tensei-episodes.json",
+        "own": ["Diddy:1-3"]
       }
     ]
   },

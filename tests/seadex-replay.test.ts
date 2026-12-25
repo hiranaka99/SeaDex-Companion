@@ -102,6 +102,31 @@ test("replaying the real Mushoku Tensei Season 2 catalog gives the first part ea
   )
 })
 
+test("a download of a season's missing episodes brings its leading episode only with the season's first one", async () => {
+  const taken = async (name: string) => {
+    const { result, violations } = await replaySeason('mushoku-tensei-s2.json', name)
+    assert.deepEqual(violations, [], name)
+    const release = result.releases.find(({ part, releaseGroup }) => part === 'Cour 1' && releaseGroup === 'Diddy')
+    const files = release?.torrent_files?.flatMap(torrent => torrent.files) ?? []
+    const names = release?.selected_files ?? []
+    assert.equal(
+      release?.size,
+      files.reduce((sum, file) => sum + (names.includes(file.name) ? file.length : 0), 0),
+    )
+    return names.map(file => file.match(/S\d\dE\d\d/)?.[0])
+  }
+  assert.deepEqual((await taken('season 2, holding Diddy from episode 4')).sort(), [
+    'S00E02',
+    'S02E01',
+    'S02E02',
+    'S02E03',
+  ])
+  assert.deepEqual(
+    (await taken('season 2, holding Diddy up to episode 3')).sort(),
+    Array.from({ length: 9 }, (_, index) => `S02E${String(index + 4).padStart(2, '0')}`),
+  )
+})
+
 test('replaying the real Attack on Titan Season 3 catalog reads Lulu\'s "Season 3 - 14" as episode 14', async () => {
   const { result, violations } = await replaySeason('attack-on-titan-s3.json', 'season 3')
   assert.deepEqual(violations, [])
