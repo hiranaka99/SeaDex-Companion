@@ -18,6 +18,8 @@ export type AnyFiles = CompleteFiles | SummarizedFiles
 
 export interface TorrentFiles extends CompleteFiles {
   hash: string
+  /** Listed only for a release of several torrents. */
+  episodes?: number[]
 }
 
 export interface TorrentSummary extends SummarizedFiles {

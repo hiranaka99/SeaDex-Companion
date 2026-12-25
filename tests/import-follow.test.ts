@@ -40,6 +40,14 @@ import type { Config, JsonObject, PrivateSource, ResultItem } from '../server/ty
 import type { LiveJob } from '../server/download-client-types.js'
 import type { DownloadPhase, DownloadProtocol } from '../shared/download-contracts.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+import { assessedSeason, assessTitle } from './support/assessment.js'
+import { seadexEntry } from './support/seadex-entry.js'
+import { mergeComplementaryCandidates } from '../server/catalog.js'
+import { seriesEpisodes } from '../server/library.js'
+import { normalizeResults } from '../server/result-model.js'
+import { buildDownloadPlan } from '../server/download-preflight.js'
+import { consumePlan } from '../server/download-plans.js'
+import { acceptDownloadPlan } from '../server/download-submit.js'
 import { countLedgerWrites, withFailingLedgerWrites } from './support/ledger.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 
@@ -778,6 +786,91 @@ for (const fate of ['still in its client', 'deleted from its client'])
     assert.equal((await read(config)).downloads[first]?.import, undefined, 'The report leaves the card after 14 days')
     assert.equal(Boolean(findDownloadRecord(first)!.removed_at), fate === 'deleted from its client')
   })
+
+/** Season 1 of four episodes, which Best released as two torrents, with the episodes the library holds of it. */
+function seasonOfTwoTorrents(held: number[]): ResultItem {
+  const uploads = [
+    [1, 2],
+    [3, 4],
+  ].map((episodes, index) => {
+    const files = episodes.map(episode => ({ name: `[Best] Show - S01E0${episode}.mkv`, length: 1_000_000 + episode }))
+    const torrent = [hash, OTHER][index]
+    return {
+      releaseGroup: 'Best',
+      tracker: 'Nyaa',
+      quality: '1080p',
+      tags: [],
+      size: 2_000_000,
+      file_count: 2,
+      info_hashes: [torrent],
+      is_best: true,
+      source_files: files,
+      torrent_files: [{ hash: torrent, files }],
+    }
+  })
+  const numbers = [1, 2, 3, 4]
+  const assessed = assessTitle({
+    item: {
+      arr: 'Sonarr',
+      id: 10,
+      title: 'Show',
+      episodes: seriesEpisodes(numbers.map(episodeNumber => ({ seasonNumber: 1, episodeNumber }))),
+      seasons: {
+        1: {
+          groups: held.length ? ['Best'] : [],
+          size: held.length * 1_000_000,
+          episode_count: 4,
+          episode_numbers: numbers,
+          groups_by_episode: held.length ? { Best: held } : {},
+        },
+      },
+    },
+    chain: [{ season: 1, id: 42, ids: [42], episodeCount: 4, parts: [{ id: 42, episodeCount: 4 }] }],
+    catalog: new Map([[42, seadexEntry(mergeComplementaryCandidates(uploads))]]),
+    libraryKey: 'Sonarr:item10',
+    arrUrl: null,
+  })
+  return assessedSeason(normalizeResults(JSON.parse(JSON.stringify(assessed))), 1)
+}
+
+async function sendBoth(season: ResultItem) {
+  const { clients } = memoryDownloadClients({ config })
+  const { plan } = await buildDownloadPlan(config, [{ key: season.key, release: 0, protocol: 'torrent' }], {
+    kind: 'single',
+    results: [season],
+    clients,
+  })
+  await (
+    await acceptDownloadPlan(config, consumePlan(plan.id)!, { disk_space: true }, [season], clients)
+  ).completion
+}
+
+for (const fate of ['is not imported', 'is removed before it finished'])
+  test(`a torrent is confirmed by its own episodes though another of its release ${fate}`, async t => {
+    const { state, minutes } = follower(t)
+    await sendBoth(seasonOfTwoTorrents([]))
+    const [first, second] = [`t:${hash}`, `t:${OTHER}`]
+    assert.deepEqual(
+      [first, second].map(id => findDownloadRecord(id)!.library?.map(target => target.episodes)),
+      [[[1, 2]], [[3, 4]]],
+    )
+    setDownloadPhase(first, 'complete')
+    if (fate === 'is not imported') setDownloadPhase(second, 'complete')
+    else markDownloadRemoved(second)
+    await minutes(10)
+    settleImports([seasonOfTwoTorrents([1, 2])])
+    await minutes(30)
+    assert.equal(tracking(first).state, 'imported')
+    assert.equal(tracking(second).state, fate === 'is not imported' ? 'not_imported' : 'waiting')
+    assert.equal(state.problems.length, fate === 'is not imported' ? 1 : 0)
+  })
+
+test('a torrent of a result saved without the episodes of each waits for the whole release', async () => {
+  const season = seasonOfTwoTorrents([])
+  for (const torrent of season.releases[0].torrent_files!) delete torrent.episodes
+  await sendBoth(season)
+  assert.deepEqual(findDownloadRecord(`t:${hash}`)!.library?.[0].episodes, undefined)
+})
 
 test('a finished torrent that left its client is no longer tracked when its verdict was missed for 14 days', async t => {
   const memory = memoryDownloadClients({ torrent: { endpointId: qbEndpointId(config) } })

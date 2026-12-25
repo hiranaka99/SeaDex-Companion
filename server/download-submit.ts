@@ -96,6 +96,7 @@ function cardFor(
 function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultItem>): LibraryTarget[] {
   const selections = [...unit.selections, ...(unit.links ?? [])]
   const targets = new Map<string, LibraryTarget>()
+  const elsewhere = new Set<string>()
   for (const selection of selections) {
     const result = resultsById.get(selection.key)
     const release = result?.releases?.[selection.release]
@@ -104,7 +105,11 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
     const choice = release.episode_selection
     const requested = choice && (unit.whole_release ? choice.covered : selectedEpisodes(choice))
     const sourceId = unit.sourceAlias ?? unit.source_hash
-    const brought = release.private_sources?.find(source => source.id === sourceId)?.episodes
+    const sources = [
+      ...(release.torrent_files || []).map(({ hash, episodes }) => ({ id: hash.toLowerCase(), episodes })),
+      ...(release.private_sources || []),
+    ]
+    const brought = sources.find(source => source.id === sourceId)?.episodes
     const both = requested && brought ? requested.filter(episode => brought.includes(episode)) : (requested ?? brought)
     const episodes = both?.length ? both : requested
     const target: LibraryTarget = {
@@ -116,9 +121,13 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
       ...(localSize === undefined ? {} : { local_size: localSize }),
       ...(release.mismatched_sizes ? { mismatched_sizes: release.mismatched_sizes } : {}),
     }
-    targets.set(JSON.stringify(target), target)
+    const id = JSON.stringify(target)
+    targets.set(id, target)
+    if (!brought && sources.some(source => source.episodes)) elsewhere.add(id)
   }
-  return [...targets.values()]
+  // A whole release can have a torrent per season, and the others bring nothing to that season.
+  const own = [...targets].filter(([id]) => !elsewhere.has(id))
+  return (own.length ? own : [...targets]).map(([, target]) => target)
 }
 
 /** One instance imports a download, so a season of another is not followed: that import would never be confirmed. */

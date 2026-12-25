@@ -43,7 +43,7 @@ export function libraryRelease(release: Release, nameEvery = false): LibraryRele
         : 'none'
   return {
     ...rest,
-    ...(torrents ? { torrent_files: torrents.map(torrent => summarized(torrent, naming)) } : {}),
+    ...(torrents ? { torrent_files: torrents.map(({ hash, files }) => summarized({ hash, files }, naming)) } : {}),
     ...(sources ? { private_sources: sources.map(source => summarized(source, naming)) } : {}),
   }
 }

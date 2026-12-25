@@ -110,7 +110,7 @@ function noteStopped({ downloads }: ProgressViews, now: number): void {
 
 /**
  * How long ago the last download of the same release finished or was given up, and 0 while one is unfinished or stuck.
- * Each waits for every episode the release was sent for, so none can be judged before that one had its time.
+ * Those that wait for the same episode cannot be judged before each of them had its time.
  */
 export function releaseAges(now: number): (record: OwnedDownloadRecord) => number {
   const bySeason = new Map<string, OwnedDownloadRecord[]>()
