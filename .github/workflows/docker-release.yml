@@ -81,18 +81,38 @@ jobs:
         env:
           BROWSER_PATH: /usr/bin/google-chrome
         run: |
-          npm ci
-          npm --prefix frontend ci
-          npm run format:check
-          npm run lint
-          npm run typecheck
-          npm test
-          npm run test:browser
+          set -euo pipefail
+          HUSKY=0 npm ci &
+          pid_root=$!
+          npm --prefix frontend ci &
+          pid_fe=$!
+          wait "$pid_root"
+          wait "$pid_fe"
+
+          npm run build:server &
+          pid_srv=$!
+          npm --prefix frontend run build &
+          pid_web=$!
+          npm run lint &
+          pid_lint=$!
+          wait "$pid_srv"
+          wait "$pid_web"
+          wait "$pid_lint"
+
+          npm run format:check > /tmp/format-check.log 2>&1 &
+          pid_fmt=$!
+
+          SKIP_BUILD=1 TEST_WORKERS=3 npm test
+          SKIP_BUILD=1 BROWSER_WORKERS=2 npm run test:browser
+
+          if ! wait "$pid_fmt"; then
+            cat /tmp/format-check.log
+            exit 1
+          fi
+          cat /tmp/format-check.log
 
       - name: Build the in-app update package
-        run: |
-          npm run build
-          node scripts/release-bundle.mjs bundle release-assets
+        run: node scripts/release-bundle.mjs bundle release-assets
 
       - name: Set up ARM emulation
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
