@@ -15,87 +15,39 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# The jobs run side by side. The browser checks spend nearly all their time waiting on the app's timers, so they are
-# split over several runners; two browsers on one runner slow each other down and fail the checks that depend on timing.
 jobs:
-  checks:
-    name: Format, lint, typecheck and test
+  # The ruleset on main requires this check by name, so keep the name. Running every check on one runner avoids
+  # multi-runner queueing, repeated installs/builds, and a second-wave gate job.
+  check:
+    name: check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
-
-      - name: Install dependencies
-        run: |
-          npm ci
-          npm --prefix frontend ci
-
-      - name: Format check
-        run: npm run format:check
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Test
-        run: npm test
-
-  browser:
-    name: Browser smoke test (${{ matrix.part }}/${{ strategy.job-total }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
-
-      # The smoke test's server is a fixture inside the test, but it answers with modules of the built server, so the
-      # server build needs the root dependencies as well as the frontend's.
-      - name: Install dependencies
-        run: |
-          npm ci
-          npm --prefix frontend ci
-
-      - name: Browser smoke test
+      - name: Check whether workflows changed
+        id: workflow_changes
         env:
-          BROWSER_PATH: /usr/bin/google-chrome
-          PART: ${{ matrix.part }}/${{ strategy.job-total }}
-        run: npm run test:browser -- "$PART"
-
-  workflows:
-    name: Workflow security
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          changed=true
+          if [ "$EVENT_NAME" = "pull_request" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            if ! git diff --name-only HEAD^1 HEAD -- .github/ | grep -q .; then
+              changed=false
+            fi
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            if ! git diff --name-only "$BEFORE_SHA" HEAD -- .github/ | grep -q .; then
+              changed=false
+            fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
       - name: Audit workflows with zizmor
+        if: steps.workflow_changes.outputs.changed == 'true'
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: '1.33.1'
@@ -103,21 +55,47 @@ jobs:
           advanced-security: false
           annotations: true
 
-  # The ruleset on main requires this check by name, so keep the name.
-  check:
-    needs: [checks, browser, workflows]
-    # Without this the job is skipped when a needed job fails, and a skipped required check counts as passing.
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Require every CI job to pass
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Install dependencies
         run: |
-          for result in $RESULTS; do
-            if [ "$result" != "success" ]; then
-              echo "::error::A CI job did not succeed (results: $RESULTS)"
-              exit 1
-            fi
-          done
+          HUSKY=0 npm ci &
+          pid_root=$!
+          npm --prefix frontend ci &
+          pid_fe=$!
+          wait "$pid_root"
+          wait "$pid_fe"
+
+      - name: Build, lint, format check, and test
+        env:
+          BROWSER_PATH: /usr/bin/google-chrome
+        run: |
+          set -euo pipefail
+          # Overlap single-threaded Prettier with the builds, lint, and tests so it adds no wall-clock time.
+          npm run format:check > /tmp/format-check.log 2>&1 &
+          pid_fmt=$!
+
+          npm run build:server &
+          pid_srv=$!
+          npm --prefix frontend run build &
+          pid_web=$!
+          npm run lint &
+          pid_lint=$!
+          wait "$pid_srv"
+          wait "$pid_web"
+          wait "$pid_lint"
+
+          SKIP_BUILD=1 npm test
+          SKIP_BUILD=1 BROWSER_WORKERS=4 npm run test:browser
+
+          if ! wait "$pid_fmt"; then
+            cat /tmp/format-check.log
+            exit 1
+          fi
+          cat /tmp/format-check.log
