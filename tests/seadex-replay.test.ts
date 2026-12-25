@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import type { ResultItem } from '../shared/contracts.js'
 import { isUnmatched, preferencesBlockAPart, seasonAnilistIds } from '../shared/season-parts.js'
 import { discordMessageBody } from '../server/notifications.js'
-import { VIDEO_FILE, episodeRangeLabel } from '../shared/releases.js'
+import { VIDEO_FILE, episodeFromFilename, episodeRangeLabel } from '../shared/releases.js'
 import { seadexBest } from '../server/catalog.js'
 import { listedFiles } from '../server/episode-map.js'
 import { estimateDownloads } from '../shared/download-estimate.js'
@@ -19,6 +19,7 @@ import {
   fixtureItems,
   partListing,
   replayCase,
+  replayCatalogTitle,
   replayTitle,
   seadexCases,
   sonarrEpisodeList,
@@ -465,10 +466,43 @@ test('replaying the real Monogatari catalog gives every season the files of its 
     [[5081], 0],
     [[11597], 11, '[MTBB] Nisemonogatari'],
     [[17074], 23, '[MTBB] Monogatari Series Second Season'],
-    [[21262], 12, '[MTBB] Owarimonogatari S1'],
+    [[21262], 13, '[MTBB] Owarimonogatari S1'],
     [[21745], 7, '[MTBB] Owarimonogatari S2'],
     [[173533], 14, '[MTBB] Monogatari Series Off & Monster Season'],
   ])
+})
+
+test("the real Monogatari releases that cut Season 4's double episode in two give it both files, and the season its finale", async () => {
+  const [fixture] = seadexCases().filter(({ fixture }) => fixture === 'monogatari.json')
+  const [replay] = fixture.cases
+  assert.ok('chain' in replay)
+  const items = fixtureItems(fixture)
+  const catalog = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
+  const { seasons, scopes, violations } = replayCatalogTitle(catalog, {
+    chain: replay.chain,
+    sonarrEpisodes: sonarrEpisodeList('monogatari-episodes.json'),
+    trackers: 'private',
+  })
+  assert.deepEqual(violations, [])
+  const fourth = seasons.find(({ season }) => season === 4)
+  assert.ok(fourth)
+  const listed = scopes.get(fourth)![0].flatMap(candidate => {
+    if (!candidate || candidate.release.episode_misfit) return []
+    const { releaseGroup, tracker } = candidate.release
+    const placed = (candidate.scope?.episode_files || []).map(({ file, episodes }) => [
+      episodeFromFilename(file.name)?.episode,
+      ...episodes,
+    ])
+    return [
+      { release: `${releaseGroup} (${tracker})`, placed: placed.sort(([left], [right]) => left! - right!), candidate },
+    ]
+  })
+  assert.deepEqual(listed.map(({ release }) => release).sort(), ['MTBB (AB)', 'MTBB (Nyaa)', 'smol (AB)'])
+  for (const { release, placed, candidate } of listed) {
+    assert.deepEqual(placed, [[1, 1], ...Array.from({ length: 12 }, (_, index) => [index + 2, index + 1])], release)
+    assert.equal(candidate.facts.complete, true, release)
+    assert.equal(candidate.facts.file_count, 12, release)
+  }
 })
 
 test("smol's Monogatari batch of 20 episodes for Seasons 4 and 5 of 19 fits neither", async () => {

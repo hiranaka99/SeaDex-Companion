@@ -379,6 +379,7 @@ function mappedSeasonScopes({
           episodes: heldEpisodes(item)
             .filter(episode => episode.season === own.season)
             .map(episode => episode.episode),
+          ...(item.piece ? { piece: item.piece } : {}),
         }))
       const cuts = map.alternateCuts.filter(item => onOwn(item) && names.has(normalizeTorrentPath(item.file.name)))
       const scoped = namesEveryFile(

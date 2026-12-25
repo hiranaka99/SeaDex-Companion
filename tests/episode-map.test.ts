@@ -867,6 +867,55 @@ test("of two readings that fill the season, the one that puts a part's own uploa
   assert.deepEqual(map(names, episodes, season, uploads(asTvdb)).taken, asTvdb)
 })
 
+test('a release with a file more than the season cuts a double episode only where the titles and sizes say so', () => {
+  const titled = (parts: (number | undefined)[]): SonarrEpisode[] =>
+    parts.map((count, index) => ({
+      season: 1,
+      episode: index + 1,
+      absolute: index + 1,
+      ...(count ? { title_parts: count } : {}),
+    }))
+  const names = unlabelled(range(1, 6))
+  const season = { season: 1, episodes: range(1, 5) }
+  const placed = (parts: (number | undefined)[], files = names, sizes = {}, given = {}) =>
+    Object.values(map(files, titled(parts), season, given, sizes).placed)
+  const cut = ['S01E01', 'S01E01', 'S01E02', 'S01E03', 'S01E04', 'S01E05']
+  const inOrder = ['S01E01', 'S01E02', 'S01E03', 'S01E04', 'S01E05', null]
+  assert.deepEqual(placed([2, 1, 1, 1, 1]), cut)
+  assert.deepEqual(placed([1, 1, 2, 1, 1]), ['S01E01', 'S01E02', 'S01E03', 'S01E03', 'S01E04', 'S01E05'])
+  assert.deepEqual(placed([2, 1, 1, 1, 1], labelled(7, range(1, 6))), cut)
+
+  assert.deepEqual(placed([1, 1, 1, 1, 1]), inOrder, 'no episode is titled as several parts')
+  assert.deepEqual(placed([2, undefined, 1, 1, 1]), inOrder, 'the titles do not count every episode in parts')
+  assert.deepEqual(placed([2, 2, 1, 1, 1]), inOrder, 'the titles count more parts than the release has files')
+  assert.deepEqual(
+    placed([2, 1, 1, 1, 1], names, { [names[0]]: 200 }),
+    inOrder,
+    'the first file is as long as two episodes, so the last one is an extra',
+  )
+  assert.deepEqual(
+    placed([2, 1, 1, 1, 1], names, { [names[1]]: 60 }),
+    inOrder,
+    'the second file is short of an episode',
+  )
+  assert.deepEqual(placed([2, 1, 1, 1, 1], names, { [names[1]]: 0 }), inOrder, 'a size is unknown')
+  const uploads = [{ files: new Set(names.slice(0, 5)), episodes: range(1, 5) }]
+  assert.deepEqual(placed([2, 1, 1, 1, 1], names, {}, { uploads }), inOrder, 'another upload holds the season in five')
+  assert.deepEqual(
+    placed([2, 1, 1, 1, 1], names.slice(0, 5)),
+    inOrder.slice(0, 5),
+    'the release has a file per episode',
+  )
+  const gap = unlabelled([1, 2, 3, 4, 6, 7])
+  assert.deepEqual(
+    placed([2, 1, 1, 1, 1], gap),
+    ['S01E01', 'S01E02', 'S01E03', 'S01E04', null, null],
+    'a number is missing',
+  )
+  const fromZero = unlabelled(range(0, 5))
+  assert.deepEqual(placed([2, 1, 1, 1, 1], fromZero), [null, ...inOrder.slice(0, 5)], 'the extra file is a prologue')
+})
+
 test('labels that run past a season into one that lists the release are no misfit of the first', () => {
   const first = labelled(1, range(1, 15))
   const second = labelled(2, range(1, 9))

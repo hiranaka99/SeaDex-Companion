@@ -329,6 +329,15 @@ export function firstSeasonYear(episodes: SonarrEpisode[] = []): number | undefi
   return years.length ? Math.min(...years) : undefined
 }
 
+const TITLE_PARTS = /\bparts (\d{1,2}) ?(?:&|and|-|–) ?(\d{1,2})\)?$/i
+const TITLE_PART = /\bpart \d{1,2}\)?$/i
+
+function titleParts(title: string): number {
+  const [first, last] = (title.match(TITLE_PARTS) ?? []).slice(1).map(Number)
+  if (last > first) return last - first + 1
+  return TITLE_PART.test(title) && title.match(/\bparts?\b/gi)?.length === 1 ? 1 : 0
+}
+
 export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
   const read = episodes.flatMap((episode): SonarrEpisode[] => {
     const season = Number(episode.seasonNumber ?? -1)
@@ -338,8 +347,11 @@ export function seriesEpisodes(episodes: JsonObject[]): SonarrEpisode[] {
     const aired = airDate ? { air_date: airDate } : {}
     const absolute = count(episode.absoluteEpisodeNumber)
     const numbered = absolute ? { absolute } : {}
-    if (season > 0) return [{ season, episode: number, ...numbered, ...aired }]
     const title = typeof episode.title === 'string' ? episode.title.trim().slice(0, 200) : ''
+    if (season > 0) {
+      const parts = titleParts(title)
+      return [{ season, episode: number, ...numbered, ...(parts ? { title_parts: parts } : {}), ...aired }]
+    }
     return [{ season, episode: number, ...numbered, ...(title ? { title } : {}), ...aired }]
   })
   read.sort((left, right) => left.season - right.season || left.episode - right.episode)

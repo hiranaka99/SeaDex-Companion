@@ -65,7 +65,7 @@ The files of a listed release that one season, part or split season takes: its o
 _Avoid_: selected files, scoping (for the concept), narrowing
 
 **Split episode**:
-An episode a release holds in several files, each a piece of it: named "Part 1" and "Part 2" directly after the episode number (WSE's Kare Kano "15 Part 1" and "15 Part 2"), or lettered "09a" and "09b". The season scope takes every piece and counts them as one episode of their combined size. Sonarr keeps one file per episode, the largest, so a library holding that piece holds the episode. Two lettered files that are each a whole episode are cuts of it instead (see **alternate cut**).
+An episode a release holds in several files, each a piece of it: named "Part 1" and "Part 2" directly after the episode number (WSE's Kare Kano "15 Part 1" and "15 Part 2"), or lettered "09a" and "09b", or numbered on like episodes where Sonarr's titles count the parts (Monogatari's Season 4 opens with "Ougi Formula - Parts 1 & 2", which MTBB files as 01 and 02). The season scope takes every piece and counts them as one episode of their combined size. Sonarr keeps one file per episode, the largest, so a library holding that piece holds the episode. Two lettered files that are each a whole episode are cuts of it instead (see **alternate cut**).
 _Avoid_: split season (several seasons of one entry), part (alone, since it is a piece of a season)
 
 **Alternate cut**:
