@@ -448,7 +448,12 @@ for (const { missed_run, runs } of [
     assert.deepEqual(savedState(), state)
     assert.equal(scanCoordinator().statusFields().next_check, DUE)
     writeFileSync(CONFIG_FILE, stored)
-    if (missed_run === 'skip') t.mock.timers.tick(5_000)
+    if (missed_run === 'skip') {
+      t.mock.timers.tick(5_000)
+      const { running, next_check } = scanCoordinator().statusFields()
+      assert.equal(running, false)
+      assert.notEqual(next_check, DUE)
+    }
     assert.deepEqual(await started(), runs)
   })
 
