@@ -387,6 +387,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
                   const catalog = asRecord(raw)
                   return {
                     hash: text(catalog.hash) || '',
+                    ...(seasonList(catalog.episodes).length ? { episodes: seasonList(catalog.episodes) } : {}),
                     files: (Array.isArray(catalog.files) ? catalog.files : []).map(raw => {
                       const file = asRecord(raw)
                       return { name: text(file.name) || '', length: typeof file.length === 'number' ? file.length : -1 }

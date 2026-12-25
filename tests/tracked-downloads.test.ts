@@ -808,14 +808,20 @@ test('linking a part keeps the finding that the files are not the listed release
   assert.equal(record.import?.state, 'mismatch')
 })
 
-test('a season of another library instance is not linked, since only the first one imports the download', async () => {
+test('a season of an instance that watches the category of a download is linked, though another instance asked for it', async () => {
   const { rows, record } = await sendCovered({
     tracked: [sentForCour1({ library: [target('Cour 1', 'Sonarr@uhd4k:item1')] })],
     ask: { cour: 2, protocol: 'usenet' },
     results: season(),
   })
-  assert.deepEqual(rows, [0])
-  assert.equal(record.library?.length, 1)
+  assert.deepEqual(rows, [0, 1])
+  assert.deepEqual(
+    record.library?.map(({ key, part }) => [key, part]),
+    [
+      ['Sonarr@uhd4k:item1', 'Cour 1'],
+      [LIBRARY_KEY, 'Cour 2'],
+    ],
+  )
 })
 
 test('a download at another address shows on the new part, but no import is followed there', async () => {
@@ -1179,6 +1185,27 @@ test('two library instances that watch one category share a torrent', async () =
   const { units, blocked } = await reviewOfBoth(cour2OfBoth, { instance: { category: 'sonarr-anime' } })
   assert.deepEqual(units, [['torrent', 'sonarr-anime', ['show-1', 'show-4k']]])
   assert.deepEqual(blocked, [])
+})
+
+test('a torrent two library instances share is followed in both, sent for them together or one after the other', async () => {
+  const sharing = { arr_instances: [{ ...uhd, category: 'sonarr-anime' }] }
+  const inBoth = [
+    [LIBRARY_KEY, 'Cour 2'],
+    [FOUR_K_KEY, 'Cour 2'],
+  ]
+  await sendTogether({ results: inBothInstances(), ask: cour2OfBoth, config: sharing }, ({ memory }) => {
+    assert.equal(memory.torrent.submitted.length, 1)
+    assert.deepEqual(followed(), inBoth)
+  })
+  const tracked = [torrent({ rows: [{ key: 'show-1', release: 1 }], library: [target('Cour 2')] })]
+  await sendTogether({ tracked, results: inBothInstances(), ask: [cour2OfBoth[1]], config: sharing }, ({ memory }) => {
+    assert.equal(memory.torrent.submitted.length, 0)
+    assert.deepEqual(followed(), inBoth)
+    assert.deepEqual(
+      downloadRows(downloadRecords()[0].id).map(row => row.key),
+      ['show-1', 'show-4k'],
+    )
+  })
 })
 
 test('two library instances each get their own NZB of one release', async () => {

@@ -177,10 +177,10 @@ test('SABnzbd removes each job on its own, a few at a time, and confirms them al
     queueReads[0].url.searchParams.get('nzo_ids')!.split(',').sort(),
     queued.map(record => record.native_id).sort(),
   )
-  assert.equal(historyReads.length, 1, 'One history read confirms every history removal')
+  assert.equal(historyReads.length, 1, 'One history read confirms every removal')
   assert.deepEqual(
     historyReads[0].url.searchParams.get('nzo_ids')!.split(',').sort(),
-    failed.map(record => record.native_id).sort(),
+    records.map(record => record.native_id).sort(),
   )
   assert.equal(fake.queue.size + fake.history.size, 0)
 })

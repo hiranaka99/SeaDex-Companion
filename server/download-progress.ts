@@ -8,6 +8,7 @@ import type {
   DownloadControlResult,
   DownloadImport,
   DownloadProgress,
+  ImportState,
 } from '../shared/download-contracts.js'
 import { cancelablePhase, movingPhase } from '../shared/download-contracts.js'
 import type { ActiveDownloads } from '../shared/contracts.js'
@@ -19,11 +20,12 @@ import {
   downloadRows,
   findDownloadRecord,
   finishedRevision,
+  importTracks,
   ledgerRevision,
   markDownloadRemoved,
   setDownloadNative,
   setDownloadPhase,
-  type ImportTracking,
+  type ImportTrack,
   type LedgerBatch,
   type OwnedDownloadRecord,
 } from './download-store.js'
@@ -75,25 +77,36 @@ function baseProgress(record: OwnedDownloadRecord): DownloadProgress {
 
 const IMPORT_ATTENTION_MS = 14 * 24 * 60 * 60_000
 
-function importExpired(record: OwnedDownloadRecord, { state, since }: ImportTracking): boolean {
+function importExpired(track: ImportTrack): boolean {
+  const { state, since } = track.tracking
   if (state === 'waiting' || state === 'imported') return false
   const now = Date.now()
   if (!(now - Date.parse(since) > IMPORT_ATTENTION_MS)) return false
   // A pending one may still be held back by another download of its release, and is reported after that.
-  return state !== 'pending' || !record.library?.length || releaseAges(now)(record) > IMPORT_ATTENTION_MS
+  return state !== 'pending' || !track.library.length || releaseAges(now)(track) > IMPORT_ATTENTION_MS
 }
 
+/** Where several instances import a download, the first of these states that one of them is in is shown. */
+const SHOWN_FIRST: readonly ImportState[] = ['mismatch', 'blocked', 'not_imported', 'pending', 'waiting', 'imported']
+
 function importView(config: Config, record: OwnedDownloadRecord): DownloadImport | undefined {
-  if (!record.import || importExpired(record, record.import)) return undefined
-  const target = parseLibraryKey(record.library?.[0]?.key || '')
-  const app = target
-    ? arrInstances(config).find(instance => instance.id === target.instanceId)?.name || target.arr
-    : 'Sonarr or Radarr'
+  const instances = arrInstances(config).filter(({ url }) => url)
+  const tracks = importTracks(record).map(track => {
+    const home = parseLibraryKey(track.library[0]?.key || '')
+    const instance = instances.find(each => each.id === home?.instanceId)
+    return { ...track, instance, app: instance?.name ?? home?.arr ?? 'Sonarr or Radarr' }
+  })
+  const known = tracks.filter(({ instance }) => instance)
+  const shown = (known.length ? known : tracks).filter(track => !importExpired(track))
+  const state = SHOWN_FIRST.find(each => shown.some(({ tracking }) => tracking.state === each))
+  if (!state) return undefined
+  const alike = shown.filter(({ tracking }) => tracking.state === state)
+  const [{ app, tracking }] = alike
   return {
-    state: record.import.state,
-    app,
-    ...(record.import.message ? { message: record.import.message } : {}),
-    ...(record.import.completed_at ? { completed_at: record.import.completed_at } : {}),
+    state,
+    app: tracking.message ? app : alike.map(each => each.app).join(' and '),
+    ...(tracking.message ? { message: tracking.message } : {}),
+    ...(tracking.completed_at ? { completed_at: tracking.completed_at } : {}),
   }
 }
 
@@ -159,12 +172,12 @@ function hasFinished(record: OwnedDownloadRecord): boolean {
   return (
     record.last_phase === 'complete' ||
     record.last_phase === 'seeding' ||
-    Boolean(record.import && record.import.state !== 'waiting')
+    importTracks(record).some(({ tracking }) => tracking.state !== 'waiting')
   )
 }
 
 function nothingLeftToFollow(config: Config, record: OwnedDownloadRecord): boolean {
-  return !record.import || record.import.state === 'imported' || !importView(config, record)
+  return (importView(config, record)?.state ?? 'imported') === 'imported'
 }
 
 function liveView(record: OwnedDownloadRecord, job: LiveJob): DownloadProgress {

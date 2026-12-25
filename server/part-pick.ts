@@ -1,6 +1,7 @@
 import { groupKey } from '../shared/season-parts.js'
 import type { PartOutcome, PrivateSource } from '../shared/contracts.js'
 import { isDownloadable, releaseForbidden, type Ownership } from '../shared/download-plan.js'
+import type { ListedFile, TorrentFiles } from '../shared/file-summaries.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { releaseComparison } from '../shared/releases.js'
 import { trackerCoverage, trackerKey } from '../shared/send-routes.js'
@@ -351,15 +352,18 @@ function distinctReleases(
   return listings
 }
 
-function sourcesWithEpisodes({ release, scope }: HeldCandidate): PrivateSource[] {
-  const sources = release.private_sources || []
+function sourcesWithEpisodes<Source extends TorrentFiles | PrivateSource>(
+  sources: Source[],
+  { scope }: HeldCandidate,
+): Source[] {
   const placed = [...(scope?.episode_files || []), ...(scope?.alternate_cuts || [])]
   if (sources.length < 2 || !placed.length) return sources
+  const fileKey = ({ name, length }: ListedFile) => `${length}:${name}`
+  const episodesByFile = new Map<string, number[]>()
+  for (const { file, episodes } of placed)
+    episodesByFile.set(fileKey(file), [...(episodesByFile.get(fileKey(file)) || []), ...episodes])
   return sources.map(source => {
-    const files = new Set(source.files.map(({ name, length }) => `${length}:${name}`))
-    const own = placed
-      .filter(({ file }) => files.has(`${file.length}:${file.name}`))
-      .flatMap(({ episodes }) => episodes)
+    const own = source.files.flatMap(file => episodesByFile.get(fileKey(file)) || [])
     return own.length ? { ...source, episodes: [...new Set(own)].sort((left, right) => left - right) } : source
   })
 }
@@ -391,9 +395,9 @@ function releaseDict(
   if (release.selected_files?.length) result.selected_files = [...release.selected_files]
   if (release.bundled_specials?.length)
     result.bundled_specials = release.bundled_specials.map(special => ({ ...special }))
-  if (release.torrent_files?.length) result.torrent_files = release.torrent_files
+  if (release.torrent_files?.length) result.torrent_files = sourcesWithEpisodes(release.torrent_files, candidate)
   if (!result.torrent_available && release.private_sources?.length)
-    result.private_sources = sourcesWithEpisodes(candidate)
+    result.private_sources = sourcesWithEpisodes(release.private_sources, candidate)
   if (flags.target) result.target = true
   if (flags.ownership !== 'none') result.ownership = flags.ownership
   if (flags.mismatchedSizes) result.mismatched_sizes = flags.mismatchedSizes

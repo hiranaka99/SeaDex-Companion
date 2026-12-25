@@ -1,6 +1,7 @@
 import { FILES_SOURCE_PATTERN, normalizeInfoHash, normalizeSourceId, rowKey } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
 import { lastingPart, samePart } from '../shared/season-parts.js'
+import { keyInstance } from '../shared/arr-instances.js'
 import { randomUUID } from 'node:crypto'
 import { runRevision } from './run-revision.js'
 import { join } from 'node:path'
@@ -55,6 +56,8 @@ export interface OwnedDownloadRecord {
   labels: string[]
   library?: LibraryTarget[]
   import?: ImportTracking
+  /** By instance ID, for instances other than that of the first target. */
+  other_imports?: Record<string, ImportTracking>
 }
 
 export interface LibraryTarget {
@@ -75,6 +78,45 @@ export interface ImportTracking {
   rescan_at?: string
   message?: string
   notified?: boolean
+}
+
+/** One library instance's import of a download. */
+export interface ImportTrack {
+  record: OwnedDownloadRecord
+  /** Undefined for the instance the download was sent for. */
+  instanceId?: string
+  library: readonly LibraryTarget[]
+  tracking: ImportTracking
+}
+
+const targetInstance = (target: LibraryTarget): string => keyInstance(target.key)?.instanceId ?? ''
+
+export function importTracks(record: OwnedDownloadRecord): ImportTrack[] {
+  const { import: tracking, other_imports: others, library = [] } = record
+  if (!tracking) return []
+  if (!others) return [{ record, library, tracking }]
+  return [
+    { record, library: library.filter(target => !Object.hasOwn(others, targetInstance(target))), tracking },
+    ...Object.entries(others).map(([instanceId, tracking]) => ({
+      record,
+      instanceId,
+      library: library.filter(target => targetInstance(target) === instanceId),
+      tracking,
+    })),
+  ]
+}
+
+function startImports(
+  library: readonly LibraryTarget[],
+  since: string,
+): Pick<OwnedDownloadRecord, 'import' | 'other_imports'> {
+  const [home, ...others] = new Set(library.map(targetInstance))
+  if (home === undefined) return {}
+  const waiting = (): ImportTracking => ({ state: 'waiting', since })
+  return {
+    import: waiting(),
+    ...(others.length ? { other_imports: Object.fromEntries(others.map(id => [id, waiting()])) } : {}),
+  }
 }
 
 interface CardSnapshot {
@@ -149,6 +191,10 @@ function decodeRecord(value: unknown): OwnedDownloadRecord | null {
   const card = decodeCard(raw.card)
   const library = decodeLibrary(raw.library)
   const importTracking = decodeImport(raw.import)
+  const otherImports = Object.entries(isRecord(raw.other_imports) ? raw.other_imports : {}).flatMap(([id, value]) => {
+    const tracking = decodeImport(value)
+    return tracking && library.some(target => targetInstance(target) === id) ? [[id, tracking] as const] : []
+  })
   return {
     id: raw.id,
     protocol: raw.protocol,
@@ -183,6 +229,7 @@ function decodeRecord(value: unknown): OwnedDownloadRecord | null {
       : [],
     ...(library.length ? { library } : {}),
     ...(importTracking ? { import: importTracking } : {}),
+    ...(importTracking && otherImports.length ? { other_imports: Object.fromEntries(otherImports) } : {}),
   }
 }
 
@@ -494,24 +541,36 @@ const donePhase = (phase: DownloadPhase | undefined): boolean => phase === 'comp
 const UNFINISHED_PHASES: Partial<Record<DownloadPhase, true>> = { queued: true, downloading: true, paused: true }
 const UNSETTLED_IMPORTS: Partial<Record<ImportState, true>> = { pending: true, blocked: true, not_imported: true }
 
-const importAfterPhase = (
-  tracking: ImportTracking | undefined,
-  phase: DownloadPhase,
-  at: string,
-): ImportTracking | undefined => {
-  if (!tracking) return undefined
+const importAfterPhase = (tracking: ImportTracking, phase: DownloadPhase, at: string): ImportTracking | undefined => {
   if (tracking.state === 'waiting' && donePhase(phase)) return { state: 'pending', since: at, completed_at: at }
   // qBittorrent can still report a torrent as finished for a moment after files were added to it.
   if (UNSETTLED_IMPORTS[tracking.state] && UNFINISHED_PHASES[phase]) return { state: 'waiting', since: at }
   return undefined
 }
 
+function trackedImports(
+  record: OwnedDownloadRecord,
+  changed: readonly Pick<ImportTrack, 'instanceId' | 'tracking'>[],
+): Partial<OwnedDownloadRecord> {
+  const home = changed.find(track => track.instanceId === undefined)
+  const others = changed.flatMap(({ instanceId, tracking }) =>
+    instanceId === undefined ? [] : [[instanceId, tracking] as const],
+  )
+  return {
+    ...(home ? { import: home.tracking } : {}),
+    ...(others.length ? { other_imports: { ...record.other_imports, ...Object.fromEntries(others) } } : {}),
+  }
+}
+
 const phaseChange =
   (phase: DownloadPhase): RecordChange =>
   (record, at) => {
-    const tracking = importAfterPhase(record.import, phase, at)
-    if (record.last_phase === phase && !tracking) return null
-    return { last_phase: phase, ...(tracking ? { import: tracking } : {}) }
+    const changed = importTracks(record).flatMap(track => {
+      const tracking = importAfterPhase(track.tracking, phase, at)
+      return tracking ? [{ ...track, tracking }] : []
+    })
+    if (record.last_phase === phase && !changed.length) return null
+    return { last_phase: phase, ...trackedImports(record, changed) }
   }
 
 const removalChange: RecordChange = (record, at) => (record.removed_at ? null : { removed_at: at })
@@ -520,15 +579,14 @@ const finishesDownload = (before: OwnedDownloadRecord, after: OwnedDownloadRecor
   (!before.removed_at && Boolean(after.removed_at)) || (!donePhase(before.last_phase) && donePhase(after.last_phase))
 
 const importChange =
-  (change: Partial<ImportTracking>, judged?: ImportTracking): RecordChange =>
+  (change: Partial<ImportTracking>, { instanceId, tracking: judged }: ImportTrack): RecordChange =>
   (record, at) => {
-    const previous = record.import
-    if (!previous) return null
-    if (judged && (previous.state !== judged.state || previous.since !== judged.since)) return null
+    const previous = instanceId === undefined ? record.import : record.other_imports?.[instanceId]
+    if (!previous || previous.state !== judged.state || previous.since !== judged.since) return null
     const next: ImportTracking = { ...previous, ...change }
     if (change.state && change.state !== previous.state) next.since = at
     for (const key of Object.keys(next) as (keyof ImportTracking)[]) if (next[key] === undefined) delete next[key]
-    return { import: next }
+    return trackedImports(record, [{ instanceId, tracking: next }])
   }
 
 type SeenRecord = Pick<OwnedDownloadRecord, 'id' | 'added_at'>
@@ -541,30 +599,35 @@ type SeenRecord = Pick<OwnedDownloadRecord, 'id' | 'added_at'>
 export interface LedgerBatch {
   setPhase(seen: SeenRecord, phase: DownloadPhase): void
   markRemoved(seen: SeenRecord): void
-  updateImport(seen: SeenRecord & Pick<OwnedDownloadRecord, 'import'>, change: Partial<ImportTracking>): void
+  /** `then` runs once the change is written, and never for a dropped one. */
+  updateImport(seen: ImportTrack, change: Partial<ImportTracking>, then?: () => void): void
   commit(): readonly OwnedDownloadRecord[]
 }
 
 export function beginLedgerBatch(): LedgerBatch {
-  let staged: [SeenRecord, RecordChange][] = []
+  let staged: [SeenRecord, RecordChange, then?: () => void][] = []
   return {
     setPhase: (seen, phase) => void staged.push([seen, phaseChange(phase)]),
     markRemoved: seen => void staged.push([seen, removalChange]),
-    updateImport: (seen, change) => void staged.push([seen, importChange(change, seen.import)]),
+    updateImport: (seen, change, then) => void staged.push([seen.record, importChange(change, seen), then]),
     commit() {
       const changes = staged
       staged = []
       const { byId } = current()
       const at = now()
       const changed = new Map<string, OwnedDownloadRecord>()
-      for (const [{ id, added_at }, change] of changes) {
+      const applied: (() => void)[] = []
+      for (const [{ id, added_at }, change, then] of changes) {
         const record = changed.get(id) ?? byId.get(id)
         const fields = record?.added_at === added_at && change(record, at)
-        if (record && fields) changed.set(id, { ...record, ...fields, updated_at: at })
+        if (!record || !fields) continue
+        changed.set(id, { ...record, ...fields, updated_at: at })
+        if (then) applied.push(then)
       }
       if (!changed.size) return []
       save([...changed.values()])
       if ([...changed.values()].some(record => finishesDownload(byId.get(record.id)!, record))) finishes.bump()
+      for (const then of applied) then()
       return [...changed.keys()].map(id => current().byId.get(id)!)
     },
   }
@@ -635,7 +698,7 @@ export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord
     ...(input.card ? { card: structuredClone(input.card) } : {}),
     labels: [...new Set(input.labels || [])].slice(0, 16),
     ...(input.library?.length
-      ? { library: structuredClone(input.library), import: { state: 'waiting' as const, since: timestamp } }
+      ? { library: structuredClone(input.library), ...startImports(input.library, timestamp) }
       : {}),
   }
   const rows = input.rows?.length ? uniqueRows(input.rows) : []
@@ -665,7 +728,7 @@ export function widenDownloadRecord(
   }
   if (library.size) {
     record.library = [...library.values()]
-    record.import = { state: 'waiting', since: timestamp }
+    Object.assign(record, startImports(record.library, timestamp))
   }
   record.updated_at = timestamp
   save([record], { ...file.rows, [id]: uniqueRows([...(file.rows[id] || []), ...change.rows]) })
@@ -684,7 +747,7 @@ export function linkDownloadRecord(
   const stored = byId.get(id)
   if (!stored || stored.removed_at) return
   const library = structuredClone(stored.library || [])
-  let added = false
+  const added = new Set<string>()
   for (const target of structuredClone(links.library)) {
     const index = library.findIndex(each => sameTarget(each, target))
     const held = library[index]
@@ -692,17 +755,23 @@ export function linkDownloadRecord(
     if (held && (!held.episodes || episodes?.length === held.episodes.length)) continue
     if (held) library[index] = { ...target, ...(episodes ? { episodes } : {}) }
     else library.push(target)
-    added = true
+    added.add(targetInstance(target))
   }
   const rows = uniqueRows([...(file.rows[id] || []), ...links.rows])
-  if (!added && rows.length === (file.rows[id]?.length ?? 0)) return
+  if (!added.size && rows.length === (file.rows[id]?.length ?? 0)) return
   const timestamp = now()
   const record = draft(stored)
   record.labels = [...new Set([...record.labels, ...links.labels])].slice(0, 16)
   record.updated_at = timestamp
-  if (added) {
+  if (added.size) {
     record.library = library
-    if (record.import?.state !== 'mismatch') record.import = { state: 'waiting', since: timestamp }
+    const tracked = importTracks(record)
+    const home = targetInstance(library[0])
+    for (const id of added) {
+      const instanceId = id === home ? undefined : id
+      if (tracked.find(track => track.instanceId === instanceId)?.tracking.state === 'mismatch') continue
+      Object.assign(record, trackedImports(record, [{ instanceId, tracking: { state: 'waiting', since: timestamp } }]))
+    }
   }
   save([record], { ...file.rows, [id]: rows })
 }
@@ -779,10 +848,10 @@ export function setDownloadPhase(id: string, phase: DownloadPhase): void {
 export function updateDownloadImport(
   id: string,
   change: Partial<ImportTracking>,
-  seen?: OwnedDownloadRecord,
+  seen?: ImportTrack,
 ): OwnedDownloadRecord | null {
   if (!current().byId.get(id)?.import) return null
-  return changeRecord(id, (batch, record) => batch.updateImport(seen ?? record, change))
+  return changeRecord(id, (batch, record) => batch.updateImport(seen ?? importTracks(record)[0], change))
 }
 
 const NO_ROWS: readonly AssociationRow[] = Object.freeze([])
