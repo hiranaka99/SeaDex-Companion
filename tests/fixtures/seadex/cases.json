@@ -1531,5 +1531,30 @@
       "title": "Durarara!!"
     }
   ]
-}
+},
+  {
+    "fixture": "brave-witches.json",
+    "fetched": "2026-12-25",
+    "about": "Brave Witches (AniList 20454), whose special TVDB gives the absolute number 8. NH's 13-file torrent on Nyaa counts past it and ends with the special as 13; NH's AB copy holds its files 01–12, the season. The Sonarr episodes are TVDB's, saved on the same day.",
+    "cases": [
+      {
+        "name": "every season",
+        "chain": [
+          [
+            {
+              "alid": 20454,
+              "episodes": 12,
+              "year": 2016,
+              "titles": [
+                "Brave Witches"
+              ]
+            }
+          ]
+        ],
+        "sonarrEpisodes": "brave-witches-episodes.json",
+        "now": "2026-12-25",
+        "title": "Brave Witches"
+      }
+    ]
+  }
 ]

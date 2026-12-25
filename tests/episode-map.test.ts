@@ -851,6 +851,22 @@ test("a release that numbers a special as TVDB does keeps Sonarr's absolute numb
   assert.deepEqual(result.missing, [])
 })
 
+test("of two readings that fill the season, the one that puts a part's own upload on its episodes counts", () => {
+  const episodes: SonarrEpisode[] = [
+    { season: 0, episode: 1, absolute: 8, title: 'Petersburg Great Strategy' },
+    ...range(1, 12).map(episode => ({ season: 1, episode, absolute: episode < 8 ? episode : episode + 1 })),
+  ]
+  const names = unlabelled(range(1, 13))
+  const season = { season: 1, episodes: range(1, 12) }
+  const uploads = (held: string[]) => ({ uploads: [{ files: new Set(held), episodes: range(1, 12) }] })
+  assert.deepEqual(map(names, episodes, season).taken, [...names.slice(0, 7), ...names.slice(8)])
+  const counted = map(names, episodes, season, uploads(names.slice(0, 12)))
+  assert.deepEqual(counted.taken, names.slice(0, 12))
+  assert.equal(counted.placed[names[7]], 'S01E08')
+  const asTvdb = [...names.slice(0, 7), ...names.slice(8)]
+  assert.deepEqual(map(names, episodes, season, uploads(asTvdb)).taken, asTvdb)
+})
+
 test('labels that run past a season into one that lists the release are no misfit of the first', () => {
   const first = labelled(1, range(1, 15))
   const second = labelled(2, range(1, 9))

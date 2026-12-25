@@ -370,12 +370,19 @@ export interface ListingSeason {
   titles?: string[]
 }
 
+/** The files of this release that another upload holds alone, exactly as many as a part has episodes. */
+export interface PartUpload {
+  files: ReadonlySet<string>
+  episodes: number[]
+}
+
 export interface EpisodeMapInput {
   files: ListedFile[]
   episodes: SonarrEpisode[]
   anchor: EpisodeAnchor
   titles?: string[]
   partSeries?: PartSeries[]
+  uploads?: PartUpload[]
   alsoListedFor?: ListingSeason[]
   /** 0 when AniList gives no count, as while the entry airs. */
   anilistEpisodes?: number
@@ -807,9 +814,9 @@ const outscores = (left: number[], right: number[]): boolean =>
   (left.map((value, at) => value - right[at]).find(Boolean) ?? 0) > 0
 
 /**
- * A release numbers its episodes one way throughout: the way that covers most of the anchor's episodes, then places
- * most files, then most in the anchor's own season, then fewest in seasons that do not list the release. Ties go to the
- * first in `numberings`.
+ * A release numbers its episodes one way throughout: the way that covers most of the anchor's episodes, then puts most
+ * files of the parts' own uploads on their part, then places most files, then most in the anchor's own season, then
+ * fewest in seasons that do not list the release. Ties go to the first in `numberings`.
  */
 export function mapEpisodes({
   files,
@@ -817,6 +824,7 @@ export function mapEpisodes({
   anchor,
   titles = [],
   partSeries = [],
+  uploads = [],
   alsoListedFor = [],
   anilistEpisodes,
   episodeOrder,
@@ -866,6 +874,8 @@ export function mapEpisodes({
           .filter(keep)
           .map(episodeKey),
       ).size
+    const ownOfUpload = ({ files: held, episodes: own }: PartUpload) =>
+      [...placed].filter(([file, to]) => held.has(file.name) && to.season === anchor.season && own.includes(to.episode))
     return {
       also,
       inSeries,
@@ -874,6 +884,7 @@ export function mapEpisodes({
       thisSeason,
       score: [
         distinct(episode => target.has(episodeKey(episode))),
+        uploads.flatMap(ownOfUpload).length,
         byCoverageAlone ? 0 : distinct(() => true),
         byCoverageAlone ? 0 : distinct(episode => episode.season === anchor.season),
         -distinct(episode => episode.season !== anchor.season && !listed.has(episode.season)),

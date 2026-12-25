@@ -512,6 +512,30 @@ test('replaying the real One Piece catalog lists for Season 1 only the release t
   assert.deepEqual(listedReleases(await replayedSeason('one-piece.json', 1)), [[undefined, 'A&C (Nyaa)', 'Eps 1–8']])
 })
 
+test("replaying the real Brave Witches catalog takes NH's 01–12 as its AB copy does, not the special it numbers 13", async () => {
+  const releases = listedReleases(await replayedSeason('brave-witches.json', 1))
+  assert.deepEqual(
+    releases.filter(([, name]) => name === 'NH (Nyaa)'),
+    [[undefined, 'NH (Nyaa)', 'Eps 1–12']],
+  )
+})
+
+test("only a copy holding a season's files byte for byte says which of a release's readings is right", async () => {
+  const [fixture] = seadexCases().filter(({ fixture }) => fixture === 'brave-witches.json')
+  const taken = async (changedBytes: number) => {
+    const items = structuredClone(fixtureItems(fixture))
+    for (const torrent of items[0].expand.trs) if (torrent.files.length === 12) torrent.files[0].length += changedBytes
+    const { results } = await replayTitle(items, {
+      chain: [[{ alid: 20454, episodes: 12 }]],
+      sonarrEpisodes: sonarrEpisodeList('brave-witches-episodes.json'),
+      trackers: 'public',
+    })
+    return episodeRangeLabel(selectedNames(results[0], 'NH'))
+  }
+  assert.equal(await taken(0), 'Eps 1–12')
+  assert.equal(await taken(1), 'Eps 1–7, 9–13')
+})
+
 test("the episodes given for A&C's whole One Piece releases are those of all their files", async () => {
   const items = seadexCases()
     .filter(({ fixture }) => fixture === 'one-piece.json')
