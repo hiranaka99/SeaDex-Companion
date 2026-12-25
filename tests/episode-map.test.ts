@@ -621,6 +621,15 @@ test('a revised variant does not replace the plain cut of its episode', () => {
   assert.deepEqual(result.cuts, { [extended]: 'S01E02' })
 })
 
+test('a plain cut held in two versions is still taken before an extended cut or other content', () => {
+  const revised = '[Group] Show - 02 [1080p][Dual Audio][v2].mkv'
+  for (const other of ['[Group] Show - 02 (Extended) [1080p].mkv', '[Group] Show - 02 SP [1080p].mkv']) {
+    const names = ['[Group] Show - 02 [1080p].mkv', other, revised]
+    const result = map(names, series([3]), { season: 1, episodes: range(1, 3) })
+    assert.deepEqual(result.taken, [revised], other)
+  }
+})
+
 test('a bracketed version does not let other content of an episode number replace the episode', () => {
   const plain = '[Group] Show - 02 [1080p].mkv'
   const storyboard = '[Group] Show - 02 Storyboard Version [1080p] [v2].mkv'

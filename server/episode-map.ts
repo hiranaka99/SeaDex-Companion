@@ -296,6 +296,8 @@ function fileOfEach<File extends EpisodeFile>(
   const contentOf = (item: File) =>
     [keys.get(item), cutLabel(item.file.name), item.episode.piece ?? '', besideVersion(item.file.name)].join('\0')
   const latest = preferredEach(files, contentOf, cutVersion)
+  const latestByContent = new Map(latest.map(item => [contentOf(item), item]))
+  const latestOf = (item: File) => latestByContent.get(contentOf(item))!
   const split = splitEpisodes(latest, keyOf, cutsByLetter)
   const isPiece = (item: File) => split.has(item) || letteredPiece(item.episode.piece)
   const whole = latest.filter(item => !isPiece(item))
@@ -305,8 +307,9 @@ function fileOfEach<File extends EpisodeFile>(
         keys.get(other) === keys.get(item) &&
         (!split.has(item) || cutLabel(other.file.name) === cutLabel(item.file.name)),
     )
-  const unsplit = latest.filter(item => !isPiece(item) || !heldWhole(item))
-  const chosen = preferredEach(unsplit, item => keys.get(item)!, fileVersion)
+  // Every version competes, as a newer one's longer name can lose to an extended cut that the first one beats.
+  const candidates = files.filter(item => !isPiece(latestOf(item)) || !heldWhole(latestOf(item)))
+  const chosen = preferredEach(candidates, item => keys.get(item)!, fileVersion).map(latestOf)
   const chosenSplits = new Set(chosen.flatMap(item => split.get(item) ?? []))
   const pieces = preferredEach(
     latest.filter(item => chosenSplits.has(split.get(item) ?? '')),
