@@ -14,7 +14,10 @@ import {
   scanStatusTotals,
   scanTimes,
   sectionRows,
+  onlyUpdates,
+  scanChangeTotal,
   summarizeChanges,
+  summarizeScan,
   upgradeSeasonCount,
   visitDigest,
 } from '../frontend/src/history.js'
@@ -214,6 +217,36 @@ test('scan summaries count every change type in one pass over the changes', () =
     'Unknown types are left out and the rest keep the reading order',
   )
   assert.equal(reads, changes.length, 'Each change is read once')
+})
+
+test('a scan whose entry leaves changes out is summarized by its full counts, and an older one by its list', () => {
+  const scan: ScanHistoryEntry = {
+    id: 'long',
+    run_at: '2026-11-22 10:00:00',
+    counts: {},
+    change_counts: { new: 40, changed: 1, upgrade: 1 },
+    changes: [
+      change({ key: 'u', type: 'upgrade' }),
+      change({ key: 'c' }),
+      change({ key: 'n', type: 'new', from: null }),
+    ],
+  }
+  const labels = (summary: ReturnType<typeof summarizeScan>) => summary.map(item => item.count + ' ' + item.label)
+  assert.deepEqual(labels(summarizeScan(scan)), ['1 upgrade available', '1 updated', '40 added'])
+  assert.equal(scanChangeTotal(scan), 42)
+  assert.deepEqual(labels(visitDigest([scan], null)!.other), ['1 updated', '40 added'])
+  const { change_counts: _, ...older } = scan
+  assert.deepEqual(labels(summarizeScan(older)), ['1 upgrade available', '1 updated', '1 added'])
+  assert.equal(scanChangeTotal(older), 3)
+  assert.deepEqual(labels(visitDigest([older], null)!.other), ['1 updated', '1 added'])
+})
+
+test('a scan that lists only updates is not a quiet one when it also left out other changes', () => {
+  const updates = { id: 'updates', run_at: '2026-11-22 10:00:00', counts: {}, changes: [change()] }
+  assert.equal(onlyUpdates(updates), true)
+  assert.equal(onlyUpdates({ ...updates, change_counts: { changed: 1 } }), true)
+  assert.equal(onlyUpdates({ ...updates, change_counts: { changed: 1, new: 1 } }), false)
+  assert.equal(onlyUpdates({ ...updates, changes: [], change_counts: {} }), true)
 })
 
 test('a summary count shows its section and one page of it, never every row', () => {

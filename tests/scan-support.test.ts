@@ -367,11 +367,35 @@ describe('manual rules and scan history', () => {
     assert.deepEqual(
       entry.changes.map(change => [change.title, change.type]),
       [
-        ['Resolved', 'resolved'],
         ['Upgrade', 'upgrade'],
+        ['Resolved', 'resolved'],
       ],
     )
     assert.deepEqual(entry.counts, { best: 1, upgrade: 1 })
+  })
+
+  test('a scan with more changes than its entry holds counts them all and leaves out additions and removals first', () => {
+    const season = (id: number, status: 'best' | 'upgrade', best_group = 'A') =>
+      resultItem({ library_key: `Sonarr:item${id}`, season: 1, title: `Show ${id}`, arr: 'Sonarr', status, best_group })
+    const added = Array.from({ length: 300 }, (_, index) => season(index + 1, 'best'))
+    const entry = buildScanHistoryEntry(
+      compareScans(
+        [season(901, 'best'), season(902, 'upgrade'), season(903, 'best')],
+        [...added, season(901, 'upgrade'), season(902, 'best')],
+      ),
+      'today',
+    )
+    assert.deepEqual(entry.change_counts, { new: 300, upgrade: 1, resolved: 1, removed: 1 })
+    assert.equal(entry.changes.length, 250)
+    assert.deepEqual(
+      entry.changes.slice(0, 3).map(change => [change.title, change.type]),
+      [
+        ['Show 901', 'upgrade'],
+        ['Show 902', 'resolved'],
+        ['Show 1', 'new'],
+      ],
+    )
+    assert.ok(entry.changes.every(change => change.type !== 'removed'))
   })
 
   test('records trigger, duration, scope size, and partial source failures', () => {

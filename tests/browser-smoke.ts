@@ -5504,6 +5504,7 @@ try {
         run_at: '2026-11-18 10:00:00',
         trigger: 'scheduled',
         counts: { best: 3 },
+        change_counts: { upgrade: 1, removed: 9 },
         changes: [
           {
             key: 'u1',
@@ -5572,7 +5573,13 @@ try {
     )
     assert.ok(
       await evaluate(
-        `${historyRoot}.textContent.includes('1upgrade available') && ${historyRoot}.textContent.includes('6removed') && ${historyRoot}.textContent.includes('Fixture catalog failure')`,
+        `${historyRoot}.textContent.includes('Scan history lists only the 7 most important of the 10 changes this scan found.')`,
+      ),
+      'A scan with more changes than history keeps says so',
+    )
+    assert.ok(
+      await evaluate(
+        `${historyRoot}.textContent.includes('1upgrade available') && ${historyRoot}.textContent.includes('9removed') && ${historyRoot}.textContent.includes('Fixture catalog failure')`,
       ),
       'Scan headers summarize change types and keep failure reasons visible',
     )
@@ -5590,7 +5597,7 @@ try {
     await wait(`${historyCards}.length === 1`)
     assert.ok(
       await evaluate(
-        `${historyCards}[0].textContent.includes('Upgrade target') && ${historyRoot}.textContent.includes('Showing 1 of 7 changes')`,
+        `${historyCards}[0].textContent.includes('Upgrade target') && ${historyRoot}.textContent.includes('Showing 1 of 10 changes')`,
       ),
       'A season search narrows scans and rows',
     )

@@ -5,7 +5,15 @@ import { isRecord } from '../shared/guards.js'
 import { seasonHistoryStatus } from '../shared/season-status.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import { resultIdentity, type ScanComparison } from './scan-comparison.js'
-import type { ResultItem, ScanHistoryChange, ScanHistoryEntry, ScanTrigger } from '../shared/contracts.js'
+import {
+  SCAN_CHANGE_TYPES,
+  type ResultItem,
+  type ScanHistoryChange,
+  type ScanHistoryEntry,
+  type ScanTrigger,
+} from '../shared/contracts.js'
+
+const CHANGES_KEPT = 250
 
 export interface ScanRunMetadata {
   durationSeconds?: number
@@ -71,6 +79,9 @@ export function buildScanHistoryEntry(
   }
   for (const result of comparison.removed)
     changes.push({ type: 'removed', ...describe(result), details: [], from: seasonHistoryStatus(result), to: null })
+  const changeCounts: ScanHistoryEntry['change_counts'] = {}
+  for (const { type } of changes) changeCounts[type] = (changeCounts[type] || 0) + 1
+  const byImportance = SCAN_CHANGE_TYPES.flatMap(type => changes.filter(change => change.type === type))
   const sourceErrors = metadata.sourceErrors || {}
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -82,7 +93,8 @@ export function buildScanHistoryEntry(
     source_errors: sourceErrors,
     ...(metadata.error ? { error: metadata.error } : {}),
     counts,
-    changes: changes.slice(0, 250),
+    change_counts: changeCounts,
+    changes: byImportance.slice(0, CHANGES_KEPT),
   }
 }
 

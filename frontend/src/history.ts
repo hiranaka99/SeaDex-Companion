@@ -1,4 +1,9 @@
-import type { ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
+import {
+  SCAN_CHANGE_TYPES,
+  type ScanChangeType,
+  type ScanHistoryChange,
+  type ScanHistoryEntry,
+} from '../../shared/contracts.js'
 import type { ResultItem } from './types.js'
 import { sourceNameOf } from '../../shared/arr-instances.js'
 import { formatLocaleDateTime, parseTimestamp } from '../../shared/datetime-format.js'
@@ -11,9 +16,7 @@ import {
 } from '../../shared/season-status.js'
 import { groupsNamed, presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
-export const changeTypeOrder = ['regression', 'upgrade', 'resolved', 'changed', 'new', 'removed'] as const
-type ChangeType = (typeof changeTypeOrder)[number]
-const CHANGE_TYPE_NAMES: Record<ChangeType, string> = {
+const CHANGE_TYPE_NAMES: Record<ScanChangeType, string> = {
   regression: 'No longer best',
   upgrade: 'Upgrade available',
   resolved: 'Resolved',
@@ -22,22 +25,38 @@ const CHANGE_TYPE_NAMES: Record<ChangeType, string> = {
   removed: 'Removed',
 }
 export const changeTypeLabel: Record<string, string> = Object.fromEntries(
-  changeTypeOrder.map(type => [type, CHANGE_TYPE_NAMES[type]]),
+  SCAN_CHANGE_TYPES.map(type => [type, CHANGE_TYPE_NAMES[type]]),
 )
 
-const CHANGE_TYPE_RANK = new Map<string, number>(changeTypeOrder.map((type, index) => [type, index]))
-const changeRank = (type: string) => CHANGE_TYPE_RANK.get(type) ?? changeTypeOrder.length
+const CHANGE_TYPE_RANK = new Map<string, number>(SCAN_CHANGE_TYPES.map((type, index) => [type, index]))
+const changeRank = (type: string) => CHANGE_TYPE_RANK.get(type) ?? SCAN_CHANGE_TYPES.length
 
-export function summarizeChanges(changes: ScanHistoryChange[]): Array<{ type: string; count: number; label: string }> {
-  const counts = changeTypeOrder.map(() => 0)
-  for (const change of changes) {
-    const rank = CHANGE_TYPE_RANK.get(change.type)
-    if (rank !== undefined) counts[rank]++
-  }
-  return changeTypeOrder.flatMap((type, rank) =>
-    counts[rank] ? [{ type, count: counts[rank], label: CHANGE_TYPE_NAMES[type].toLowerCase() }] : [],
-  )
+type ChangeCounts = NonNullable<ScanHistoryEntry['change_counts']>
+type ChangeSummary = Array<{ type: string; count: number; label: string }>
+
+function countChanges(changes: ScanHistoryChange[]): ChangeCounts {
+  const counts: ChangeCounts = {}
+  for (const { type } of changes) counts[type] = (counts[type] ?? 0) + 1
+  return counts
 }
+
+const summarizeCounts = (counts: ChangeCounts): ChangeSummary =>
+  SCAN_CHANGE_TYPES.flatMap(type => {
+    const count = counts[type]
+    return count ? [{ type, count, label: CHANGE_TYPE_NAMES[type].toLowerCase() }] : []
+  })
+
+export const summarizeChanges = (changes: ScanHistoryChange[]): ChangeSummary => summarizeCounts(countChanges(changes))
+
+const scanChangeCounts = (scan: ScanHistoryEntry): ChangeCounts => scan.change_counts ?? countChanges(scan.changes)
+
+export const summarizeScan = (scan: ScanHistoryEntry): ChangeSummary => summarizeCounts(scanChangeCounts(scan))
+
+export const scanChangeTotal = (scan: ScanHistoryEntry): number =>
+  Object.values(scanChangeCounts(scan)).reduce((sum, count) => sum + count, 0)
+
+export const onlyUpdates = (scan: ScanHistoryEntry): boolean =>
+  scanChangeTotal(scan) === (scanChangeCounts(scan).changed ?? 0)
 
 export function pluralize(count: number, singular: string, plural = singular + 's'): string {
   return `${count.toLocaleString()} ${count === 1 ? singular : plural}`
@@ -282,13 +301,19 @@ export function visitDigest(
     const result = currentResult?.(change)
     return !result || upgradeWanted(seasonStatus(result))
   }
+  const other = countChanges(rest)
+  for (const scan of window) {
+    const found = scanChangeCounts(scan)
+    const listed = countChanges(scan.changes)
+    for (const type of SCAN_CHANGE_TYPES) other[type] = (other[type] ?? 0) + (found[type] ?? 0) - (listed[type] ?? 0)
+  }
   return {
     scope,
     scans: window,
     upgrades: upgrades.filter(change => stillTrue(change) && stillWanted(change)),
     resolved: resolved.filter(stillTrue),
     attention: window.filter(scanNeedsAttention),
-    other: summarizeChanges(rest),
+    other: summarizeCounts(other),
   }
 }
 
