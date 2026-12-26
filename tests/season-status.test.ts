@@ -36,6 +36,7 @@ describe('the status of a season', () => {
     precise: string
     preciseKind: string
     upgradeAvailable: boolean
+    unavailable?: string
     history: string
   }[] = [
     {
@@ -157,6 +158,7 @@ describe('the status of a season', () => {
       preciseKind: 'missing',
       precise: 'Not on SeaDex',
       upgradeAvailable: false,
+      unavailable: 'not_listed',
       history: 'missing',
     },
     {
@@ -167,6 +169,7 @@ describe('the status of a season', () => {
       preciseKind: 'missing',
       precise: 'Not on SeaDex',
       upgradeAvailable: false,
+      unavailable: 'no_releases',
       history: 'missing',
     },
     {
@@ -177,6 +180,7 @@ describe('the status of a season', () => {
       preciseKind: 'missing',
       precise: 'Outside your preferences',
       upgradeAvailable: false,
+      unavailable: 'outside_preferences',
       history: 'missing',
     },
     {
@@ -187,6 +191,7 @@ describe('the status of a season', () => {
       preciseKind: 'missing',
       precise: 'No public release',
       upgradeAvailable: false,
+      unavailable: 'private_only',
       history: 'missing',
     },
     {
@@ -205,7 +210,7 @@ describe('the status of a season', () => {
       history: 'review',
     },
   ]
-  for (const { name, season: result, ...expected } of cases)
+  for (const { name, season: result, unavailable, ...expected } of cases)
     test(name, () => {
       const status = seasonStatus(result)
       assert.deepEqual(
@@ -215,9 +220,10 @@ describe('the status of a season', () => {
           preciseKind: status.precise.kind,
           precise: status.precise.label,
           upgradeAvailable: status.upgradeAvailable,
+          unavailable: status.unavailable,
           history: status.history,
         },
-        expected,
+        { ...expected, unavailable },
       )
     })
 })
@@ -519,19 +525,7 @@ describe('the status of a title', () => {
 
 describe('why SeaDex offers a season nothing', () => {
   const saved = (status: 'missing' | 'uncovered') => season({ status, releases: [], parts: [{}] })
-  const cases: { name: string; season: ResultItem; unavailable: string | undefined }[] = [
-    { name: 'a season SeaDex does not list', season: unavailable('not_listed'), unavailable: 'not_listed' },
-    { name: 'a season whose entry lists no releases', season: unavailable('no_releases'), unavailable: 'no_releases' },
-    {
-      name: 'a season listed only on private trackers',
-      season: unavailable('private_only'),
-      unavailable: 'private_only',
-    },
-    {
-      name: 'a season outside the release preferences',
-      season: unavailable('outside_preferences'),
-      unavailable: 'outside_preferences',
-    },
+  const cases: { name: string; season: ResultItem; unavailable: string }[] = [
     { name: 'a season saved without a reason, not on SeaDex', season: saved('missing'), unavailable: 'not_listed' },
     {
       name: 'a season saved without a reason, listing no releases',
@@ -549,17 +543,6 @@ describe('why SeaDex offers a season nothing', () => {
         ],
       }),
       unavailable: 'outside_preferences',
-    },
-    { name: 'a season on SeaDex', season: season({ status: 'upgrade' }), unavailable: undefined },
-    {
-      name: 'a season whose match is unconfirmed',
-      season: season({
-        status: 'missing',
-        match_status: 'unmatched',
-        releases: [],
-        parts: [{ outcome: 'not_listed' }],
-      }),
-      unavailable: undefined,
     },
   ]
   for (const { name, season: result, unavailable: expected } of cases)

@@ -134,31 +134,6 @@ test('ignoring and restoring through the route answers with the results revision
   }
 })
 
-test('the library ignores and restores a season or part as the server does, keeping every other title as it was', async () => {
-  await start()
-  for (const [libraryKey, season, part, ignored, touched] of [
-    ['Sonarr:item10', 1, 'Cour 2', true, 0],
-    ['Sonarr:item10', 1, '', true, 0],
-    ['Sonarr:item10', 1, 'Cour 2', false, 0],
-    ['Sonarr:item10', 1, '', false, 0],
-    ['Radarr:item12', null, '', true, 3],
-    ['Radarr:item12', null, '', false, 3],
-  ] as const) {
-    const shown = libraryResults(currentResults().results)
-    const patched = withIgnoreRule(shown, { libraryKey, season, part, ignored })
-    await post('/api/exclusions', { library_key: libraryKey, season, part, excluded: ignored })
-    const label = `${ignored ? 'Ignoring' : 'Restoring'} ${libraryKey} ${part || 'season'}`
-    assert.deepEqual(patched, libraryResults(currentResults().results), `${label} shows what the server reads`)
-    for (const [index, result] of shown.entries())
-      if (index !== touched) assert.equal(patched[index], result, `${label} keeps result ${index}`)
-    assert.equal(
-      withIgnoreRule(patched, { libraryKey, season, part, ignored }),
-      patched,
-      `${label} again changes nothing`,
-    )
-  }
-})
-
 test('reviewing and restoring a change through the routes reads only its season again', async () => {
   const reviewed = change('reviewed')
   await start({
@@ -436,23 +411,27 @@ test('a movie can be ignored either way', async () => {
   assert.equal(currentResults().results[2].ignore_kind, 'always')
 })
 
-test('the library sets and switches each kind of ignore as the server does', async () => {
+test('the library sets, switches and lifts each kind of ignore as the server does, keeping every other title as it was', async () => {
   await startTargeted()
-  for (const [libraryKey, season, part, ignored, kind] of [
-    ['Sonarr:item20', 1, 'Cour 1', true, 'until_targets_change'],
-    ['Sonarr:item20', 1, 'Cour 1', true, 'always'],
-    ['Sonarr:item20', 1, '', true, 'until_targets_change'],
-    ['Sonarr:item20', 1, '', true, 'always'],
-    ['Sonarr:item20', 1, '', false, undefined],
-    ['Sonarr:item20', 1, 'Cour 1', false, undefined],
-    ['Radarr:item21', null, '', true, 'until_targets_change'],
-    ['Radarr:item21', null, '', false, undefined],
+  for (const [libraryKey, season, part, ignored, kind, touched] of [
+    ['Sonarr:item20', 1, 'Cour 1', true, 'until_targets_change', 0],
+    ['Sonarr:item20', 1, 'Cour 1', true, 'always', 0],
+    ['Sonarr:item20', 1, 'Cour 2', true, undefined, 0],
+    ['Sonarr:item20', 1, '', true, 'until_targets_change', 0],
+    ['Sonarr:item20', 1, '', true, 'always', 0],
+    ['Sonarr:item20', 1, 'Cour 1', false, undefined, 0],
+    ['Sonarr:item20', 1, '', false, undefined, 0],
+    ['Sonarr:item20', 1, 'Cour 2', false, undefined, 0],
+    ['Radarr:item21', null, '', true, 'until_targets_change', 2],
+    ['Radarr:item21', null, '', false, undefined, 2],
   ] as const) {
     const shown = libraryResults(currentResults().results)
     const patched = withIgnoreRule(shown, { libraryKey, season, part, ignored, kind })
     await ignore(libraryKey, season, part, kind, ignored)
     const label = `${ignored ? `Ignoring (${kind})` : 'Restoring'} ${libraryKey} ${part || 'season'}`
     assert.deepEqual(patched, libraryResults(currentResults().results), `${label} shows what the server reads`)
+    for (const [index, result] of shown.entries())
+      if (index !== touched) assert.equal(patched[index], result, `${label} keeps result ${index}`)
     assert.equal(
       withIgnoreRule(patched, { libraryKey, season, part, ignored, kind }),
       patched,

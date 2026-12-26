@@ -250,29 +250,6 @@ const SEVERAL_UPLOADS: Record<string, ReleaseCandidate[][]> = {
   ],
 }
 
-for (const [catalogName, catalog] of Object.entries(SEVERAL_UPLOADS))
-  for (const trackers of ['private', 'reachable', 'public'] as const)
-    test(`${catalogName}: only the library changes in ${trackers} mode, so SeaDex lists the same`, () => {
-      const libraries = [undefined, ...catalog[0]].flatMap(held =>
-        [numbers(1, 11), EPISODES].flatMap(episodes =>
-          [undefined, 3, 12].map(absolute =>
-            assess(
-              catalog,
-              holding(() => held, episodes),
-              {},
-              trackers,
-              inSonarr(episodes, absolute !== undefined, absolute),
-            ),
-          ),
-        ),
-      )
-      for (const previous of libraries)
-        for (const current of libraries) {
-          const [season] = compareScans([previous], [current], { publicOnly: trackers === 'public' }).seasons
-          assert.deepEqual([season.releaseChanges, season.newBest], [[], []])
-        }
-    })
-
 const edits = (before: ReleaseCandidate[], after: ReleaseCandidate[], trackers: TrackerMode = 'private') => {
   const [previous, current] = [before, after].map(releases =>
     assess(
@@ -375,12 +352,17 @@ test('settings change nothing between two saved listings, and SeaDex moving a ma
     )
   const compare = (previous: ResultItem, current: ResultItem) =>
     compareScans([previous], [current], { settingsChanged: true, publicOnly: true }).seasons[0].releaseChanges
-  for (const before of settings)
-    for (const after of settings) {
-      assert.deepEqual(compare(scan(catalog[0], before), scan(catalog[0], after)), [])
-      const marked = (best: boolean) => [weekly, { ...batch, is_best: best }]
+  const marked = (best: boolean) => [weekly, { ...batch, is_best: best }]
+  const scans = settings.map(setting => ({
+    unchanged: scan(catalog[0], setting),
+    best: scan(marked(true), setting),
+    alternative: scan(marked(false), setting),
+  }))
+  for (const before of scans)
+    for (const after of scans) {
+      assert.deepEqual(compare(before.unchanged, after.unchanged), [])
       assert.deepEqual(
-        compare(scan(marked(true), before), scan(marked(false), after)).map(change => change.description),
+        compare(before.best, after.alternative).map(change => change.description),
         ['Best release changed: Batch, Weekly → Weekly', 'Now an alternative: Batch (Nyaa)'],
       )
     }

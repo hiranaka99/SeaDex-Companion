@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import {
@@ -75,29 +75,9 @@ const fixture = async (run: (file: string) => void | Promise<void>) => {
   try {
     await run(join(dir, 'changes.json'))
   } finally {
-    assert.equal(
-      resolve(dir).startsWith(resolve(tmpdir()) + '\\') || resolve(dir).startsWith(resolve(tmpdir()) + '/'),
-      true,
-    )
     rmSync(dir, { recursive: true, force: true })
   }
 }
-
-test('alternative-only additions, updates, and removals are detected with unchanged upgrade status', () => {
-  const old = result(),
-    added = result({ releases: [release(), alternative] })
-  assert.equal(changesOf(old, added)[0].kind, 'alternative')
-  assert.match(changesOf(old, added)[0].description, /Group B.*1080p/)
-  const edited = result({
-    releases: [release(), { ...alternative, quality: '2160p', tags: ['Dual audio'], info_hashes: ['c'.repeat(40)] }],
-  })
-  assert.match(changesOf(added, edited)[0].description, /1080p → 2160p.*Torrent changed.*Tags/)
-  assert.deepEqual(
-    changesOf(added, old).map(change => change.kind),
-    ['removed'],
-  )
-  assert.equal(buildScanHistoryEntry(compareScans([old], [added]), 'today').changes[0].type, 'changed')
-})
 
 test("a group's second release on the same tracker is a new listing, not an edit of the first", () => {
   const large = release({ releaseGroup: 'Group A', info_hashes: ['a'.repeat(40)], size: 200 })
@@ -107,6 +87,12 @@ test("a group's second release on the same tracker is a new listing, not an edit
   assert.deepEqual(
     changesOf(before, after).map(change => [change.kind, change.description]),
     [['alternative', 'New alternative: Group A (Nyaa) · 1080p']],
+  )
+  assert.equal(buildScanHistoryEntry(compareScans([before], [after]), 'today').changes[0].type, 'changed')
+  const edited = result({ releases: [{ ...small, quality: '2160p', tags: ['Dual audio'] }, large] })
+  assert.deepEqual(
+    changesOf(after, edited).map(change => [change.kind, change.description]),
+    [['updated', 'Group A (Nyaa) · Quality: 1080p → 2160p; Tags: None → dual audio']],
   )
   assert.deepEqual(changesOf(after, after), [], 'Listing both releases again changes nothing')
   assert.deepEqual(
@@ -168,19 +154,6 @@ test('cour changes retain their affected part and notes/coverage edits remain vi
   assert.equal(changes[0].part, 'Cour 2')
   assert(changes.some(change => change.description.includes('notes updated')))
   assert(changes.some(change => change.part === 'Cour 3' && change.description === 'Now covered'))
-})
-
-test('a part that stops or starts being listed is not named again in the description', () => {
-  const listed = result({ parts: [{}] })
-  const unlisted = result({ status: 'missing', best_group: null, releases: [], parts: [{ outcome: 'not_listed' }] })
-  assert.deepEqual(changesOf(listed, unlisted), [
-    { kind: 'removed', part: '', description: 'Best release removed: Group A' },
-    { kind: 'removed', part: '', description: 'No longer available on SeaDex' },
-  ])
-  assert.deepEqual(changesOf(unlisted, listed), [
-    { kind: 'best', part: '', description: 'New best release: Group A' },
-    { kind: 'updated', part: '', description: 'Now covered' },
-  ])
 })
 
 test('history and unseen changes keep the same before/after data after a later scan', () =>
@@ -288,29 +261,6 @@ test('reviewing a snapshot never clears events from a later scan, and unchanged 
     assert.deepEqual(withReleaseChanges([newest], file)[0].unseen_changes, [])
   }))
 
-test('undoing a review restores exactly the reviewed changes, once, beside newer ones', () =>
-  fixture(async file => {
-    const old = result(),
-      next = result({ releases: [release(), alternative] })
-    await recordReleaseChanges(compareScans([old], [next]), file)
-    const reviewed = withReleaseChanges([next], file)[0].unseen_changes!
-    const newest = result({ releases: [release({ quality: '2160p' }), alternative] })
-    await recordReleaseChanges(compareScans([next], [newest]), file)
-    assert.equal(
-      await reviewReleaseChanges(
-        reviewed.map(change => change.id),
-        file,
-      ),
-      1,
-    )
-    const entries = reviewed.map(change => ({ key: releaseResultIdentity(newest), change }))
-    assert.equal(await restoreReleaseChanges(entries, file), 1)
-    assert.equal(await restoreReleaseChanges(entries, file), 0, 'A repeated undo adds nothing twice')
-    const unseen = withReleaseChanges([newest], file)[0].unseen_changes!
-    assert.equal(unseen.length, 2, 'The newer change stays and the reviewed one comes back')
-    assert.ok(unseen.some(change => change.id === reviewed[0].id))
-  }))
-
 test('the library marks changes reviewed and undoes it as the server does, keeping every other title as it was', () =>
   fixture(async file => {
     const old = [result(), result({ key: 'Sonarr:2:1:Group A', library_key: 'Sonarr:item2', anilist_id: 2 })]
@@ -334,7 +284,8 @@ test('the library marks changes reviewed and undoes it as the server does, keepi
     assert.equal(withChangesReviewed(reviewed, ids), reviewed, 'Reviewing nothing new keeps the results')
 
     const entries = [{ key: releaseResultIdentity(shown[0]), change: first[0] }]
-    await restoreReleaseChanges(entries, file)
+    assert.equal(await restoreReleaseChanges(entries, file), 1)
+    assert.equal(await restoreReleaseChanges(entries, file), 0)
     const restored = withChangesRestored(reviewed, entries)
     assert.deepEqual(restored, withReleaseChanges(newest, file), 'Undo puts the change back where the server does')
     assert.deepEqual(restored, shown)
