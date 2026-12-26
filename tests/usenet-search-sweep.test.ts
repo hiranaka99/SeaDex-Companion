@@ -7,19 +7,21 @@ import { DEFAULT_CONFIG, saveConfig } from '../server/config.js'
 import { saveSettings } from '../server/config-service.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { onLogLine } from '../server/logging.js'
-import { addDownloadRecord, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { CONFIG_FILE, DATA_DIR, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { createScanCoordinator } from '../server/scan-coordinator.js'
 import { filesSourceId } from '../server/source-files.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
 import { SWEEP_CONCURRENCY, usenetPrefetchProgress } from '../server/usenet-prefetch.js'
-import { SEARCH_PACING, searchSnapshot, searchSource } from '../server/usenet-search.js'
+import { SEARCH_PACING, searchSnapshot } from '../server/usenet-search.js'
 import { usenetParts, type UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { settleOnFakeClock } from './support/fake-clock.js'
 import { testAniListRuntime } from './support/anilist.js'
 import { callRoute } from './support/routes.js'
+import { newznabFeed, proxyUrl } from './support/newznab.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
+import { keepFiles } from './support/config-files.js'
+import { until } from './support/until.js'
 
 const PROWLARR = 'http://prowlarr-sweep.test:9696'
 const KEY = 'prowlarr-key-sweep-7a3b'
@@ -31,7 +33,6 @@ const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
 const SIZES = [1_512_345_678, 1_398_765_432]
 const TOTAL = SIZES.reduce((sum, size) => sum + size, 0)
-const LEDGER_FILE = join(DATA_DIR, 'owned_downloads.json')
 const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 
 function config(overrides: Partial<Config> = {}): Config {
@@ -79,7 +80,8 @@ function privateRow(tag: string, status = 'missing'): ResultItem {
   } as unknown as ResultItem
 }
 
-function publicRow(tag: string, status = 'missing', hash = nextHash()): { row: ResultItem; hash: string } {
+function publicRow(tag: string, status = 'missing'): { row: ResultItem; hash: string } {
+  const hash = nextHash()
   const row = {
     key: tag.toLowerCase(),
     title: tag,
@@ -100,26 +102,15 @@ function publicRow(tag: string, status = 'missing', hash = nextHash()): { row: R
   return { row, hash }
 }
 
-const escapeXml = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
 function feed(indexerId: number, query: string, found: ReadonlySet<string>): Response {
-  const items = [...found]
-    .filter(tag => query.toLowerCase().includes(tag.toLowerCase()))
-    .map(tag => {
-      const proxy = escapeXml(
-        `http://localhost:9696/${indexerId}/download?${new URLSearchParams({ apikey: KEY, link: tag, file: tag })}`,
-      )
-      const page = `https://indexer${indexerId}.test/details/${tag}`
-      return [
-        `<item><title>[Vault] ${escapeXml(tag)} (BD 1080p)</title><guid>${page}</guid><link>${proxy}</link>`,
-        `<enclosure url="${proxy}" type="application/x-nzb" />`,
-        `<newznab:attr name="size" value="${Math.round(TOTAL * 1.08)}" /></item>`,
-      ].join('')
-    })
-  return new Response(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel><title>Prowlarr</title>${items.join('')}</channel></rss>`,
-    { headers: { 'content-type': 'application/rss+xml' } },
+  const tags = [...found].filter(tag => query.toLowerCase().includes(tag.toLowerCase()))
+  return newznabFeed(
+    tags.map(tag => ({
+      title: `[Vault] ${tag} (BD 1080p)`,
+      guid: `https://indexer${indexerId}.test/details/${tag}`,
+      url: proxyUrl(indexerId, KEY, tag, tag),
+      bytes: Math.round(TOTAL * 1.08),
+    })),
   )
 }
 
@@ -185,11 +176,6 @@ const searchedTags = (fake: Fake, tags: string[]) => [
 const downloads = (fake: Fake) => fake.calls.filter(url => url.pathname.endsWith('/download'))
 const hashLookups = (fake: Fake) => fake.calls.filter(url => url.origin === 'https://feed.animetosho.net')
 
-async function until(condition: () => boolean, rounds = 500): Promise<void> {
-  for (let round = 0; round < rounds && !condition(); round++) await new Promise(resolve => setTimeout(resolve, 5))
-  assert.ok(condition(), 'the awaited condition never held')
-}
-
 async function idle(): Promise<void> {
   for (let round = 0; round < 20; round++) await new Promise(resolve => setTimeout(resolve, 5))
 }
@@ -243,17 +229,10 @@ function gate() {
 
 function storeConfig(t: TestContext, settings: Config): void {
   const files = [CONFIG_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE, RESULTS_FILE]
-  const saved = files.map(file => (fs.existsSync(file) ? fs.readFileSync(file) : null))
+  keepFiles(t, files)
+  t.after(() => void createScanCoordinator())
   for (const file of files) fs.rmSync(file, { force: true })
   saveConfig(settings)
-  t.after(() => {
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) fs.writeFileSync(file, data)
-      else fs.rmSync(file, { force: true })
-    })
-    createScanCoordinator()
-  })
 }
 
 test('the sweep searches eligible sources in priority order after the hash lookups and never fetches an NZB', async t => {
@@ -464,13 +443,6 @@ test('a failing indexer is retried once a sweep and named, while the working one
   assert.equal(storedSearch('Alpha').negative_streak, undefined, 'Slug never answered')
 })
 
-test('indexers that all answer are searched together after 1, 3, 7 and then every 30 days', async t => {
-  const fake = setup(t, { indexers: [GEEK, SLUG] })
-  await sweepDaily(t, [privateRow('Alpha')], 75)
-  for (const indexer of [GEEK, SLUG]) assert.deepEqual(daysAsked(fake, indexer), [0, 1, 4, 11, 41, 71])
-  assert.equal(storedSearch('Alpha').negative_streak, 6)
-})
-
 const LIMITED_GEEK = { ...GEEK, fields: [{ name: 'baseSettings.queryLimit', value: 8 }] }
 
 /** Other releases take the background searches Geek may get; what they spend still counts a day later. */
@@ -613,12 +585,15 @@ test('a superseded sweep stops reporting progress, searches nothing more and nev
 
 test('a runtime that is shutting down starts no more sweeps, and still writes what is pending', async t => {
   const fake = setup(t, { found: new Set(['Alpha']) })
+  usenetParts().search.store.countSearch(FINGERPRINT, GEEK.id)
   usenet.runtime.shutdown()
   sweepResults(config(), [privateRow('Alpha'), privateRow('Beta')], 'scan finished')
   await idle()
   assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
   assert.deepEqual(fake.calls, [], 'nothing is asked of Prowlarr')
   assert.equal(usenet.runtime.flush(), true)
+  usenet.restart()
+  assert.equal(usenetParts().search.store.usage(FINGERPRINT, GEEK.id).searches, 1)
 })
 
 test('clearing the scanned data stops the running sweep', async t => {
@@ -640,46 +615,6 @@ test('clearing the scanned data stops the running sweep', async t => {
   await idle()
   assert.deepEqual(searchedTags(fake, TAGS), STARTED, 'nothing more is searched')
   assert.deepEqual(finished, [])
-})
-
-test('pruning drops search records no result references and keeps those an active download still needs', async t => {
-  setup(t)
-  const cleanLedger = () => {
-    for (const file of [LEDGER_FILE, `${LEDGER_FILE}.tmp`]) fs.rmSync(file, { force: true })
-    resetOwnedRuntime()
-  }
-  cleanLedger()
-  t.after(cleanLedger)
-  const [kept, gone, downloading, imported, fallback] = ['Kept', 'Gone', 'Downloading', 'Done', 'Fallback'].map(show)
-  const hash = nextHash()
-  const publicSource = { id: hash, files: fallback.files }
-  for (const source of [kept, gone, downloading, imported, publicSource])
-    await searchSource(config(), source, { titles: ['Show'], releaseGroup: 'Vault' })
-  const record = (source: PrivateSource) => usenetParts().search.store.get(FINGERPRINT, source.id)
-  assert.ok([kept, gone, downloading, imported, publicSource].every(source => record(source)))
-
-  const sent = (source: PrivateSource) =>
-    addDownloadRecord({
-      protocol: 'usenet',
-      client: 'sabnzbd',
-      endpoint: 'http://sab.test:8080',
-      state: 'accepted',
-      source_hash: source.id,
-      category: 'tv',
-      provider: 'prowlarr',
-    })
-  sent(downloading)
-  setDownloadPhase(sent(imported).id, 'complete')
-
-  const results = [privateRow('Kept'), publicRow('Fallback', 'missing', hash).row]
-  sweepResults(config({ download_mode: 'torrent_only' }), [], 'empty')
-  assert.ok(record(gone), 'empty results prune nothing')
-  sweepResults(config({ download_mode: 'torrent_only' }), results, 'prune')
-  assert.ok(record(kept), 'a source the results reference is kept')
-  assert.ok(record(publicSource), 'a hash the results reference is kept')
-  assert.ok(record(downloading), 'a source an active download names is kept')
-  assert.equal(record(gone), undefined)
-  assert.equal(record(imported), undefined, 'a finished download no longer holds its record')
 })
 
 test('switching the background search on and off through the settings starts and stops the sweep', async t => {

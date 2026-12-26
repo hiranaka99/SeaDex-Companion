@@ -73,7 +73,6 @@ test('the download preflight rejects a release excluded for its episode order, a
       clients: downloadClients(config),
       kind,
     })
-    assert.ok('review' in planned)
     return planned.review.blocked.map(row => [row.key, row.code, row.reason])
   }
   assert.deepEqual(await plan('single', [pick('row')]), [['row', 'invalid', reason]])

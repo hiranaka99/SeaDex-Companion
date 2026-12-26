@@ -507,6 +507,7 @@ test(
       const previous = committedResults()
       const pending = service.run(REACHABLE)
       await allStarted.promise
+      await assert.rejects(service.run(REACHABLE), /already running/)
       assert.equal(scanCoordinator().cancel(), true)
       await pending
       assert.deepEqual(stopped.sort(), ['catalog', 'library', 'prowlarr'])

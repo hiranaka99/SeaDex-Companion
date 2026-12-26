@@ -35,16 +35,6 @@ function scanFixture(overrides: ScanDependencies) {
   })
 }
 
-function deferred<T = void>() {
-  let resolve!: (value: T) => void
-  let reject!: (error: unknown) => void
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done
-    reject = fail
-  })
-  return { promise, resolve, reject }
-}
-
 async function idle(): Promise<void> {
   for (let round = 0; round < 3; round++) {
     for (let turn = 0; turn < 50; turn++) await new Promise(resolve => setImmediate(resolve))
@@ -60,8 +50,8 @@ async function withScanState(run: () => Promise<void>): Promise<void> {
 
 test('a scan unlocks once its results are saved, and the next one waits for its status tags and notifications', () =>
   withScanState(async () => {
-    const firstTags = deferred()
-    const firstNotifications = deferred<number>()
+    const firstTags = Promise.withResolvers<void>()
+    const firstNotifications = Promise.withResolvers<number>()
     const events: string[] = []
     let tagSyncs = 0
     let notificationRuns = 0
@@ -135,7 +125,7 @@ test('a failed tag sync or notification run leaves the other done and logs a war
 
 test('a partial scan writes status tags but sends no notifications, and the earlier ones still hold the next scan', t =>
   withScanState(async () => {
-    const earlierNotifications = deferred<number>()
+    const earlierNotifications = Promise.withResolvers<number>()
     await scanFixture({ autoNotifyNew: () => earlierNotifications.promise }).run(DEFAULT_CONFIG)
     const sonarr: Record<string, unknown> = { '/api': { current: 'v3' }, '/api/v3/series': [], '/api/v3/tag': [] }
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
@@ -177,7 +167,7 @@ test('a partial scan writes status tags but sends no notifications, and the earl
 
 test('a cancelled notification still forgets the ended ignores, once the earlier notifications are done', () =>
   withScanState(async () => {
-    const earlier = deferred<number>()
+    const earlier = Promise.withResolvers<number>()
     const calls: string[] = []
     let scans = 0
     const service = scanFixture({
@@ -208,7 +198,7 @@ test('a cancelled notification still forgets the ended ignores, once the earlier
 
 test('a scan cancelled while the last one writes its status tags writes and sends nothing', () =>
   withScanState(async () => {
-    const firstTags = deferred()
+    const firstTags = Promise.withResolvers<void>()
     const calls: string[] = []
     let tagSyncs = 0
     const service = scanFixture({
@@ -234,8 +224,8 @@ test('a scan cancelled while the last one writes its status tags writes and send
 
 test('monitoring changes are written after the status tags, and the next scan waits for them', () =>
   withScanState(async () => {
-    const tags = deferred()
-    const firstMonitoring = deferred()
+    const tags = Promise.withResolvers<void>()
+    const firstMonitoring = Promise.withResolvers<void>()
     const events: string[] = []
     let scans = 0
     const service = scanFixture({
@@ -296,7 +286,7 @@ test('a failed monitoring change leaves the status tags and notifications done, 
       recentLog().lines.some(line => line.includes('Monitoring changes could not be written: Sonarr rejected it')),
     )
 
-    const tags = deferred()
+    const tags = Promise.withResolvers<void>()
     const unmonitored: number[] = []
     let scans = 0
     const service = scanFixture({
@@ -351,7 +341,7 @@ test('cancelling after a scan unlocks stops its status tags and notifications', 
 
 test('removing status tags waits for the last scan, and refuses when a scan starts meanwhile', () =>
   withScanState(async () => {
-    const tags = deferred()
+    const tags = Promise.withResolvers<void>()
     await scanFixture({ syncArrTags: () => tags.promise }).run(DEFAULT_CONFIG)
     const refused = assert.rejects(callRoute(configRoutes, 'POST', '/api/arr-tags/remove'), (error: unknown) => {
       assert.ok(error instanceof HttpError)
@@ -359,7 +349,7 @@ test('removing status tags waits for the last scan, and refuses when a scan star
       return true
     })
     await idle()
-    const next = deferred()
+    const next = Promise.withResolvers<void>()
     const running = scanCoordinator().admit(() => next.promise)
     tags.resolve()
     await refused

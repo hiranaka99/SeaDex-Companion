@@ -33,7 +33,7 @@ import { missingCredentials } from '../shared/lost-credentials.js'
 import { keepConfigFiles } from './support/config-files.js'
 import { seasonResult, seedResults } from './support/results.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { startServer } from './support/server-process.js'
+import { startServer, signIn } from './support/server-process.js'
 import { cachedHashState, testUsenetRuntime } from './support/usenet-runtime.js'
 import { usenetParts } from '../server/usenet-runtime.js'
 
@@ -103,13 +103,7 @@ function failNextRead(t: TestContext, file: string): { stopFailing: () => void }
 }
 
 async function signUp(baseUrl: string): Promise<(path: string, body?: unknown) => Promise<Response>> {
-  const setup = await fetch(`${baseUrl}/api/auth/setup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
-  })
-  assert.equal(setup.status, 201)
-  const headers = { Cookie: (setup.headers.get('set-cookie') || '').split(';', 1)[0] }
+  const headers = { Cookie: await signIn(baseUrl) }
   return (path, body) =>
     fetch(`${baseUrl}${path}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers })
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import type { ReleaseChange, ResultsMutation, ResultsResponse, Status } from '../shared/contracts.js'
-import { startServer, type ServerProcess } from './support/server-process.js'
+import { signIn, startServer, type ServerProcess } from './support/server-process.js'
 
 let server: ServerProcess
 let dataDir = ''
@@ -41,12 +41,14 @@ const get = async <T>(path: string): Promise<T> => {
   assert.equal(response.status, 200)
   return (await response.json()) as T
 }
-const post = async <T>(path: string, body: unknown): Promise<T> => {
-  const response = await fetch(`${server.baseUrl}${path}`, {
+const rawPost = (path: string, body: unknown, headers: Record<string, string> = { Cookie: session }) =>
+  fetch(`${server.baseUrl}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: session },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   })
+const post = async <T>(path: string, body: unknown): Promise<T> => {
+  const response = await rawPost(path, body)
   assert.equal(response.status, 200)
   return (await response.json()) as T
 }
@@ -56,13 +58,7 @@ const unseenIds = async () =>
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'seadex-release-change-routes-'))
   server = await startServer({ DATA_DIR: dataDir })
-  const setup = await fetch(`${server.baseUrl}/api/auth/setup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
-  })
-  assert.equal(setup.status, 201)
-  session = (setup.headers.get('set-cookie') || '').split(';', 1)[0]
+  session = await signIn(server.baseUrl)
 })
 
 after(async () => {
@@ -95,6 +91,27 @@ test('undoing a review answers with the results revision the status reports next
   assert.notEqual(restored.results_revision, before, 'Restoring a change moves the revision')
   assert.equal((await get<Status>('/api/status')).results_revision, restored.results_revision)
   assert.deepEqual(await unseenIds(), [['first', 'second'], []], 'The change is back, in the order it was detected')
+})
+
+test('a review or undo that is malformed or comes without a session is refused', async () => {
+  const observed = change('first', '2026-12-01T10:00:00.000Z')
+  const key = JSON.stringify(['Sonarr:item1', 1])
+  for (const [route, valid, malformed] of [
+    ['review', { ids: ['first'] }, [{ ids: 'all' }, { ids: [null] }]],
+    [
+      'restore',
+      { changes: [{ key, change: observed }] },
+      [
+        { changes: 'all' },
+        { changes: [{ key, change: { ...observed, kind: 'invented' } }] },
+        { changes: [{ key: '', change: observed }] },
+      ],
+    ],
+  ] as const) {
+    assert.equal((await rawPost(`/api/release-changes/${route}`, valid, {})).status, 401)
+    for (const body of malformed)
+      assert.equal((await rawPost(`/api/release-changes/${route}`, body)).status, 400, JSON.stringify(body))
+  }
 })
 
 test('a review that finds nothing to mark answers with the unchanged revision', async () => {

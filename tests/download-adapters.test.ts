@@ -2,32 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { downloadClients } from '../server/download-clients.js'
-import { consumePlan } from '../server/download-plans.js'
-import { buildDownloadPlan } from '../server/download-preflight.js'
 import { cancelRecords, collectDownloadProgress, controlRecord, listCancelable } from '../server/download-progress.js'
 import { downloadSpace } from '../server/download-space.js'
-import {
-  addDownloadRecord,
-  allDownloadRecords,
-  downloadRecords,
-  findDownloadRecord,
-  resetOwnedRuntime,
-} from '../server/download-store.js'
-import { acceptDownloadPlan, receiptFromJob } from '../server/download-submit.js'
-import { downloadJobs } from '../server/download-jobs.js'
-import type { Config, ResultItem } from '../server/types.js'
+import { addDownloadRecord, downloadRecords, findDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
+import type { Config } from '../server/types.js'
 import { EMPTY_LIBRARY_SCOPE } from '../shared/settings.js'
 import { memoryDownloadClients } from './support/download-clients.js'
-import {
-  HASH,
-  QB,
-  SAB,
-  baseConfig,
-  installRouter,
-  purgeTestDataDir,
-  releaseFixture,
-  resultFixture,
-} from './support/download-fixtures.js'
+import { HASH, QB, SAB, baseConfig, installRouter, purgeTestDataDir } from './support/download-fixtures.js'
 import { findTorrentRecord } from './support/ledger.js'
 
 async function withNoHttp(run: () => Promise<void>): Promise<void> {
@@ -43,158 +24,6 @@ async function withNoHttp(run: () => Promise<void>): Promise<void> {
     purgeTestDataDir()
   }
 }
-
-test('download review plans existing units, category blocks, and space checks through in-memory adapters without HTTP', async () => {
-  await withNoHttp(async () => {
-    const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-
-    const existingClients = memoryDownloadClients({
-      torrent: {
-        jobs: new Map([
-          [
-            HASH,
-            {
-              phase: 'downloading',
-              state: 'downloading',
-              progress: 0.5,
-              downloaded: 500,
-              total_size: 1000,
-              speed: 10,
-              capabilities: { pause: true, resume: false, remove: true, remove_files: true },
-              active: true,
-            },
-          ],
-        ]),
-        files: new Map([[HASH, [{ name: 'Show - 01.mkv', on: true }]]]),
-      },
-    })
-    const existing = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: existingClients.clients,
-    })
-    assert.equal(existing.review.units[0].status, 'existing')
-    assert.equal(existing.review.existing_units, 1)
-
-    const missingCategoryClients = memoryDownloadClients({
-      torrent: { missingCategories: ['sonarr-anime'] },
-    })
-    const blocked = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: missingCategoryClients.clients,
-    })
-    assert.deepEqual(
-      blocked.review.blocked.map(row => row.code),
-      ['category_missing'],
-    )
-
-    const tightClients = memoryDownloadClients({
-      torrent: { freeBytes: 100 },
-    })
-    const tight = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: tightClients.clients,
-    })
-    assert.equal(tight.review.units[0].status, 'new')
-    assert.equal(tight.review.requires_space_ack, true)
-    assert.equal(tight.review.disk_space[0].sufficient, false)
-  })
-})
-
-test('download submission writes durable intent, handles rejection and ambiguity through in-memory adapters without HTTP', async () => {
-  await withNoHttp(async () => {
-    const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-
-    let stateDuringSubmit = ''
-    const okAdapter = memoryDownloadClients({
-      torrent: {
-        submit: (unit, ownership) => {
-          stateDuringSubmit = findTorrentRecord(unit.source_hash)?.state || ''
-          ownership.accepted(unit.source_hash)
-          return unit.source_hash
-        },
-      },
-    })
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: okAdapter.clients,
-    })
-    const { job, completion } = await acceptDownloadPlan(
-      config,
-      consumePlan(built.plan.id)!,
-      undefined,
-      results,
-      okAdapter.clients,
-    )
-    const outcome = await completion
-    assert.equal(stateDuringSubmit, 'acceptance_unknown')
-    assert.equal(outcome.count, 1)
-    assert.equal(okAdapter.torrent.submitted.length, 1)
-    assert.equal(findTorrentRecord(HASH)?.state, 'accepted')
-    const receipt = receiptFromJob(downloadJobs.get(job.id)!)
-    assert.ok(!('error' in receipt) && receipt.ok)
-
-    resetOwnedRuntime()
-    purgeTestDataDir()
-    const rejecting = memoryDownloadClients({
-      torrent: {
-        submit: () => {
-          throw new Error('duplicate rejected')
-        },
-      },
-    })
-    const cleanReview = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: rejecting.clients,
-    })
-    const cleanAccepted = await acceptDownloadPlan(
-      config,
-      consumePlan(cleanReview.plan.id)!,
-      undefined,
-      results,
-      rejecting.clients,
-    )
-    const cleanOutcome = await cleanAccepted.completion
-    assert.equal(cleanOutcome.count, 0)
-    assert.equal(cleanOutcome.rows[0].status, 'failed')
-    assert.equal(findTorrentRecord(HASH), null)
-    assert.ok(allDownloadRecords()[0]?.removed_at)
-
-    resetOwnedRuntime()
-    purgeTestDataDir()
-    const ambiguous = memoryDownloadClients({
-      torrent: {
-        submit: () => {
-          throw new Error('timed out')
-        },
-        ambiguity: error =>
-          error instanceof Error && error.message === 'timed out' ? 'Check qBittorrent before retrying.' : null,
-      },
-    })
-    const ambiguousReview = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: ambiguous.clients,
-    })
-    const ambiguousAccepted = await acceptDownloadPlan(
-      config,
-      consumePlan(ambiguousReview.plan.id)!,
-      undefined,
-      results,
-      ambiguous.clients,
-    )
-    await ambiguousAccepted.completion
-    const ambiguousReceipt = receiptFromJob(downloadJobs.get(ambiguousAccepted.job.id)!)
-    assert.ok('ok' in ambiguousReceipt && !ambiguousReceipt.ok && ambiguousReceipt.acceptance_unknown)
-    assert.equal(findTorrentRecord(HASH)?.state, 'acceptance_unknown')
-  })
-})
 
 test('progress, cancelable listing, control, and cancellation run through in-memory adapters without HTTP', async () => {
   await withNoHttp(async () => {

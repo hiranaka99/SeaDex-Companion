@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { estimateDownloads, estimatePlannedDownloads, type EstimatableRelease } from '../shared/download-estimate.js'
 import type { TorrentFiles } from '../shared/file-summaries.js'
 import { planTorrents } from '../shared/download-plan.js'
-import { mergeComplementaryCandidates } from '../server/catalog.js'
 
 const a = 'a'.repeat(40)
 const b = 'b'.repeat(40)
@@ -79,36 +78,49 @@ test('invalid file lengths and unmatched selections cannot produce a verified es
   assert.deepEqual(estimateDownloads([]).torrents, [])
 })
 
-test('complementary merges preserve the complete per-torrent file catalog', () => {
-  const candidate = {
-    ...release,
-    releaseGroup: 'Group',
-    tracker: 'Nyaa',
-    quality: '1080p',
-    tags: [],
-    size: 350,
-    file_count: 2,
-    is_best: true,
-    source_files: files,
-  }
-  const second = {
-    ...candidate,
-    info_hashes: [b],
-    source_files: [{ name: 'Show.S01E03.mkv', length: 400 }],
-    torrent_files: [{ hash: b, files: [{ name: 'Show.S01E03.mkv', length: 400 }] }],
-  }
-  const merged = mergeComplementaryCandidates([candidate, second])[0]
-  assert.equal(merged.torrent_files!.length, 2)
-})
-
-test('torrents planned once estimate exactly as planning from the selections', () => {
-  const selections = [
-    select({ ...release, selected_files: [files[0].name] }),
-    select({ ...release, info_hashes: [a, b], size: 900, selected_files: [files[1].name] }),
-    select({ info_hashes: [b], size: 500 }),
-    select({ ...release, size: 0, selected_files: ['missing.mkv'] }),
+test('planning and estimation use the same per-hash union and whole-torrent override', () => {
+  const listed = { info_hashes: [a], size: 100 }
+  const catalogs = [
+    { hash: a, files: [{ name: '01.mkv', length: 100 }] },
+    { hash: b, files: [{ name: '02.mkv', length: 200 }] },
   ]
-  const planned = planTorrents(selections)
-  assert.deepEqual(estimatePlannedDownloads(planned), estimateDownloads(selections))
-  assert.deepEqual(estimatePlannedDownloads([]), estimateDownloads([]))
+  const selections = [
+    {
+      release: { ...listed, info_hashes: [a, b], selected_files: ['01.mkv', '02.mkv'], torrent_files: catalogs },
+      category: 'anime',
+    },
+  ]
+  assert.deepEqual(
+    planTorrents(selections).map(torrent => [torrent.hash, torrent.selectedFiles]),
+    [
+      [a, ['01.mkv']],
+      [b, ['02.mkv']],
+    ],
+  )
+  assert.equal(estimateDownloads(selections).new_bytes, 300)
+  const whole = { ...listed, info_hashes: [a, b], torrent_files: catalogs }
+  assert.deepEqual(
+    planTorrents([{ release: whole, category: 'anime' }], () => assert.fail('A whole release needs no paths')).map(
+      torrent => torrent.hash,
+    ),
+    [a, b],
+  )
+  const incomplete = [{ ...selections[0], release: { ...selections[0].release, torrent_files: catalogs.slice(0, 1) } }]
+  assert.deepEqual(
+    planTorrents(incomplete).map(torrent => torrent.hash),
+    [a, b],
+    'Incomplete metadata cannot silently drop a hash',
+  )
+  assert.deepEqual(
+    planTorrents([{ ...selections[0], release: { ...selections[0].release, selected_files: ['01.mkv'] } }]).map(
+      torrent => torrent.hash,
+    ),
+    [a],
+    'An empty per-hash scope must never become a whole-torrent download',
+  )
+  assert.equal(
+    planTorrents([...selections, { release: { ...listed, torrent_files: catalogs }, category: 'anime' }])[0]
+      .selectedFiles,
+    undefined,
+  )
 })

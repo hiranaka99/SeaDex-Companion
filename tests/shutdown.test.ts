@@ -1,44 +1,26 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { RESTART_EXIT_CODE } from '../server/launcher.js'
 import { writeJsonAtomicAsync } from '../server/persistence.js'
-import { shutDown, type ShutdownSteps } from '../server/shutdown.js'
+import { shutdownOutcome } from './support/shutdown.js'
+import { temporaryDirectory } from './support/temporary-directory.js'
 
-async function shutdownOutcome(
-  steps: Partial<ShutdownSteps> & Pick<ShutdownSteps, 'flush'>,
-  restart = false,
-): Promise<number> {
-  const exited = Promise.withResolvers<number>()
-  const alive = setInterval(() => undefined, 1_000)
-  try {
-    shutDown({ close: done => done(), exit: code => exited.resolve(code), ...steps }, restart)
-    return await exited.promise
-  } finally {
-    clearInterval(alive)
-  }
-}
-
-test('a graceful shutdown lands the background writes asked for before it, then flushes, then exits', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'seadex-shutdown-'))
-  try {
-    const file = join(directory, 'store.json')
-    const big = { rows: Array.from({ length: 20_000 }, (_, row) => `row ${row}`) }
-    void writeJsonAtomicAsync(file, big)
-    let seen: unknown
-    const code = await shutdownOutcome({
-      flush: () => {
-        seen = JSON.parse(readFileSync(file, 'utf8'))
-        return true
-      },
-    })
-    assert.deepEqual(seen, big, 'The background write landed before the flushes ran')
-    assert.equal(code, 0)
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
+test('a graceful shutdown lands the background writes asked for before it, then flushes, then exits', async t => {
+  const directory = temporaryDirectory(t)
+  const file = join(directory, 'store.json')
+  const big = { rows: Array.from({ length: 20_000 }, (_, row) => `row ${row}`) }
+  void writeJsonAtomicAsync(file, big)
+  let seen: unknown
+  const code = await shutdownOutcome({
+    flush: () => {
+      seen = JSON.parse(readFileSync(file, 'utf8'))
+      return true
+    },
+  })
+  assert.deepEqual(seen, big, 'The background write landed before the flushes ran')
+  assert.equal(code, 0)
 })
 
 test('a shutdown whose background writes outlast its deadline still flushes before it exits as failed', async () => {

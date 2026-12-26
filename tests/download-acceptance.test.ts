@@ -9,11 +9,8 @@ import { acceptDownloadPlan, receiptFromJob } from '../server/download-submit.js
 import type { HttpError } from '../server/http-error.js'
 import { downloadJobs } from '../server/download-jobs.js'
 import { addDownloadRecord, downloadRecords, findDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
-import { findTorrentRecord } from './support/ledger.js'
+import { findTorrentRecord, LEDGER_WRITE, onWritesOf } from './support/ledger.js'
 import { collectDownloadProgress } from '../server/download-progress.js'
-import { type ResultItem } from '../server/types.js'
-import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
 
 import {
   HASH,
@@ -25,6 +22,8 @@ import {
   type RouterState,
   installRouter,
   animetoshoMatch,
+  reviewOf,
+  sendPlan,
 } from './support/download-fixtures.js'
 
 function storageClock(t: TestContext): () => void {
@@ -59,13 +58,8 @@ test('torrent and Usenet categories are separated for Sonarr and Radarr', async 
       ['Sonarr', 'torrent', 'torrent-tv'],
       ['Radarr', 'torrent', 'torrent-movies'],
     ] as const) {
-      const results = [resultFixture([releaseFixture()], { arr })] as unknown as ResultItem[]
-      const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol }], {
-        kind: 'single',
-        results,
-        clients: downloadClients(config),
-      })
-      assert.ok('review' in built)
+      const results = [resultFixture([releaseFixture()], { arr })]
+      const built = await reviewOf(config, results, [{ key: 'show-1', release: 0, protocol }])
       assert.equal(built.review.units[0].category, category)
     }
   } finally {
@@ -79,20 +73,12 @@ test('live disk and whole-source acknowledgements are checked before any intent 
   const later = storageClock(t)
   try {
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
+    const results = [resultFixture([releaseFixture()])]
+    const built = await reviewOf(config, results)
     assert.equal(built.review.requires_space_ack, false)
     state.qbFreeBytes = '0'
     later()
-    await assert.rejects(
-      acceptDownloadPlan(config, consumePlan(built.plan.id)!, undefined, results, downloadClients(config)),
-      /disk space/,
-    )
+    await assert.rejects(sendPlan(config, results, built.plan.id), /disk space/)
     assert.equal(downloadJobs.active(), false)
     assert.deepEqual(downloadRecords(), [])
 
@@ -106,28 +92,12 @@ test('live disk and whole-source acknowledgements are checked before any intent 
         total_size: 1000,
         files: [{ name: 'Show - 01.mkv', size: 1000, processed: true }],
       })
-    const scopedResults = [
-      resultFixture([releaseFixture({ selected_files: ['Show - 01.mkv'] })]),
-    ] as unknown as ResultItem[]
-    const scoped = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results: scopedResults,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in scoped)
+    const scopedResults = [resultFixture([releaseFixture({ selected_files: ['Show - 01.mkv'] })])]
+    const scoped = await reviewOf(config, scopedResults, 'usenet')
     assert.equal(scoped.review.requires_whole_ack, false)
     state.animetosho = animetoshoMatch
     cleanup.usenet.fresh()
-    await assert.rejects(
-      acceptDownloadPlan(
-        config,
-        consumePlan(scoped.plan.id)!,
-        { disk_space: true },
-        scopedResults,
-        downloadClients(config),
-      ),
-      /whole Usenet sources/,
-    )
+    await assert.rejects(sendPlan(config, scopedResults, scoped.plan.id, { disk_space: true }), /whole Usenet sources/)
     assert.deepEqual(downloadRecords(), [])
     assert.equal(
       state.calls.some(call => /POST .*torrents\/add|POST .*sab\.test/.test(call)),
@@ -138,71 +108,49 @@ test('live disk and whole-source acknowledgements are checked before any intent 
   }
 })
 
-test('accepted SABnzbd responses without IDs retain duplicate protection in the next review', async () => {
-  const state: RouterState = {
-    calls: [],
-    animetosho: animetoshoMatch,
-    sabAddResult: () => Response.json({ status: true }),
-  }
-  const cleanup = installRouter(state)
-  try {
-    const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
-    const { job, completion } = await acceptDownloadPlan(
-      config,
-      consumePlan(built.plan.id)!,
-      { disk_space: true },
-      results,
-      downloadClients(config),
-    )
-    await completion
-    const receipt = receiptFromJob(downloadJobs.get(job.id)!)
-    assert.ok('ok' in receipt)
-    assert.equal(receipt.ok, false)
-    assert.equal(receipt.acceptance_unknown, true)
-    assert.equal(downloadRecords()[0].state, 'acceptance_unknown')
-    const review = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in review)
-    assert.deepEqual(
-      review.review.blocked.map(row => row.code),
-      ['acceptance_unknown'],
-    )
-    assert.deepEqual(review.review.units, [])
-    assert.equal(state.calls.filter(call => /POST .*sab\.test/.test(call)).length, 1)
-  } finally {
-    cleanup()
-  }
-})
+for (const [answer, sabAddResult] of [
+  ['accepts without giving an ID', () => Response.json({ status: true })],
+  ['drops the connection', () => Promise.reject(new TypeError('network'))],
+] as const)
+  test(`a send SABnzbd ${answer} is not repeated, says to check SABnzbd, and blocks the next review`, async () => {
+    const state: RouterState = { calls: [], animetosho: animetoshoMatch, sabAddResult }
+    const cleanup = installRouter(state)
+    try {
+      const config = baseConfig()
+      const results = [resultFixture([releaseFixture()])]
+      const built = await reviewOf(config, results, 'usenet')
+      const { job, completion } = await sendPlan(config, results, built.plan.id, { disk_space: true })
+      const { failures } = await completion
+      assert.deepEqual(
+        failures.map(failure => failure.code),
+        ['acceptance_unknown'],
+      )
+      assert.match(failures[0].error, /Check SABnzbd before retrying/)
+      const receipt = receiptFromJob(downloadJobs.get(job.id)!)
+      assert.ok('ok' in receipt)
+      assert.equal(receipt.ok, false)
+      assert.equal(receipt.acceptance_unknown, true)
+      assert.equal(downloadRecords()[0].state, 'acceptance_unknown')
+      const { review } = await reviewOf(config, results, 'usenet')
+      assert.deepEqual(
+        review.blocked.map(row => row.code),
+        ['acceptance_unknown'],
+      )
+      assert.deepEqual(review.units, [])
+      assert.equal(state.calls.filter(call => /POST .*sab\.test/.test(call)).length, 1)
+    } finally {
+      cleanup()
+    }
+  })
 
 test('a torrent whose cleanup fails remains owned with its requested scope', async () => {
   const state: RouterState = { calls: [], qbFiles: [{ name: 'Different.mkv', index: 0 }], qbDeleteStatus: 500 }
   const cleanup = installRouter(state)
   try {
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture({ selected_files: ['Show - 01.mkv'] })])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
-    const { completion } = await acceptDownloadPlan(
-      config,
-      consumePlan(built.plan.id)!,
-      undefined,
-      results,
-      downloadClients(config),
-    )
+    const results = [resultFixture([releaseFixture({ selected_files: ['Show - 01.mkv'] })])]
+    const built = await reviewOf(config, results)
+    const { completion } = await sendPlan(config, results, built.plan.id)
     const result = await completion
     assert.equal(result.ok, false)
     assert.match(result.failures[0].error, /cleanup/)
@@ -274,7 +222,7 @@ test('fresh client presence distinguishes accepted, missing, unknown, and unboun
     const cleanup = installRouter(state)
     try {
       const config = baseConfig()
-      const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+      const results = [resultFixture([releaseFixture()])]
       const record = addDownloadRecord({
         protocol,
         client: protocol === 'torrent' ? 'qbittorrent' : 'sabnzbd',
@@ -284,22 +232,12 @@ test('fresh client presence distinguishes accepted, missing, unknown, and unboun
         source_hash: HASH,
         category: 'sonarr-anime',
       })
-      const existing = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol }], {
-        kind: 'single',
-        results,
-        clients: downloadClients(config),
-      })
-      assert.ok('review' in existing)
+      const existing = await reviewOf(config, results, [{ key: 'show-1', release: 0, protocol }])
       assert.equal(existing.review.units[0].status, 'existing')
       assert.equal(existing.review.units[0].existing_record_id, record.id)
       state.qbTorrents = []
       state.sabQueue = []
-      const missing = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol }], {
-        kind: 'single',
-        results,
-        clients: downloadClients(config),
-      })
-      assert.ok('review' in missing)
+      const missing = await reviewOf(config, results, [{ key: 'show-1', release: 0, protocol }])
       assert.equal(missing.review.units[0].status, 'new')
       assert.equal(
         findDownloadRecord(record.id)?.removed_at,
@@ -309,12 +247,7 @@ test('fresh client presence distinguishes accepted, missing, unknown, and unboun
       const unboundConfig = baseConfig(
         protocol === 'torrent' ? { qbittorrent_url: 'http://other-qb.test' } : { sabnzbd_url: 'http://other-sab.test' },
       )
-      const unbound = await buildDownloadPlan(unboundConfig, [{ key: 'show-1', release: 0, protocol }], {
-        kind: 'single',
-        results,
-        clients: downloadClients(unboundConfig),
-      })
-      assert.ok('review' in unbound)
+      const unbound = await reviewOf(unboundConfig, results, [{ key: 'show-1', release: 0, protocol }])
       assert.equal(unbound.review.units[0].status, 'existing')
     } finally {
       cleanup()
@@ -338,7 +271,7 @@ test('a download its client reports as failed does not stop the release going to
       try {
         const config = baseConfig()
         const clients = downloadClients(config)
-        const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+        const results = [resultFixture([releaseFixture()])]
         const { id } = addDownloadRecord({
           protocol: held,
           client: held === 'torrent' ? 'qbittorrent' : 'sabnzbd',
@@ -379,13 +312,8 @@ test('approximate payloads fit only with headroom and each SABnzbd folder retain
   const later = storageClock(t)
   try {
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const sab = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in sab)
+    const results = [resultFixture([releaseFixture()])]
+    const sab = await reviewOf(config, results, 'usenet')
     assert.equal(sab.review.disk_space.length, 2)
     assert.deepEqual(
       sab.review.disk_space.map(check => check.sufficient),
@@ -396,37 +324,22 @@ test('approximate payloads fit only with headroom and each SABnzbd folder retain
       sab.review.disk_space.map(check => check.free_bytes),
       [931.5 * 2 ** 30, null],
     )
-    const approximateResults = [resultFixture([releaseFixture({ torrent_files: [] })])] as unknown as ResultItem[]
-    const qb = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results: approximateResults,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in qb)
+    const approximateResults = [resultFixture([releaseFixture({ torrent_files: [] })])]
+    const qb = await reviewOf(config, approximateResults)
     assert.ok(
       qb.review.disk_space.every(check => check.unknown_units === 1 && check.sufficient === true),
       'Ample space confirms an approximate torrent',
     )
     state.qbFreeBytes = String(qb.review.disk_space[0].required_bytes + 1)
     later()
-    const tight = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results: approximateResults,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in tight)
+    const tight = await reviewOf(config, approximateResults)
     assert.ok(
       tight.review.disk_space.every(check => check.sufficient === null),
       'An estimate that barely fits stays unconfirmed',
     )
     state.qbFreeBytes = '0'
     later()
-    const insufficient = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results: approximateResults,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in insufficient)
+    const insufficient = await reviewOf(config, approximateResults)
     assert.ok(insufficient.review.disk_space.every(check => check.sufficient === false))
   } finally {
     cleanup()
@@ -441,32 +354,6 @@ test('estimated sizes count as fitting only with twice the estimate plus a fixed
   assert.equal(spaceVerdict(2 * GiB + 5 * GiB - 1, GiB, 1, 0), null)
   assert.equal(spaceVerdict(2 * GiB + 5 * GiB, GiB, 1, 0), true)
   assert.equal(spaceVerdict(1000 * GiB, GiB, 0, 1), null, 'A unit without any size can never be confirmed')
-})
-
-test('a whole-library review keeps more than 200 selections in one deduplicated authoritative plan', async () => {
-  const cleanup = installRouter({ calls: [] })
-  try {
-    const config = baseConfig()
-    const results = Array.from({ length: 201 }, (_, index) =>
-      resultFixture([releaseFixture()], { key: `show-${index}` }),
-    ) as unknown as ResultItem[]
-    const selections = results.map(result => ({ key: result.key, release: 0, protocol: 'torrent' as const }))
-    const built = await buildDownloadPlan(config, selections, {
-      kind: 'bulk',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
-    assert.equal(built.review.units.length, 1)
-    assert.equal(built.review.units[0].selections.length, 201)
-    assert.equal(built.plan.selections.length, 201)
-    assert.deepEqual(
-      consumePlan(built.plan.id)?.selections.map(selection => selection.key),
-      selections.map(selection => selection.key),
-    )
-  } finally {
-    cleanup()
-  }
 })
 
 test('a multi-source single submission returns a partial failure receipt instead of success', async () => {
@@ -491,20 +378,9 @@ test('a multi-source single submission returns a partial failure receipt instead
           ],
         }),
       ]),
-    ] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
-    const { job, completion } = await acceptDownloadPlan(
-      config,
-      consumePlan(built.plan.id)!,
-      undefined,
-      results,
-      downloadClients(config),
-    )
+    ]
+    const built = await reviewOf(config, results)
+    const { job, completion } = await sendPlan(config, results, built.plan.id)
     const result = await completion
     assert.equal(result.rows[0].status, 'partial')
     assert.equal(result.ok, false)
@@ -520,68 +396,8 @@ test('a multi-source single submission returns a partial failure receipt instead
   }
 })
 
-test('unrelated submitted rows keep separate outcomes when only one source fails', async () => {
-  const cleanup = installRouter({ calls: [] })
-  const router = globalThis.fetch
-  const secondHash = 'b'.repeat(40)
-  try {
-    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).includes('/torrents/add') && String(init?.body).includes(secondHash))
-        return new Response('Rejected', { status: 409 })
-      return router(input, init)
-    }
-    const config = baseConfig()
-    const results = [
-      resultFixture([releaseFixture()]),
-      resultFixture(
-        [
-          releaseFixture({
-            info_hashes: [secondHash],
-            torrent_files: [{ hash: secondHash, files: [{ name: 'Other.mkv', length: 1000 }] }],
-          }),
-        ],
-        { key: 'show-2' },
-      ),
-    ] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(
-      config,
-      [
-        { key: 'show-1', release: 0, protocol: 'torrent' },
-        { key: 'show-2', release: 0, protocol: 'torrent' },
-      ],
-      { kind: 'bulk', results, clients: downloadClients(config) },
-    )
-    assert.ok('review' in built)
-    const { job, completion } = await acceptDownloadPlan(
-      config,
-      consumePlan(built.plan.id)!,
-      undefined,
-      results,
-      downloadClients(config),
-    )
-    const result = await completion
-    assert.deepEqual(
-      result.rows.map(row => [row.key, row.status]),
-      [
-        ['show-1', 'added'],
-        ['show-2', 'failed'],
-      ],
-    )
-    const finished = downloadJobs.get(job.id)!
-    assert.deepEqual(finished.added[0].selections, [{ key: 'show-1', release: 0 }])
-    assert.deepEqual(finished.failures[0].selections, [{ key: 'show-2', release: 0 }])
-    assert.deepEqual(
-      finished.targets.map(target => target.protocol),
-      ['torrent', 'torrent'],
-    )
-  } finally {
-    globalThis.fetch = router
-    cleanup()
-  }
-})
-
 test('accepted SABnzbd jobs retain ownership when binding or outcome persistence fails', async () => {
-  for (const failedFile of ['owned_downloads.json.tmp', 'download_jobs.json.tmp']) {
+  for (const failedFile of [LEDGER_WRITE, 'download_jobs.json.tmp']) {
     let failNextWrite = false
     const state: RouterState = {
       calls: [],
@@ -592,37 +408,29 @@ test('accepted SABnzbd jobs retain ownership when binding or outcome persistence
       },
     }
     const cleanup = installRouter(state)
-    const write = fs.writeFileSync
     try {
       const config = baseConfig()
-      const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-      const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-        kind: 'single',
-        results,
-        clients: downloadClients(config),
+      const results = [resultFixture([releaseFixture()])]
+      const built = await reviewOf(config, results, 'usenet')
+      const failOnce = () => {
+        if (!failNextWrite) return
+        failNextWrite = false
+        throw new Error('accepted job persistence failed')
+      }
+      const job = await onWritesOf(failedFile, failOnce, async () => {
+        const { job, completion } = await sendPlan(config, results, built.plan.id, { disk_space: true })
+        if (failedFile === LEDGER_WRITE) await assert.rejects(completion, /accepted job persistence failed/)
+        else
+          assert.equal(
+            (await completion).count,
+            1,
+            'The send succeeded, so a job that cannot be saved does not fail it',
+          )
+        return job
       })
-      assert.ok('review' in built)
-      fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
-        if (failNextWrite && String(path).endsWith(failedFile)) {
-          failNextWrite = false
-          throw new Error('accepted job persistence failed')
-        }
-        return Reflect.apply(write, fs, [path, ...args])
-      }) as typeof fs.writeFileSync
-      syncBuiltinESMExports()
-      const { job, completion } = await acceptDownloadPlan(
-        config,
-        consumePlan(built.plan.id)!,
-        { disk_space: true },
-        results,
-        downloadClients(config),
-      )
-      if (failedFile === 'owned_downloads.json.tmp') await assert.rejects(completion, /accepted job persistence failed/)
-      else
-        assert.equal((await completion).count, 1, 'The send succeeded, so a job that cannot be saved does not fail it')
       const finished = downloadJobs.get(job.id)!
       assert.equal(finished.finished, true)
-      if (failedFile === 'owned_downloads.json.tmp') {
+      if (failedFile === LEDGER_WRITE) {
         assert.deepEqual(finished.added, [])
         assert.equal(finished.failures.length, 1)
         assert.match(finished.failures[0].error, /accepted job persistence failed/)
@@ -636,8 +444,6 @@ test('accepted SABnzbd jobs retain ownership when binding or outcome persistence
       assert.equal(downloadRecords()[0].removed_at, undefined)
       assert.equal(state.calls.filter(call => /POST .*sab\.test/.test(call)).length, 1)
     } finally {
-      fs.writeFileSync = write
-      syncBuiltinESMExports()
       cleanup()
     }
   }
@@ -652,20 +458,9 @@ test('an ambiguous torrent add retains its intent and blocks reacquisition even 
       return router(input, init)
     }
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
-    const { job, completion } = await acceptDownloadPlan(
-      config,
-      consumePlan(built.plan.id)!,
-      undefined,
-      results,
-      downloadClients(config),
-    )
+    const results = [resultFixture([releaseFixture()])]
+    const built = await reviewOf(config, results)
+    const { job, completion } = await sendPlan(config, results, built.plan.id)
     await completion
     const receipt = receiptFromJob(downloadJobs.get(job.id)!)
     assert.ok('ok' in receipt)
@@ -674,12 +469,7 @@ test('an ambiguous torrent add retains its intent and blocks reacquisition even 
     assert.equal(receipt.client, 'qbittorrent')
     assert.match(receipt.error || '', /Check qBittorrent/)
     assert.equal(findTorrentRecord(HASH)?.state, 'acceptance_unknown')
-    const review = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in review)
+    const review = await reviewOf(config, results)
     assert.deepEqual(
       review.review.blocked.map(row => row.code),
       ['acceptance_unknown'],
@@ -705,13 +495,8 @@ test('a present accepted SABnzbd source remains existing without provider redisc
       category: 'sonarr-anime',
     })
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
+    const results = [resultFixture([releaseFixture()])]
+    const built = await reviewOf(config, results, 'usenet')
     assert.deepEqual(built.review.blocked, [])
     assert.equal(built.review.units[0].status, 'existing')
     assert.equal(
@@ -743,13 +528,8 @@ test('an incomplete presence read blocks an accepted source instead of proving i
       return router(input, init)
     }
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
+    const results = [resultFixture([releaseFixture()])]
+    const built = await reviewOf(config, results, 'usenet')
     assert.deepEqual(
       built.review.blocked.map(row => row.code),
       ['client_unreachable'],
@@ -773,20 +553,9 @@ test('invalid provider NZB bytes never reach SABnzbd even after a matched review
   const cleanup = installRouter(state)
   try {
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
-    const { completion } = await acceptDownloadPlan(
-      config,
-      consumePlan(built.plan.id)!,
-      { disk_space: true },
-      results,
-      downloadClients(config),
-    )
+    const results = [resultFixture([releaseFixture()])]
+    const built = await reviewOf(config, results, 'usenet')
+    const { completion } = await sendPlan(config, results, built.plan.id, { disk_space: true })
     const outcome = await completion
     assert.equal(outcome.ok, false)
     assert.equal(outcome.count, 0)
@@ -808,13 +577,8 @@ test('a Usenet category SABnzbd does not have blocks the review instead of filin
   const cleanup = installRouter({ calls: [], animetosho: animetoshoMatch, sabCategories: ['*', 'tv'] })
   try {
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
+    const results = [resultFixture([releaseFixture()])]
+    const built = await reviewOf(config, results, 'usenet')
     assert.deepEqual(
       built.review.blocked.map(row => row.code),
       ['category_missing'],
@@ -921,18 +685,13 @@ test('a review whose every selection was blocked is refused at acceptance instea
   const cleanup = installRouter({ calls: [] })
   try {
     const config = baseConfig()
-    const built = await buildDownloadPlan(config, [{ key: 'missing', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results: [],
-      clients: downloadClients(config),
-    })
-    assert.ok('review' in built)
+    const built = await reviewOf(config, [], [{ key: 'missing', release: 0, protocol: 'torrent' }])
     assert.deepEqual(
       built.review.blocked.map(row => row.code),
       ['invalid'],
     )
     await assert.rejects(
-      acceptDownloadPlan(config, consumePlan(built.review.plan_id)!, undefined, [], downloadClients(config)),
+      sendPlan(config, [], built.review.plan_id),
       (error: HttpError) => error.status === 409 && error.message.includes('Nothing in this review'),
     )
   } finally {

@@ -211,3 +211,22 @@ test('a release whose file lists share a path names every file, so the path is c
   )
   assertParity([twice, { ...twice, selected_files: undefined }])
 })
+
+test('release identities ignore hash ordering but detect changed torrents or file scope', () => {
+  const release = {
+    releaseGroup: 'Example',
+    tracker: 'Nyaa',
+    info_hashes: ['B'.repeat(40), 'a'.repeat(40)],
+    selected_files: ['02.mkv', '01.mkv'],
+  }
+  assert.equal(
+    releaseIdentity(release),
+    releaseIdentity({
+      ...release,
+      info_hashes: ['a'.repeat(40), 'b'.repeat(40)],
+      selected_files: ['01.mkv', '02.mkv'],
+    }),
+  )
+  assert.notEqual(releaseIdentity(release), releaseIdentity({ ...release, selected_files: ['01.mkv'] }))
+  assert.notEqual(releaseIdentity(release), releaseIdentity({ ...release, info_hashes: ['c'.repeat(40)] }))
+})

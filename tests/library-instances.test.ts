@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import {
   applyConfigUpdate,
@@ -37,6 +37,7 @@ import { libraryResults } from '../server/results-view.js'
 import type { ScanComparison } from '../server/scan-comparison.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
 import { GB, isolateScans, seasonCandidate } from './support/scanned-library.js'
+import { keepConfigFiles } from './support/config-files.js'
 
 function serveArr(routes: Record<string, unknown>, calls: string[] = []) {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -269,36 +270,27 @@ test('additional instances are validated, keep their key when it is left blank, 
     assert.throws(() => applyConfigUpdate(saved, { arr_instances: instances }), message)
 })
 
-test('instance keys are stored encrypted with the other credentials', () => {
-  const files = [CONFIG_FILE, SECRETS_KEY_FILE]
-  const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
-  try {
-    for (const file of files) rmSync(file, { force: true })
-    saveConfig(
-      applyConfigUpdate(DEFAULT_CONFIG, {
-        sonarr_url: 'http://sonarr',
-        sonarr_key: 'first-key',
-        arr_instances: [additionalInstance()],
-      }),
-    )
-    assert.equal(readFileSync(CONFIG_FILE, 'utf8').includes('second-key'), false)
-    const stored = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
-    assert.equal('key' in stored.arr_instances[0], false)
-    const loaded = loadConfig()
-    assert.equal(loaded.sonarr_key, 'first-key')
-    assert.deepEqual(
-      loaded.arr_instances.map(instance => [instance.id, instance.name, instance.key]),
-      [['uhd4k', 'Sonarr 4K', 'second-key']],
-    )
-    saveConfig({ ...loaded, arr_instances: [] })
-    assert.deepEqual(loadConfig().arr_instances, [])
-  } finally {
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) writeFileSync(file, data)
-      else rmSync(file, { force: true })
-    })
-  }
+test('instance keys are stored encrypted with the other credentials', t => {
+  keepConfigFiles(t)
+  for (const file of [CONFIG_FILE, SECRETS_KEY_FILE]) rmSync(file, { force: true })
+  saveConfig(
+    applyConfigUpdate(DEFAULT_CONFIG, {
+      sonarr_url: 'http://sonarr',
+      sonarr_key: 'first-key',
+      arr_instances: [additionalInstance()],
+    }),
+  )
+  assert.equal(readFileSync(CONFIG_FILE, 'utf8').includes('second-key'), false)
+  const stored = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
+  assert.equal('key' in stored.arr_instances[0], false)
+  const loaded = loadConfig()
+  assert.equal(loaded.sonarr_key, 'first-key')
+  assert.deepEqual(
+    loaded.arr_instances.map(instance => [instance.id, instance.name, instance.key]),
+    [['uhd4k', 'Sonarr 4K', 'second-key']],
+  )
+  saveConfig({ ...loaded, arr_instances: [] })
+  assert.deepEqual(loadConfig().arr_instances, [])
 })
 
 test('every instance has its own identity, download categories, and webhook scope', () => {

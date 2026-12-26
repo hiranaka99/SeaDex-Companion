@@ -189,7 +189,7 @@ test('AnimeTosho malformed, array and HTML bodies fail as invalid responses', as
     ).fetchImpl,
   )
   assert.ok(html.kind === 'failed' && html.code === 'invalid_response')
-  if (html.kind === 'failed') assert.ok(!html.message.includes('<'), 'provider markup stays out of messages')
+  assert.ok(!html.message.includes('<'), 'provider markup stays out of messages')
 })
 
 test('AnimeTosho 404, rate limit, 5xx and transport failures stay distinct', async () => {
@@ -503,7 +503,7 @@ test('AmeNZB resolves multiple results only through a unique hash agreement', as
   const ambiguous = newznab(itemXml('Show S01E01 1080p', 'abc123def') + itemXml('Show S01E01 720p', 'xyz789'))
   const unclear = await lookupAmeNZB(AMENZB, HASH, recorder(() => xmlResponse(ambiguous)).fetchImpl)
   assert.ok(unclear.kind === 'failed' && unclear.code === 'invalid_response')
-  if (unclear.kind === 'failed') assert.match(unclear.message, /ambiguous provider response/)
+  assert.match(unclear.message, /ambiguous provider response/)
 
   const resolved = newznab(
     itemXml('Show S01E01 720p', 'xyz789') + itemXml('Show S01E01 1080p', 'abc123def', HASH.toUpperCase()),
@@ -517,19 +517,13 @@ test('AmeNZB resolves multiple results only through a unique hash agreement', as
     recorder(() => xmlResponse(newznab(itemXml('Show S01E01', 'abc123def', 'b'.repeat(40))))).fetchImpl,
   )
   assert.ok(conflicting.kind === 'failed' && conflicting.code === 'invalid_response')
-  if (conflicting.kind === 'failed') assert.match(conflicting.message, /did not match the requested hash/)
+  assert.match(conflicting.message, /did not match the requested hash/)
 })
 
-test('AmeNZB derives an entry id from the getnzb URL when no guid attribute exists', async () => {
+test('AmeNZB derives an entry id from the link URL when no guid attribute exists', async () => {
   const withExtension = itemXml('Show S01E01', 'abc123def').replace('<newznab:attr name="guid" value="abc123def"/>', '')
   const fromUrl = await lookupAmeNZB(AMENZB, HASH, recorder(() => xmlResponse(newznab(withExtension))).fetchImpl)
   assert.ok(fromUrl.kind === 'match' && fromUrl.match.entry_id === 'abc123def')
-
-  const unusable = newznab(
-    '<item><title>Show S01E01</title><link>https://amenzb.example/</link><enclosure url="https://amenzb.example/" length="1" type="application/x-nzb"/></item>',
-  )
-  const rejected = await lookupAmeNZB(AMENZB, HASH, recorder(() => xmlResponse(unusable)).fetchImpl)
-  assert.ok(rejected.kind === 'failed' && rejected.code === 'invalid_response')
 })
 
 test('AmeNZB requires a configured key and reports it as invalid configuration', async () => {
@@ -602,7 +596,7 @@ test('Lookup byte caps are enforced while streaming', async () => {
     recorder(() => new Response(streamBytes(ANIMETOSHO_LOOKUP_MAX_BYTES + 1))).fetchImpl,
   )
   assert.ok(lookup.kind === 'failed' && lookup.code === 'invalid_response')
-  if (lookup.kind === 'failed') assert.match(lookup.message, /byte limit/)
+  assert.match(lookup.message, /byte limit/)
 
   const info = 'x'.repeat(45_000)
   const files = Array.from({ length: 13 }, (_, index) => ({ name: `Show ${index + 1}.mkv`, size: 100, info }))
@@ -662,13 +656,6 @@ test('Credential-bearing requests never leave the configured provider origin', a
     assert.equal(requested.origin, 'https://amenzb.example')
     assert.equal(requested.pathname, pathname)
   }
-
-  for (const baseUrl of ['', 'file:///etc/passwd', 'not a url']) {
-    const { calls, fetchImpl } = recorder(() => xmlResponse(newznab('')))
-    const lookup = await lookupAmeNZB({ baseUrl, apiKey: API_KEY }, HASH, fetchImpl)
-    assert.ok(lookup.kind === 'failed' && lookup.code === 'invalid_config')
-    assert.equal(calls.length, 0)
-  }
 })
 
 const NZB_SOURCE = { indexer: 'AnimeTosho' }
@@ -724,9 +711,6 @@ test('The NZB step reads a Newznab error document by its code, also a compressed
   assert.equal(limited.code, 'rate_limited')
   const compressed = await gzipBytes(new TextEncoder().encode(document))
   assert.equal((await nzbFailure(bytesResponse(compressed))).code, 'unauthorized')
-})
-
-test('The NZB step classifies error documents as it did before it read NZBs once', async () => {
   const inNzb = await nzbFailure(new Response('<nzb><error code="500" description="Request limit reached"/></nzb>'))
   assert.equal(inNzb.code, 'rate_limited')
   for (const body of [

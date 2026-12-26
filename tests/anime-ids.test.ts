@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createAniList, type AniListTitleRequest } from '../server/anilist.js'
 import { createSeriesIds, firstSeasonIds } from '../server/anime-ids.js'
 import type { JsonObject } from '../server/types.js'
 import { metadataPages, parseGraphQL } from './support/anilist.js'
+import { temporaryDirectory } from './support/temporary-directory.js'
 
 const DAY = 24 * 60 * 60_000
 
@@ -34,12 +33,6 @@ const series = (title: string, tvdbId?: number): AniListTitleRequest => ({
   tvdbId,
   requiredSeasons: [1],
 })
-
-function temporaryDirectory(t: { after(fn: () => void): void }): string {
-  const directory = mkdtempSync(join(tmpdir(), 'anime-ids-'))
-  t.after(() => rmSync(directory, { recursive: true, force: true }))
-  return directory
-}
 
 function anilistFixture(answers: {
   found?: Record<string, number | number[]>

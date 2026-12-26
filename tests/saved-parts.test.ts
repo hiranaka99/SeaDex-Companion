@@ -99,3 +99,34 @@ test("an unmatched season keeps its manual season match's AniList entries, and h
   assert.equal('season_mapping_ids' in loaded({ season_mapping_ids: [10] }), false)
   assert.equal(loaded({ ...unmatched, parts: [record('')] }).parts, undefined)
 })
+
+test('result loading normalizes malformed results without losing selected-file identity', () => {
+  const hash = 'a'.repeat(40)
+  const results = normalizeResults([
+    null,
+    [],
+    7,
+    {
+      key: 'old',
+      title: 'Malformed',
+      have: null,
+      releases: [
+        {
+          kind: 'best',
+          releaseGroup: 'Best',
+          tracker: 'Nyaa',
+          torrent_available: true,
+          info_hashes: [hash],
+          size: 100,
+          selected_files: ['01.mkv'],
+          torrent_files: [{ hash, files: [{ name: '01.mkv', length: 100 }] }],
+        },
+      ],
+    },
+  ])
+  assert.equal(results.length, 1)
+  assert.deepEqual(results[0].have, [])
+  assert.equal(results[0].releases.length, 1)
+  assert.deepEqual(results[0].releases[0].selected_files, ['01.mkv'])
+  assert.deepEqual(normalizeResults(results), results, 'Normalization must be idempotent')
+})

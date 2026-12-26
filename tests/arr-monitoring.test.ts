@@ -1,26 +1,15 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { test, type TestContext } from 'node:test'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { test } from 'node:test'
 import { applyConfigUpdate, DEFAULT_CONFIG, readOnlyConfig, saveConfig } from '../server/config.js'
-import { CONFIG_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { CONFIG_FILE } from '../server/paths.js'
 import { unmonitorBestOwned } from '../server/arr-monitoring.js'
 import { recentLog } from '../server/logging.js'
 import { seasonStatus } from '../shared/season-status.js'
 import type { Config, JsonObject, LocalItem, LocalSeason, Release, ResultItem } from '../server/types.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+import { keepConfigFiles } from './support/config-files.js'
 import { countHostOverlap, withFetch } from './support/fetch.js'
-
-function keepConfigFiles(t: TestContext): void {
-  const files = [CONFIG_FILE, SECRETS_KEY_FILE]
-  const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
-  t.after(() =>
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) writeFileSync(file, data)
-      else rmSync(file, { force: true })
-    }),
-  )
-}
 
 test('unmonitoring Best owned seasons is off until the person turns it on, and is saved and read back', t => {
   keepConfigFiles(t)

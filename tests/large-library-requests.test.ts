@@ -14,7 +14,7 @@ import { planRows } from '../frontend/src/upgrade-plan.js'
 import { identityOf } from '../frontend/src/utils.js'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import { seasonResult } from './support/results.js'
-import { startServer, type ServerProcess } from './support/server-process.js'
+import { signIn, startServer, type ServerProcess } from './support/server-process.js'
 
 const GiB = 1024 ** 3
 let server: ServerProcess
@@ -69,9 +69,7 @@ before(async () => {
     }),
   )
   server = await startServer({ DATA_DIR: dataDir })
-  const setup = await post('/api/auth/setup', { username: 'administrator', password: 'correct horse battery staple' })
-  assert.equal(setup.status, 201)
-  session = (setup.headers.get('set-cookie') || '').split(';', 1)[0]
+  session = await signIn(server.baseUrl)
 })
 
 after(async () => {

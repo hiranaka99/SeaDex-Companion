@@ -36,7 +36,8 @@ test('a 30-unit job writes the jobs file when it begins and when it finishes, no
   const file = memoryFile()
   const store = createDownloadJobStore(file.storage)
   const units = Array.from({ length: 30 }, (_, index) => unit(index + 1))
-  const job = store.begin(targets, units)
+  const asked = [{ ...targets[0], protocol: 'usenet' as const }]
+  const job = store.begin(asked, units)
   for (const [index, entry] of units.entries()) {
     await nextTurn()
     if (index % 5 === 4)
@@ -50,6 +51,7 @@ test('a 30-unit job writes the jobs file when it begins and when it finishes, no
   assert.equal(finished.added.length, 24)
   assert.equal(finished.failures.length, 6)
   assert.deepEqual(finished.pending, [])
+  assert.deepEqual(finished.targets, asked)
 })
 
 test('units that settle while a job runs reach the jobs file together once the flush delay passes', async () => {
@@ -92,6 +94,7 @@ test('a job beginning and a storage failure are written before the job changes',
   assert.equal(store.active(), false, 'A job whose beginning was not written never starts')
   failWrite = false
   const job = store.begin(targets, units)
+  assert.throws(() => store.begin(targets, []), /already running/)
   failWrite = true
   assert.throws(
     () => store.failure(job.id, { ...units[0], code: 'storage', error: 'ledger write failed' }),
@@ -162,7 +165,12 @@ test('a restart mid-job marks its unwritten units interrupted and keeps the unit
       [units[2].unit_id, 'interrupted'],
     ],
   )
+  assert.match(recovered.failures[0].error, /restarted/)
   assert.deepEqual(recovered.pending, [])
+  const next = restarted.begin(targets, units)
+  assert.notEqual(next.id, job.id)
+  assert.deepEqual(restarted.get(job.id), recovered, 'A later job keeps the interrupted one')
+  restarted.finish(next.id)
 })
 
 test('readers and callers hold copies that cannot change a stored job', () => {
