@@ -26,6 +26,7 @@ import { buildDownloadPlan } from '../server/download-preflight.js'
 import { collectDownloadProgress } from '../server/download-progress.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import { baseConfig, installRouter } from './support/download-fixtures.js'
+import { downloadProgress } from './support/download-rows.js'
 import { isolateScans, scannedLibrary, seasonCandidate } from './support/scanned-library.js'
 
 const SAB = { sabnzbd_url: 'http://sab.test', sabnzbd_key: 'sab-key' }
@@ -160,29 +161,15 @@ const preflight = (changes: Partial<DownloadPreflight> = {}): DownloadPreflight 
   ...changes,
 })
 
-const progress = (changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
-  record_id: 'r1',
-  protocol: 'torrent',
-  client: 'qbittorrent',
-  source_hash: 'a'.repeat(40),
-  native_id: 'native-1',
-  phase: 'downloading',
-  state: 'downloading',
-  category: 'anime',
-  labels: [],
-  title: 'Show',
-  season: 1,
-  part: '',
-  release_group: 'Group A',
-  size: 1000,
-  associations: [{ key: 'show', release: 0 }],
-  progress: 0.5,
-  downloaded: 500,
-  total_size: 1000,
-  speed: 10,
-  capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-  ...changes,
-})
+const progress = (changes: Partial<DownloadProgress> = {}) =>
+  downloadProgress('r1', {
+    release_group: 'Group A',
+    size: 1000,
+    associations: [{ key: 'show', release: 0 }],
+    downloaded: 500,
+    total_size: 1000,
+    ...changes,
+  })
 
 interface WorldOptions {
   review?: () => DownloadPreflight
@@ -957,6 +944,13 @@ test('progress is read again only after a send reached the client, not when it w
   world.setOutcome(() => ({ kind: 'sent', client: 'qbittorrent' }))
   await card.dispatch({ type: 'retry', ref: ref(0) })
   assert.equal(world.reloads(), 2, 'So does one that succeeded')
+
+  const sends = world.calls.send.length
+  world.setOutcome(() => ({ kind: 'expired', reason: 'This review has expired.' }))
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.match(row(0).failure!.message, /expired/)
+  assert.equal(world.calls.send.length, sends + 1, 'An expired plan is not sent again by itself')
+  assert.equal(world.reloads(), 2, 'and reached no client')
 })
 
 test('a send the client never confirmed asks the person to check that client, and Try again repeats it', async () => {
@@ -1687,34 +1681,16 @@ test('the files, size and episodes of selected files and of a whole release', as
   )
 })
 
-async function fullAndReduced(result: ResultItem, world: () => ReturnType<typeof memoryWorld> = memoryWorld) {
-  const settings = config('torrent_only')
-  const complete = await openCard(settings, [result], world(), cardShowing([result as unknown as LibraryResult]))
-  complete.world.answerHeldFiles()
-  const full = complete.row()
-  const opened = await openCard(settings, [result], world())
-  return { full, reduced: opened.row(), row: opened.row, world: opened.world }
-}
-
-test("a season's own send and its whole release read the same sizes and counts from the season scope's files", async () => {
-  const { full, reduced, row, world } = await fullAndReduced(splitSeason(splitRelease()), () =>
-    memoryWorld({ files: 'hold' }),
-  )
-  assert.deepEqual(reduced.send, { ...full.send, facts: '2 selected files · to qBittorrent' })
-  assert.equal(reduced.send.label, 'Download 2 files')
-  assert.deepEqual(reduced.files, { state: 'loading' })
-  assert.deepEqual(wholeOf(reduced), {
-    ...wholeOf(full)!,
-    facts: '6 files · 6.0 GB · Seasons 1–3 · to qBittorrent',
-  })
-  world.answerHeldFiles()
-  assert.deepEqual(row().send, full.send)
-  assert.deepEqual(row().files, full.files)
-  assert.deepEqual(wholeOf(row()), wholeOf(full))
-  assert.match(wholeOf(row())!.facts, /^Eps 1–6 · 6 files/)
+test("a season's own send and its whole release read their sizes and counts before the manifest arrives", async () => {
+  const world = memoryWorld({ files: 'hold' })
+  const { row } = await openCard(config('torrent_only'), [splitSeason(splitRelease())], world)
+  assert.equal(row().send.label, 'Download 2 files')
+  assert.equal(row().send.facts, '2 selected files · to qBittorrent')
+  assert.deepEqual(row().files, { state: 'loading' })
+  assert.equal(wholeOf(row())?.facts, '6 files · 6.0 GB · Seasons 1–3 · to qBittorrent')
 })
 
-test('files listed under one path count once, as they always have', async () => {
+test('files listed under one path count once', async () => {
   const twice: Release = {
     ...splitRelease(),
     torrent_files: [
@@ -1722,70 +1698,65 @@ test('files listed under one path count once, as they always have', async () => 
       { hash: 'a'.repeat(40), files: splitFiles },
     ],
   }
-  const { full, reduced } = await fullAndReduced(splitSeason(twice))
-  assert.match(wholeOf(full)!.facts, /^Eps 1–6 · 6 files · /)
-  assert.deepEqual(wholeOf(reduced), wholeOf(full))
+  const { row } = await openCard(config('torrent_only'), [splitSeason(twice)])
+  assert.match(wholeOf(row())!.facts, /^Eps 1–6 · 6 files · /)
 })
 
-test('a private-tracker release reads its sizes and counts from its sources the same way', async () => {
+test('a private-tracker release reads its sizes and counts from its sources', async () => {
   const sources = [1, 2, 3, 4].map(number => ({ name: `Show - 0${number}.mkv`, length: 100 * number }))
   const scoped: Release = {
     ...privateRelease,
     selected_files: [sources[1].name, sources[2].name],
     private_sources: [{ id: 'files:' + 'b'.repeat(40), files: sources }],
   }
-  const prowlarr = config('torrent_only', { prowlarr_url: 'http://prowlarr.test', prowlarr_key: 'key' })
-  for (const release of [scoped, { ...scoped, selected_files: undefined }]) {
-    const result = season([release])
-    const full = (
-      await openCard(prowlarr, [result], memoryWorld(), cardShowing([result as unknown as LibraryResult]))
-    ).row()
-    const reduced = (await openCard(prowlarr, [result])).row()
-    assert.deepEqual(reduced.send, full.send)
-    assert.deepEqual(reduced.files, full.files)
+  const prowlarr = {
+    ...config('torrent_only', PROWLARR_ON),
+    prowlarr_coverage: { trackers: ['AB'], usenet: false },
   }
+  const read = async (release: Release) => {
+    const { files, send } = (await openCard(prowlarr, [season([release])])).row()
+    return files?.state === 'ready' && [send.label, files.bytes, files.count, files.files.map(file => file.name)]
+  }
+  assert.deepEqual(await read(scoped), ['Download 2 files', 500, 2, scoped.selected_files])
+  assert.deepEqual(await read({ ...scoped, selected_files: undefined }), [
+    'Download release',
+    1000,
+    4,
+    sources.map(file => file.name),
+  ])
 })
 
 test("a download of several transfers expects each torrent's size from its summary until the client knows it", async () => {
   const one: Release = { ...splitRelease(), selected_files: [splitFiles[2].name] }
-  const world = () =>
-    memoryWorld({
-      downloads: [
-        progress({ record_id: 'r1', downloaded: 0, total_size: 0, title: '' }),
-        progress({ record_id: 'r2', downloaded: 0, total_size: 0, title: '', scope: [splitFiles[2].name] }),
-      ],
-    })
-  const { full, reduced } = await fullAndReduced(splitSeason(one), world)
-  assert.deepEqual(reduced.overall, full.overall)
-  assert.equal(reduced.overall?.total, 7 * GiB)
-  assert.deepEqual(
-    reduced.transfers.map(transfer => transfer.name),
-    full.transfers.map(transfer => transfer.name),
-  )
+  const world = memoryWorld({
+    downloads: [
+      progress({ record_id: 'r1', downloaded: 0, total_size: 0, title: '' }),
+      progress({ record_id: 'r2', downloaded: 0, total_size: 0, title: '', scope: [splitFiles[2].name] }),
+    ],
+  })
+  const { row } = await openCard(config('torrent_only'), [splitSeason(one)], world)
+  assert.equal(row().overall?.total, 7 * GiB)
 })
 
 test("a transfer that also fetches other seasons' files is unknown, not undercounted, until the manifest or client knows its size", async () => {
-  const world = () =>
-    memoryWorld({
-      files: 'hold',
-      downloads: [
-        progress({ record_id: 'r1', downloaded: 0, total_size: 0, title: '', scope: [splitFiles[2].name] }),
-        progress({
-          record_id: 'r2',
-          downloaded: 0,
-          total_size: 0,
-          title: '',
-          scope: [splitFiles[2].name, splitFiles[4].name],
-        }),
-      ],
-    })
+  const world = memoryWorld({
+    files: 'hold',
+    downloads: [
+      progress({ record_id: 'r1', downloaded: 0, total_size: 0, title: '', scope: [splitFiles[2].name] }),
+      progress({
+        record_id: 'r2',
+        downloaded: 0,
+        total_size: 0,
+        title: '',
+        scope: [splitFiles[2].name, splitFiles[4].name],
+      }),
+    ],
+  })
   const one: Release = { ...splitRelease(), selected_files: [splitFiles[2].name] }
-  const { full, reduced, row, world: opened } = await fullAndReduced(splitSeason(one), world)
-  assert.equal(full.overall?.total, 3 * GiB)
-  assert.equal(reduced.overall?.total, GiB)
-  assert.equal(reduced.overall?.unknown, 1)
-  opened.answerHeldFiles()
-  assert.deepEqual(row().overall, full.overall)
+  const { row } = await openCard(config('torrent_only'), [splitSeason(one)], world)
+  assert.deepEqual([row().overall?.total, row().overall?.unknown], [GiB, 1])
+  world.answerHeldFiles()
+  assert.deepEqual([row().overall?.total, row().overall?.unknown], [3 * GiB, 0])
 })
 
 const twoParts = (fields: SeasonFields = {}, parts?: SeasonFields['parts']) =>

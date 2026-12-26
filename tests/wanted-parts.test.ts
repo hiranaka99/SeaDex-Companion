@@ -21,11 +21,9 @@ import {
   releaseFixture,
   resultFixture,
   type RouterState,
+  reviewOf,
+  sendPlan,
 } from './support/download-fixtures.js'
-import { buildDownloadPlan } from '../server/download-preflight.js'
-import { downloadClients } from '../server/download-clients.js'
-import { consumePlan } from '../server/download-plans.js'
-import { acceptDownloadPlan } from '../server/download-submit.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import type { JsonObject, ReleaseCandidate } from '../server/types.js'
 
@@ -67,9 +65,6 @@ const cour1Held = (fields: SeasonFields = {}): ResultItem =>
     ],
     ...fields,
   })
-
-const fixtureSeason = (releases: unknown[], fields: SeasonFields = {}): ResultItem =>
-  seasonResult({ ...(resultFixture(releases) as unknown as Partial<ResultItem>), ...fields })
 
 const reasons = (season: ResultItem) => season.releases.map((_, index) => unwantedReason(season, index) ?? 'wanted')
 
@@ -194,6 +189,23 @@ describe('upgrade available and wanted parts', () => {
         expected.map(reason => reason === 'wanted'),
       )
     })
+
+  test('a part offers the best release a client can fetch, and keeps one none can fetch for the review', () => {
+    const part = (torrent_available: boolean) =>
+      release({
+        part: 'Cour 1',
+        releaseGroup: 'One',
+        torrent_available,
+        info_hashes: torrent_available ? ['1'.repeat(40)] : [],
+      })
+    const offered = (...releases: Release[]) =>
+      wantedParts(split({ releases })).map(({ torrent_available, options }) => [
+        torrent_available,
+        options.map(option => option.index),
+      ])
+    assert.deepEqual(offered(part(true), part(false)), [[true, [0]]])
+    assert.deepEqual(offered(part(false)), [[false, [0]]])
+  })
 })
 
 describe('notifications announce wanted parts', () => {
@@ -400,7 +412,7 @@ describe('batch preflight refuses what bulk review does not offer', () => {
     try {
       const hash = (digit: string) => digit.repeat(40)
       const results = [
-        fixtureSeason(
+        resultFixture(
           [
             releaseFixture({ releaseGroup: 'One', info_hashes: [hash('1')] }),
             releaseFixture({ releaseGroup: 'Held', kind: 'alt', ownership: 'named', info_hashes: [hash('2')] }),
@@ -411,12 +423,12 @@ describe('batch preflight refuses what bulk review does not offer', () => {
         ),
       ]
       const config = baseConfig({ download_mode: 'torrent_only' })
-      const plan = await buildDownloadPlan(
+      const plan = await reviewOf(
         config,
+        results,
         [0, 2, 3].map(release => ({ key: 'show-1', release })),
-        { kind: 'bulk', results, clients: downloadClients(config) },
+        'bulk',
       )
-      assert.ok('review' in plan)
       assert.deepEqual(
         plan.review.blocked.map(row => [row.release, row.code, row.reason]),
         [
@@ -429,64 +441,35 @@ describe('batch preflight refuses what bulk review does not offer', () => {
     }
   })
 
-  test('a bulk review of one row blocks it as a bulk review of several would', async () => {
-    const cleanup = installRouter({ calls: [] })
-    try {
-      const results = [
-        fixtureSeason([releaseFixture({ releaseGroup: 'One', ownership: 'named' })], {
-          parts: parts(['Cour 1'], { settled: ['Cour 1'] }),
-        }),
-      ]
-      const config = baseConfig({ download_mode: 'torrent_only' })
-      const { review, plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
-        results,
-        clients: downloadClients(config),
-        kind: 'bulk',
-      })
-      assert.deepEqual(
-        review.blocked.map(row => [row.release, row.code]),
-        [[0, 'owned']],
-      )
-      assert.deepEqual(plan.selections, [])
-      const single = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
-        results,
-        clients: downloadClients(config),
-        kind: 'single',
-      })
-      assert.deepEqual(single.review.blocked, [])
-      assert.equal(single.plan.selections.length, 1)
-    } finally {
-      cleanup()
-    }
-  })
-
-  test('ignoring a season or a part keeps it out of bulk review, but a single review sends it', async () => {
+  test('a part that is ignored or settled stays out of bulk review, but a single review sends it', async () => {
     const cleanup = installRouter({ calls: [] })
     try {
       const hash = (digit: string) => digit.repeat(40)
       const config = baseConfig({ download_mode: 'torrent_only' })
-      const review = (kind: 'single' | 'bulk', ignored: SeasonFields, release: number) =>
-        buildDownloadPlan(config, [{ key: 'show-1', release }], {
-          kind,
-          clients: downloadClients(config),
-          results: [
-            fixtureSeason(
+      const review = (kind: 'single' | 'bulk', left: SeasonFields, release: number) =>
+        reviewOf(
+          config,
+          [
+            resultFixture(
               [
                 releaseFixture({ releaseGroup: 'One', info_hashes: [hash('1')] }),
                 releaseFixture({ releaseGroup: 'Two', part: 'Cour 2', info_hashes: [hash('2')] }),
               ],
-              { parts: cours(), ...ignored },
+              { parts: cours(), ...left },
             ),
           ],
-        })
-      for (const [ignored, release] of [
+          [{ key: 'show-1', release }],
+          kind,
+        )
+      for (const [left, release] of [
         [{ excluded: true }, 0],
         [{ parts: cours({ ignored: ['Cour 2'] }) }, 1],
+        [{ parts: cours({ settled: ['Cour 1'] }) }, 0],
       ] as [SeasonFields, number][]) {
-        const bulk = await review('bulk', ignored, release)
-        assert.equal(bulk.review.blocked.length, 1, `bulk review blocks ${JSON.stringify(ignored)}`)
-        const single = await review('single', ignored, release)
-        assert.deepEqual(single.review.blocked, [], `a single review sends ${JSON.stringify(ignored)}`)
+        const bulk = await review('bulk', left, release)
+        assert.equal(bulk.review.blocked.length, 1, `bulk review blocks ${JSON.stringify(left)}`)
+        const single = await review('single', left, release)
+        assert.deepEqual(single.review.blocked, [], `a single review sends ${JSON.stringify(left)}`)
         assert.equal(single.plan.selections.length, 1)
       }
     } finally {
@@ -500,32 +483,27 @@ describe('batch preflight refuses what bulk review does not offer', () => {
     try {
       const hash = (digit: string) => digit.repeat(40)
       const listed = (held: string[]) => [
-        fixtureSeason(
+        resultFixture(
           [
             releaseFixture({ releaseGroup: 'One', info_hashes: [hash('1')] }),
             releaseFixture({ releaseGroup: 'Two', part: 'Cour 2', info_hashes: [hash('2')] }),
-          ].map(release => (held.includes(release.part) ? { ...release, ownership: 'named' } : release)),
+          ].map(release => (held.includes(release.part!) ? { ...release, ownership: 'named' } : release)),
           { parts: cours({ settled: held }) },
         ),
       ]
       const config = baseConfig({ download_mode: 'torrent_only' })
-      const { plan } = await buildDownloadPlan(
+      const { plan } = await reviewOf(
         config,
+        listed(['Cour 1']),
         [0, 1].map(release => ({ key: 'show-1', release })),
-        { results: listed(['Cour 1']), clients: downloadClients(config), kind: 'bulk' },
+        'bulk',
       )
       assert.deepEqual(
         plan.selections.map(selection => selection.release),
         [1],
       )
       state.calls.length = 0
-      const { job, completion } = await acceptDownloadPlan(
-        config,
-        consumePlan(plan.id)!,
-        { disk_space: true },
-        listed(['Cour 1', 'Cour 2']),
-        downloadClients(config),
-      )
+      const { job, completion } = await sendPlan(config, listed(['Cour 1', 'Cour 2']), plan.id, { disk_space: true })
       await completion
       assert.deepEqual(
         job.failures.map(failure => [failure.label, failure.code]),

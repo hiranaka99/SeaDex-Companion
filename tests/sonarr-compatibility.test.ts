@@ -293,48 +293,23 @@ test('the episode order is read from a real Sonarr v5 series resource', async ()
   }
 })
 
-test('a series where some regular episodes lack an absolute number has them counted in order and its specials not numbered', async () => {
-  const fixture = await serve((request, response) => {
-    const url = new URL(request.url!, 'http://fixture')
-    const json = (data: unknown) => {
-      response.setHeader('Content-Type', 'application/json')
-      response.end(JSON.stringify(data))
-    }
-    if (url.pathname === '/api') return json({ current: 'v3', deprecated: [] })
-    if (url.pathname === '/api/v3/series')
-      return json([
-        {
-          id: 10,
-          title: 'Example',
-          titleSlug: 'example',
-          seasons: [{ seasonNumber: 1 }, { seasonNumber: 2 }],
-        },
-      ])
-    if (url.pathname === '/api/v3/episode')
-      return json([
-        { seasonNumber: 1, episodeNumber: 1, absoluteEpisodeNumber: 1, airDate: '2020-01-01' },
-        { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 2, airDate: '2020-01-08' },
-        { seasonNumber: 2, episodeNumber: 1, airDate: '2021-01-01' },
-        { seasonNumber: 2, episodeNumber: 2, absoluteEpisodeNumber: 25, airDate: '2021-01-08' },
-        { seasonNumber: 0, episodeNumber: 1, absoluteEpisodeNumber: 3, title: 'OVA', airDate: '2020-06-01' },
-      ])
-    if (url.pathname === '/api/v3/episodefile') return json([])
-    response.writeHead(404).end()
-  })
-  try {
-    const {
-      items: [item],
-    } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
-    assert.deepEqual(item.episodes, [
+test('a series where some regular episodes lack an absolute number has them counted in order and its specials not numbered', () => {
+  assert.deepEqual(
+    seriesEpisodes([
+      { seasonNumber: 1, episodeNumber: 1, absoluteEpisodeNumber: 1, airDate: '2020-01-01' },
+      { seasonNumber: 1, episodeNumber: 2, absoluteEpisodeNumber: 2, airDate: '2020-01-08' },
+      { seasonNumber: 2, episodeNumber: 1, airDate: '2021-01-01' },
+      { seasonNumber: 2, episodeNumber: 2, absoluteEpisodeNumber: 25, airDate: '2021-01-08' },
+      { seasonNumber: 0, episodeNumber: 1, absoluteEpisodeNumber: 3, title: 'OVA', airDate: '2020-06-01' },
+    ]),
+    [
       { season: 0, episode: 1, title: 'OVA', air_date: '2020-06-01' },
       { season: 1, episode: 1, absolute: 1, air_date: '2020-01-01' },
       { season: 1, episode: 2, absolute: 2, air_date: '2020-01-08' },
       { season: 2, episode: 1, absolute: 3, air_date: '2021-01-01' },
       { season: 2, episode: 2, absolute: 4, air_date: '2021-01-08' },
-    ])
-  } finally {
-    await fixture.close()
-  }
+    ],
+  )
 })
 
 test('episodes after the last numbered one are numbered on, past the specials, and every number Sonarr gives is kept', () => {

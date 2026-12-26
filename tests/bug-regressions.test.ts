@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { api } from '../server/http.js'
-import type { ResultItem } from '../shared/contracts.js'
-import { seasonAnilistIds } from '../shared/season-parts.js'
 import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
 import { autoNotifyNew } from '../server/notifications.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
@@ -31,25 +29,10 @@ import { resetRuntimeForTests } from './support/runtime.js'
 import { createScanService } from '../server/scan.js'
 import { mergeComplementaryCandidates, seadexBest } from '../server/catalog.js'
 import { loadLocalLibrary } from '../server/library.js'
-import type { SeaDexEntry } from '../server/types.js'
 import { join } from 'node:path'
 import { assessTitle, listedScope, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
-import { qbPhase } from '../server/qbittorrent-adapter.js'
-import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
-
-async function preserveFiles(files: string[], action: () => void | Promise<void>) {
-  const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
-  try {
-    await action()
-  } finally {
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) writeFileSync(file, data)
-      else rmSync(file, { force: true })
-    })
-  }
-}
+import { keepFiles } from './support/config-files.js'
 
 test('Radarr includes non-theatrical releases and reads legacy movie-file ownership', async () => {
   const original = globalThis.fetch
@@ -66,6 +49,13 @@ test('Radarr includes non-theatrical releases and reads legacy movie-file owners
     { id: 4, title: 'Upcoming movie', inCinemas: '2999-01-01', digitalRelease: '2999-02-01' },
     { id: 5, title: 'Unknown movie' },
     { id: 6, title: 'Statistics movie', statistics: { sizeOnDisk: 456, releaseGroups: ['Another group'] } },
+    {
+      id: 7,
+      title: 'Empty statistics movie',
+      hasFile: true,
+      statistics: { sizeOnDisk: 0, releaseGroups: [] },
+      movieFile: { id: 70, size: 789, releaseGroup: 'Best group' },
+    },
   ]
   globalThis.fetch = async () => Response.json(movies)
   try {
@@ -76,7 +66,7 @@ test('Radarr includes non-theatrical releases and reads legacy movie-file owners
     })
     assert.deepEqual(
       items.map(item => item.id),
-      [1, 2, 3, 6],
+      [1, 2, 3, 6, 7],
     )
     assert.deepEqual(items.find(item => item.id === 3)?.seasons[0], {
       groups: ['Best group'],
@@ -90,66 +80,12 @@ test('Radarr includes non-theatrical releases and reads legacy movie-file owners
       monitored: false,
       files: [{ size: 456, episodes: [], group: 'Another group' }],
     })
-  } finally {
-    globalThis.fetch = original
-  }
-})
-
-test('empty Radarr statistics cannot hide an already-owned best movie file', async () => {
-  const original = globalThis.fetch
-  globalThis.fetch = async () =>
-    Response.json([
-      {
-        id: 1,
-        title: 'Owned movie',
-        hasFile: true,
-        statistics: { sizeOnDisk: 0, releaseGroups: [] },
-        movieFile: { id: 10, size: 123, releaseGroup: 'Best group' },
-      },
-    ])
-  try {
-    const { items } = await loadLocalLibrary({
-      ...DEFAULT_CONFIG,
-      radarr_url: 'http://radarr.test',
-      radarr_key: 'fixture',
-    })
-    assert.deepEqual(items[0].seasons[0], {
+    assert.deepEqual(items.find(item => item.id === 7)?.seasons[0], {
       groups: ['Best group'],
-      size: 123,
+      size: 789,
       monitored: false,
-      files: [{ size: 123, episodes: [], group: 'Best group' }],
+      files: [{ size: 789, episodes: [], group: 'Best group' }],
     })
-    const result = assessedSeason(
-      assessTitle({
-        item: items[0],
-        chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-        catalog: new Map([
-          [
-            42,
-            seadexEntry(
-              [
-                {
-                  releaseGroup: 'Best group',
-                  tracker: 'Nyaa',
-                  quality: '1080p',
-                  tags: [],
-                  size: 123,
-                  file_count: 1,
-                  info_hashes: ['a'.repeat(40)],
-                  is_best: true,
-                },
-              ],
-              { url: 'https://seadex.moe/42/', notes: '' },
-            ),
-          ],
-        ]),
-        libraryKey: 'Radarr:item1',
-        arrUrl: null,
-      }),
-      0,
-    )
-    assert.equal(result.status, 'best')
-    assert.equal(result.local_size, 123)
   } finally {
     globalThis.fetch = original
   }
@@ -339,65 +275,61 @@ test('each part takes only its own files of a catalog torrent that also holds an
   }
 })
 
-test('log tails retain the first line and complete lines on a byte boundary', async () => {
+test('log tails retain the first line and complete lines on a byte boundary', t => {
   mkdirSync(join(DATA_DIR, 'logs'), { recursive: true })
-  await preserveFiles([LOG_FILE], () => {
-    writeFileSync(LOG_FILE, 'first\nsecond\nthird\n')
-    assert.deepEqual(readLogTail(), ['first', 'second', 'third'])
-    assert.deepEqual(readLogTail(13), ['second', 'third'])
-    assert.deepEqual(readLogTail(12), ['third'])
-    writeFileSync(LOG_FILE, 'rotated\n')
-    assert.deepEqual(readLogTail(), ['rotated'])
-    writeFileSync(LOG_FILE, '')
-    assert.deepEqual(readLogTail(), [])
-  })
+  keepFiles(t, [LOG_FILE])
+  writeFileSync(LOG_FILE, 'first\nsecond\nthird\n')
+  assert.deepEqual(readLogTail(), ['first', 'second', 'third'])
+  assert.deepEqual(readLogTail(13), ['second', 'third'])
+  assert.deepEqual(readLogTail(12), ['third'])
+  writeFileSync(LOG_FILE, 'rotated\n')
+  assert.deepEqual(readLogTail(), ['rotated'])
+  writeFileSync(LOG_FILE, '')
+  assert.deepEqual(readLogTail(), [])
 })
 
-test('persisted collections tolerate non-object JSON roots and invalid array entries', async () => {
-  await preserveFiles([CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE], () => {
-    for (const root of ['null', '[]', '7']) {
-      for (const file of [CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE])
-        writeFileSync(file, root)
-      assert.deepEqual(loadConfig().arr_instances, [])
-      assert.deepEqual(createAniList({ cacheFile: CACHE_FILE }).cacheInfo(), { entries: 0, valid: false })
-      assert.deepEqual(committedResults(), { results: [], last_run: null })
-      assert.deepEqual(loadUserRules(), { mappings: {}, season_mappings: {}, exclusions: [] })
-      assert.deepEqual(loadScanHistory(), [])
-    }
-    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [null, 7, [], { key: 'valid' }], last_run: 3 }))
-    assert.deepEqual(
-      committedResults().results.map(result => result.key),
-      ['valid'],
-    )
-    assert.deepEqual(committedResults().results[0].releases, [])
-    assert.equal(committedResults().last_run, null)
-  })
-})
-
-test('saved results are parsed once and read again whenever the results file changes', async () => {
-  await preserveFiles([RESULTS_FILE, RELEASE_CHANGES_FILE], async () => {
-    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'first' }], last_run: '2026-01-01T00:00:00Z' }))
-    const first = committedResults().results
-    assert.deepEqual(
-      first.map(result => result.key),
-      ['first'],
-    )
-    assert.equal(committedResults().results, first, 'Status polls reuse an unchanged file instead of parsing it again')
-    await seedResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
-    assert.deepEqual(
-      committedResults().results.map(result => result.key),
-      ['saved'],
-    )
-    assert.equal(committedResults().last_run, '2026-01-02T00:00:00Z')
-    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'edited' }, { key: 'outside' }], last_run: null }))
-    assert.deepEqual(
-      committedResults().results.map(result => result.key),
-      ['edited', 'outside'],
-      'A file replaced outside the app is read again',
-    )
-    rmSync(RESULTS_FILE)
+test('persisted collections tolerate non-object JSON roots and invalid array entries', t => {
+  keepFiles(t, [CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE])
+  for (const root of ['null', '[]', '7']) {
+    for (const file of [CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE]) writeFileSync(file, root)
+    assert.deepEqual(loadConfig().arr_instances, [])
+    assert.deepEqual(createAniList({ cacheFile: CACHE_FILE }).cacheInfo(), { entries: 0, valid: false })
     assert.deepEqual(committedResults(), { results: [], last_run: null })
-  })
+    assert.deepEqual(loadUserRules(), { mappings: {}, season_mappings: {}, exclusions: [] })
+    assert.deepEqual(loadScanHistory(), [])
+  }
+  writeFileSync(RESULTS_FILE, JSON.stringify({ results: [null, 7, [], { key: 'valid' }], last_run: 3 }))
+  assert.deepEqual(
+    committedResults().results.map(result => result.key),
+    ['valid'],
+  )
+  assert.deepEqual(committedResults().results[0].releases, [])
+  assert.equal(committedResults().last_run, null)
+})
+
+test('saved results are parsed once and read again whenever the results file changes', async t => {
+  keepFiles(t, [RESULTS_FILE, RELEASE_CHANGES_FILE])
+  writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'first' }], last_run: '2026-01-01T00:00:00Z' }))
+  const first = committedResults().results
+  assert.deepEqual(
+    first.map(result => result.key),
+    ['first'],
+  )
+  assert.equal(committedResults().results, first, 'Status polls reuse an unchanged file instead of parsing it again')
+  await seedResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
+  assert.deepEqual(
+    committedResults().results.map(result => result.key),
+    ['saved'],
+  )
+  assert.equal(committedResults().last_run, '2026-01-02T00:00:00Z')
+  writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'edited' }, { key: 'outside' }], last_run: null }))
+  assert.deepEqual(
+    committedResults().results.map(result => result.key),
+    ['edited', 'outside'],
+    'A file replaced outside the app is read again',
+  )
+  rmSync(RESULTS_FILE)
+  assert.deepEqual(committedResults(), { results: [], last_run: null })
 })
 
 test('a changed qBittorrent address or password signs in again', async () => {
@@ -529,61 +461,60 @@ test('scan cancellation interrupts AniList rate-limit backoff immediately', asyn
   }
 })
 
-test('after a restart, a full scan shows the saved results until it publishes its first title', async () => {
-  await preserveFiles([RESULTS_FILE], async () => {
-    writeFileSync(
-      RESULTS_FILE,
-      JSON.stringify({
-        results: [1, 2].map(id => ({
-          key: `old-${id}`,
-          library_key: `Sonarr:item${id}`,
-          title: `Saved ${id}`,
-          arr: 'Sonarr',
-        })),
-        last_run: '2026-12-01T00:00:00.000Z',
-      }),
-    )
-    resetRuntimeForTests()
-    let entered!: () => void, release!: () => void
-    const ready = new Promise<void>(resolve => {
-      entered = resolve
-    })
-    const blocked = new Promise<void>(resolve => {
-      release = resolve
-    })
-    const scan = createScanService({
-      seadexBest: async () => new Map(),
-      localItems: async () =>
-        [1, 2].map(id => ({ arr: 'Sonarr', id, title: `Title ${id}`, seasons: { 1: { groups: [], size: 0 } } })),
-      anilist: stubAniList({
-        chain: async () => {
-          entered()
-          await blocked
-          return []
-        },
-      }),
-      recordReleaseChanges: async () => {},
-      autoNotifyNew: async () => 0,
-    }).run(DEFAULT_CONFIG)
-    try {
-      await ready
-      assert.equal(scanCoordinator().statusFields().running, true)
-      assert.deepEqual(
-        currentResults().results.map(result => result.title),
-        ['Saved 1', 'Saved 2'],
-        'The library never goes empty while the first title is assessed',
-      )
-      assert.equal(currentResults().last_run, '2026-12-01T00:00:00.000Z')
-    } finally {
-      release()
-      await scan
-      resetRuntimeForTests()
-    }
+test('after a restart, a full scan shows the saved results until it publishes its first title', async t => {
+  keepFiles(t, [RESULTS_FILE])
+  writeFileSync(
+    RESULTS_FILE,
+    JSON.stringify({
+      results: [1, 2].map(id => ({
+        key: `old-${id}`,
+        library_key: `Sonarr:item${id}`,
+        title: `Saved ${id}`,
+        arr: 'Sonarr',
+      })),
+      last_run: '2026-12-01T00:00:00.000Z',
+    }),
+  )
+  resetRuntimeForTests()
+  let entered!: () => void, release!: () => void
+  const ready = new Promise<void>(resolve => {
+    entered = resolve
+  })
+  const blocked = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const scan = createScanService({
+    seadexBest: async () => new Map(),
+    localItems: async () =>
+      [1, 2].map(id => ({ arr: 'Sonarr', id, title: `Title ${id}`, seasons: { 1: { groups: [], size: 0 } } })),
+    anilist: stubAniList({
+      chain: async () => {
+        entered()
+        await blocked
+        return []
+      },
+    }),
+    recordReleaseChanges: async () => {},
+    autoNotifyNew: async () => 0,
+  }).run(DEFAULT_CONFIG)
+  try {
+    await ready
+    assert.equal(scanCoordinator().statusFields().running, true)
     assert.deepEqual(
       currentResults().results.map(result => result.title),
-      ['Title 1', 'Title 2'],
+      ['Saved 1', 'Saved 2'],
+      'The library never goes empty while the first title is assessed',
     )
-  })
+    assert.equal(currentResults().last_run, '2026-12-01T00:00:00.000Z')
+  } finally {
+    release()
+    await scan
+    resetRuntimeForTests()
+  }
+  assert.deepEqual(
+    currentResults().results.map(result => result.title),
+    ['Title 1', 'Title 2'],
+  )
 })
 
 test('incremental unmatched results retain other library titles throughout the scan', async () => {
@@ -678,11 +609,6 @@ test('notifications delivered before interruption remain marked as delivered', a
   await assert.rejects(interrupted(), /Interrupted/)
   await assert.rejects(interrupted(), /Interrupted/)
   assert.deepEqual(sent, [['one', 'two'], ['two']])
-})
-
-test('qBittorrent reports forced uploads as seeding and stopped uploads as complete', () => {
-  assert.equal(qbPhase('forcedUP', 1), 'seeding')
-  assert.equal(qbPhase('stoppedUP', 1), 'complete')
 })
 
 test('release uploads without known episode coverage stay separate from complementary batches', () => {
@@ -812,736 +738,4 @@ test('AniList title lookup strips trailing TVDB year disambiguation and prefers 
     },
   ]
   assert.equal(pickAniListSearchResult(yuukiCandidates, 'Yuuki Yuuna Is a Hero')?.id, 20800)
-})
-
-test('the title assessment aligns continuous multi-season TVDB splits and sequel seasons of several parts by episode count', () => {
-  const item = {
-    arr: 'Sonarr' as const,
-    id: 30,
-    title: 'Bleach',
-    seasons: {
-      1: {
-        groups: ['Draknodd'],
-        size: 100,
-        episode_count: 20,
-        episode_numbers: Array.from({ length: 20 }, (_, i) => i + 1),
-      },
-      2: {
-        groups: ['Draknodd'],
-        size: 100,
-        episode_count: 21,
-        episode_numbers: Array.from({ length: 21 }, (_, i) => i + 1),
-      },
-      3: {
-        groups: ['Draknodd'],
-        size: 100,
-        episode_count: 22,
-        episode_numbers: Array.from({ length: 22 }, (_, i) => i + 1),
-      },
-      4: { groups: [], size: 0, episode_count: 26, episode_numbers: Array.from({ length: 26 }, (_, i) => i + 1) },
-    },
-  }
-  const chain = [
-    { season: 1, id: 269, ids: [269], episodeCount: 63, parts: [{ id: 269, episodeCount: 63 }] },
-    { season: 2, id: 116674, ids: [116674], episodeCount: 13, parts: [{ id: 116674, episodeCount: 13 }] },
-    { season: 3, id: 159322, ids: [159322], episodeCount: 13, parts: [{ id: 159322, episodeCount: 13 }] },
-  ]
-  const ascFiles = Array.from({ length: 41 }, (_, index) => ({
-    name: `[ASC] Bleach - ${String(index + 1).padStart(3, '0')}.mkv`,
-    length: 10,
-  }))
-  const best = new Map<number, SeaDexEntry>([
-    [
-      269,
-      seadexEntry(
-        [
-          {
-            releaseGroup: 'ASC',
-            tracker: 'Nyaa',
-            quality: '576p',
-            tags: [],
-            size: 410,
-            file_count: 41,
-            info_hashes: ['a'.repeat(40)],
-            is_best: true,
-            source_files: ascFiles,
-          },
-        ],
-        { url: 'https://seadex.moe/269/' },
-      ),
-    ],
-    [
-      116674,
-      seadexEntry(
-        [
-          {
-            releaseGroup: 'LGH',
-            tracker: 'Nyaa',
-            quality: '1080p',
-            tags: [],
-            size: 130,
-            file_count: 13,
-            info_hashes: ['b'.repeat(40)],
-            is_best: true,
-          },
-        ],
-        { url: 'https://seadex.moe/116674/' },
-      ),
-    ],
-    [
-      159322,
-      seadexEntry(
-        [
-          {
-            releaseGroup: 'LGH',
-            tracker: 'Nyaa',
-            quality: '1080p',
-            tags: [],
-            size: 130,
-            file_count: 13,
-            info_hashes: ['c'.repeat(40)],
-            is_best: true,
-          },
-        ],
-        { url: 'https://seadex.moe/159322/' },
-      ),
-    ],
-  ])
-
-  const results = assessTitle({ item, chain, catalog: best, libraryKey: 'Sonarr:item30', arrUrl: null })
-  const [s1, s2, s3, s4] = [1, 2, 3, 4].map(season => assessedSeason(results, season))
-
-  assert.equal(s1.anilist_id, 269)
-  assert.equal(s1.status, 'upgrade')
-  assert.equal(s1.best_size, 200)
-  assert.equal(s1.releases[0].selected_files?.length, 20)
-
-  assert.equal(s2.anilist_id, 269)
-  assert.equal(s2.status, 'upgrade')
-  assert.equal(s2.best_size, 210)
-  assert.equal(s2.releases[0].selected_files?.[0], '[ASC] Bleach - 021.mkv')
-
-  assert.equal(s3.anilist_id, 269)
-  assert.equal(s3.match_status, 'matched')
-  assert.equal(s3.status, 'uncovered')
-
-  assert.deepEqual(seasonAnilistIds(s4), [116674, 159322])
-  assert.equal(s4.match_status, 'matched')
-  assert.equal(s4.status, 'upgrade')
-  assert.deepEqual(
-    s4.releases.map(r => r.part),
-    ['Cour 1', 'Cour 2'],
-  )
-})
-
-test('audio channel layouts in filenames are never read as episode numbers', async () => {
-  const { episodeFromFilename, episodeRangeLabel } = await import('../shared/releases.js')
-  const movie = '[Buggy] Cosmic Princess Kaguya! (2026) v2 (WEBrip 1080p HEVC x265 E-AC3 5.1) [Dual Audio].mkv'
-  assert.equal(episodeFromFilename(movie), null)
-  assert.equal(episodeRangeLabel([movie]), null)
-  assert.equal(episodeFromFilename('[Group] Show - 07 (1080p AAC 2.0).mkv')?.episode, 7)
-  assert.equal(episodeFromFilename('[Group] Show - 13.5 [1080p].mkv')?.episode, 13.5)
-  assert.equal(episodeFromFilename('Show S01 1080p BluRay FLAC 2.0 x264 - 03.mkv')?.episode, 3)
-})
-
-test('a season named in words is never read as the episode number', () => {
-  const lulu = '[Lulu] Attack on Titan Season 3 - 14 [BD 1080p HEVC FLAC][Dual-Audio].mkv'
-  assert.deepEqual(episodeFromFilename(lulu), { season: null, episode: 14, explicit: false })
-  assert.equal(episodeFromFilename('[Group] Show Season 2 - 05v2 [1080p].mkv')?.episode, 5)
-  assert.equal(episodeFromFilename('[sam] Haikyuu!! Second Season - 01 [BD 1080p FLAC] [0A1B2C3D].mkv')?.episode, 1)
-  assert.equal(episodeFromFilename('[Group] Show 2nd Season 25 [1080p].mkv')?.episode, 25)
-  assert.equal(episodeFromFilename('[Group] Show Final Season 07 [1080p].mkv')?.episode, 7)
-})
-
-test('scene tags with a dot between season and episode, such as "S05.E01", name the episode', () => {
-  assert.deepEqual(episodeFromFilename('JoJos.Bizarre.Adventure.S05.E25.1080p.BluRay.REMUX.AVC.FLAC2.1-RUDY.mkv'), {
-    season: 5,
-    episode: 25,
-    explicit: true,
-  })
-})
-
-test('a label that lacks its S or its E names the episode, and a year after an S names none', () => {
-  const first = { season: 1, episode: 5, explicit: true }
-  for (const label of ['S0105', 'S0105v2', '01E05', '1E05', '01E05v2'])
-    assert.deepEqual(episodeFromFilename(`[Group] Show - ${label} [1080p].mkv`), first, label)
-  assert.equal(episodeTitle('SANDA.S0105.1080p.mkv'), 'SANDA')
-  assert.equal(episodeFromFilename('Show.S2019.1080p.mkv'), null)
-  assert.equal(episodeFromFilename('Show.S01051.1080p.mkv'), null)
-  assert.deepEqual(episodeFromFilename('Show S0105 - S02E03 [1080p].mkv'), { season: 2, episode: 3, explicit: true })
-})
-
-test('a number stuck to a closing bracket at the end of a name is its episode only when no other is set apart', () => {
-  assert.equal(episodeFromFilename('[AC] MM! - 07 [BD][1080p][84AD1FA0]-012.mkv')?.episode, 7)
-  assert.equal(episodeFromFilename('[Group][Show]-05.mkv')?.episode, 5)
-})
-
-test('one special labelled S00Exx does not hide the regular episodes of a batch numbered without labels', () => {
-  const batch = Array.from({ length: 23 }, (_, index) => `[G] Show - ${String(index + 1).padStart(2, '0')} [BD].mkv`)
-  assert.equal(episodeRangeLabel([...batch, '[G] Show - 17.5 (S00E01) [BD].mkv']), 'Eps 1–23')
-  assert.equal(episodeRangeLabel(['[G] Show - (S00E01) [BD].mkv']), 'Ep 1')
-})
-
-test('a version suffix such as "01v2" still names the episode', async () => {
-  const { episodeFromFilename } = await import('../shared/releases.js')
-  assert.equal(episodeFromFilename('[sam] Dr. STONE - New World - 01v2 [BD 1080p FLAC] [C878A21C].mkv')?.episode, 1)
-  assert.equal(episodeFromFilename('[Group] Show - Episode 05v3 [1080p].mkv')?.episode, 5)
-  assert.equal(episodeFromFilename('[Group] Show - 13.5v2 [1080p].mkv')?.episode, 13.5)
-  assert.equal(episodeFromFilename('Show.S01E01v2.1080p.BluRay.mkv')?.episode, 1)
-})
-
-test('dot-separated SxxExx tags such as ".1080p" are not read as fractional episodes', () => {
-  assert.deepEqual(episodeFromFilename('Fate.Zero.2011.S01E01.1080p.BluRay.Opus2.0.H.265-LYS1TH3A.mkv'), {
-    season: 1,
-    episode: 1,
-    explicit: true,
-  })
-  assert.equal(episodeFromFilename('Trigun.1998.S01E01.576p.DVD.x265.AC35.1.DUAL-SneedFix.mkv')?.episode, 1)
-  assert.deepEqual(
-    episodeFromFilename('Yamada-kun.and.the.Seven.Witches.S00E01.480p.DVDRip.Opus2.0.x264-Headpatter.mkv'),
-    { season: 0, episode: 1, explicit: true },
-  )
-  assert.deepEqual(episodeFromFilename('Clannad.After.Story.2008.s02e01.1080p.BluRay.Opus.2.0.x265.v2-UDF.mkv'), {
-    season: 2,
-    episode: 1,
-    explicit: true,
-  })
-  assert.equal(episodeFromFilename('Hinomaru.Sumo.S01E13.100-yen-coin.Training.1080p.REMUX-FraMeSToR.mkv')?.episode, 13)
-  assert.equal(episodeFromFilename('Show.Episode.04.2011.1080p.BluRay.mkv')?.episode, 4)
-  assert.equal(episodeFromFilename('NANA - S01E11.5 (1080p VRV Dual Audio WEB-DL -KS-).mkv')?.episode, 11.5)
-  assert.equal(episodeFromFilename('Show.S01E11.5v2.1080p.BluRay.mkv')?.episode, 11.5)
-  assert.equal(episodeFromFilename('Show.S01E01E02.1080p.BluRay.mkv')?.episode, 1)
-  assert.equal(episodeFromFilename('Show.S01E01END.mkv')?.episode, 1)
-
-  const files = Array.from({ length: 25 }, (_, index) => ({
-    name: `Fate.Zero.2011.S01E${String(index + 1).padStart(2, '0')}.1080p.BluRay.Opus2.0.H.265-LYS1TH3A.mkv`,
-    length: 4_000_000_000 + index,
-  }))
-  const candidate = {
-    releaseGroup: 'LYS1TH3A',
-    tracker: 'Nyaa',
-    quality: '1080p Blu-ray',
-    tags: [],
-    dual_audio: true,
-    size: files.reduce((sum, file) => sum + file.length, 0),
-    file_count: files.length,
-    info_hashes: ['b'.repeat(40)],
-    is_best: true,
-    source_files: files,
-    torrent_files: [{ hash: 'b'.repeat(40), files }],
-  }
-  const part1 = listedScope(candidate, { seasons: { 1: 25 }, cours: [13, 12] })
-  const part2 = listedScope(candidate, { seasons: { 1: 25 }, cours: [13, 12], part: 1 })
-  assert.equal(part1?.selected_files?.length, 13)
-  assert.equal(episodeRangeLabel(part1?.selected_files || []), 'Eps 1–13')
-  assert.equal(part2?.selected_files?.length, 12)
-  assert.equal(episodeRangeLabel(part2?.selected_files || []), 'Eps 14–25')
-})
-
-test('an episode title that starts with a digit is not read as a fractional episode', () => {
-  const scott = (episode: string) =>
-    `Scott.Pilgrim.Takes.Off.S01E${episode}.1080p.BluRay.REMUX.AVC.DTS-HD.MA5.1-NAN0.mkv`
-  assert.equal(episodeFromFilename(scott('07.2.Scott.2.Pilgrim'))?.episode, 7)
-  assert.equal(episodeFromFilename('Space.Brothers.S01EP13.3-D Ant.1080p.Remux.AVC.FLAC2.0.mkv')?.episode, 13)
-  assert.equal(
-    episodeRangeLabel(
-      [
-        ...['01.Scott.Pilgrims.Precious.Little.Life', '02.A.League.of.Their.Own', '03.Ramona.Rents.a.Video'],
-        ...['04.Whatever', '05.Lights.Camera.Sparks', '06.WHODIDIT', '07.2.Scott.2.Pilgrim'],
-        '08.The.World.vs.Scott.Pilgrim',
-      ].map(scott),
-    ),
-    'Eps 1–8',
-  )
-  assert.equal(episodeFromFilename('Show.S01E11.5.1080p.BluRay.mkv')?.episode, 11.5)
-  assert.equal(episodeFromFilename("Kuroko's Basketball - S01E22.5 - Tip Off (Hi10 1080p BD).mkv")?.episode, 22.5)
-  assert.equal(episodeFromFilename('Show - S01E13.1 [1080p].mkv')?.episode, 13.1)
-})
-
-test('a whole-season batch with re-released episodes is one release with the same cour on a private tracker', async () => {
-  // Dr. STONE: NEW WORLD as SeaDex lists it: sam's 22-episode batch on Nyaa, where the first cour's episodes are
-  // "v2" re-releases, beside the same encode on AB split per cour.
-  const name = (episode: string) => `[sam] Dr. STONE - New World - ${episode} [BD 1080p FLAC].mkv`
-  const size = (episode: number) => 4_000_000_000 + episode
-  const episodes = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
-  const batch = [
-    ...episodes(1, 11).map(episode => ({ name: name(`${String(episode).padStart(2, '0')}v2`), length: size(episode) })),
-    ...episodes(12, 22).map(episode => ({ name: name(String(episode)), length: size(episode) })),
-    { name: name('NCOP 01v2'), length: 500 },
-  ]
-  const cour = (part: number[]) => [
-    { name: `Extras/${name('NCOP 01v2')}`, length: 500 },
-    ...batch.filter(file => part.includes(file.length - 4_000_000_000)),
-  ]
-  const torrent = (tracker: string, infoHash: string, files: { name: string; length: number }[]) => ({
-    tracker,
-    releaseGroup: 'sam',
-    infoHash,
-    isBest: true,
-    dualAudio: true,
-    tags: [],
-    files,
-  })
-  const best = await seadexBest({
-    loadPage: async () => ({
-      totalPages: 1,
-      items: [
-        {
-          alID: 1,
-          notes: '',
-          expand: { trs: [torrent('Nyaa', 'a'.repeat(40), batch), torrent('AB', '<redacted>', cour(episodes(1, 11)))] },
-        },
-        {
-          alID: 2,
-          notes: '',
-          expand: {
-            trs: [torrent('Nyaa', 'a'.repeat(40), batch), torrent('AB', '<redacted>', cour(episodes(12, 22)))],
-          },
-        },
-      ],
-    }),
-  })
-  const local = { groups: ['sam'], size: 1, episode_count: 22, episode_numbers: episodes(1, 22) }
-  const result = assessedSeason(
-    assessTitle({
-      item: { arr: 'Sonarr', id: 1, title: 'Dr. STONE', seasons: { 1: local } },
-      chain: [
-        {
-          season: 1,
-          id: 1,
-          ids: [1, 2],
-          episodeCount: 22,
-          parts: [
-            { id: 1, episodeCount: 11 },
-            { id: 2, episodeCount: 11 },
-          ],
-        },
-      ],
-      catalog: best,
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-    }),
-    1,
-  )
-  const listed = (part: string) => result.releases.filter(release => release.part === part)
-  assert.deepEqual(
-    listed('Cour 1').map(release => release.tracker),
-    ['Nyaa'],
-  )
-  assert.deepEqual(
-    listed('Cour 2').map(release => release.tracker),
-    ['Nyaa'],
-  )
-  assert.deepEqual(
-    listed('Cour 1')[0].selected_files,
-    batch.slice(0, 11).map(file => file.name),
-  )
-  assert.deepEqual(
-    listed('Cour 2')[0].selected_files,
-    batch.slice(11, 22).map(file => file.name),
-  )
-})
-
-test('a season batch labelled with Sonarr’s numbers gives each part the episodes it labels, whatever specials it files', async () => {
-  // Mushoku Tensei Season 2 as SeaDex lists it: Diddy's batch on both parts holds S02E01–S02E24 and the leading episode as
-  // `S00E02`, while AniList counts the leading episode among the first part's 13 episodes and gives the second part 12. This
-  // Sonarr season holds AniList's 25 episodes, so its first part is Sonarr's episodes 1–13: each file is looked up as
-  // the Sonarr episode it labels, and the special it files says nothing about where the parts start.
-  const name = (label: string) => `[Diddy] Mushoku Tensei - ${label} [1080p].mkv`
-  const batch = [
-    { name: name('S00E02 - Guardian Fitz'), length: 3_000_000_000 },
-    ...Array.from({ length: 24 }, (_, index) => ({
-      name: name(`S02E${String(index + 1).padStart(2, '0')}`),
-      length: 4_000_000_000 + index,
-    })),
-  ]
-  const entry = (alID: number) => ({
-    alID,
-    notes: '',
-    expand: {
-      trs: [
-        {
-          tracker: 'Nyaa',
-          releaseGroup: 'Diddy',
-          infoHash: 'd'.repeat(40),
-          isBest: true,
-          dualAudio: true,
-          tags: [],
-          files: batch,
-        },
-      ],
-    },
-  })
-  const best = await seadexBest({ loadPage: async () => ({ totalPages: 1, items: [entry(146065), entry(166873)] }) })
-  const local = {
-    groups: ['Diddy'],
-    size: 1,
-    episode_count: 25,
-    episode_numbers: Array.from({ length: 25 }, (_, index) => index + 1),
-  }
-  const seasonOne = {
-    groups: [],
-    size: 0,
-    episode_count: 23,
-    episode_numbers: Array.from({ length: 23 }, (_, index) => index + 1),
-  }
-  const result = assessedSeason(
-    assessTitle({
-      item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', seasons: { 1: seasonOne, 2: local } },
-      chain: [
-        { season: 1, id: 108465, ids: [108465], episodeCount: 23, parts: [{ id: 108465, episodeCount: 23 }] },
-        {
-          season: 2,
-          id: 146065,
-          ids: [146065, 166873],
-          episodeCount: 25,
-          parts: [
-            { id: 146065, episodeCount: 13 },
-            { id: 166873, episodeCount: 12 },
-          ],
-        },
-      ],
-      catalog: best,
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-    }),
-    2,
-  )
-  const selected = (part: string) => result.releases.find(release => release.part === part)?.selected_files
-  assert.deepEqual(
-    selected('Cour 1'),
-    batch.slice(1, 14).map(file => file.name),
-  )
-  assert.deepEqual(
-    selected('Cour 2'),
-    batch.slice(14).map(file => file.name),
-  )
-})
-
-const holders = (result: ResultItem) => Object.fromEntries((result.parts || []).map(part => [part.label, part.holders]))
-
-async function assessLeadingEpisodeSeason(
-  sonarrEpisodes: number,
-  {
-    special = 'numbered',
-    groups = ['MTBB', 'Diddy'],
-  }: { special?: 'numbered' | 'unnumbered' | 'none'; groups?: string[] } = {},
-) {
-  const mtbb = Array.from({ length: 25 }, (_, index) => ({
-    name: `[MTBB] Mushoku Tensei S2 - ${String(index).padStart(2, '0')} (BD 1080p).mkv`,
-    length: 3_000_000_000 + index,
-  }))
-  const diddy = [
-    { name: '[Diddy] Mushoku Tensei - S00E02 - Guardian Fitz [1080p].mkv', length: 3_100_000_000 },
-    ...Array.from({ length: 24 }, (_, index) => ({
-      name: `[Diddy] Mushoku Tensei - S02E${String(index + 1).padStart(2, '0')} [1080p].mkv`,
-      length: 3_200_000_000 + index,
-    })),
-  ]
-  const torrent = (releaseGroup: string, hash: string, files: { name: string; length: number }[]) => ({
-    tracker: 'Nyaa',
-    releaseGroup,
-    infoHash: hash.repeat(40),
-    isBest: true,
-    tags: [],
-    files,
-  })
-  const torrents = [torrent('MTBB', 'e', mtbb), torrent('Diddy', 'd', diddy)]
-  const entry = (alID: number) => ({
-    alID,
-    notes: '',
-    expand: { trs: torrents.filter(listed => groups.includes(listed.releaseGroup)) },
-  })
-  const best = await seadexBest({ loadPage: async () => ({ totalPages: 1, items: [entry(146065), entry(166873)] }) })
-  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
-  const local = {
-    groups: ['First', 'Second'],
-    size: 1,
-    episode_count: sonarrEpisodes,
-    episode_numbers: range(1, sonarrEpisodes),
-    groups_by_episode: { First: range(1, 12), Second: range(13, sonarrEpisodes) },
-  }
-  const guardianFitz = { season: 0, episode: 2, title: 'Guardian Fitz', air_date: '2023-07-03' }
-  const episodes = [
-    ...(special === 'none'
-      ? []
-      : [special === 'numbered' ? { ...guardianFitz, absolute: 25 } : { ...guardianFitz, air_date: '2023-05-01' }]),
-    ...range(1, sonarrEpisodes).map(episode => ({
-      season: 2,
-      episode,
-      absolute: 25 + episode,
-      ...(episode === 1 ? { air_date: '2023-07-10' } : {}),
-    })),
-  ]
-  const result = assessedSeason(
-    assessTitle({
-      item: { arr: 'Sonarr', id: 1, title: 'Mushoku Tensei', episodes, seasons: { 2: local } },
-      chain: [
-        {
-          season: 2,
-          id: 146065,
-          ids: [146065, 166873],
-          episodeCount: 25,
-          parts: [
-            { id: 146065, episodeCount: 13 },
-            { id: 166873, episodeCount: 12 },
-          ],
-        },
-      ],
-      catalog: best,
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-    }),
-    2,
-  )
-  const selected = (part: string, group: string) =>
-    result.releases.find(release => release.part === part && release.releaseGroup === group)?.selected_files
-  return { result, selected, mtbb: mtbb.map(file => file.name), diddy: diddy.map(file => file.name) }
-}
-
-test('the parts of a season with a leading episode own and take the Sonarr episodes after it', async () => {
-  const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24)
-  assert.deepEqual(holders(result), { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
-  assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(0, 13))
-  assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(13))
-  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(0, 13))
-  assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
-})
-
-test('a leading episode is recognised when no listed release numbers a file 0', async () => {
-  const { result, selected, diddy } = await assessLeadingEpisodeSeason(24, { groups: ['Diddy'] })
-  assert.deepEqual(holders(result), { 'Cour 1': ['First'], 'Cour 2': ['Second'] })
-  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(0, 13))
-  assert.deepEqual(selected('Cour 2', 'Diddy'), diddy.slice(13))
-})
-
-test('a special without an absolute number that aired months before the season is no leading episode, and the last part takes the shortfall', async () => {
-  for (const special of ['unnumbered', 'none'] as const) {
-    const { result, selected, mtbb, diddy } = await assessLeadingEpisodeSeason(24, { special })
-    assert.deepEqual(holders(result), { 'Cour 1': [], 'Cour 2': ['Second'] }, special)
-    assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 14), special)
-    assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(14), special)
-    assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 14), special)
-    assert.deepEqual(
-      selected('Cour 2', 'Diddy'),
-      special === 'none' ? diddy.slice(14) : [...diddy.slice(14), diddy[0]],
-      special,
-    )
-  }
-})
-
-test('a season more episodes short of AniList than Sonarr numbers specials before it has no leading episode', async () => {
-  const { selected, mtbb, diddy } = await assessLeadingEpisodeSeason(23)
-  assert.deepEqual(selected('Cour 1', 'MTBB'), mtbb.slice(1, 14))
-  assert.deepEqual(selected('Cour 2', 'MTBB'), mtbb.slice(14, 24))
-  assert.deepEqual(selected('Cour 1', 'Diddy'), diddy.slice(1, 14))
-  assert.deepEqual(selected('Cour 2', 'Diddy'), [...diddy.slice(14, 24), diddy[0]])
-})
-
-test('a number in the series title is never read as the episode number', () => {
-  const episodes: Array<[string, number]> = [
-    ['[MTBB] Mob Psycho 100 - 01 (BD 1080p) [56325022].mkv', 1],
-    ['[UDF] 91 Days - 04v2 (BDRip 1080p x264 FLACx2) [dual-audio] [B7FF8FD2].mkv', 4],
-    ['[Tsundere] 11 Eyes - 09 [BDRip h264 1920x1080 10bit FLAC][107AE259].mkv', 9],
-    ['[CyC] Kimi to Boku 2 01 (BD 1080p Hi10 x264 FLAC) [2D56CB9F].mkv', 1],
-    ['[Zoombie] Zom 100 - Bucket List of the Dead - 08 [BD 1080p FLAC] [4951B2AC].mkv', 8],
-    ['[MTBB] Steins;Gate 0 - 01 (BD 1080p) [57B04CFD].mkv', 1],
-    ['[Doki] No. 6 - 01v2 (1920x1080 Hi10P BD FLAC) [D9B39FCC].mkv', 1],
-    ['[scoot] Lupin the Third Part 5 - 01 [A4E3E2D4].mkv', 1],
-    ['[Pizza] Tetsujin 28 (2004) - 01 [591EB46D].mkv', 1],
-    ["[KH] KonoSuba 2 - 10 - God's Blessing on This Wonderful Party!.mkv", 10],
-    ['[Group] Show - 05 - The 7 Sins [1080p].mkv', 5],
-    ['[Group] Show 05 The 7 Sins [1080p].mkv', 5],
-  ]
-  for (const [name, episode] of episodes)
-    assert.deepEqual(episodeFromFilename(name), { season: null, episode, explicit: false }, name)
-  assert.equal(episodeTitle('[MTBB] Mob Psycho 100 - 01 (BD 1080p) [56325022].mkv'), 'Mob Psycho 100')
-  assert.equal(episodeTitle('[CyC] Kimi to Boku 2 01 (BD 1080p Hi10 x264 FLAC) [2D56CB9F].mkv'), 'Kimi to Boku 2')
-})
-
-test('episode numbers are read from dot-separated, underscored, bracketed and four-digit names', () => {
-  const unlabelled: Array<[string, number]> = [
-    ['Naruto.001.v4.480p.DVD.Dual-Audio.FLAC2.0.Hi10P.x264-JySzE.mkv', 1],
-    ['Dragon.Ball.GT.26.480p.DBox.CC.DVD.Dual-Audio.FLAC2.0.x264-SoM.mkv', 26],
-    ['Fullmetal.Alchemist.Brotherhood.26.1080p.BluRay.Dual-Audio.FLAC2.0.Hi10P.x264-JySzE.mkv', 26],
-    ['[Coalgirls]_Ao_no_Exorcist_01_(1920x1080_Blu-Ray_FLAC)_[36506820].mkv', 1],
-    ['[ParanDark]_D.Gray-man_001v2_(R2DVD_576p_x264_AC3).mkv', 1],
-    ['[CBM]_Monster_-_01_-_Herr_Dr._Tenma_[5CBB3C92].mkv', 1],
-    ['[Xanth]_Pretear_02_DVDrip_x264_10b_AAC_[AE0CBE87].mkv', 2],
-    ['[neko-raws]The Rolling Girls - 01[BD][1080p][Hi10p][FLAC].mkv', 1],
-    ['[A&C] One Piece - 0053 [DVDrip] [Multi-Audio-Subs] [v2] [64CCB3CE].mkv', 53],
-    ['One Piece - 0517 (BD 1080p) [F-R][1e47ce59].mkv', 517],
-    ['[GSK_kun] Sagrada Reset [01] [1080p] [x265] [FLAC] [3A90A390].mkv', 1],
-    ['[Urahara][01][BDRIP][1080P][H264_FLAC].mkv', 1],
-    ['[HQR] Guin Saga TV -04- (BDRip 1920x1080 HEVC Flac).mkv', 4],
-  ]
-  for (const [name, episode] of unlabelled)
-    assert.deepEqual(episodeFromFilename(name), { season: null, episode, explicit: false }, name)
-  const labelled: Array<[string, number | null, number]> = [
-    ['[Exiled-Destiny]_Ouran_High_School_Host_Club_Ep10_(FF2D2F40).mkv', null, 10],
-    ['Tate no Yuusha no Nariagari - E01 [BD 1080p REMUX].mkv', null, 1],
-    ['E14 - A Step Forward.mkv', null, 14],
-    ["[OZC]Gundam Reconguista in G E01 'The Mysterious Mobile Suit' [1080p][v2].mkv", null, 1],
-    ['Yuri!!! on Ice - 1x12 - Gotta Supercharge It!!! [BD-1080p x264 FLAC] [Smoke].mkv', 1, 12],
-    ['[Lulu] Code Geass Lelouch of the Rebellion - 01x01 - The Day a New Demon Was Born.mkv', 1, 1],
-    ['Space.Brothers.S01EP01.Little.Brother.Hibito.and.Big.Brother.Mutta.1080p.Remux.AVC.FLAC2.0.mkv', 1, 1],
-  ]
-  for (const [name, season, episode] of labelled)
-    assert.deepEqual(episodeFromFilename(name), { season, episode, explicit: true }, name)
-})
-
-test('years, resolutions, codecs and bit depths outside brackets are not episode numbers', () => {
-  for (const name of [
-    'Fate.stay.night.Heavens.Feel.I.Presage.Flower.2017.1080p.BluRay.Opus5.1.H.265-LYS1TH3A.mkv',
-    'Mobile.Suit.Gundam.SEED.Special.Edition.I.The.Empty.Battlefield.2004.1080p.BluRay.FLAC.2.0.x264-Kitsune.mkv',
-    '[Arid] Puella Magi Madoka Magica the Movie Part III Rebellion (BDRip 1920x1080 HEVC FLAC) [1041AED1].mkv',
-    'Sailor Moon R The Movie [1080p_Hi10P_Blu-Ray_FLAC] [Hark0n] [361490E1].mkv',
-    '[Group] Some Movie [BD 1080p HEVC Main 10].mkv',
-    'Some.Movie.1080p.BluRay.10-bit.x265.DTS-HD.MA.5.1-GROUP.mkv',
-  ])
-    assert.equal(episodeFromFilename(name), null, name)
-})
-
-test('a title that merely contains "nced" or "ncop" is not taken for a creditless ending or opening', () => {
-  const sentenced = (episode: number) =>
-    `Sentenced.to.Be.a.Hero.S01E${String(episode).padStart(2, '0')}.1080p.BluRay.HEVC.Dual-Audio.Opus.2.0-Sylvar.mkv`
-  assert.deepEqual(episodeFromFilename(sentenced(1)), { season: 1, episode: 1, explicit: true })
-  assert.equal(episodeRangeLabel(Array.from({ length: 12 }, (_, index) => sentenced(index + 1))), 'Eps 1–12')
-  assert.equal(episodeFromFilename('[Group] Advanced Syncopation - 05 [1080p].mkv')?.episode, 5)
-  for (const name of [
-    '[WAP] Tomo-chan Is a Girl! - NCED (BD Remux 1080p AVC FLAC).mkv',
-    '[YURI] White Album [NCOP02](BD 720p x264 10bit FLAC).mkv',
-    'Bonus.NCOP.S01E40.mkv',
-    '[Group]_Show_NCED_01_(1080p).mkv',
-    '[Group] Show - ncop1 [BD].mkv',
-  ])
-    assert.equal(episodeFromFilename(name), null, name)
-})
-
-test('a creditless opening, ending or cut of an episode is never an episode, however it is named', () => {
-  for (const name of [
-    '[YURI] To Aru Majutsu no Index - Creditless ED ep24 [BDRip 1920x1080 x264 10 bit FLAC].mkv',
-    '[OZR] Code Geass Lelouch of the Rebellion R2 (Creditless ED 2 ep 25 ver) [BDrip 1920x1080 x264 FLAC].mkv',
-    '[Lulu] Heavy Object (Creditless ED) Ep.24 [BD 1080p Hi10 FLAC].mkv',
-    'Ginga Eiyuu Densetsu - 01 Creditless Opening [BDRip 1440x1080 x264 FLAC].mkv',
-    '[ReDone] To Heart ~Remember My Memories~ Clean ED Episode 13 (DVD) [2FEEB879].mkv',
-    "[OZC]Mobile Suit Gundam Wing Blu-ray Box 'Clean OP 1 Ver. A'.mkv",
-    'Textless Ep01 Opening.mkv',
-    '[npz] Witch Craft Works - NC ED 1 (JP BD REMUX, 1080p) [785D1C13].mkv',
-    '[RASETSU]_Gakusen_Toshi_Asterisk_-_S01_EP01_NC-Prologue_(BD_1080p_Hi10_FLACx2)_[F399CA5B].mkv',
-    '[sam] Zombie Land Saga Revenge - 12 (NC) [BD 1080p FLAC] [62D4CB35].mkv',
-    '[Asakura] Tensei Shitara Slime Datta Ken 2nd Season 48 (NC Ver.) [BDRip 1920x1080 x265 10bit FLAC] [8E217FFC].mkv',
-  ])
-    assert.equal(episodeFromFilename(name), null, name)
-  assert.equal(episodeFromFilename('[NC-Raws] Show - 05 (B-Global 1920x1080 HEVC AAC MKV) [0A1B2C3D].mkv')?.episode, 5)
-  assert.equal(episodeFromFilename('Clean.Freak.Aoyama-kun.S01E03.1080p.CR.WEB-DL.AAC2.0.x264-eldon.mkv')?.episode, 3)
-})
-
-test('a number that follows a word for bonus material is no episode number', () => {
-  for (const name of [
-    '[WBDP] ED - 4 [BD][1080p-FLAC] [5B7B832B].mkv',
-    '[WBDP] S1 - OP - 2 [BD][1080p-FLAC-FLAC][HEVC] [69B4239A].mkv',
-    'Ending 2.mkv',
-    'Opening 01.mkv',
-    'Vol. 1.mkv',
-    'CM - 01.mkv',
-    'PV - 02.mkv',
-    '[npz] Katsute Kami Datta Kemono-Tachi E - Menu 4 (JP BD REMUX, 1080p) [DF7A5E90].mkv',
-    '[Raws-Maji] Rifle is Beautiful - BDMenu 04 [BDRip 3840x2160 FFV1 FLAC].mkv',
-    '[MTBB] Odd Taxi Audio Dramas - 07 [BEDD64E5].mkv',
-    '[tlacatlc6] Ao no Exorcist Vol. 02 Promo 1 (BD 1920x1080 x264 FLAC) [6DC65A3C].mkv',
-    '[Raws-Maji] Lapis ReLiGHTs - MV 01 (Ao no Shodou by supernova) [BDRip 1920x1080 HEVC AAC].mkv',
-    '[sam] SK8 the Infinity - Episode 01 Preview [BD 1080p FLAC] [9B5E3969].mkv',
-    '[ANE] Yosuga no Sora - Ep07 Preview (Sora ver) [BDRip 1080p x264 FLAC] [449DA964].mkv',
-    '[Orphan] Shirokuma Cafe Special - EP26 Picture Drama (BD 720p) [B575D62B].mkv',
-  ])
-    assert.equal(episodeFromFilename(name), null, name)
-  const episodes: Array<[string, number]> = [
-    ['[Pog42] Takt Op. Destiny - S01E05 (BD 1080p HEVC Opus) [Dual-Audio].mkv', 5],
-    ['[KH] Shirobako - 03 - No Recap Episode for Me.mkv', 3],
-    ['[Group] Show - 08 - The Opening Act [1080p].mkv', 8],
-    ['Show.S01E04.Preview.of.Doom.1080p.BluRay.mkv', 4],
-    ['[Group] Interviews with Monster Girls - 02 [BD 1080p].mkv', 2],
-  ]
-  for (const [name, episode] of episodes) assert.equal(episodeFromFilename(name)?.episode, episode, name)
-})
-
-test("a group's own season tag ahead of the number names the season, and stays out of the series title", () => {
-  const tagged: Array<[string, number, number]> = [
-    ['[Pookie] Golden Kamuy S2 - 12 [BD 1600x900 x264 FLAC] [AAC9397D].mkv', 2, 12],
-    ['[MTBB] Mob Psycho 100 S2 - 01 (BD 1080p) [A1B2C3D4].mkv', 2, 1],
-    ['[KH] Baka and Test S1 - 07 - Me, Shouko, and Kisaragi Grand Park.mkv', 1, 7],
-    ['[WBDP] S2 - 01 - A Walk on the Gourmet Side [BD][1080p-FLAC][HEVC] [432F8336].mkv', 2, 1],
-    ['[SubsPlease] Kingdom S4 - 26v2 (1080p) [97431C45].mkv', 4, 26],
-  ]
-  for (const [name, season, episode] of tagged)
-    assert.deepEqual(episodeFromFilename(name), { season, episode, explicit: false }, name)
-  assert.equal(episodeTitle('[Pookie] Golden Kamuy S2 - 12 [BD 1600x900 x264 FLAC] [AAC9397D].mkv'), 'Golden Kamuy')
-  assert.equal(episodeTitle('[MTBB] Mob Psycho 100 S2 - 01 (BD 1080p) [A1B2C3D4].mkv'), 'Mob Psycho 100')
-  assert.equal(episodeFromFilename('[Okay-Subs] Assassination Classroom S1 - OVA [22DF575B].mkv'), null)
-})
-
-test('a version behind the number is read in every way of writing an episode', () => {
-  const versioned: Array<[string, ReturnType<typeof episodeFromFilename>]> = [
-    [
-      "Watashi ni Tenshi ga Maiorita! - 0x01v2 - You Never Let Us Down - Always Growing Closer - Let's Change You Into This! - I'm Your Big Sister [BD-1080p x265 FLAC2.0] [Smoke] [4BC43008].mkv",
-      { season: 0, episode: 1, explicit: true },
-    ],
-    ['Show - 1x05av2 - Title [1080p].mkv', { season: 1, episode: 5, explicit: true, piece: 'a' }],
-    ['Show - Episode 05av2 [1080p].mkv', { season: null, episode: 5, explicit: true, piece: 'a' }],
-    ['Show - E05bv2 [1080p].mkv', { season: null, episode: 5, explicit: true, piece: 'b' }],
-    ['Show.S01E14v2-E15v2.1080p.mkv', { season: 1, episode: 14, explicit: true, last: 15 }],
-    ['[Group] Show - 109v2 - 110v2 [1080p].mkv', { season: null, episode: 109, explicit: false, last: 110 }],
-    ['[Group][Show][01-02v2][1080p].mkv', { season: null, episode: 1, explicit: false, last: 2 }],
-  ]
-  for (const [name, episode] of versioned) assert.deepEqual(episodeFromFilename(name), episode, name)
-  const none = [
-    'Show (1920x1080v2).mkv',
-    'Show 16x9v2 [1080p].mkv',
-    'Show 1x05vs06 [1080p].mkv',
-    'Show 0x01v2x [BD].mkv',
-  ]
-  for (const name of none) assert.notEqual(episodeFromFilename(name)?.explicit, true, name)
-  assert.equal(episodeFromFilename('Show S01E14v2 - E15 [1080p].mkv')?.last, undefined)
-})
-
-test('a file of two episodes names both', () => {
-  const doubles: Array<[string, number | null, number, number, boolean]> = [
-    [
-      '[hchcsen] Mobile Suit Gundam SEED HD Remaster S01E14-E15 [BD Remux Dual Audio 1080p AVC 2xFLAC AC3].mkv',
-      1,
-      14,
-      15,
-      true,
-    ],
-    ['Show.S01E01E02.1080p.BluRay.mkv', 1, 1, 2, true],
-    ['Free!.S00E05-E07.1080p.BluRay.Remux.AVC.FLAC2.0.Dual.Audio-RUDY.mkv', 0, 5, 7, true],
-    ['[aro] Hourou Musuko - 10+11 [BD 1080p HEVC FLAC].mkv', null, 10, 11, false],
-    ['[Kagura] Urusei Yatsura - 045&046 [BDRip 1280x960 x264 Hi10P FLAC].mkv', null, 45, 46, false],
-    ['[CBT] Gintama 001-002 [DVDrip 760x576 x264 FLAC].mkv', null, 1, 2, false],
-    [
-      '[A&C] Dragon Ball Super - 109 - 110 [TV Broadcasting Special Ver.] [BDRip 1080p] [F777FC52].mkv',
-      null,
-      109,
-      110,
-      false,
-    ],
-  ]
-  for (const [name, season, episode, last, explicit] of doubles)
-    assert.deepEqual(episodeFromFilename(name), { season, episode, explicit, last }, name)
-  const singles: Array<[string, number]> = [
-    ['[Arid] Death Note - 36 - 1.28 [D75E7E4C].mkv', 36],
-    ['Mugen no Juunin - 07 - 3 ways [WIP] [F72083A7].mkv', 7],
-    ['S01E23-100 Spectacular Dances.mkv', 23],
-    ['[Group] Show - 09 - 10 Years Later [1080p].mkv', 9],
-    ['Show.S01E01END.mkv', 1],
-  ]
-  for (const [name, episode] of singles) {
-    assert.equal(episodeFromFilename(name)?.episode, episode, name)
-    assert.equal(episodeFromFilename(name)?.last, undefined, name)
-  }
-  assert.equal(
-    episodeRangeLabel(['[aro] Hourou Musuko - 09 [BD].mkv', '[aro] Hourou Musuko - 10+11 [BD].mkv']),
-    'Eps 9–11',
-  )
 })

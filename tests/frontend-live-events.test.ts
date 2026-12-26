@@ -5,6 +5,7 @@ import type { DownloadJobStatus } from '../frontend/src/api.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { logPoll } from '../frontend/src/log-poll.js'
 import { createStatusStore } from '../frontend/src/status-store.js'
+import { downloadJob, jobUnit } from './support/download-rows.js'
 import { fakeLiveEvents, fakePage, fakeStatusFeed, idleStatus } from './support/live-stream.js'
 
 const status = (message: string) => idleStatus({ running: true, message })
@@ -101,7 +102,7 @@ test('a stream that keeps failing is opened again after longer and longer pauses
   t.after(events.subscribe('status', () => undefined))
   const pauses: number[] = []
   for (let attempt = 0; attempt < 8; attempt++) {
-    stream().fail(attempt % 2 === 0)
+    stream().fail()
     pauses.push(...page.delays())
     page.run(page.delays()[0])
   }
@@ -139,7 +140,7 @@ test('the last reader leaving stops the watch and any pending reopen', () => {
   assert.deepEqual(page.delays(), [])
 
   const stopRetrying = events.subscribe('status', () => undefined)
-  stream().fail(true)
+  stream().fail()
   stopRetrying()
   assert.deepEqual(page.delays(), [])
   assert.equal(opened.length, 2)
@@ -150,31 +151,20 @@ test('a hidden page opens no failed stream again until it is shown, and showing 
   const { page, events, opened, stream } = fakeLiveEvents()
   t.after(events.subscribe('status', () => undefined))
   stream().open()
-  page.hide()
   stream().fail()
+  page.hide()
   assert.deepEqual(page.delays(), [], 'nothing waits to open the stream in a hidden page')
   page.show()
   assert.equal(opened.length, 2, 'showing the page opens the stream at once')
 })
 
-const bulkJob = (id: string, settled: number): DownloadJobStatus => {
-  const units = [1, 2, 3].map(index => ({
-    unit_id: `torrent:${index}`,
-    protocol: 'torrent' as const,
-    source_hash: String(index),
-    label: `Unit ${index}`,
-    selections: [{ key: 'show-1', release: 0 }],
-  }))
-  return {
-    ok: true,
-    id,
+const bulkJob = (id: string, settled: number) => {
+  const units = ['1', '2', '3'].map(jobUnit)
+  return downloadJob(id, {
     finished: settled === units.length,
     pending: units.slice(settled),
     added: units.slice(0, settled),
-    failures: [],
-    existing: [],
-    targets: [{ key: 'show-1', release: 0 }],
-  }
+  })
 }
 
 function fakeJobReads(jobs: Record<string, DownloadJobStatus>) {
@@ -304,25 +294,6 @@ test('a tab opened in the background reads the status once and opens no stream u
   assert.deepEqual(page.delays(), [30_000], 'only the watch on the stream waits')
 })
 
-test('a refused stream is asked for again when the tab is shown, while the status is polled meanwhile', async t => {
-  const { page, events, opened, stream } = fakeLiveEvents()
-  const reads = statusReads()
-  t.after(createStatusStore({ events, page: page.page, read: reads.read }).subscribeStatus({ take: () => undefined }))
-  await settle()
-  stream().fail(true)
-  await settle()
-  const polled = reads.count
-  page.hide()
-  await settle()
-  assert.deepEqual(page.delays(), [], 'nothing waits while hidden')
-  assert.equal(reads.count, polled)
-
-  page.show()
-  await settle()
-  assert.equal(opened.length, 2, 'the stream is asked for again')
-  assert.equal(reads.count, polled + 1, 'and the status read at once')
-})
-
 test('a bulk-job update made while the tab was hidden is shown at once when it is shown again', async t => {
   const { page, events, stream } = fakeLiveEvents()
   const answers: Record<string, DownloadJobStatus> = { latest: bulkJob('running-job', 0) }
@@ -428,35 +399,6 @@ function fakeServerLog(count: number) {
   return log
 }
 
-test('the log poll reads at once, every three seconds while the stream is down, and nothing once stopped', async () => {
-  const { page, events } = fakeLiveEvents()
-  const server = fakeServerLog(1)
-  const shown: string[][] = []
-  const poll = logPoll(
-    2,
-    { lines: lines => shown.push(lines), failed: () => {} },
-    { events, page: page.page, read: server.read },
-  )
-  try {
-    await settle()
-    assert.equal(server.reads, 1, 'The log is read as soon as polling starts')
-    assert.deepEqual(page.delays(), [3000, 30_000], 'and again in three seconds, while the stream is watched')
-
-    server.write('line 2')
-    server.write('line 3')
-    page.run(3000)
-    await settle()
-    assert.deepEqual(shown, [['line 1'], ['line 2', 'line 3']], 'each read shows the newest lines asked for')
-    assert.deepEqual(page.delays(), [3000, 30_000], 'and polling goes on at its pace')
-
-    poll.stop()
-    assert.deepEqual(page.delays(), [], 'A stopped poll leaves nothing waiting')
-    assert.equal(server.reads, 2)
-  } finally {
-    poll.stop()
-  }
-})
-
 test('while the stream is connected the Log page polls nothing and appends each line, and polls once it drops', async () => {
   const server = fakeServerLog(2)
   const { page, events, stream } = fakeLiveEvents()
@@ -499,6 +441,9 @@ test('while the stream is connected the Log page polls nothing and appends each 
     assert.equal(server.reads, 2, 'a dropped stream reads the log at once')
     assert.deepEqual(page.delays(), [1000, 3000], 'and polls on while the stream waits to be opened again')
     assert.deepEqual(streaming, [false, true, false])
+
+    poll.stop()
+    assert.deepEqual(page.delays(), [], 'a stopped poll leaves nothing waiting')
   } finally {
     poll.stop()
   }

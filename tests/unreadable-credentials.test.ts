@@ -33,7 +33,7 @@ import { missingCredentials } from '../shared/lost-credentials.js'
 import { keepConfigFiles } from './support/config-files.js'
 import { seasonResult, seedResults } from './support/results.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { startServer } from './support/server-process.js'
+import { startServer, signIn } from './support/server-process.js'
 import { cachedHashState, testUsenetRuntime } from './support/usenet-runtime.js'
 import { usenetParts } from '../server/usenet-runtime.js'
 
@@ -103,13 +103,7 @@ function failNextRead(t: TestContext, file: string): { stopFailing: () => void }
 }
 
 async function signUp(baseUrl: string): Promise<(path: string, body?: unknown) => Promise<Response>> {
-  const setup = await fetch(`${baseUrl}/api/auth/setup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
-  })
-  assert.equal(setup.status, 201)
-  const headers = { Cookie: (setup.headers.get('set-cookie') || '').split(';', 1)[0] }
+  const headers = { Cookie: await signIn(baseUrl) }
   return (path, body) =>
     fetch(`${baseUrl}${path}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers })
 }
@@ -427,27 +421,14 @@ test('scans and imports wait until every Sonarr and Radarr key lost is entered a
   scanCoordinator().queueImport({ id: 'sonarr' }, 1, 1)
   t.mock.timers.tick(5_000)
   await nextTurn()
-  assert.equal(scanCoordinator().statusFields().scan_revision, before)
+  const { scan_revision, webhook_scan } = scanCoordinator().statusFields()
+  assert.equal(scan_revision, before)
+  assert.equal(webhook_scan.queued, true, 'The scan waits until the credentials can be read')
 
   saveSettings({ arr_instances: [{ ...SETTINGS.arr_instances[0], key: 'entered' }] })
   assert.deepEqual(missing(), ['qBittorrent password', 'AmeNZB API key', 'Discord webhook'])
   requireReadableCredentials()
   assert.equal(currentStatus().settings_changed, false)
-})
-
-test('queued scans wait until the credentials can be read', async t => {
-  loseKey(t)
-  t.mock.timers.enable({ apis: ['setInterval'] })
-  const scheduler = startScheduler()
-  t.after(() => clearInterval(scheduler))
-  const before = scanCoordinator().statusFields().scan_revision
-  scanCoordinator().queueImport({ id: 'sonarr' }, 1, 1)
-  t.mock.timers.tick(5_000)
-  await nextTurn()
-  const { scan_revision, webhook_scan } = scanCoordinator().statusFields()
-  assert.equal(scan_revision, before)
-  assert.equal(webhook_scan.queued, true)
-  resetRuntimeForTests()
 })
 
 test('import follow-through asks neither Sonarr, Radarr nor a client while the credentials cannot be read', async t => {

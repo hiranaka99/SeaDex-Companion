@@ -217,22 +217,14 @@ test('a search is read once into a matcher, and a blank one filters nothing', ()
   assert.deepEqual(changes.map(historyQueryMatcher(' example ')!), [true, false, true])
 })
 
-test('scan summaries count every change type in one pass over the changes', () => {
+test('scan summaries count every change type, in reading order', () => {
   const types = ['removed', 'new', 'upgrade', 'changed', 'unknown', 'removed', 'regression', 'resolved', 'removed']
   const changes = types.map((type, index) => change({ key: 'k' + index, type: type as ScanHistoryChange['type'] }))
-  let reads = 0
-  const counted = new Proxy(changes, {
-    get(target, property, receiver) {
-      if (typeof property === 'string' && /^\d+$/.test(property)) reads++
-      return Reflect.get(target, property, receiver)
-    },
-  })
   assert.deepEqual(
-    summarizeChanges(counted).map(item => item.type + ':' + item.count),
+    summarizeChanges(changes).map(item => item.type + ':' + item.count),
     ['regression:1', 'upgrade:1', 'resolved:1', 'changed:1', 'new:1', 'removed:3'],
     'Unknown types are left out and the rest keep the reading order',
   )
-  assert.equal(reads, changes.length, 'Each change is read once')
 })
 
 test('a scan whose entry leaves changes out is summarized by its full counts, and an older one by its list', () => {

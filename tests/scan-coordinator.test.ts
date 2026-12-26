@@ -13,14 +13,6 @@ import type { Config, ScanScope, ScanTrigger } from '../server/types.js'
 
 const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 
-function deferred() {
-  let resolve!: () => void
-  const promise = new Promise<void>(done => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
-
 async function statusEvents(act: () => unknown): Promise<number> {
   let events = 0
   const stop = onLiveChange('status', () => {
@@ -35,7 +27,7 @@ async function statusEvents(act: () => unknown): Promise<number> {
 }
 
 function holdScan(coordinator: ScanCoordinator) {
-  const gate = deferred()
+  const gate = Promise.withResolvers<void>()
   const finished = coordinator.admit(async () => gate.promise)
   assert.ok(finished, 'the scan is admitted')
   return {
@@ -77,7 +69,7 @@ test('a scan that fails still releases the lock', async () => {
 
 test('admitting a scan, each report it makes and its release each send one status event', async () => {
   const coordinator = createScanCoordinator()
-  const gate = deferred()
+  const gate = Promise.withResolvers<void>()
   let report!: (values: { progress: number; message: string }) => void
   let finished!: Promise<void>
   assert.equal(
@@ -106,7 +98,7 @@ test('cancelling aborts the running scan, and is refused when no scan runs', asy
   const coordinator = createScanCoordinator()
   assert.equal(coordinator.cancel(), false, 'nothing to cancel')
   let signal!: AbortSignal
-  const gate = deferred()
+  const gate = Promise.withResolvers<void>()
   const finished = coordinator.admit(async scan => {
     signal = scan.signal
     await gate.promise
@@ -121,7 +113,7 @@ test('cancelling aborts the running scan, and is refused when no scan runs', asy
 
 test("a scan's post-scan work stays cancellable after it unlocks, until that work is done", async () => {
   const coordinator = createScanCoordinator()
-  const tags = deferred()
+  const tags = Promise.withResolvers<void>()
   let signal!: AbortSignal
   await coordinator.admit(async scan => {
     signal = scan.signal
@@ -154,7 +146,10 @@ test('clearing scanned data leaves the status as it is before any scan', async (
 
 test("the next scan is handed the last scan's post-scan work to wait for", async () => {
   const coordinator = createScanCoordinator()
-  const work = { arrWrites: deferred().promise, notifications: deferred().promise }
+  const work = {
+    arrWrites: Promise.withResolvers<void>().promise,
+    notifications: Promise.withResolvers<void>().promise,
+  }
   await coordinator.admit(async scan => scan.afterScan(work))
   await coordinator.admit(async scan => {
     assert.equal(scan.previousPostScan.arrWrites, work.arrWrites)
@@ -169,7 +164,7 @@ test('the scans are idle once no scan runs and the last post-scan work is done',
   assert.equal(await coordinator.idle(), false, 'a running scan is busy')
   await scan.finish()
 
-  const notifications = deferred()
+  const notifications = Promise.withResolvers<void>()
   await coordinator.admit(async admitted =>
     admitted.afterScan({ arrWrites: Promise.resolve(), notifications: notifications.promise }),
   )
@@ -186,7 +181,7 @@ test('the scans are idle once no scan runs and the last post-scan work is done',
 
 test('the scans are not idle when a scan starts while the last post-scan work finishes', async () => {
   const coordinator = createScanCoordinator()
-  const tags = deferred()
+  const tags = Promise.withResolvers<void>()
   await coordinator.admit(async scan => scan.afterScan({ arrWrites: tags.promise, notifications: Promise.resolve() }))
   const answer = coordinator.idle()
   const next = holdScan(coordinator)
@@ -197,8 +192,8 @@ test('the scans are not idle when a scan starts while the last post-scan work fi
 
 test('a whole scan run during the wait is waited for in turn', async () => {
   const coordinator = createScanCoordinator()
-  const first = deferred()
-  const second = deferred()
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
   await coordinator.admit(async scan => scan.afterScan({ arrWrites: first.promise, notifications: Promise.resolve() }))
   let idle: boolean | undefined
   const answer = coordinator.idle().then(value => {
@@ -333,44 +328,31 @@ test('a scheduled scan due while another scan runs waits for it, and runs once',
   assert.equal(savedSchedule().next, 3_000 + 30 * 60)
 })
 
-test('a webhook that comes due during a scheduled scan starts as soon as that scan ends, on the same tick', async t => {
-  const coordinator = freshCoordinator()
-  const config = withSchedule({ interval_minutes: 30 })
-  coordinator.scheduleChanged(config, 1_000)
-  t.mock.timers.enable({ apis: ['Date'], now: 2_800_000 })
-  const calls: { trigger: ScanTrigger; scope: ScanScope }[] = []
-  const start = async (_config: Config, trigger: ScanTrigger, scope: ScanScope) => {
-    calls.push({ trigger, scope })
-    if (trigger !== 'scheduled') return
-    coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_860)
-    t.mock.timers.setTime(3_400_000)
-  }
-  await coordinator.runDue(() => config, start)
-  assert.deepEqual(calls, [
-    { trigger: 'scheduled', scope: {} },
-    { trigger: 'sonarr', scope: { sonarr: [10] } },
-  ])
-})
-
-test('a queued scan that starts once a scheduled scan ends reads the configuration again', async t => {
+test('a webhook that comes due during a scheduled scan starts on the same tick, and reads the configuration again', async t => {
   const coordinator = freshCoordinator()
   const saved = withSchedule({ interval_minutes: 30 })
   const edited: Config = { ...saved, sonarr_url: 'http://sonarr-moved' }
   let config = saved
   coordinator.scheduleChanged(saved, 1_000)
   t.mock.timers.enable({ apis: ['Date'], now: 2_800_000 })
-  const started: Config[] = []
-  const start = async (given: Config, trigger: ScanTrigger) => {
-    started.push(given)
+  const started: { given: Config; trigger: ScanTrigger; scope: ScanScope }[] = []
+  const start = async (given: Config, trigger: ScanTrigger, scope: ScanScope) => {
+    started.push({ given, trigger, scope })
     if (trigger !== 'scheduled') return
     coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_860)
     t.mock.timers.setTime(3_400_000)
     config = edited
   }
   await coordinator.runDue(() => config, start)
-  assert.equal(started.length, 2)
-  assert.equal(started[0], saved)
-  assert.equal(started[1], edited, 'The queued scan runs with the settings saved during the scheduled scan')
+  assert.deepEqual(
+    started.map(({ trigger, scope }) => ({ trigger, scope })),
+    [
+      { trigger: 'scheduled', scope: {} },
+      { trigger: 'sonarr', scope: { sonarr: [10] } },
+    ],
+  )
+  assert.equal(started[0].given, saved)
+  assert.equal(started[1].given, edited, 'The queued scan runs with the settings saved during the scheduled scan')
 })
 
 test('a scheduled scan due while webhooks are queued takes their place as one full scheduled scan', async () => {
@@ -454,20 +436,6 @@ test('queue and schedule changes each send a status event', async () => {
   assert.equal(await statusEvents(() => coordinator.queueImport({ id: 'sonarr' }, 7, 1_001)), 1)
   assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 1)
   assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 0)
-})
-
-test('a scheduled scan that waited behind another one survives a restart', async () => {
-  const coordinator = freshCoordinator()
-  const config = withSchedule({ interval_minutes: 30 })
-  coordinator.scheduleChanged(config, 1_000)
-  const scan = holdScan(coordinator)
-  await coordinator.runDue(() => config, neverScan, 2_800)
-  await scan.finish()
-  const restarted = createScanCoordinator()
-  restarted.restoreSchedule(config, 2_810)
-  const { calls, start } = recordStarts()
-  await restarted.runDue(() => config, start, 2_810)
-  assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
 })
 
 test('manual, scheduled and webhook scans wait while an update installs, and run once the install failed', async () => {

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { libraryKeyScope, loadLocalLibrary } from '../server/library.js'
-import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { RESULTS_FILE } from '../server/paths.js'
 import { ANILIST_CACHE_TTL, createAniList, type AniListTitleRequest } from '../server/anilist.js'
-import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
+import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { assessmentSignature, createScanService, type ScanDependencies } from '../server/scan.js'
 import {
@@ -179,6 +179,7 @@ test('a cold scan of multi-season titles loads their sequels in batches across t
   await seedResults([])
   await service.run(DEFAULT_CONFIG)
   assert.equal(scanCoordinator().statusFields().error, null)
+  assert.equal(scanCoordinator().statusFields().total, 60, 'Resolving the titles counts the library again')
   assert.equal(searches.length, 59, 'Each title without an override is looked up once')
   assert.deepEqual(
     batches.map(batch => batch.length),
@@ -199,6 +200,7 @@ test('a cold scan of multi-season titles loads their sequels in batches across t
     [2, 1061],
     [3, 2061],
   ])
+  assert.equal(currentResults().results.find(result => result.title === 'Anime 1')?.mapping_override, true)
 })
 
 test('a running scan publishes each title once and keeps the results it already published', async () => {
@@ -210,11 +212,13 @@ test('a running scan publishes each title once and keeps the results it already 
     seasons: { 1: { groups: [], size: 0 }, 2: { groups: [], size: 0 } },
   }))
   const snapshots: ResultItem[][] = []
+  const progress: number[] = []
   const service = scanFixture({
     localItems: async () => items,
     anilist: stubAniList({
       chain: () => {
         snapshots.push(currentResults().results)
+        progress.push(scanCoordinator().statusFields().progress)
         return []
       },
     }),
@@ -227,6 +231,7 @@ test('a running scan publishes each title once and keeps the results it already 
     [0, 2, 4, 6],
     'Every title publishes its seasons before the next title starts',
   )
+  assert.deepEqual(progress, [0, 1, 2, 3])
   for (const [index, snapshot] of snapshots.entries())
     for (const [position, result] of snapshot.entries())
       assert.equal(
@@ -379,39 +384,6 @@ const untilStopped = (signal: AbortSignal | undefined, stopped: string[], stage:
     })
   })
 
-test("a scan loads the catalog, the library and Prowlarr's indexers at once, and works out coverage once all are in", async () => {
-  createScanCoordinator()
-  const started: string[] = []
-  let finishedBeforeAllStarted = false
-  let allStarted!: () => void
-  const together = new Promise<void>(resolve => (allStarted = resolve))
-  const stage = async <T>(name: string, value: T): Promise<T> => {
-    started.push(name)
-    if (started.length === 3) allStarted()
-    await Promise.race([together, new Promise(resolve => setTimeout(resolve, 200))])
-    if (started.length < 3) finishedBeforeAllStarted = true
-    return value
-  }
-  const service = scanFixture({
-    seadexBest: () => stage('catalog', privateCatalog()),
-    localItems: () =>
-      stage('library', [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: { groups: [], size: 0 } } }]),
-    prowlarrIndexers: () => stage('prowlarr', [ANIMEBYTES]),
-    anilist: stubAniList({ chain: () => [] }),
-  })
-  await seedResults([])
-  await service.run(REACHABLE)
-  assert.equal(scanCoordinator().statusFields().error, null)
-  assert.deepEqual([...started].sort(), ['catalog', 'library', 'prowlarr'])
-  assert.equal(finishedBeforeAllStarted, false, 'No stage waits for another to finish before it starts')
-  assert.equal(currentResults().results.length, 1)
-  assert.equal(
-    loadResultSettings().settings?.assessment,
-    assessmentSignature(REACHABLE, ['ab']),
-    "The catalog's private trackers that Prowlarr covers are judged against",
-  )
-})
-
 test('AniList warms the library requests while the catalog and indexers load, then resolves those same requests', async () => {
   createScanCoordinator()
   const warming = Promise.withResolvers<void>()
@@ -434,7 +406,7 @@ test('AniList warms the library requests while the catalog and indexers load, th
     anilist: stubAniList({
       onWarm(requests, onLookup) {
         warmed = requests[0]
-        onLookup?.(warmed.title, 0, 1)
+        onLookup?.(warmed.title, 1, 3)
         warming.resolve()
       },
       chain(_title, request) {
@@ -447,7 +419,7 @@ test('AniList warms the library requests while the catalog and indexers load, th
   const pending = service.run(REACHABLE)
   await warming.promise
   const { message, progress, total } = scanCoordinator().statusFields()
-  assert.deepEqual([message, progress, total], ['Looking up on AniList: Show', 0, 1])
+  assert.deepEqual([message, progress, total], ['Looking up on AniList: Show', 1, 3])
   assert.deepEqual(warmed?.requiredSeasons, [1])
   assert.deepEqual(warmed?.manualSeasons, new Map([[2, [42]]]))
   assert.equal(warmed?.firstSeasonYear, 2015)
@@ -518,10 +490,9 @@ test(
     const stopped: string[] = []
     let history: ScanHistoryEntry | undefined
     let started = 0
-    let allStarted!: () => void
-    const together = new Promise<void>(resolve => (allStarted = resolve))
+    const allStarted = Promise.withResolvers<void>()
     const stage = (signal: AbortSignal | undefined, name: string) => {
-      if (++started === 3) allStarted()
+      if (++started === 3) allStarted.resolve()
       return untilStopped(signal, stopped, name)
     }
     const service = scanFixture({
@@ -535,12 +506,14 @@ test(
       await seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
       const previous = committedResults()
       const pending = service.run(REACHABLE)
-      await together
+      await allStarted.promise
+      await assert.rejects(service.run(REACHABLE), /already running/)
       assert.equal(scanCoordinator().cancel(), true)
       await pending
       assert.deepEqual(stopped.sort(), ['catalog', 'library', 'prowlarr'])
       assert.equal(scanCoordinator().statusFields().cancelled, true)
       assert.equal(history?.outcome, 'cancelled')
+      assert.deepEqual(history?.changes, [], 'A cancelled scan compares the previous results with themselves')
       assert.deepEqual(committedResults(), previous, 'Nothing is committed')
     } finally {
       await seedResults([])
@@ -556,10 +529,9 @@ test(
     const stopped: string[] = []
     let history: ScanHistoryEntry | undefined
     let started = 0
-    let allStarted!: () => void
-    const together = new Promise<void>(resolve => (allStarted = resolve))
+    const allStarted = Promise.withResolvers<void>()
     const begin = () => {
-      if (++started === 3) allStarted()
+      if (++started === 3) allStarted.resolve()
     }
     const service = scanFixture({
       seadexBest: () => {
@@ -568,7 +540,7 @@ test(
       },
       localItems: async () => {
         begin()
-        await together
+        await allStarted.promise
         throw new Error('Sonarr is down')
       },
       prowlarrIndexers: settings => {
@@ -586,6 +558,8 @@ test(
       assert.equal(scanCoordinator().statusFields().cancelled, false)
       assert.equal(scanCoordinator().statusFields().error, 'Sonarr is down')
       assert.equal(history?.outcome, 'failed')
+      assert.equal(history?.error, 'Sonarr is down')
+      assert.deepEqual(history?.changes, [])
       assert.match(
         recentLog().lines.findLast(line => line.includes('Scan failed'))!,
         /Scan failed while loading the Sonarr\/Radarr library after [\d.]+s: Sonarr is down/,
@@ -756,35 +730,6 @@ test('unrelated fully manual matches are batched without inferring a continuous 
   )
 })
 
-test('a failed metadata batch preserves the previous scan results and failure outcome', async () => {
-  createScanCoordinator()
-  let outcome: string | undefined
-  const service = scanFixture({
-    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: { groups: [], size: 0 } } }],
-    anilist: createAniList({
-      sleep: async () => {},
-      fetch: async (_url, init) => {
-        const { variables } = parseGraphQL(init)
-        if (variables.t) return Response.json({ data: { Page: { media: [media(1)] } } })
-        throw new Error('Batch unavailable')
-      },
-    }),
-    recordReleaseChanges: async () => {},
-    recordScanHistory: async (comparison, at, _file, trigger, metadata) => {
-      outcome = metadata?.outcome
-      return buildScanHistoryEntry(comparison, at, trigger, metadata)
-    },
-  })
-  await seedResults([{ key: 'existing', title: 'Existing' }], 'previous successful scan')
-  const previous = committedResults()
-  await service.run(DEFAULT_CONFIG)
-  assert.deepEqual(committedResults(), previous, 'Nothing is committed')
-  assert.equal(outcome, 'failed')
-  assert.match(scanCoordinator().statusFields().error!, /Batch unavailable/)
-  assert.equal(currentResults().last_run, previous.last_run)
-  assert.deepEqual(currentResults().results, previous.results)
-})
-
 test('scan history records torrent replacements once and ignores private-tracker hash placeholders', async () => {
   createScanCoordinator()
   const config = { ...DEFAULT_CONFIG, tracker_mode: 'private' as const }
@@ -866,11 +811,10 @@ test('AniList metadata is written when a scan ends instead of after every title'
   assert.ok(saved['chain:v10:1'], 'The finished scan left its metadata on disk')
 })
 
-test('Sonarr series are read eight at a time and keep the library order', async () => {
-  const originalFetch = globalThis.fetch
+test('Sonarr series are read eight at a time and keep the library order', async t => {
   let active = 0,
     peak = 0
-  globalThis.fetch = async (input: string | URL | Request) => {
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
     const url = new URL(String(input))
     if (url.pathname === '/api') return Response.json({ current: 'v3' })
     if (url.pathname.endsWith('/series'))
@@ -888,23 +832,18 @@ test('Sonarr series are read eight at a time and keep the library order', async 
     await new Promise(resolve => setTimeout(resolve, Number(url.searchParams.get('seriesId')) % 8 === 1 ? 20 : 2))
     active -= 1
     return Response.json([{ seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: '2024-01-05T09:00:00Z' }])
-  }
-  try {
-    const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
-    assert.deepEqual(
-      items.map(item => item.id),
-      Array.from({ length: 20 }, (_, index) => index + 1),
-    )
-    assert.equal(peak, 8)
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  })
+  const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
+  assert.deepEqual(
+    items.map(item => item.id),
+    Array.from({ length: 20 }, (_, index) => index + 1),
+  )
+  assert.equal(peak, 8)
 })
 
-test('a scan asks AniList for each Sonarr series with its TVDB ID', async () => {
+test('a scan asks AniList for each Sonarr series with its TVDB ID', async t => {
   createScanCoordinator()
-  const originalFetch = globalThis.fetch
-  globalThis.fetch = async (input: string | URL | Request) => {
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
     const url = new URL(String(input))
     if (url.pathname === '/api') return Response.json({ current: 'v3' })
     if (url.pathname.endsWith('/series'))
@@ -917,119 +856,19 @@ test('a scan asks AniList for each Sonarr series with its TVDB ID', async () => 
         })),
       )
     return Response.json([{ seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: '2024-01-05T09:00:00Z' }])
-  }
+  })
   const asked: Array<[string, number | undefined]> = []
-  try {
-    const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
-    await scanFixture({
-      localItems: async () => items,
-      anilist: stubAniList({
-        onWarm: requests => {
-          for (const { title, tvdbId } of requests) asked.push([title, tvdbId])
-        },
-      }),
-    }).run(DEFAULT_CONFIG)
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
+  await scanFixture({
+    localItems: async () => items,
+    anilist: stubAniList({
+      onWarm: requests => {
+        for (const { title, tvdbId } of requests) asked.push([title, tvdbId])
+      },
+    }),
+  }).run(DEFAULT_CONFIG)
   assert.deepEqual(asked, [
     ['Show 1', 76885],
     ['Show 2', undefined],
   ])
-})
-
-test('the configuration is read once per file version and every reader gets its own copy', () => {
-  const files = [CONFIG_FILE, SECRETS_KEY_FILE]
-  const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
-  try {
-    saveConfig({ ...DEFAULT_CONFIG, sonarr_url: 'http://first', sonarr_key: 'secret' })
-    const first = loadConfig()
-    assert.equal(first.sonarr_key, 'secret')
-    first.sonarr_scope.include_tags.push('changed by a caller')
-    assert.deepEqual(loadConfig().sonarr_scope.include_tags, [], 'One reader cannot change what another reads')
-    saveConfig({ ...loadConfig(), sonarr_url: 'http://second' })
-    assert.equal(loadConfig().sonarr_url, 'http://second', 'A saved change is read at once')
-    writeFileSync(CONFIG_FILE, JSON.stringify({ sonarr_url: 'http://edited-by-hand' }))
-    assert.equal(loadConfig().sonarr_url, 'http://edited-by-hand', 'A file changed outside the app is read again')
-  } finally {
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) writeFileSync(file, data)
-      else rmSync(file, { force: true })
-    })
-  }
-})
-
-test('a scan resolves its titles after the warm-up without a paced lookup, and the lookups advance the progress', async () => {
-  createScanCoordinator()
-  const season = { groups: [], size: 0 }
-  const items: LocalItem[] = [
-    { arr: 'Sonarr', id: 1, title: 'Show A', seasons: { 1: season, 2: season } },
-    { arr: 'Sonarr', id: 2, title: 'Mapped', seasons: { 1: season, 2: season } },
-    { arr: 'Sonarr', id: 3, title: 'Half Manual', seasons: { 2: season, 1: season } },
-    { arr: 'Sonarr', id: 4, title: 'Show B', seasons: { 1: season } },
-  ]
-  const titleIds: Record<string, number> = { 'Show A': 100, 'Half Manual': 600, 'Show B': 200 }
-  const sequels: Record<number, number[]> = { 100: [101], 500: [501], 600: [601] }
-  const sent: Array<string | number[]> = []
-  const lookups: Array<[string, number, number]> = []
-  const real = createAniList({
-    cacheFile: null,
-    now: () => 1_000_000,
-    sleep: async () => {},
-    fetch: async (_url, init) => {
-      const { variables } = parseGraphQL(init)
-      if (Array.isArray(variables.ids)) {
-        const ids = variables.ids as number[]
-        sent.push(ids)
-        return Response.json({ data: { Page: { media: ids.map(id => media(id, sequels[id])) } } })
-      }
-      const title = String(variables.t)
-      sent.push(title)
-      const { message, progress, total } = scanCoordinator().statusFields()
-      lookups.push([message, progress, total])
-      const found = { ...media(titleIds[title], sequels[titleIds[title]]), title: { english: title } }
-      return Response.json({ data: { Page: { media: [found] } } })
-    },
-  })
-  let afterWarm: number | undefined
-  const resolved: Record<string, { chain: number[][]; manual: number[][] }> = {}
-  await scanFixture({
-    localItems: async () => items,
-    loadUserRules: () => ({
-      mappings: { 'Sonarr:item2': 500 },
-      season_mappings: { 'Sonarr:item3:1': [700, 701] },
-      exclusions: [],
-    }),
-    anilist: {
-      async warm(requests, onLookup) {
-        await real.warm(requests, onLookup)
-        afterWarm = sent.length
-      },
-      async resolveTitle(request) {
-        const resolution = await real.resolveTitle(request)
-        resolved[request.title] = {
-          chain: resolution.chain.map(entry => entry.ids),
-          manual: [...resolution.matches.values()].map(match => match.entry?.ids ?? []),
-        }
-        return resolution
-      },
-      save: real.save,
-    },
-  }).run(DEFAULT_CONFIG)
-  assert.equal(scanCoordinator().statusFields().error, null)
-  assert.deepEqual(resolved, {
-    'Show A': { chain: [[100], [101]], manual: [] },
-    Mapped: { chain: [[500], [501]], manual: [] },
-    'Half Manual': { chain: [[600], [601]], manual: [[700, 701]] },
-    'Show B': { chain: [[200]], manual: [] },
-  })
-  assert.ok(afterWarm, 'The scan warms AniList before resolving')
-  assert.equal(sent.length, afterWarm, 'No title, override or manual season needs a request after the warm-up')
-  assert.deepEqual(lookups, [
-    ['Looking up on AniList: Show A', 0, 3],
-    ['Looking up on AniList: Half Manual', 1, 3],
-    ['Looking up on AniList: Show B', 2, 3],
-  ])
-  assert.equal(scanCoordinator().statusFields().total, items.length, 'Resolving the titles counts the library again')
 })

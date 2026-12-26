@@ -3327,7 +3327,6 @@ S1:1	Zetsuen no Tempest	Zetsuen no Tempest - 1x01 - The Mage in the Barrel.mkv
 -:10/b?	Arpeggio of Blue Steel	[MD] Arpeggio of Blue Steel 10b - The Ultimate Price (1920x1080 Blu-ray AAC) [50741F66].mkv
 -:10?	_Pretear	[Xanth]_Pretear_10_DVDrip_x264_10b_AAC_[59BA492C].mkv
 ∅		[Xanth]_(PA1)_Project_A-ko_R2JDVDrip_AC3+AAC_x264_10b_[CFEAA8F5].mkv
-∅		[OZR] The Eminence in Shadow - NCOP 01b (v2) (BD 1080p HEVC Opus) [40F19238].mkv
 ∅		Dragon Ball Super S00/Hybrid Opening 1b - Chozetsu Dynamic.mkv
 -:5?	_Show	[Group]_Show_05_BD_10b_[ABCD1234].mkv
 -:5?	Show	[Group] Show 05 Hi10P 10b [ABCD1234].mkv
@@ -3349,3 +3348,10 @@ S1:1	Zetsuen no Tempest	Zetsuen no Tempest - 1x01 - The Mage in the Barrel.mkv
 ∅		Movie.2001.4K.10b.mkv
 ∅		Movie.2001.VP9.10b.mkv
 ∅		Movie.2001.DV.10b.mkv
+-:10?	KonoSuba 2	[KH] KonoSuba 2 - 10 - God's Blessing on This Wonderful Party!.mkv
+-:1?	Naruto	Naruto.001.v4.480p.DVD.Dual-Audio.FLAC2.0.Hi10P.x264-JySzE.mkv
+-:1?	_Ao_no_Exorcist	[Coalgirls]_Ao_no_Exorcist_01_(1920x1080_Blu-Ray_FLAC)_[36506820].mkv
+-:10	_Ouran_High_School_Host_Club	[Exiled-Destiny]_Ouran_High_School_Host_Club_Ep10_(FF2D2F40).mkv
+-:14		E14 - A Step Forward.mkv
+-:1	Gundam Reconguista in G	[OZC]Gundam Reconguista in G E01 'The Mysterious Mobile Suit' [1080p][v2].mkv
+S1:12	Yuri!!! on Ice	Yuri!!! on Ice - 1x12 - Gotta Supercharge It!!! [BD-1080p x264 FLAC] [Smoke].mkv

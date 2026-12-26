@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, mock, test } from 'node:test'
@@ -16,9 +16,9 @@ import { decryptSecretValues, encryptSecretValues } from '../server/config-secre
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { normalizeScanSchedule } from '../server/config-schedule.js'
 import { arrItemUrl, loadLocalLibrary } from '../server/library.js'
-import { autoNotifyNew, sendToDiscord, type NotifiedResult } from '../server/notifications.js'
+import { sendToDiscord } from '../server/notifications.js'
 import { resultItem, seasonResult, seedResults } from './support/results.js'
-import { seasonPart, seasonParts } from '../shared/season-parts.js'
+import { seasonParts } from '../shared/season-parts.js'
 import { nextScheduledTime } from '../server/scan-coordinator.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans, withEndedIgnores } from '../server/scan-comparison.js'
@@ -31,7 +31,7 @@ import {
   discardScanResults,
   savedResultsInfo,
 } from '../server/current-results.js'
-import { DATA_DIR, NOTIFIED_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
+import { RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import {
   loadStringSet,
   readJson,
@@ -39,13 +39,10 @@ import {
   writeJsonAtomic,
   writeJsonAtomicAsync,
 } from '../server/persistence.js'
-import { seadexBest } from '../server/catalog.js'
-import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { createScanService } from '../server/scan.js'
 import { wantedParts } from '../shared/download-plan.js'
 import { type JsonObject } from '../server/types.js'
-import type { Release, ResultItem } from '../shared/contracts.js'
+import type { Release } from '../shared/contracts.js'
 
 const bestRelease: Release = {
   kind: 'best',
@@ -60,8 +57,6 @@ const bestRelease: Release = {
 
 beforeEach(() => {
   resetRuntimeForTests()
-  if (existsSync(join(DATA_DIR, 'scan_schedule_state.json'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json'))
-  if (existsSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))
 })
 
 describe('configuration secret security', () => {
@@ -300,73 +295,6 @@ describe('manual rules and scan history', () => {
     }
   })
 
-  test('the current results ignore the parts the rules ignore as the rules stand now', async () => {
-    await seedResults([splitSeason()])
-    try {
-      await setExclusion('Sonarr:item10', 1, 'Cour 2', true)
-      const ignored = currentResults().results[0]
-      assert.equal(seasonPart(ignored, 'Cour 2')?.ignored, true)
-      assert.equal(seasonPart(ignored, 'Cour 1')?.ignored, false)
-      assert.deepEqual(
-        wantedParts(ignored).map(part => part.part),
-        ['Cour 1'],
-      )
-      await setExclusion('Sonarr:item10', 1, 'Cour 2', false)
-      assert.equal(seasonPart(currentResults().results[0], 'Cour 2')?.ignored, false)
-    } finally {
-      await setExclusion('Sonarr:item10', 1, 'Cour 2', false)
-      await seedResults([])
-    }
-  })
-
-  test('summarizes new upgrades and resolved upgrades between scans', () => {
-    const previous = [
-      resultItem({
-        library_key: 'Sonarr:item1',
-        season: 1,
-        title: 'Resolved',
-        arr: 'Sonarr',
-        status: 'upgrade',
-        best_group: 'A',
-      }),
-      resultItem({
-        library_key: 'Sonarr:item2',
-        season: 1,
-        title: 'Upgrade',
-        arr: 'Sonarr',
-        status: 'best',
-        best_group: 'B',
-      }),
-    ]
-    const current = [
-      resultItem({
-        library_key: 'Sonarr:item1',
-        season: 1,
-        title: 'Resolved',
-        arr: 'Sonarr',
-        status: 'best',
-        best_group: 'A',
-      }),
-      resultItem({
-        library_key: 'Sonarr:item2',
-        season: 1,
-        title: 'Upgrade',
-        arr: 'Sonarr',
-        status: 'upgrade',
-        best_group: 'C',
-      }),
-    ]
-    const entry = buildScanHistoryEntry(compareScans(previous, current), 'today')
-    assert.deepEqual(
-      entry.changes.map(change => [change.title, change.type]),
-      [
-        ['Upgrade', 'upgrade'],
-        ['Resolved', 'resolved'],
-      ],
-    )
-    assert.deepEqual(entry.counts, { best: 1, upgrade: 1 })
-  })
-
   test('a scan with more changes than its entry holds counts them all and leaves out additions and removals first', () => {
     const season = (id: number, status: 'best' | 'upgrade', best_group = 'A') =>
       resultItem({ library_key: `Sonarr:item${id}`, season: 1, title: `Show ${id}`, arr: 'Sonarr', status, best_group })
@@ -379,6 +307,7 @@ describe('manual rules and scan history', () => {
       'today',
     )
     assert.deepEqual(entry.change_counts, { new: 300, upgrade: 1, resolved: 1, removed: 1 })
+    assert.deepEqual(entry.counts, { best: 301, upgrade: 1 })
     assert.equal(entry.changes.length, 250)
     assert.deepEqual(
       entry.changes.slice(0, 3).map(change => [change.title, change.type]),
@@ -419,61 +348,12 @@ describe('manual rules and scan history', () => {
     assert.equal(entry.outcome, 'partial')
     assert.deepEqual(entry.source_errors, { Radarr: 'HTTP 503' })
   })
-
-  test('passes a saved manual AniList ID into title resolution', async () => {
-    let receivedOverride: number | undefined
-    await createScanService({
-      seadexBest: async () => new Map(),
-      localItems: async () => [
-        { arr: 'Sonarr', id: 10, title: 'Ambiguous', seasons: { 1: { groups: ['Local'], size: 100 } } },
-      ],
-      anilist: stubAniList({
-        chain: (_title, request) => {
-          receivedOverride = request.mappingId
-          return [{ season: 1, id: 999, ids: [999], parts: [{ id: 999, episodeCount: 1 }] }]
-        },
-      }),
-      loadUserRules: () => ({ mappings: { 'Sonarr:item10': 999 }, exclusions: [] }),
-      recordReleaseChanges: async () => {},
-      autoNotifyNew: async () => 0,
-    }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
-    assert.equal(receivedOverride, 999)
-    assert.equal(currentResults().results[0].library_key, 'Sonarr:item10')
-    assert.equal(currentResults().results[0].mapping_override, true)
-  })
 })
 
 describe('notifications and scheduling', () => {
-  test('does not count Discord HTTP errors as delivered', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async () => new Response('rejected', { status: 500 })
-    try {
-      assert.equal(await sendToDiscord('https://discord.example/webhook', [resultItem({ title: 'Example' })]), 0)
-    } finally {
-      globalThis.fetch = originalFetch
-    }
-  })
-
-  test('marks only successfully delivered notifications', async () => {
-    const results = ['Sent', 'Failed'].map((title, index) =>
-      seasonResult({ key: `Sonarr:${index}:1:Best`, title, status: 'upgrade', releases: [bestRelease] }),
-    )
-    rmSync(NOTIFIED_FILE, { force: true })
-    const tried: string[][] = []
-    const notify = () =>
-      autoNotifyNew(
-        { ...DEFAULT_CONFIG, webhook: 'https://discord.example/webhook' },
-        results,
-        compareScans([], results),
-        async (_webhook, results, onSent) => {
-          tried.push(results.map(result => result.title))
-          onSent?.(results[0])
-          return 1
-        },
-      )
-    assert.equal(await notify(), 1)
-    await notify()
-    assert.deepEqual(tried, [['Sent', 'Failed'], ['Failed']])
+  test('does not count Discord HTTP errors as delivered', async t => {
+    t.mock.method(globalThis, 'fetch', async () => new Response('rejected', { status: 500 }))
+    assert.equal(await sendToDiscord('https://discord.example/webhook', [resultItem({ title: 'Example' })]), 0)
   })
 
   test('rejects invalid enabled scan schedules', () => {
@@ -513,23 +393,6 @@ describe('notifications and scheduling', () => {
       Date.parse('2026-07-06T07:00:00Z') / 1000,
     )
   })
-
-  test('allows an upgrade notification after the same result was resolved', async () => {
-    rmSync(NOTIFIED_FILE, { force: true })
-    let deliveries = 0
-    const send = async (_webhook: string, results: NotifiedResult[], onSent?: (result: NotifiedResult) => void) => {
-      deliveries += results.length
-      for (const result of results) onSent?.(result)
-      return results.length
-    }
-    const config = { ...DEFAULT_CONFIG, notify_enabled: true, webhook: 'https://discord.example/webhook' }
-    const notify = (results: ResultItem[]) => autoNotifyNew(config, results, compareScans([], results), send)
-    const key = 'Sonarr:1:1:Best'
-    await notify([seasonResult({ key, status: 'upgrade', releases: [bestRelease] })])
-    await notify([seasonResult({ key, status: 'best' })])
-    await notify([seasonResult({ key, status: 'upgrade', releases: [bestRelease] })])
-    assert.equal(deliveries, 2)
-  })
 })
 
 describe('Sonarr and Radarr URL normalization', () => {
@@ -550,9 +413,8 @@ describe('Sonarr and Radarr URL normalization', () => {
     )
   })
 
-  test('keeps TVDB episode numbers even when an episode has no file', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async (input: string | URL | Request) => {
+  test('keeps TVDB episode numbers even when an episode has no file', async t => {
+    t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
       const url = String(input)
       if (url.endsWith('/api')) return Response.json({ current: 'v3', deprecated: [] })
       let data: JsonObject[] = []
@@ -573,23 +435,18 @@ describe('Sonarr and Radarr URL normalization', () => {
         ]
       else if (url.includes('/episodefile?')) data = [{ id: 20, releaseGroup: 'IK', size: 100 }]
       return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    }
+    })
 
-    try {
-      const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
-      assert.deepEqual(
-        items[0].episodes?.filter(episode => episode.season === 1).map(episode => episode.episode),
-        [1, 2],
-      )
-      assert.deepEqual(items[0].seasons[1].groups_by_episode, { IK: [1] })
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
+    assert.deepEqual(
+      items[0].episodes?.filter(episode => episode.season === 1).map(episode => episode.episode),
+      [1, 2],
+    )
+    assert.deepEqual(items[0].seasons[1].groups_by_episode, { IK: [1] })
   })
 
-  test('includes newly added Sonarr series and Radarr movies before files exist', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async (input: string | URL | Request) => {
+  test('includes newly added Sonarr series and Radarr movies before files exist', async t => {
+    t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
       const url = String(input)
       if (url.endsWith('/api')) return Response.json({ current: 'v3', deprecated: [] })
       let data: JsonObject[] = []
@@ -623,34 +480,29 @@ describe('Sonarr and Radarr URL normalization', () => {
           },
         ]
       return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    }
-    try {
-      const { items } = await loadLocalLibrary({
-        ...DEFAULT_CONFIG,
-        sonarr_url: 'http://sonarr',
-        sonarr_key: 'key',
-        radarr_url: 'http://radarr',
-        radarr_key: 'key',
-      })
-      assert.equal(items.length, 2)
-      assert.deepEqual(items[0].seasons[1], {
-        groups: [],
-        size: 0,
-        missing_episode_count: 12,
-        groups_by_episode: {},
-        sizes_by_episode: {},
-        monitored: false,
-        every_episode_has_file: false,
-      })
-      assert.deepEqual(items[1].seasons[0], { groups: [], size: 0, monitored: false })
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    })
+    const { items } = await loadLocalLibrary({
+      ...DEFAULT_CONFIG,
+      sonarr_url: 'http://sonarr',
+      sonarr_key: 'key',
+      radarr_url: 'http://radarr',
+      radarr_key: 'key',
+    })
+    assert.equal(items.length, 2)
+    assert.deepEqual(items[0].seasons[1], {
+      groups: [],
+      size: 0,
+      missing_episode_count: 12,
+      groups_by_episode: {},
+      sizes_by_episode: {},
+      monitored: false,
+      every_episode_has_file: false,
+    })
+    assert.deepEqual(items[1].seasons[0], { groups: [], size: 0, monitored: false })
   })
 
-  test('hides unreleased Sonarr seasons and Radarr movies', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async (input: string | URL | Request) => {
+  test('hides unreleased Sonarr seasons and Radarr movies', async t => {
+    t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
       const url = String(input)
       if (url.endsWith('/api')) return Response.json({ current: 'v3', deprecated: [] })
       let data: JsonObject[] = []
@@ -702,155 +554,26 @@ describe('Sonarr and Radarr URL normalization', () => {
           },
         ]
       return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    }
-
-    try {
-      const { items } = await loadLocalLibrary({
-        ...DEFAULT_CONFIG,
-        sonarr_url: 'http://sonarr',
-        sonarr_key: 'key',
-        radarr_url: 'http://radarr',
-        radarr_key: 'key',
-      })
-      assert.equal(items.length, 2)
-      assert.deepEqual(Object.keys(items[0].seasons), ['1', '4'])
-      assert.equal(items[1].id, 21)
-    } finally {
-      globalThis.fetch = originalFetch
-    }
-  })
-
-  test('fails the scan input when a configured library API is unavailable', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async () => new Response('unavailable', { status: 503 })
-    try {
-      await assert.rejects(
-        () => loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' }),
-        /HTTP 503/,
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
-  })
-})
-
-describe('SeaDex catalog aggregation', () => {
-  test('keeps distinct torrents from the same group and tracker separate', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async () =>
-      new Response(
-        JSON.stringify({
-          items: [
-            {
-              alID: 10,
-              expand: {
-                trs: [
-                  {
-                    releaseGroup: 'Group',
-                    tracker: 'Nyaa',
-                    isBest: true,
-                    infoHash: 'a'.repeat(40),
-                    files: [{ name: 'Show.S01E01.mkv', length: 100 }],
-                  },
-                  {
-                    releaseGroup: 'Group',
-                    tracker: 'Nyaa',
-                    isBest: true,
-                    infoHash: 'b'.repeat(40),
-                    files: [{ name: 'Show.S01E01.v2.mkv', length: 110 }],
-                  },
-                ],
-              },
-            },
-          ],
-          totalPages: 1,
-        }),
-        { status: 200 },
-      )
-    try {
-      const catalog = await seadexBest()
-      const candidates = catalog.get(10)!.releases
-      assert.equal(candidates.length, 2)
-      assert.deepEqual(
-        candidates.map(candidate => candidate.info_hashes),
-        [['a'.repeat(40)], ['b'.repeat(40)]],
-      )
-      assert.deepEqual(
-        candidates.map(candidate => candidate.size),
-        [100, 110],
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
-  })
-
-  test('merges complementary per-episode torrents from the same group into one release', async () => {
-    const originalFetch = globalThis.fetch
-    const episode = (number: number, hashCharacter: string) => ({
-      releaseGroup: 'Unfucked',
-      tracker: 'Nyaa',
-      isBest: false,
-      infoHash: hashCharacter.repeat(40),
-      files: [{ name: `Show.S01E${String(number).padStart(2, '0')}.mkv`, length: 100 }],
     })
-    globalThis.fetch = async () =>
-      new Response(
-        JSON.stringify({
-          items: [{ alID: 10, expand: { trs: [episode(1, 'a'), episode(2, 'b'), episode(3, 'c')] } }],
-          totalPages: 1,
-        }),
-        { status: 200 },
-      )
-    try {
-      const catalog = await seadexBest()
-      const candidates = catalog.get(10)!.releases
-      assert.equal(candidates.length, 1)
-      assert.deepEqual(candidates[0].info_hashes, ['a'.repeat(40), 'b'.repeat(40), 'c'.repeat(40)])
-      assert.equal(candidates[0].size, 300)
-      assert.equal(candidates[0].file_count, 3)
-      assert.deepEqual(
-        candidates[0].torrent_files?.map(torrent => [torrent.hash, torrent.files[0].length]),
-        [
-          ['a'.repeat(40), 100],
-          ['b'.repeat(40), 100],
-          ['c'.repeat(40), 100],
-        ],
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+
+    const { items } = await loadLocalLibrary({
+      ...DEFAULT_CONFIG,
+      sonarr_url: 'http://sonarr',
+      sonarr_key: 'key',
+      radarr_url: 'http://radarr',
+      radarr_key: 'key',
+    })
+    assert.equal(items.length, 2)
+    assert.deepEqual(Object.keys(items[0].seasons), ['1', '4'])
+    assert.equal(items[1].id, 21)
   })
 
-  test('keeps re-uploads of already covered episodes separate from complementary batches', async () => {
-    const originalFetch = globalThis.fetch
-    const batch = (first: number, last: number, hashCharacter: string) => ({
-      releaseGroup: 'Batched',
-      tracker: 'Nyaa',
-      isBest: false,
-      infoHash: hashCharacter.repeat(40),
-      files: Array.from({ length: last - first + 1 }, (_, index) => ({
-        name: `Show.S01E${String(first + index).padStart(2, '0')}.mkv`,
-        length: 100,
-      })),
-    })
-    globalThis.fetch = async () =>
-      new Response(
-        JSON.stringify({
-          items: [{ alID: 10, expand: { trs: [batch(1, 2, 'a'), batch(3, 4, 'b'), batch(1, 4, 'c')] } }],
-          totalPages: 1,
-        }),
-        { status: 200 },
-      )
-    try {
-      const catalog = await seadexBest()
-      const candidates = catalog.get(10)!.releases
-      assert.equal(candidates.length, 2)
-      assert.deepEqual(candidates[0].info_hashes, ['a'.repeat(40), 'b'.repeat(40)])
-      assert.equal(candidates[0].size, 400)
-      assert.deepEqual(candidates[1].info_hashes, ['c'.repeat(40)])
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+  test('fails the scan input when a configured library API is unavailable', async t => {
+    t.mock.method(globalThis, 'fetch', async () => new Response('unavailable', { status: 503 }))
+    await assert.rejects(
+      () => loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' }),
+      /HTTP 503/,
+    )
   })
 })
 

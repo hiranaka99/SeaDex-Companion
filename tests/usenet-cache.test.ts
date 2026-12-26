@@ -5,7 +5,6 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { bumpGeneration } from '../server/config-generation.js'
 import {
   PersistentUsenetCache,
   USENET_CACHE_LIMIT,
@@ -22,6 +21,7 @@ import { resetOwnedRuntime } from '../server/download-store.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
+import { keepFiles } from './support/config-files.js'
 
 const HASH = 'c'.repeat(40)
 const OTHER = 'd'.repeat(40)
@@ -103,12 +103,11 @@ async function fixture(
   })
 }
 
-test('fresh persisted provider facts survive a restart and generation changes without provider traffic', async t => {
+test('fresh persisted provider facts survive a restart without provider traffic', async t => {
   await fixture(t, async state => {
     const checked = await resolveUsenetHash(config(), HASH)
     assert.equal(state.usenet.runtime.flush(), true)
     state.usenet.restart()
-    bumpGeneration()
     const restored = await state.snapshot()
     assert.equal(restored.aggregate, 'available')
     assert.equal(restored.checked_at, checked.checked_at)
@@ -122,63 +121,58 @@ test('fresh persisted provider facts survive a restart and generation changes wi
 })
 
 test('restored manifest paths remain exact so cached scope checks cannot hide extra files', async t => {
+  const ledgerFile = join(DATA_DIR, 'owned_downloads.json')
+  keepFiles(t, [ledgerFile])
+  t.after(resetOwnedRuntime)
   await fixture(t, async state => {
-    const ledgerFile = join(DATA_DIR, 'owned_downloads.json')
-    const savedLedger = fs.existsSync(ledgerFile) ? fs.readFileSync(ledgerFile) : undefined
     const selectedName = 'Show A .mkv'
     const extraName = 'Show <A>.mkv'
-    try {
-      fs.rmSync(ledgerFile, { force: true })
-      resetOwnedRuntime()
-      state.respond(() =>
-        Response.json({
-          id: 123,
-          info_hash: HASH,
-          nzb_url: '/nzb/123',
-          num_files: 2,
-          files: [
-            { name: selectedName, size: 50 },
-            { name: extraName, size: 50 },
-          ],
-          total_size: 100,
-        }),
-      )
-      await resolveUsenetHash(config(), HASH)
-      assert.equal(state.usenet.runtime.flush(), true)
-      state.usenet.restart()
-      state.respond(() => assert.fail('Fresh restored provider facts do not need another lookup'))
-      t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-        assert.equal(new URL(String(input)).hostname, 'cache-sab.test')
-        return Response.json({ queue: { slots: [], diskspace1: '1', diskspace2: '1' } })
-      })
-      const selected = { ...release(), selected_files: [selectedName] }
-      const results = [
-        {
-          key: 'cache-show',
-          arr: 'Sonarr',
-          title: 'Cached scope',
-          season: 1,
-          status: 'upgrade',
-          have: [],
-          releases: [selected],
-        },
-      ] as unknown as ResultItem[]
-      const cacheConfig = config({
-        download_mode: 'usenet_only',
-        sabnzbd_url: 'http://cache-sab.test',
-        sabnzbd_key: 'test-key',
-      })
-      const built = await buildDownloadPlan(cacheConfig, [{ key: 'cache-show', release: 0, protocol: 'usenet' }], {
-        kind: 'single',
-        results,
-        clients: downloadClients(cacheConfig),
-      })
-      assert.equal(built.review.requires_whole_ack, true)
-    } finally {
-      if (savedLedger) fs.writeFileSync(ledgerFile, savedLedger)
-      else fs.rmSync(ledgerFile, { force: true })
-      resetOwnedRuntime()
-    }
+    fs.rmSync(ledgerFile, { force: true })
+    resetOwnedRuntime()
+    state.respond(() =>
+      Response.json({
+        id: 123,
+        info_hash: HASH,
+        nzb_url: '/nzb/123',
+        num_files: 2,
+        files: [
+          { name: selectedName, size: 50 },
+          { name: extraName, size: 50 },
+        ],
+        total_size: 100,
+      }),
+    )
+    await resolveUsenetHash(config(), HASH)
+    assert.equal(state.usenet.runtime.flush(), true)
+    state.usenet.restart()
+    state.respond(() => assert.fail('Fresh restored provider facts do not need another lookup'))
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      assert.equal(new URL(String(input)).hostname, 'cache-sab.test')
+      return Response.json({ queue: { slots: [], diskspace1: '1', diskspace2: '1' } })
+    })
+    const selected = { ...release(), selected_files: [selectedName] }
+    const results = [
+      {
+        key: 'cache-show',
+        arr: 'Sonarr',
+        title: 'Cached scope',
+        season: 1,
+        status: 'upgrade',
+        have: [],
+        releases: [selected],
+      },
+    ] as unknown as ResultItem[]
+    const cacheConfig = config({
+      download_mode: 'usenet_only',
+      sabnzbd_url: 'http://cache-sab.test',
+      sabnzbd_key: 'test-key',
+    })
+    const built = await buildDownloadPlan(cacheConfig, [{ key: 'cache-show', release: 0, protocol: 'usenet' }], {
+      kind: 'single',
+      results,
+      clients: downloadClients(cacheConfig),
+    })
+    assert.equal(built.review.requires_whole_ack, true)
   })
 })
 
@@ -374,7 +368,6 @@ test('provider URL and key changes remove only incompatible records while unrela
     await resolveUsenetHash(cfg, HASH)
     await resolveUsenetHash(cfg, OTHER)
     assert.equal(state.calls.length, 3)
-    bumpGeneration()
     state.usenet.runtime.configChanged(cfg, { ...cfg, datetime_format: 'DD.MM.YYYY HH:mm' })
     assert.equal((await state.snapshot([HASH, OTHER], false, cfg)).aggregate, 'available')
     assert.equal(state.calls.length, 3)

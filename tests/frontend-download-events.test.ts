@@ -3,33 +3,13 @@ import { test, type TestContext } from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
 import type { AllDownloadProgress, DownloadProgress } from '../frontend/src/api.js'
 import { createDownloadStore } from '../frontend/src/download-store.js'
+import { downloadProgress } from './support/download-rows.js'
 import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
 
 const WATCH_MS = 30_000
 
-const row = (record_id: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
-  record_id,
-  protocol: 'torrent',
-  client: 'qbittorrent',
-  source_hash: 'a'.repeat(40),
-  native_id: record_id,
-  phase: 'downloading',
-  state: 'downloading',
-  category: 'anime',
-  labels: [],
-  title: 'Show',
-  season: 1,
-  part: '',
-  release_group: 'Group',
-  size: 100,
-  associations: [{ key: `${record_id}-1`, release: 0 }],
-  progress: 0.5,
-  downloaded: 50,
-  total_size: 100,
-  speed: 10,
-  capabilities: { pause: true, resume: false, remove: true, remove_files: true },
-  ...changes,
-})
+const row = (record_id: string, changes: Partial<DownloadProgress> = {}) =>
+  downloadProgress(record_id, { associations: [{ key: `${record_id}-1`, release: 0 }], ...changes })
 
 const progress = (revision: string, ...rows: DownloadProgress[]): AllDownloadProgress => ({
   ok: true,
@@ -95,23 +75,6 @@ test('downloads events reach the store, which polls nothing while the stream is 
   await tab.store.reloadDownloads()
   assert.equal(tab.reads, 2, 'A download command still refreshes progress at once')
   assert.deepEqual(tab.page.delays(), [WATCH_MS], 'and leaves no poll waiting')
-})
-
-test('an event repeating the progress keeps the snapshot, and one changing a download keeps the others', async t => {
-  const tab = fakeTab(t)
-  tab.subscribe()
-  await settle()
-  const stream = tab.stream()
-  stream.open()
-  stream.send('downloads', progress('r2', row('one'), row('two')))
-  const shown = tab.store.getDownloadSnapshot()
-  stream.send('downloads', progress('r2', row('one'), row('two')))
-  assert.equal(tab.store.getDownloadSnapshot(), shown, 'A repeated event keeps the snapshot object')
-
-  stream.send('downloads', progress('r3', row('one', { progress: 0.9 }), row('two')))
-  assert.notEqual(tab.store.getDownloadSnapshot(), shown)
-  assert.equal(tab.store.getDownloadSnapshot().two, shown.two, 'An unchanged download keeps its object')
-  assert.equal(tab.store.getDownloadSnapshot().one.progress, 0.9)
 })
 
 test('progress older than what the store holds is ignored, wherever it comes from', async t => {

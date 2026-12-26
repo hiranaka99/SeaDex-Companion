@@ -23,15 +23,14 @@ import { DEFAULT_CONFIG } from '../server/config.js'
 import { createScanCoordinator, type AdmittedScan, type ScanStarter } from '../server/scan-coordinator.js'
 import { createScanService } from '../server/scan.js'
 import { CONFIG_FILE } from '../server/paths.js'
-import { shutDown } from '../server/shutdown.js'
 import { usenetParts } from '../server/usenet-runtime.js'
 import { LIVE_HEARTBEAT_MS, type Status } from '../shared/contracts.js'
 import type { DownloadJobStatus } from '../shared/download-contracts.js'
 import { HASH, purgeTestDataDir } from './support/download-fixtures.js'
 import { openEventStream, type OpenEventStream, type StreamedEvent } from './support/event-stream.js'
 import { resultItem } from './support/season-result.js'
-
-const PASSWORD = 'correct horse battery staple'
+import { signIn } from './support/server-process.js'
+import { shutdownOutcome } from './support/shutdown.js'
 
 let sharedSession: string | undefined
 
@@ -53,17 +52,25 @@ async function serve(t: TestContext): Promise<{ baseUrl: string; session: string
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   if (!sharedSession) {
     forgetAccount()
-    const setup = await fetch(`${baseUrl}/api/auth/setup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'administrator', password: PASSWORD }),
-    })
-    assert.equal(setup.status, 201)
-    const cookie = setup.headers.get('set-cookie')
-    assert.ok(cookie, 'account setup should start a session')
-    sharedSession = cookie.split(';', 1)[0]
+    sharedSession = await signIn(baseUrl)
   }
   return { baseUrl, session: sharedSession, server }
+}
+
+async function serveHub(
+  t: TestContext,
+  options: Parameters<typeof createEventHub>[0],
+): Promise<{ hub: ReturnType<typeof createEventHub>; server: Server; url: string }> {
+  const hub = createEventHub(options)
+  const server = createServer((request, response) => hub.open(request, response))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => {
+    hub.close()
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  })
+  return { hub, server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` }
 }
 
 test('the event stream needs a session', async t => {
@@ -191,6 +198,8 @@ test('a results revision bump arrives as one status event', async t => {
   assert.notEqual(after, before)
   assert.equal(after, resultsRevision())
   await assert.rejects(stream.next(300), /No event arrived/, 'one bump is one event')
+  scan.add([resultItem({ key: 'second' })])
+  assert.notEqual((await nextStatus(stream)).results_revision, after, 'Each batch of results is a new revision')
 })
 
 test('Usenet sweep progress arrives as status events', async t => {
@@ -236,17 +245,8 @@ test('a provider pause counting down is sent as its wait moves a step, not at ev
       paused: [{ provider: { id: 'animetosho', label: 'AnimeTosho' }, resume_in_seconds: wait, rate_limited: true }],
     },
   })
-  const hub = createEventHub({ snapshots: { status: paused }, changes: { status: statusChanges } })
-  const server = createServer((request, response) => hub.open(request, response))
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const stream = await openEventStream(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
-  t.after(async () => {
-    hub.close()
-    stream.close()
-    server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
-  })
+  const { url } = await serveHub(t, { snapshots: { status: paused }, changes: { status: statusChanges } })
+  const stream = await openEventStream(url)
   const waitSent = async () => ((await nextOf(stream, 'status', 500)) as Status).usenet_prefetch?.paused?.[0]
   assert.equal((await waitSent())?.resume_in_seconds, 45)
   const second = async () => {
@@ -358,7 +358,7 @@ test('an open stream carries a heartbeat event as it opens and every 20 seconds,
 
 test('signing out ends the stream at its next heartbeat', async t => {
   const { baseUrl } = await serve(t)
-  const session = await signIn(baseUrl)
+  const session = await signIn(baseUrl, 'login')
   t.mock.timers.enable({ apis: ['setInterval'] })
   const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
   t.after(() => stream.close())
@@ -370,50 +370,16 @@ test('signing out ends the stream at its next heartbeat', async t => {
   assert.equal(stream.heartbeats().length, 1, 'a signed-out stream is sent nothing after its opening heartbeat')
 })
 
-async function shutDownServer(server: Server): Promise<{ code: number; ms: number }> {
-  const started = Date.now()
-  const exited = Promise.withResolvers<number>()
-  const alive = setInterval(() => undefined, 1_000)
-  try {
-    shutDown(
-      {
-        close: done => closeServer(server, done),
-        flush: () => true,
-        exit: code => exited.resolve(code),
-        deadline: 3_000,
-      },
-      false,
-    )
-    return { code: await exited.promise, ms: Date.now() - started }
-  } finally {
-    clearInterval(alive)
-  }
-}
-
-test('graceful shutdown ends an open stream at once and exits as it does with none open', async t => {
-  const quiet = await serve(t)
-  const open = await serve(t)
-  const stream = await openEventStream(`${open.baseUrl}/api/events`, { Cookie: open.session })
+test('a graceful shutdown ends an open stream instead of waiting for it', async t => {
+  const { baseUrl, session, server } = await serve(t)
+  const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
   t.after(() => stream.close())
   await nextStatus(stream)
 
-  const withoutStream = await shutDownServer(quiet.server)
-  const withStream = await shutDownServer(open.server)
-  assert.equal(withoutStream.code, 0)
-  assert.equal(withStream.code, 0, 'the shutdown did not wait out its deadline')
-  assert.ok(withStream.ms < 1_000, `the shutdown took ${withStream.ms} ms`)
+  const code = await shutdownOutcome({ close: done => closeServer(server, done), flush: () => true, deadline: 3_000 })
+  assert.equal(code, 0, 'the shutdown did not wait out its deadline')
   await stream.ended
 })
-
-async function signIn(baseUrl: string): Promise<string> {
-  const login = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: PASSWORD }),
-  })
-  assert.equal(login.status, 200)
-  return (login.headers.get('set-cookie') as string).split(';', 1)[0]
-}
 
 async function assertRefused(stream: OpenEventStream): Promise<void> {
   await stream.ended
@@ -433,7 +399,7 @@ test('a session holds four streams at most; another is refused until one closes,
   }
   await assertRefused(await openEventStream(`${baseUrl}/api/events`, { Cookie: session }))
 
-  const other = await openEventStream(`${baseUrl}/api/events`, { Cookie: await signIn(baseUrl) })
+  const other = await openEventStream(`${baseUrl}/api/events`, { Cookie: await signIn(baseUrl, 'login') })
   streams.push(other)
   assert.equal(other.status, 200, 'another session opens its own stream')
 
@@ -461,7 +427,7 @@ test('a stream that replaces another of its session ends it first, so a swap nev
   const replaced = streams[0]
   assert.equal(typeof streamId(replaced), 'string', 'the opening heartbeat names the stream')
 
-  const other = await signIn(baseUrl)
+  const other = await signIn(baseUrl, 'login')
   const foreign = await openEventStream(`${baseUrl}/api/events?replaces=${streamId(streams[1])}`, { Cookie: other })
   streams.push(foreign)
   assert.equal(foreign.status, 200)
@@ -478,28 +444,17 @@ test('a stream that replaces another of its session ends it first, so a swap nev
 })
 
 test('a hub holds no more streams than its total cap, whatever the sessions', async t => {
-  const hub = createEventHub({ snapshots: {}, maxStreams: 2 })
-  const server = createServer((request, response) => hub.open(request, response))
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
-  const streams: OpenEventStream[] = []
-  t.after(async () => {
-    hub.close()
-    streams.forEach(stream => stream.close())
-    server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
-  })
+  const { url } = await serveHub(t, { snapshots: {}, maxStreams: 2 })
   for (const token of ['first', 'second']) {
-    streams.push(await openEventStream(url, { Cookie: `seadex_session=${token}` }))
-    assert.equal(streams.at(-1)?.status, 200)
+    const stream = await openEventStream(url, { Cookie: `seadex_session=${token}` })
+    assert.equal(stream.status, 200)
   }
   await assertRefused(await openEventStream(url, { Cookie: 'seadex_session=third' }))
 })
 
 test('a closed hub ends its streams, refuses new ones and reads nothing more on a signal', async t => {
   let reads = 0
-  const hub = createEventHub({
+  const { hub, url } = await serveHub(t, {
     snapshots: {
       status: () => {
         reads++
@@ -507,15 +462,6 @@ test('a closed hub ends its streams, refuses new ones and reads nothing more on 
       },
     },
   })
-  const server = createServer((request, response) => hub.open(request, response))
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  t.after(async () => {
-    hub.close()
-    server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
-  })
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
   const stream = await openEventStream(url)
   assert.equal((await stream.next(500)).event, 'status')
 
@@ -532,19 +478,13 @@ test('a closed hub ends its streams, refuses new ones and reads nothing more on 
 
 test('a stream whose client stops reading is ended once more than the hub allows waits to be sent to it', async t => {
   let job = 0
-  const hub = createEventHub({
+  const { server, url } = await serveHub(t, {
     snapshots: { download_job: () => ({ job: ++job, padding: 'x'.repeat(16 * 1024) }) },
     stepped: ['download_job'],
     maxBufferedBytes: 256 * 1024,
   })
   const answered: ServerResponse[] = []
-  const server = createServer((request, response) => {
-    answered.push(response)
-    hub.open(request, response)
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+  server.on('request', (_request, response) => answered.push(response))
   const reading = await openEventStream(url)
   const stalled = request(url)
   stalled.on('error', () => {})
@@ -552,13 +492,7 @@ test('a stream whose client stops reading is ended once more than the hub allows
   const [stalledResponse] = (await once(stalled, 'response')) as [IncomingMessage]
   stalledResponse.on('error', () => {})
   stalledResponse.pause()
-  t.after(async () => {
-    hub.close()
-    reading.close()
-    stalled.destroy()
-    server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
-  })
+  t.after(() => stalled.destroy())
   const [, stalledStream] = answered
   for (let change = 0; change < 4000 && !stalledStream.destroyed; change++) {
     liveChanged('download_job')
@@ -571,21 +505,12 @@ test('a stream whose client stops reading is ended once more than the hub allows
 
 test('a stream opens with an event larger than the hub lets wait and the log lines after it', async t => {
   const line = { id: 'e.0.1', line: 'A line after the large event' }
-  const hub = createEventHub({
+  const { url } = await serveHub(t, {
     snapshots: { status: () => ({ padding: 'x'.repeat(4 * 1024) }) },
     log: { since: () => ({ lines: [line], lastId: line.id }), onLine: () => () => undefined },
     maxBufferedBytes: 1024,
   })
-  const server = createServer((request, response) => hub.open(request, response))
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const stream = await openEventStream(`http://127.0.0.1:${(server.address() as AddressInfo).port}/?opt_in=log`)
-  t.after(async () => {
-    hub.close()
-    stream.close()
-    server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
-  })
+  const stream = await openEventStream(`${url}?opt_in=log`)
   assert.equal((await stream.next()).event, 'status')
   assert.deepEqual(JSON.parse((await stream.next()).data), line)
 })

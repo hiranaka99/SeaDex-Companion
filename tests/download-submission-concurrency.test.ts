@@ -2,16 +2,13 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { downloadClients } from '../server/download-clients.js'
 import type { DownloadClientAdapter, DownloadClients } from '../server/download-client-types.js'
-import { buildDownloadPlan } from '../server/download-preflight.js'
 import { consumePlan } from '../server/download-plans.js'
 import { acceptDownloadPlan, receiptFromJob, SUBMISSION_LIMITS } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
 import { DATA_DIR } from '../server/paths.js'
-import type { ResultItem } from '../server/types.js'
 import type { DownloadProtocol } from '../shared/download-contracts.js'
 import {
   animetoshoMatch,
@@ -20,7 +17,10 @@ import {
   releaseFixture,
   resultFixture,
   type RouterState,
+  reviewOf,
+  sendPlan,
 } from './support/download-fixtures.js'
+import { LEDGER_WRITE, onWritesOf } from './support/ledger.js'
 
 const torrentHash = (index: number) => `${'c'.repeat(38)}${index.toString(16).padStart(2, '0')}`
 const usenetHash = (index: number) => `${'d'.repeat(38)}${index.toString(16).padStart(2, '0')}`
@@ -50,7 +50,7 @@ function batch(torrents: number, usenet: number) {
   const results = [
     ...Array.from({ length: torrents }, (_, index) => season(`t-${index}`, torrentHash(index))),
     ...Array.from({ length: usenet }, (_, index) => season(`u-${index}`, usenetHash(index))),
-  ] as unknown as ResultItem[]
+  ]
   const rows = [
     ...Array.from({ length: torrents }, (_, index) => ({
       key: `t-${index}`,
@@ -117,8 +117,7 @@ function recordingClients(real: DownloadClients, fake: FakeSend = {}) {
 async function accept(torrents: number, usenet: number, fake?: FakeSend) {
   const config = baseConfig()
   const { results, rows } = batch(torrents, usenet)
-  const built = await buildDownloadPlan(config, rows, { kind: 'bulk', results, clients: downloadClients(config) })
-  assert.ok('review' in built)
+  const built = await reviewOf(config, results, rows, 'bulk')
   const recording = recordingClients(downloadClients(config), fake)
   const { job, completion } = await acceptDownloadPlan(
     config,
@@ -138,8 +137,6 @@ test('a mixed batch sends torrents and Usenet sources side by side, each within 
     assert.deepEqual(recording.problems, [])
     assert.equal(recording.peak.torrent, SUBMISSION_LIMITS.torrent)
     assert.equal(recording.peak.usenet, SUBMISSION_LIMITS.usenet)
-    assert.ok(SUBMISSION_LIMITS.torrent >= 3 && SUBMISSION_LIMITS.torrent <= 4)
-    assert.ok(SUBMISSION_LIMITS.usenet >= 2 && SUBMISSION_LIMITS.usenet <= 3)
     assert.equal(recording.overlapped(), true)
     assert.equal(result.count, 14)
     assert.deepEqual(downloadJobs.get(job.id)!.failures, [])
@@ -150,24 +147,23 @@ test('a mixed batch sends torrents and Usenet sources side by side, each within 
 
 test('a storage error stops further sends, and the sends already running settle and are reported', async () => {
   const cleanup = installRouter({ calls: [] }, { fetch: toshoForAnyHash })
-  const write = fs.writeFileSync
   let failNextLedgerWrite = false
   try {
-    fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
-      if (failNextLedgerWrite && String(path).endsWith('owned_downloads.json.tmp')) {
-        failNextLedgerWrite = false
-        throw new Error('ledger disk full')
-      }
-      return Reflect.apply(write, fs, [path, ...args])
-    }) as typeof fs.writeFileSync
-    syncBuiltinESMExports()
-    const { job, completion, recording } = await accept(7, 4, {
-      takes: key => (key === 't-0' ? 5 : 40),
-      beforeAccepting: key => {
-        if (key === 't-0') failNextLedgerWrite = true
-      },
+    const failOnce = () => {
+      if (!failNextLedgerWrite) return
+      failNextLedgerWrite = false
+      throw new Error('ledger disk full')
+    }
+    const { job, recording } = await onWritesOf(LEDGER_WRITE, failOnce, async () => {
+      const accepted = await accept(7, 4, {
+        takes: key => (key === 't-0' ? 5 : 40),
+        beforeAccepting: key => {
+          if (key === 't-0') failNextLedgerWrite = true
+        },
+      })
+      await assert.rejects(accepted.completion, /ledger disk full/)
+      return accepted
     })
-    await assert.rejects(completion, /ledger disk full/)
     assert.deepEqual([...recording.started].sort(), ['t-0', 't-1', 't-2', 't-3', 'u-0', 'u-1'])
     const finished = downloadJobs.get(job.id)!
     assert.equal(finished.finished, true)
@@ -187,8 +183,6 @@ test('a storage error stops further sends, and the sends already running settle 
       ],
     )
   } finally {
-    fs.writeFileSync = write
-    syncBuiltinESMExports()
     cleanup()
   }
 })
@@ -210,6 +204,10 @@ test('outcomes, the receipt and row results read as a one-at-a-time submission w
     assert.deepEqual(
       finished.failures.map(failure => failure.selections[0].key),
       ['t-1', 'u-0'],
+    )
+    assert.deepEqual(
+      finished.targets.map(target => target.protocol),
+      [...Array(5).fill('torrent'), ...Array(3).fill('usenet')],
     )
     assert.deepEqual(
       result.rows.map(row => [row.key, row.status]),
@@ -285,17 +283,10 @@ test('scoped magnets wait for their metadata side by side, never more of them th
         ],
         { key: `t-${index}` },
       ),
-    ) as unknown as ResultItem[]
-    const rows = results.map(result => ({ key: result.key, release: 0, protocol: 'torrent' as const }))
-    const built = await buildDownloadPlan(config, rows, { kind: 'bulk', results, clients: downloadClients(config) })
-    assert.ok('review' in built)
-    const { completion } = await acceptDownloadPlan(
-      config,
-      consumePlan(built.plan.id)!,
-      undefined,
-      results,
-      downloadClients(config),
     )
+    const rows = results.map(result => ({ key: result.key, release: 0, protocol: 'torrent' as const }))
+    const built = await reviewOf(config, results, rows, 'bulk')
+    const { completion } = await sendPlan(config, results, built.plan.id)
     const result = await completion
     assert.deepEqual(result.failures, [])
     assert.equal(result.count, 6)

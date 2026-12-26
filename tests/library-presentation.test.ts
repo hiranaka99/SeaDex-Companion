@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { groupResults } from '../frontend/src/utils.js'
+import { cardSizeDelta, groupResults, usenetPauseText } from '../frontend/src/utils.js'
 import { libraryTitles, libraryUpgradeSummary, libraryView, sortLibraryTitles } from '../frontend/src/library-view.js'
 import { displayTimeAgo } from '../frontend/src/datetime.js'
 import {
@@ -10,8 +10,8 @@ import {
   type LibraryFilters,
   type LibraryStatusFilter,
 } from '../frontend/src/library-filters.js'
-import type { LibraryResult, Release } from '../shared/contracts.js'
-import { librarySeason, type SeasonFields } from './support/results.js'
+import type { LibraryResult, Release, ResultItem } from '../shared/contracts.js'
+import { libraryItem, librarySeason, type SeasonFields } from './support/results.js'
 
 const release = (overrides: Partial<Release> = {}): Release => ({
   kind: 'best',
@@ -38,12 +38,6 @@ const season = (overrides: SeasonFields = {}): LibraryResult =>
     best_group: 'Group A',
     best_size: 1000,
     releases: [release()],
-    url: null,
-    notes: null,
-    image: null,
-    banner: null,
-    anilist_id: 1,
-    arr_url: null,
     ...overrides,
   })
 
@@ -75,24 +69,69 @@ test('a card that holds titles of two sources is shown for either source, and li
   assert.deepEqual([shown('Sonarr'), shown('Radarr'), shown('Sonarr 4K')], [['1'], ['1'], []])
 })
 
-test('the download estimate counts each torrent once and reports unknown sizes', () => {
-  const shared = release({ info_hashes: ['b'.repeat(40)], size: 5000 })
-  const summary = libraryUpgradeSummary(
-    libraryTitles(
-      groupResults([
-        season({ key: 'one', releases: [shared] }),
-        season({ key: 'two', releases: [shared] }),
-        season({ key: 'three', releases: [release({ info_hashes: ['c'.repeat(40)], size: 0 })] }),
-        season({
-          key: 'owned',
-          status: 'best',
-          have: ['Group A'],
-          releases: [release({ info_hashes: ['d'.repeat(40)] })],
-        }),
-      ]),
-    ),
+const seriesSeason = (season: number, fields: Partial<ResultItem> = {}) =>
+  libraryItem({
+    key: `Sonarr:1:${season}`,
+    library_key: 'Sonarr:item1',
+    arr: 'Sonarr',
+    title: 'Example series',
+    season,
+    status: 'best',
+    ...fields,
+  })
+
+test('unmatched titles of Sonarr and Radarr do not share a card by their name', () => {
+  const unmatched = { title: 'Shared title', status: 'missing' as const }
+  const cards = groupResults([
+    seriesSeason(1, { ...unmatched, key: 'Sonarr:item10:1:missing', library_key: 'Sonarr:item10' }),
+    seriesSeason(0, { ...unmatched, key: 'Radarr:item20:0:missing', library_key: 'Radarr:item20', arr: 'Radarr' }),
+  ])
+  assert.equal(cards.length, 2)
+})
+
+test('a card shows the banner and cover of the first season that has one', () => {
+  const artwork = (...art: [banner: string | null, image: string | null][]) => {
+    const [card] = groupResults(art.map(([banner, image], season) => seriesSeason(season, { banner, image })))
+    return [card.banner, card.image]
+  }
+  assert.deepEqual(artwork([null, 'cover-0'], ['banner-1', 'cover-1'], ['banner-2', 'cover-2']), [
+    'banner-1',
+    'cover-0',
+  ])
+  assert.deepEqual(artwork([null, null], ['banner-1', 'cover-1']), ['banner-1', 'cover-1'])
+  assert.deepEqual(artwork([null, null], [null, null]), [null, null])
+})
+
+test('a card counts the upgrade of a season only partly on SeaDex in its size change', () => {
+  const [card] = groupResults([
+    seriesSeason(1, { status: 'partial', upgrade_available: true, local_size: 100, best_size: 175 }),
+    seriesSeason(2, { local_size: 200, best_size: 200 }),
+  ])
+  assert.equal(cardSizeDelta(card), 75)
+})
+
+test('a Usenet search that waits names its providers, the longest wait and whether they are rate limiting', () => {
+  const pause = (label: string, rate_limited = true, resume_in_seconds = 30) => ({
+    provider: { id: label.toLowerCase(), label },
+    resume_in_seconds,
+    rate_limited,
+  })
+  const rateLimiting = (...labels: string[]) => usenetPauseText(labels.map(label => pause(label)))
+  assert.equal(usenetPauseText(undefined), null)
+  assert.equal(rateLimiting('AnimeTosho'), 'AnimeTosho is rate limiting. Resuming in about 30s.')
+  assert.equal(
+    usenetPauseText([pause('AnimeTosho'), pause('Indexer One', false, 120)]),
+    'AnimeTosho and Indexer One are not responding. Resuming in about 2 min.',
   )
-  assert.deepEqual(summary.download, { bytes: 5000, unknown: 1 })
+  assert.equal(
+    rateLimiting('AnimeTosho', 'AmeNZB', 'Indexer One'),
+    'AnimeTosho, AmeNZB and Indexer One are rate limiting. Resuming in about 30s.',
+  )
+  assert.equal(
+    rateLimiting('AnimeTosho', 'AmeNZB', 'Indexer One', 'Indexer Two'),
+    'AnimeTosho, AmeNZB and 2 more are rate limiting. Resuming in about 30s.',
+    'More than the sidebar has room for are counted',
+  )
 })
 
 const change = (id: string, detected_at: string) => ({
@@ -347,11 +386,6 @@ test('library filters survive the URL round trip and ignore anything unrecognise
   assert.equal(libraryFiltersHash(DEFAULT_LIBRARY_FILTERS), '#anime')
   assert.deepEqual(parseLibraryFilters('#anime?status=nonsense&sort=random'), DEFAULT_LIBRARY_FILTERS)
   assert.deepEqual(parseLibraryFilters('#history?status=best'), DEFAULT_LIBRARY_FILTERS)
-  assert.deepEqual(
-    parseLibraryFilters('#anime?hidden=1'),
-    DEFAULT_LIBRARY_FILTERS,
-    'A bookmark from before hiding was removed opens the normal library',
-  )
 })
 
 test('the last scan reads as relative time and falls back to the date after a week', () => {

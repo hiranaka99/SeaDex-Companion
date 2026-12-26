@@ -2,13 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { replayCase } from './support/seadex-replay.js'
 import type { LibraryResult, Release, ResultItem } from '../shared/contracts.js'
-import type {
-  DiskSpaceCheck,
-  DownloadJobStatus,
-  DownloadPreflight,
-  DownloadSelection,
-  PlannedUnit,
-} from '../shared/download-contracts.js'
+import type { DiskSpaceCheck, DownloadPreflight, DownloadSelection, PlannedUnit } from '../shared/download-contracts.js'
 import type { UsenetAvailabilityResult, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
@@ -32,6 +26,7 @@ import {
   type PlanPicks,
 } from '../frontend/src/upgrade-plan.js'
 import { libraryResult, libraryResults } from '../server/results-view.js'
+import { downloadJob, jobUnit } from './support/download-rows.js'
 import { isolateScans, scannedLibrary, seasonCandidate } from './support/scanned-library.js'
 import { librarySeason, seasonResult, type SeasonFields } from './support/results.js'
 import type { Config } from '../frontend/src/types.js'
@@ -270,6 +265,12 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
     return shown
   }
   const live = () => observations.findLast(observation => !observation.signal.aborted)
+  const livePreflight = () => {
+    for (const timer of timers.splice(0)) if (!timer.cancelled) timer.run()
+    const call = preflights.findLast(entry => !entry.signal.aborted)
+    assert.ok(call, 'The selection is reviewed')
+    return call
+  }
   return {
     review,
     saved,
@@ -311,22 +312,17 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
       await settle()
     },
     async preflight(answer: (selections: DownloadSelection[]) => DownloadPreflight = reviewOf) {
-      for (const timer of timers.splice(0)) if (!timer.cancelled) timer.run()
-      const call = preflights.findLast(entry => !entry.signal.aborted)
-      assert.ok(call, 'The selection is reviewed')
+      const call = livePreflight()
       call.resolve(answer(call.selections))
       await settle()
       return call
     },
     async failPreflight(message: string) {
-      for (const timer of timers.splice(0)) if (!timer.cancelled) timer.run()
-      const call = preflights.findLast(entry => !entry.signal.aborted)
-      assert.ok(call, 'The selection is reviewed')
+      const call = livePreflight()
       call.reject(new Error(message))
       await settle()
       return call
     },
-    pendingTimers: () => timers.filter(timer => !timer.cancelled).length,
     delays: () => timers.filter(timer => !timer.cancelled).map(timer => timer.ms),
     bumpRevision() {
       revision++
@@ -391,7 +387,7 @@ test('a plan starts empty, and only selection edits save it, including a release
     w.view().ready.map(row => row.included),
     [false, false],
   )
-  assert.equal(w.pendingTimers(), 0, 'An empty plan is not checked with the server')
+  assert.equal(w.delays().length, 0, 'An empty plan is not checked with the server')
   assert.equal(w.view().plan.checking, false)
   assert.equal(w.view().start.title, 'Select at least one upgrade first')
   w.review.dispatch({ type: 'expand', row: 'two::all' })
@@ -830,13 +826,16 @@ test('the review is reviewed by the server once the selection settles, with what
   assert.equal(w.preflights.length, 0, 'The server is asked only once the selection settles')
   assert.equal(w.view().plan.checking, true)
   w.review.dispatch({ type: 'include', row: 'one::all', included: false })
-  assert.equal(w.pendingTimers(), 1, 'A change restarts the wait')
+  assert.equal(w.delays().length, 1, 'A change restarts the wait')
   await w.preflight(selections => reviewOf(selections, { requires_whole_ack: true, requires_space_ack: true }))
   assert.equal(w.view().plan.checking, false)
   assert.equal(w.view().start.disabled, true, 'Acknowledgements are required first')
   w.review.dispatch({ type: 'acknowledge', what: 'whole_source', value: true })
-  assert.equal(w.view().start.disabled, true)
+  assert.equal(w.view().start.disabled, true, 'The space still needs its own')
+  w.review.dispatch({ type: 'acknowledge', what: 'whole_source', value: false })
   w.review.dispatch({ type: 'acknowledge', what: 'disk_space', value: true })
+  assert.equal(w.view().start.disabled, true, 'The whole source still needs its own')
+  w.review.dispatch({ type: 'acknowledge', what: 'whole_source', value: true })
   assert.deepEqual(w.view().confirmation, {
     planId: 'plan:two/torrent',
     rows: ['two::all'],
@@ -876,7 +875,7 @@ test('a row is verified once per review, and the review waits for the checks', a
     ['one', 'two'],
   )
   assert.equal(w.preflights.length, 0)
-  assert.equal(w.pendingTimers(), 0, 'The server review waits for the checks')
+  assert.equal(w.delays().length, 0, 'The server review waits for the checks')
   assert.match(w.view().notices.checks ?? '', /^Checking 2 releases on Usenet\./)
   w.answers.one = usenetRow('not_checked', { search: 'prowlarr', refreshing: true })
   w.answers.two = usenetRow('unverified', { search: 'prowlarr', refreshing: true })
@@ -959,7 +958,9 @@ test('refresh bypasses cached answers and lets rows be checked once more', async
   const before = w.observations.length
   await w.preflight()
   assert.equal(w.observations.length, before, 'A check that proved nothing is not repeated')
+  const replaced = w.observations.at(-1)
   w.review.dispatch({ type: 'refresh' })
+  assert.equal(replaced?.signal.aborted, true, 'The observation before the refresh stops polling')
   const refreshed = w.observations.at(-1)
   assert.equal(refreshed?.refresh, true)
   assert.deepEqual(
@@ -1103,23 +1104,7 @@ test('the running batch locks the picks and shows each row’s outcome', async (
   })
   w.sync()
   await w.preflight()
-  const entry = (key: string) => ({
-    unit_id: key,
-    protocol: 'torrent' as const,
-    source_hash: 'a'.repeat(40),
-    label: key,
-    selections: [{ key, release: 0 }],
-  })
-  const job: DownloadJobStatus = {
-    id: 'job',
-    ok: true,
-    finished: false,
-    pending: [entry('two')],
-    added: [entry('one')],
-    existing: [],
-    failures: [],
-    targets: [],
-  }
+  const job = downloadJob('job', { pending: [jobUnit('two')], added: [jobUnit('one')] })
   w.submit({ busy: true, job })
   assert.equal(w.view().stage, 'sending')
   assert.deepEqual(w.view().progress, { settled: 1, total: 2 })
@@ -1130,35 +1115,12 @@ test('the running batch locks the picks and shows each row’s outcome', async (
   assert.equal(w.row('one::all').included, true, 'Picks cannot change while the batch runs')
 
   const sent = w.row('one::all')
-  w.submit({ busy: false, job: { ...job, finished: true, pending: [], added: [entry('one'), entry('two')] } })
+  w.submit({ busy: false, job: { ...job, finished: true, pending: [], added: [jobUnit('one'), jobUnit('two')] } })
   assert.equal(w.row('one::all'), sent)
   assert.equal(w.row('two::all').outcome.status, 'success')
   assert.equal(w.view().stage, 'finished')
   assert.equal(w.view().plan.preflight?.plan_id, 'plan:one/torrent,two/torrent', 'The totals stay')
   assert.equal(w.preflights.length, 1, 'A finished batch is not reviewed again')
-})
-
-test('reopening the review of a running batch keeps the picks it was started with', async () => {
-  const target = release({ releaseGroup: 'Target', size: 3000 })
-  const w = world([season('choice', [release(), target])], { ...USENET, download_mode: 'torrent_only' })
-  w.sync()
-  w.review.dispatch({ type: 'choose', row: 'choice::all', option: 1 })
-  await w.preflight()
-  const job: DownloadJobStatus = {
-    id: 'job',
-    ok: true,
-    finished: false,
-    pending: [],
-    added: [],
-    existing: [],
-    failures: [],
-    targets: [],
-  }
-  w.submit({ busy: true, job })
-  w.sync({ open: false })
-  w.sync({ open: true })
-  assert.equal(w.row('choice::all').release?.releaseGroup, 'Target')
-  assert.equal(w.view().locked, true)
 })
 
 test('only rows chosen for Usenet that still need a search or a check are verified', async () => {
@@ -1304,16 +1266,7 @@ test('a closed review does no work, and keeps the picks of the batch it runs', a
   await w.observe()
   w.review.dispatch({ type: 'choose', row: 'choice::all', option: 1 })
   await w.preflight()
-  const job: DownloadJobStatus = {
-    id: 'job',
-    ok: true,
-    finished: false,
-    pending: [],
-    added: [],
-    existing: [],
-    failures: [],
-    targets: [],
-  }
+  const job = downloadJob('job')
   w.submit({ busy: true, job })
   w.sync({ open: false })
   assert.equal(w.review.getSnapshot(), null)
@@ -1328,7 +1281,7 @@ test('a closed review does no work, and keeps the picks of the batch it runs', a
   assert.equal(routes.calls.count, 0, 'and no row is sorted or routed')
   assert.equal(w.observations.length, observed, 'Usenet is not observed')
   assert.equal(w.preflights.length, reviewed, 'and nothing is reviewed')
-  assert.equal(w.pendingTimers(), 0)
+  assert.equal(w.delays().length, 0)
 
   w.sync({ open: true })
   assert.equal(w.view().stage, 'sending')

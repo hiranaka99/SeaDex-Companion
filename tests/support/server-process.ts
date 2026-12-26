@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
@@ -6,6 +7,19 @@ export interface ServerProcess {
   baseUrl: string
   child: ChildProcessWithoutNullStreams
   stop(): Promise<void>
+}
+
+/** Creates the test account, or signs in to it, and answers with the session cookie. */
+export async function signIn(baseUrl: string, route: 'setup' | 'login' = 'setup'): Promise<string> {
+  const response = await fetch(`${baseUrl}/api/auth/${route}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
+  })
+  assert.equal(response.status, route === 'setup' ? 201 : 200)
+  const cookie = response.headers.get('set-cookie')
+  assert.ok(cookie, 'signing in should start a session')
+  return cookie.split(';', 1)[0]
 }
 
 async function availablePort(): Promise<number> {

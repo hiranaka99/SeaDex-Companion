@@ -11,6 +11,7 @@ const SCRIPT = "console.log('SeaDex Companion');\n".repeat(200)
 const PAGE = `<!doctype html><title>SeaDex Companion</title>${'<p>Library</p>\n'.repeat(120)}`
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg">${'<path d="M0 0h1v1z"/>'.repeat(80)}</svg>`
 const PICTURE = Buffer.alloc(3000, 'png-bytes ')
+const FONT = Buffer.alloc(3000, 'font-table-data ')
 const BUILT_AT = new Date('2026-11-01T12:00:00Z')
 
 let dir = ''
@@ -27,6 +28,8 @@ before(async () => {
   writeBuilt(join(root, 'index.html'), PAGE)
   writeBuilt(join(root, 'icon.svg'), ICON)
   writeBuilt(join(root, 'picture.png'), PICTURE)
+  writeBuilt(join(root, 'text.woff2'), FONT)
+  writeBuilt(join(root, 'tiny.html'), '<!doctype html>')
   writeFileSync(join(root, 'assets', 'app-0a1b2c3d.js'), SCRIPT)
   files = staticFiles(root)
   server = createServer((request, response) => {
@@ -67,11 +70,15 @@ test('a content-hashed asset is served from memory after its first read, cached 
   const first = await fetch(`${origin}/assets/app-0a1b2c3d.js`, { headers: { 'Accept-Encoding': 'identity' } })
   assert.equal(await first.text(), SCRIPT)
   rmSync(join(root, 'assets', 'app-0a1b2c3d.js'))
-  for (const encoding of ['identity', 'br']) {
+  for (const [encoding, sentAs] of [
+    ['identity', null],
+    ['br', 'br'],
+  ] as const) {
     const again = await fetch(`${origin}/assets/app-0a1b2c3d.js`, { headers: { 'Accept-Encoding': encoding } })
     assert.equal(again.status, 200)
     assert.equal(again.headers.get('cache-control'), 'public, max-age=31536000, immutable')
     assert.equal(again.headers.get('etag'), first.headers.get('etag'))
+    assert.equal(again.headers.get('content-encoding'), sentAs)
     assert.equal(await again.text(), SCRIPT)
   }
 })
@@ -117,6 +124,18 @@ test('warming compresses the entry HTML and the top-level text files, so a first
     const gzipped = await fetch(`${origin}${path}`, { headers: { 'Accept-Encoding': 'gzip' } })
     assert.equal(gzipped.headers.get('content-encoding'), 'gzip')
     assert.equal(await gzipped.text(), content)
+  }
+})
+
+test('a tiny file and a font, which is compressed already, are sent as they are', async () => {
+  for (const [path, type, length] of [
+    ['/tiny.html', 'text/html; charset=utf-8', 15],
+    ['/text.woff2', 'font/woff2', FONT.length],
+  ] as const) {
+    const response = await fetch(`${origin}${path}`, { headers: { 'Accept-Encoding': 'br' } })
+    assert.equal(response.headers.get('content-type'), type)
+    assert.equal(response.headers.get('content-encoding'), null)
+    assert.equal(response.headers.get('content-length'), String(length))
   }
 })
 

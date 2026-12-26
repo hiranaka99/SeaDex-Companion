@@ -10,14 +10,12 @@ import type {
   UnitReview,
   UnitRow,
 } from '../server/download-client-types.js'
-import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { downloadSpace } from '../server/download-space.js'
 import { addDownloadRecord } from '../server/download-store.js'
 import { testIntegration } from '../server/integration-tests.js'
 import { testProwlarr } from '../server/prowlarr.js'
 import { sabnzbdAdapter } from '../server/sabnzbd-adapter.js'
-import type { ResultItem } from '../server/types.js'
 import type { DownloadProtocol } from '../shared/download-contracts.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 import {
@@ -28,6 +26,7 @@ import {
   releaseFixture,
   resultFixture,
   type RouterState,
+  reviewOf,
 } from './support/download-fixtures.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 
@@ -130,7 +129,7 @@ function planner(protocol: DownloadProtocol) {
 
 const reviewResults = ['t-1', 't-held', 'u-1', 'u-held'].map(key =>
   resultFixture([releaseFixture()], { key, title: key }),
-) as unknown as ResultItem[]
+)
 const reviewSelections = [
   { key: 'u-1', release: 0, protocol: 'usenet' as const },
   { key: 'u-held', release: 0, protocol: 'usenet' as const },
@@ -190,7 +189,7 @@ test('a dual-client review asks both clients at once at every stage and lists to
   }
 })
 
-test('a review that fails in both clients reports the torrent client failure, as when asked one after the other', async () => {
+test('a review that fails in both clients reports the torrent client failure', async () => {
   const restore = installRouter({ calls: [] })
   try {
     const config = baseConfig()
@@ -257,12 +256,8 @@ test('a SABnzbd review sizes against the free space its queue read reported, wit
       labels: ['Show'],
       rows: [],
     })
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const { review } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
+    const results = [resultFixture([releaseFixture()])]
+    const { review } = await reviewOf(config, results, 'usenet')
     assert.equal(review.units[0]?.status, 'new')
     assert.deepEqual(
       review.disk_space.map(check => [check.label, check.free_bytes]),
@@ -329,105 +324,65 @@ function gatheringFetch(expected: number, answer: (url: URL) => Response) {
   return state
 }
 
-test('the SABnzbd connection test sends its version, key and category reads at once and reports as before', async () => {
-  const original = globalThis.fetch
-  const sab = gatheringFetch(3, url => {
-    const mode = url.searchParams.get('mode')
-    if (mode === 'version') return Response.json({ version: '4.3.0' })
-    if (mode === 'get_cats') return Response.json({ categories: ['*', 'sonarr-anime', 'radarr-anime'] })
-    return Response.json({ queue: { paused_all: false, slots: [] } })
-  })
-  globalThis.fetch = sab.fetchImpl
-  try {
-    assert.equal(await testIntegration(baseConfig(), 'sabnzbd'), 'Connected to SABnzbd 4.3.0')
-    assert.equal(sab.peak, 3, 'version, key and category reads are in flight together')
-  } finally {
-    globalThis.fetch = original
-  }
+type SabAnswer = () => Response
+const unreachable: SabAnswer = () => {
+  throw new TypeError('fetch failed')
+}
+const sabStatus =
+  (status: number): SabAnswer =>
+  () =>
+    Response.json({}, { status })
+const SAB_ANSWERS: Record<string, SabAnswer> = {
+  version: () => Response.json({ version: '4.3.0' }),
+  get_cats: () => Response.json({ categories: ['*', 'sonarr-anime', 'radarr-anime'] }),
+  queue: () => Response.json({ queue: { paused_all: false, slots: [] } }),
+}
+const sabAnswer = (url: URL, changed: Record<string, SabAnswer> = {}) =>
+  ({ ...SAB_ANSWERS, ...changed })[url.searchParams.get('mode')!]()
 
-  const rejected = gatheringFetch(3, url => {
-    const mode = url.searchParams.get('mode')
-    if (mode === 'version') return Response.json({ version: '4.3.0' })
-    if (mode === 'get_cats') return Response.json({ categories: ['*'] })
-    return Response.json({ error: 'API Key Incorrect' })
-  })
-  globalThis.fetch = rejected.fetchImpl
-  try {
-    await assert.rejects(testIntegration(baseConfig(), 'sabnzbd'), /full API key/)
-  } finally {
-    globalThis.fetch = original
-  }
+test('the SABnzbd connection test sends its version, key and category reads at once', async t => {
+  const sab = gatheringFetch(3, url => sabAnswer(url))
+  t.mock.method(globalThis, 'fetch', sab.fetchImpl)
+  assert.equal(await testIntegration(baseConfig(), 'sabnzbd'), 'Connected to SABnzbd 4.3.0')
+  assert.equal(sab.peak, 3, 'version, key and category reads are in flight together')
 })
 
-test('the SABnzbd connection test reports each failing read in the words it used before the reads ran at once', async () => {
-  const original = globalThis.fetch
-  const cases: [string, (mode: string | null) => Response, string | RegExp][] = [
-    [
-      'an unreachable server',
-      mode => {
-        if (mode === 'version') throw new TypeError('fetch failed')
-        if (mode === 'get_cats') throw new TypeError('fetch failed')
-        return Response.json({ queue: { slots: [] } })
-      },
-      /Could not reach SABnzbd: /,
-    ],
+test('the SABnzbd connection test names the read that failed', async t => {
+  const unread =
+    'Connected to SABnzbd 4.3.0, but its category list could not be read to check the configured categories'
+  const cases: [name: string, changed: Record<string, SabAnswer>, message: string | RegExp][] = [
+    ['an unreachable server', { version: unreachable, get_cats: unreachable }, /Could not reach SABnzbd: /],
     [
       'a failed version check, though the category read failed too',
-      mode => {
-        if (mode === 'version') return Response.json({}, { status: 503 })
-        if (mode === 'get_cats') return Response.json({}, { status: 503 })
-        return Response.json({ queue: { slots: [] } })
-      },
+      { version: sabStatus(503), get_cats: sabStatus(503) },
       'SABnzbd version check failed (HTTP 503)',
     ],
+    ['a failed key check', { queue: sabStatus(500) }, 'SABnzbd API key check failed (HTTP 500)'],
     [
-      'a failed key check',
-      mode => {
-        if (mode === 'version') return Response.json({ version: '4.3.0' })
-        if (mode === 'get_cats') return Response.json({ categories: ['*', 'sonarr-anime', 'radarr-anime'] })
-        return Response.json({}, { status: 500 })
+      'a refused key, though the configured categories are missing too',
+      {
+        queue: () => Response.json({ error: 'API Key Incorrect' }),
+        get_cats: () => Response.json({ categories: ['*'] }),
       },
-      'SABnzbd API key check failed (HTTP 500)',
+      /full API key/,
     ],
-    [
-      'a category list answered with an error',
-      mode => {
-        if (mode === 'version') return Response.json({ version: '4.3.0' })
-        if (mode === 'get_cats') return new Response('busy', { status: 500 })
-        return Response.json({ queue: { slots: [] } })
-      },
-      'Connected to SABnzbd 4.3.0, but its category list could not be read to check the configured categories',
-    ],
-    [
-      'a category list that could not be reached',
-      mode => {
-        if (mode === 'version') return Response.json({ version: '4.3.0' })
-        if (mode === 'get_cats') throw new TypeError('fetch failed')
-        return Response.json({ queue: { slots: [] } })
-      },
-      'Connected to SABnzbd 4.3.0, but its category list could not be read to check the configured categories',
-    ],
+    ['a category list answered with an error', { get_cats: sabStatus(500) }, unread],
+    ['a category list that could not be reached', { get_cats: unreachable }, unread],
     [
       'a missing category',
-      mode => {
-        if (mode === 'version') return Response.json({ version: '4.3.0' })
-        if (mode === 'get_cats') return Response.json({ categories: ['*', 'sonarr-anime'] })
-        return Response.json({ queue: { slots: [] } })
-      },
+      { get_cats: () => Response.json({ categories: ['*', 'sonarr-anime'] }) },
       /Connected to SABnzbd 4.3.0, but it has no category named "radarr-anime"/,
     ],
   ]
-  try {
-    for (const [name, answer, message] of cases) {
-      globalThis.fetch = async (input: RequestInfo | URL) => answer(new URL(String(input)).searchParams.get('mode'))
-      await assert.rejects(testIntegration(baseConfig(), 'sabnzbd'), { message }, name)
-    }
-  } finally {
-    globalThis.fetch = original
+  let answers: Record<string, SabAnswer> = {}
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => sabAnswer(new URL(String(input)), answers))
+  for (const [name, changed, message] of cases) {
+    answers = changed
+    await assert.rejects(testIntegration(baseConfig(), 'sabnzbd'), { message }, name)
   }
 })
 
-test('the Prowlarr connection test reads its status and indexers at once and reports as before', async t => {
+test('the Prowlarr connection test reads its status and indexers at once', async t => {
   const prowlarr = gatheringFetch(2, url =>
     url.pathname === '/api/v1/system/status'
       ? Response.json({ appName: 'Prowlarr', version: '1.30.2' })

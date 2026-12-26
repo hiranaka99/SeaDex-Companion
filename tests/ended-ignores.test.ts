@@ -389,43 +389,6 @@ describe('an ignore until SeaDex changes', () => {
     assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its target changed'])
   })
 
-  test("ends when the target's torrent is replaced, such as by a v2", async () => {
-    const show = library()
-    await show.scan()
-    await show.ignoreUntilChanged('Show')
-    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
-    await show.scan()
-    assert.equal(show.ignored('Show'), null)
-    assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its target changed'])
-  })
-
-  test('is shown as ended in History beside what SeaDex changed, each once', async () => {
-    const show = library()
-    await show.scan()
-    await show.ignoreUntilChanged('Show')
-    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
-    await show.scan()
-    assert.deepEqual(
-      show.historyChanges().map(change => historyDetails(change).map(({ summary, release }) => [summary, release])),
-      [
-        [
-          ['S01 no longer ignored: its target changed', undefined],
-          ['Torrent updated', 'Remux (Nyaa)'],
-        ],
-      ],
-    )
-  })
-
-  test('ends when SeaDex leaves the season no target', async () => {
-    const show = library()
-    await show.scan()
-    await show.ignoreUntilChanged('Show')
-    show.list('Show', [])
-    await show.scan()
-    assert.equal(show.ignored('Show'), null)
-    assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its target changed'])
-  })
-
   test('ends when changed release preferences pick another release, and scan history says so', async () => {
     const show = library()
     await show.scan()
@@ -595,7 +558,7 @@ describe('an ignore until SeaDex changes', () => {
     await show.scan()
     await show.ignoreUntilChanged('Show')
     await show.ignoreUntilChanged('Other')
-    const replaced = [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode]
+    const replaced = [replacedRemux, encode]
     show.list('Show', replaced)
     show.list('Other', replaced)
     await show.scan({}, { sonarr: [1] })
@@ -618,8 +581,18 @@ describe('an ignore until SeaDex changes', () => {
     await show.ignoreUntilChanged('Show')
     await show.scan()
     assert.equal(show.announced().length, 0, 'Nothing is announced')
-    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    show.list('Show', [replacedRemux, encode])
     await show.scan()
+    assert.deepEqual(
+      show.historyChanges().map(change => historyDetails(change).map(({ summary, release }) => [summary, release])),
+      [
+        [
+          ['S01 no longer ignored: its target changed', undefined],
+          ['Torrent updated', 'Remux (Nyaa)'],
+        ],
+      ],
+      'History shows what ended it beside what SeaDex changed, each once',
+    )
     assert.deepEqual(
       show.announced().map(result => [result.title, result.change_details]),
       [['Show', ['Remux (Nyaa) · Torrent changed']]],
@@ -630,7 +603,7 @@ describe('an ignore until SeaDex changes', () => {
     const show = library()
     await show.scan()
     await show.ignoreUntilChanged('Show')
-    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    show.list('Show', [replacedRemux, encode])
     await show.scanWithRadarrDown()
     assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its target changed'])
     assert.deepEqual(show.announced(), [], 'A partial scan sends no notifications')
@@ -650,6 +623,7 @@ describe('an ignore until SeaDex changes', () => {
     show.list('Show', [])
     await show.scan()
     assert.equal(show.ignored('Show'), null)
+    assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its target changed'])
     assert.equal(show.announced().length, 0, 'Nothing is announced')
   })
 
@@ -668,7 +642,7 @@ describe('an ignore until SeaDex changes', () => {
     const show = library()
     await show.scan()
     await show.ignoreUntilChanged('Show')
-    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    show.list('Show', [replacedRemux, encode])
     await show.failedScan()
     assert.equal(show.ignored('Show'), 'until_targets_change', 'The failed scan ended nothing')
     await show.scan()
@@ -684,7 +658,7 @@ describe('an ignore until SeaDex changes', () => {
     const show = library()
     await show.scan()
     await show.ignoreAlways('Show')
-    show.list('Show', [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode])
+    show.list('Show', [replacedRemux, encode])
     await show.scan()
     await show.scan({ release_preferences: { ...DEFAULT_RELEASE_PREFERENCES, size: 'smallest' } })
     show.list('Show', [])

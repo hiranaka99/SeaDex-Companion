@@ -129,7 +129,7 @@ test('preferring dual audio targets a dual-audio alternative where no best relea
   assert.equal(pick([remux, dub, dualBest]).target, dualBest, 'A best release with dual audio comes first')
   assert.equal(pick([remux, dub, dualBest], SMALLEST_ACCEPTED).target, dub, 'Unless smaller alternatives are wanted')
   assert.equal(
-    pick([remux, dub], { ignored_groups: ['Dub'] }).target.releaseGroup,
+    pick([remux, dub], { ignored_groups: ['dub'] }).target.releaseGroup,
     'Remux',
     'An ignored release is never targeted',
   )
@@ -242,7 +242,7 @@ test('a release on an ignored tracker is listed and targeted from another tracke
       .rows()
       .map(row => [row.tracker, row.target === true, row.excluded_by])
   assert.deepEqual(listed(['Nyaa']), [['AB', true, undefined]])
-  assert.deepEqual(listed(['AB']), [['Nyaa', true, undefined]])
+  assert.deepEqual(listed(['ab']), [['Nyaa', true, undefined]])
   assert.deepEqual(listed(['Nyaa', 'AB']), [['Nyaa', false, 'Ignored tracker']], 'Both copies are excluded')
 })
 

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Release, ResultsResponse, TitleFiles } from '../shared/contracts.js'
-import { startServer, type ServerProcess } from './support/server-process.js'
+import { signIn, startServer, type ServerProcess } from './support/server-process.js'
 
 let server: ServerProcess
 let dataDir = ''
@@ -78,13 +78,7 @@ const files = (libraryKey: string, headers: Record<string, string> = {}) =>
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'seadex-title-files-'))
   server = await startServer({ DATA_DIR: dataDir })
-  const setup = await fetch(`${server.baseUrl}/api/auth/setup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
-  })
-  assert.equal(setup.status, 201)
-  session = (setup.headers.get('set-cookie') || '').split(';', 1)[0]
+  session = await signIn(server.baseUrl)
 })
 
 after(async () => {

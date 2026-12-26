@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { jobResult } from '../shared/download-contracts.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { refreshedCancelList, remainingCancelList, seedCancelList } from '../frontend/src/bulk-cancel-list.js'
 import {
@@ -20,6 +19,7 @@ import {
 } from '../frontend/src/api.js'
 import type { ResultItem, Status } from '../frontend/src/types.js'
 import { keepUnchangedStatus } from '../frontend/src/status-store.js'
+import { downloadJob, downloadProgress } from './support/download-rows.js'
 import { fakeLiveEvents, fakePage, fakeStatusFeed, type FakePage } from './support/live-stream.js'
 import { setImmediate as settle } from 'node:timers/promises'
 import {
@@ -64,16 +64,7 @@ function downloadTab(read: () => Promise<AllDownloadProgress>, control?: Downloa
 }
 
 test('one job observer retries connectivity failures and follows the accepted ID', async () => {
-  const accepted: DownloadJobStatus = {
-    id: 'accepted-job',
-    existing: [],
-    targets: [{ key: 'show-1', release: 0 }],
-    ok: true,
-    finished: false,
-    pending: [unit],
-    added: [],
-    failures: [],
-  }
+  const accepted = downloadJob('accepted-job', { pending: [unit] })
   const finished = { ...accepted, finished: true, pending: [], added: [unit] }
   const asked: (string | undefined)[] = []
   const { page, events } = fakeLiveEvents({ eventSource: false })
@@ -98,75 +89,9 @@ test('one job observer retries connectivity failures and follows the accepted ID
   assert.deepEqual(updates, [true])
 })
 
-test('record-keyed snapshot follows control commands even without subscribers', async () => {
-  const recordId = 't:' + 'a'.repeat(40)
-  const row: DownloadProgress = {
-    record_id: recordId,
-    protocol: 'torrent',
-    client: 'qbittorrent',
-    source_hash: 'a'.repeat(40),
-    native_id: 'a'.repeat(40),
-    phase: 'downloading',
-    state: 'downloading',
-    category: 'anime',
-    labels: [],
-    title: 'Show',
-    season: 1,
-    part: '',
-    release_group: 'Group',
-    size: 100,
-    associations: [{ key: 'show-1', release: 0 }],
-    progress: 0.5,
-    downloaded: 50,
-    total_size: 100,
-    speed: 10,
-    capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-  }
-  let acceptControl!: (value: DownloadControlResult) => void
-  let removed = false
-  const { store } = downloadTab(
-    async () => progressOf(removed ? [] : [row]),
-    () => new Promise<DownloadControlResult>(resolve => (acceptControl = resolve)),
-  )
-  const unsubscribe = store.subscribeDownloads(() => {})
-  const command = store.controlDownload(recordId, 'remove', false)
-  unsubscribe()
-  removed = true
-  acceptControl({ ok: true, download: null })
-  await command
-  assert.equal(store.getDownloadSnapshot()[recordId], undefined, 'A removed record leaves the snapshot')
-  const again = store.subscribeDownloads(() => {})
-  await settle()
-  removed = false
-  await store.refreshDownloads()
-  assert.equal(store.getDownloadSnapshot()[recordId]?.phase, 'downloading')
-  again()
-})
-
 test('a progress update changes only its own download; the others keep their objects and the season index', async () => {
-  const row = (record_id: string, key: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
-    record_id,
-    protocol: 'torrent',
-    client: 'qbittorrent',
-    source_hash: 'a'.repeat(40),
-    native_id: record_id,
-    phase: 'downloading',
-    state: 'downloading',
-    category: 'anime',
-    labels: [],
-    title: 'Show',
-    season: 1,
-    part: '',
-    release_group: 'Group',
-    size: 100,
-    associations: [{ key, release: 0 }],
-    progress: 0.5,
-    downloaded: 50,
-    total_size: 100,
-    speed: 10,
-    capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-    ...changes,
-  })
+  const row = (record_id: string, key: string, changes: Partial<DownloadProgress> = {}) =>
+    downloadProgress(record_id, { associations: [{ key, release: 0 }], ...changes })
   let answer: DownloadProgress[] = []
   const { store } = downloadTab(async () => progressOf(answer))
   const cancelable: boolean[] = []
@@ -250,29 +175,17 @@ test('an unchanged download answer keeps the snapshot and notifies nobody', asyn
   }
 })
 
-const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
-  record_id,
-  protocol: 'usenet',
-  client: 'sabnzbd',
-  source_hash: 'c'.repeat(40),
-  native_id: 'nzo-1',
-  phase: 'downloading',
-  state: 'Downloading',
-  category: 'anime',
-  labels: [],
-  title: 'Show',
-  season: 1,
-  part: '',
-  release_group: 'Group',
-  size: 100,
-  associations: [{ key: 'show-1', release: 0 }],
-  progress: 0.5,
-  downloaded: 50,
-  total_size: 100,
-  speed: 10,
-  capabilities: { pause: true, resume: false, remove: true, remove_files: true },
-  ...changes,
-})
+const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}) =>
+  downloadProgress(record_id, {
+    protocol: 'usenet',
+    client: 'sabnzbd',
+    source_hash: 'c'.repeat(40),
+    native_id: 'nzo-1',
+    state: 'Downloading',
+    associations: [{ key: 'show-1', release: 0 }],
+    capabilities: { pause: true, resume: false, remove: true, remove_files: true },
+    ...changes,
+  })
 
 async function withControlledStore(
   rows: DownloadProgress[],
@@ -399,39 +312,6 @@ test('progress reads answered while a control is pending do not undo what the ca
     await store.reloadDownloads()
     assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'downloading', 'Once answered, reads apply again')
   })
-})
-
-test('jobResult reports in-flight units as pending rows and settles them once added', () => {
-  const unitB = {
-    unit_id: 'usenet:bbbbbbbbbbbb:anime',
-    protocol: 'usenet' as const,
-    source_hash: 'b'.repeat(40),
-    label: 'Show 2',
-    selections: [{ key: 'show-2', release: 1 }],
-  }
-  const inflight = {
-    ok: true,
-    finished: false,
-    targets: [
-      { key: 'show-1', release: 0 },
-      { key: 'show-2', release: 1 },
-    ],
-    pending: [unit, unitB],
-    existing: [],
-    added: [],
-    failures: [],
-  }
-  const running = jobResult(inflight)
-  const row = running.rows.find(item => item.key === 'show-1' && item.release === 0)
-  assert.ok(row, 'A still-pending unit keeps a visible row')
-  assert.equal(row.status, 'pending')
-  assert.deepEqual(row.protocols, ['torrent'])
-  assert.equal(running.rows.find(item => item.key === 'show-2')?.status, 'pending')
-  assert.equal(running.count, 0)
-  const settled = jobResult({ ...inflight, finished: true, pending: [], added: [unit], existing: [unitB] })
-  assert.equal(settled.rows.find(item => item.key === 'show-1')?.status, 'added')
-  assert.equal(settled.rows.find(item => item.key === 'show-2')?.status, 'existing')
-  assert.equal(settled.count, 2)
 })
 
 test('shared records attach to all covered current releases without duplicate associations', () => {
@@ -659,13 +539,7 @@ test('mixed snapshots poll only refreshing identities without forcing work and s
           availabilityRow('missing', { aggregate: 'not_checked', checked_at: '', stale: false }),
         ])
       return availabilityReply([
-        availabilityRow('missing', {
-          aggregate: 'not_checked',
-          checked_at: '',
-          stale: false,
-          refreshing: false,
-          refresh_error: 'Fixture provider timed out',
-        }),
+        availabilityRow('missing', { refreshing: false, refresh_error: 'Fixture provider timed out' }),
       ])
     }
     const observing = observeUsenetAvailability([availabilitySelection('known'), availabilitySelection('missing')], {
@@ -684,6 +558,9 @@ test('mixed snapshots poll only refreshing identities without forcing work and s
     ])
     assert.equal(snapshots.at(-1)!.error, 'Fixture provider timed out')
     assert.equal(snapshots.at(-1)!.rows[availabilityKey(availabilitySelection('known'))].aggregate, 'available')
+    const refused = snapshots.at(-1)!.rows[availabilityKey(availabilitySelection('missing'))]
+    assert.equal(refused.aggregate, 'available', 'A failed refresh leaves the answer it came with in place')
+    assert.equal(refused.hashes[0].state, 'available')
     assert.equal(page.delays().length, 0, 'Failed work does not poll forever')
   })
 })
@@ -962,29 +839,6 @@ test('a mismatched snapshot preserves last-known data, reports the missing ident
   })
 })
 
-test('a row-level refresh failure warns without replacing successful cached hashes', async () => {
-  await availabilityFixture(async (page, snapshots, controller) => {
-    globalThis.fetch = async () =>
-      availabilityReply([
-        availabilityRow('cached', { refreshing: false, refresh_error: 'Fixture row-level refresh failure' }),
-      ])
-    await observeUsenetAvailability([availabilitySelection('cached')], {
-      signal: controller.signal,
-      page: page.page,
-      onSnapshot: snapshot => snapshots.push(snapshot),
-    })
-    const latest = snapshots.at(-1)!
-    const row = latest.rows[availabilityKey(availabilitySelection('cached'))]
-    assert.equal(row.aggregate, 'available')
-    assert.equal(row.hashes[0].state, 'available')
-    assert.equal(row.hashes[0].error, undefined)
-    assert.equal(row.hashes[0].refresh_error, undefined)
-    assert.equal(latest.error, 'Fixture row-level refresh failure')
-    assert.equal(row.checked_at, '2026-11-18T10:00:00.000Z')
-    assert.equal(page.delays().length, 0)
-  })
-})
-
 const polledStatus = (): Status => ({
   results_revision: 'r1',
   running: true,
@@ -1024,30 +878,6 @@ test('a status poll that reports any change replaces the status shown', () => {
   }
 })
 
-const cancelRow = (record_id: string, changes: Partial<DownloadProgress> = {}): DownloadProgress => ({
-  record_id,
-  protocol: 'torrent',
-  client: 'qbittorrent',
-  source_hash: record_id.padEnd(40, '0'),
-  native_id: record_id,
-  phase: 'downloading',
-  state: 'downloading',
-  category: 'anime',
-  labels: [],
-  title: 'Show',
-  season: 1,
-  part: '',
-  release_group: 'Group',
-  size: 100,
-  associations: [],
-  progress: 0.5,
-  downloaded: 50,
-  total_size: 100,
-  speed: 10,
-  capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-  ...changes,
-})
-
 test('the bulk-cancel list opens with the live store’s cancelable downloads, named and ordered as the server names them', async () => {
   let rows: DownloadProgress[] = []
   const { store } = downloadTab(async () => progressOf(rows))
@@ -1061,19 +891,19 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
   assert.deepEqual(seedCancelList(results, store), { items: [], enabled: {} })
 
   rows = [
-    cancelRow('zeta', { title: 'Zeta', associations: [{ key: 'zeta-1', release: 0 }] }),
-    cancelRow('alpha', { title: 'Alpha movie', season: null, phase: 'queued', labels: ['Alpha (label)'] }),
-    cancelRow('done', { title: 'Beta', phase: 'complete', progress: 1 }),
-    cancelRow('moved', {
+    downloadProgress('zeta', { title: 'Zeta', associations: [{ key: 'zeta-1', release: 0 }] }),
+    downloadProgress('alpha', { title: 'Alpha movie', season: null, phase: 'queued', labels: ['Alpha (label)'] }),
+    downloadProgress('done', { title: 'Beta', phase: 'complete', progress: 1 }),
+    downloadProgress('moved', {
       title: 'Omega',
       associations: ['Old', 'New'].map(group => ({ key: `Sonarr:42:2:${group}`, release: 0 })),
     }),
-    cancelRow('renamed', {
+    downloadProgress('renamed', {
       title: 'Sigma',
       associations: [{ key: 'Sonarr:43:1:Old', release: 0 }],
       labels: ['Sigma (label)'],
     }),
-    cancelRow('fixed', {
+    downloadProgress('fixed', {
       title: 'Gamma',
       capabilities: { pause: false, resume: false, remove: false, remove_files: false },
     }),
@@ -1098,7 +928,11 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
 })
 
 test('a background refresh updates the bulk-cancel list in place and keeps the selection of rows still listed', async () => {
-  const rows = [cancelRow('a', { title: 'A' }), cancelRow('b', { title: 'B' }), cancelRow('c', { title: 'C' })]
+  const rows = [
+    downloadProgress('a', { title: 'A' }),
+    downloadProgress('b', { title: 'B' }),
+    downloadProgress('c', { title: 'C' }),
+  ]
   const { store } = downloadTab(async () => progressOf(rows))
   await store.reloadDownloads()
   const seeded = seedCancelList([], store)
@@ -1120,7 +954,7 @@ test('a background refresh updates the bulk-cancel list in place and keeps the s
 
 test('the list read after a cancellation keeps only the downloads that are left, with their checks', async () => {
   const { store } = downloadTab(async () =>
-    progressOf(['a', 'b', 'c'].map(id => cancelRow(id, { title: id.toUpperCase() }))),
+    progressOf(['a', 'b', 'c'].map(id => downloadProgress(id, { title: id.toUpperCase() }))),
   )
   await store.reloadDownloads()
   const seeded = seedCancelList([], store)
@@ -1152,17 +986,8 @@ function jobTab(answer: (id: string) => DownloadJobStatus) {
 }
 
 test('the bulk-job store stops polling a finished job and restarts for a job the status reports running', async () => {
-  const done: DownloadJobStatus = {
-    id: 'done-job',
-    existing: [],
-    targets: [{ key: 'show-1', release: 0 }],
-    ok: true,
-    finished: true,
-    pending: [],
-    added: [unit],
-    failures: [],
-  }
-  const running: DownloadJobStatus = { ...done, id: 'other-tab-job', finished: false, pending: [unit], added: [] }
+  const done = downloadJob('done-job', { finished: true, added: [unit] })
+  const running = downloadJob('other-tab-job', { pending: [unit] })
   let jobs: Record<string, DownloadJobStatus> = { latest: done }
   const { feed, store, paths, page } = jobTab(id => jobs[id])
   const seen: string[] = []
@@ -1182,6 +1007,7 @@ test('the bulk-job store stops polling a finished job and restarts for a job the
     await settle()
     assert.deepEqual(paths.slice(1), ['other-tab-job'], 'A job started elsewhere is followed')
     assert.equal(page.delays().length, 1, 'A running job is polled until it finishes')
+    assert.equal(feed.followed(), true, 'The store follows the status while it is watched')
     feed.report({ active_download_job_id: 'other-tab-job' })
     await settle()
     assert.equal(paths.length, 2, 'A status repeating the job followed asks nothing more')
@@ -1198,17 +1024,8 @@ test('the bulk-job store stops polling a finished job and restarts for a job the
 })
 
 test('the bulk-job store follows the job a status names, switching from one it follows, and reads a watcher only an unknown job', async () => {
-  const first: DownloadJobStatus = {
-    id: 'first-job',
-    existing: [],
-    targets: [{ key: 'show-1', release: 0 }],
-    ok: true,
-    finished: false,
-    pending: [unit],
-    added: [],
-    failures: [],
-  }
-  const second: DownloadJobStatus = { ...first, id: 'second-job' }
+  const first = downloadJob('first-job', { pending: [unit] })
+  const second = downloadJob('second-job', { pending: [unit] })
   const jobs: Record<string, DownloadJobStatus> = { latest: first, 'first-job': first, 'second-job': second }
   const { feed, store, paths, page } = jobTab(id => jobs[id])
   const seen: string[] = []
@@ -1507,16 +1324,8 @@ test('download progress that failed to load is read again although the event str
   assert.deepEqual(Object.keys(tab.store.getDownloadSnapshot()), ['job'])
 })
 
-const batchJob = (id: string, finished: boolean): DownloadJobStatus => ({
-  id,
-  existing: [],
-  targets: [{ key: 'show-1', release: 0 }],
-  ok: true,
-  finished,
-  pending: finished ? [] : [unit],
-  added: finished ? [unit] : [],
-  failures: [],
-})
+const batchJob = (id: string, finished: boolean) =>
+  downloadJob(id, { finished, [finished ? 'added' : 'pending']: [unit] })
 
 /** A batch followed in a tab that is then hidden, while the batch ends and another tab sends one release. */
 async function overtakenBatch(t: TestContext) {

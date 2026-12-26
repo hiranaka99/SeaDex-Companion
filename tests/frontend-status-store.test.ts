@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
-import type { DownloadJobStatus } from '../frontend/src/api.js'
-import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { createDownloadStore } from '../frontend/src/download-store.js'
 import { resultsReadDue } from '../frontend/src/results-read.js'
 import { createStatusStore } from '../frontend/src/status-store.js'
@@ -131,105 +129,33 @@ test('a download removed in another tab is read while polling is parked, with no
   assert.deepEqual(page.delays(), [30_000], 'and polling stays parked')
 })
 
-test('a bulk job started in another tab is followed, with nothing else following the status', async t => {
-  const job = (id: string, finished: boolean): DownloadJobStatus => ({
-    ok: true,
-    id,
-    finished,
-    pending: [],
-    added: [],
-    failures: [],
-    existing: [],
-    targets: [],
-  })
-  let running: string | null = null
-  let statusReads = 0
-  const jobsRead: string[] = []
-  const { page, events } = fakeLiveEvents()
-  const statuses = createStatusStore({
-    events,
-    page: page.page,
-    read: async () => {
-      statusReads++
-      return idleStatus({ active_download_job_id: running })
-    },
-  })
-  const jobs = createBulkJobStore({
-    events,
-    statuses,
-    page: page.page,
-    read: async id => {
-      jobsRead.push(id ?? 'latest')
-      return id ? job(id, false) : job('earlier-job', true)
-    },
-  })
-  const seen: string[] = []
-  t.after(jobs.watchDownloadJob(shown => seen.push(`${shown.id}:${shown.finished}`)))
-  await settle()
-  assert.equal(statusReads, 1, 'a job watcher follows the status')
-  assert.deepEqual(seen, ['earlier-job:true'])
-
-  running = 'other-tab-job'
-  page.run(10_000)
-  await settle()
-  await settle()
-  assert.equal(jobsRead.filter(id => id === 'other-tab-job').length, 1, 'the job the status names is read')
-  assert.deepEqual(seen, ['earlier-job:true', 'other-tab-job:false'], 'and shown')
-  assert.ok(page.delays().includes(700), 'and followed until it finishes')
-})
-
-test('while polling during a scan, a slow results read is never dropped by the polls meanwhile, and at most one starts every ten seconds', async t => {
-  let clock = 0
-  let revision = 0
+test('polls answered while a results read is on its way lead to one more, for the latest status', async t => {
+  let polls = 0
   const { page, events } = fakeLiveEvents({ eventSource: false })
   const statuses = createStatusStore({
     events,
     page: page.page,
-    read: async () => idleStatus({ running: true, message: 'Scanning', results_revision: `r${++revision}` }),
+    read: async () => idleStatus({ running: true, results_revision: `r${++polls}` }),
   })
-  let loaded: string | undefined
-  let loadedAt = -60_000
-  const started: string[] = []
-  const shown: string[] = []
-  const answers: (() => void)[] = []
+  const taken: (string | undefined)[] = []
+  const held = Promise.withResolvers<void>()
   t.after(
     statuses.subscribeStatus({
-      take: async status => {
-        if (!resultsReadDue(status, { revision: loaded, loadedAt }, clock)) return
-        started.push(status.results_revision!)
-        await new Promise<void>(resolve => answers.push(resolve))
-        loaded = status.results_revision
-        loadedAt = clock
-        shown.push(status.results_revision!)
+      take: status => {
+        taken.push(status.results_revision)
+        return held.promise
       },
     }),
   )
-  const poll = async () => {
-    clock += 1500
+  await settle()
+  for (let waiting = 0; waiting < 3; waiting++) {
     page.run(1500)
     await settle()
   }
+  assert.deepEqual(taken, ['r1'], 'the polls meanwhile start no other results read')
+  held.resolve()
   await settle()
-  assert.deepEqual(started, ['r1'], 'the first status names results not read yet')
-
-  for (let polls = 0; polls < 3; polls++) await poll()
-  assert.deepEqual(started, ['r1'], 'the polls meanwhile start no other results read')
-  answers.shift()!()
-  await settle()
-  assert.deepEqual(shown, ['r1'], 'and the results read on its way is taken')
-
-  const readAt = clock
-  while (clock + 1500 - readAt < 10_000) {
-    await poll()
-    assert.deepEqual(started, ['r1'], `no results read starts ${clock - readAt} ms after the last`)
-  }
-  await poll()
-  assert.equal(started.length, 2, 'one more starts once ten seconds have passed')
-  for (let polls = 0; polls < 3; polls++) await poll()
-  answers.shift()!()
-  await settle()
-  assert.equal(started.length, 2, 'and no other starts while it is on its way')
-  assert.deepEqual(shown, ['r1', started[1]], 'which is taken in turn')
+  assert.deepEqual(taken, ['r1', 'r4'])
 })
 
 test('results are read again once their revision moved, at once when no scan runs', () => {

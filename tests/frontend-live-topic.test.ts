@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
-import type { LiveEventData, LiveEventName, Status } from '../shared/contracts.js'
+import type { LiveEventData, LiveEventName } from '../shared/contracts.js'
 import type { LiveEvents } from '../frontend/src/live-events.js'
 import { followLiveTopic, type LiveEventOf, type LiveTopicSource } from '../frontend/src/live-topic.js'
-import { fakePage } from './support/live-stream.js'
+import { fakePage, idleStatus } from './support/live-stream.js'
 
 function fakeEvents(connected = false) {
   const readers = new Map<string, Set<(data: unknown) => void>>()
@@ -59,19 +59,7 @@ function fakeReads<T>() {
   }
 }
 
-const status = (message: string): Status => ({
-  results_revision: 'r1',
-  running: false,
-  progress: 0,
-  total: 0,
-  message,
-  error: null,
-  cancelled: false,
-  source_errors: {},
-  last_run: null,
-  next_check: null,
-  webhook_scan: { queued: false, sources: [] },
-})
+const status = (message: string) => idleStatus({ message })
 
 function statusTopic(reads: ReturnType<typeof fakeReads<string>>, pace: number | null = 10_000) {
   const taken: string[] = []

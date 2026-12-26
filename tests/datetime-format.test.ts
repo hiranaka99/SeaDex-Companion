@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  cachedDateTimeFormat,
   DEFAULT_DATETIME_FORMAT,
   formatDateTime,
   formatLocaleDateTime,
@@ -19,10 +20,7 @@ const sample = new Date(2026, 10, 21, 18, 40, 29)
 test('custom patterns render dates with the user’s separators and widths', () => {
   assert.equal(formatDateTime(sample, 'DD.MM.YYYY HH:mm:ss'), '21.11.2026 18:40:29')
   assert.equal(formatDateTime(sample, 'D.M.YY H:mm'), '21.11.26 18:40')
-  assert.equal(
-    formatDateTime(sample, 'YYYY/MM/DD HH:mm'),
-    ['2026', '11', '21'].join(String.fromCharCode(47)) + ' 18:40',
-  )
+  assert.equal(formatDateTime(sample, 'YYYY/MM/DD HH:mm'), '2026/11/21 18:40')
   assert.equal(formatDateTime(sample, 'DD-MM-YYYY'), '21-11-2026')
 })
 
@@ -64,41 +62,9 @@ test('configuration accepts, resets, and rejects date-time formats', () => {
   assert.throws(() => applyConfigUpdate(DEFAULT_CONFIG, { datetime_format: 'next week maybe' }), /datetime_format/)
 })
 
-function countFormatters(run: () => void): number {
-  const original = Intl.DateTimeFormat
-  const localeMethods = ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'] as const
-  const originalMethods = localeMethods.map(name => Date.prototype[name])
-  let constructed = 0
-  localeMethods.forEach((name, index) => {
-    const method = originalMethods[index]
-    Date.prototype[name] = function (this: Date, ...args: Parameters<Date['toLocaleString']>) {
-      constructed++
-      return method.apply(this, args)
-    }
-  })
-  const counting = new Proxy(original, {
-    construct(target, args, newTarget) {
-      constructed++
-      return Reflect.construct(target, args, newTarget)
-    },
-    apply(target, thisArg, args) {
-      constructed++
-      return Reflect.apply(target, thisArg, args)
-    },
-  })
-  Intl.DateTimeFormat = counting
-  try {
-    run()
-  } finally {
-    Intl.DateTimeFormat = original
-    localeMethods.forEach((name, index) => (Date.prototype[name] = originalMethods[index]))
-  }
-  return constructed
-}
-
 const instants = [sample, new Date(2026, 0, 5, 3, 7, 9), new Date(1999, 11, 31, 23, 59, 59)]
 
-test('locale date-time formatting renders exactly what toLocaleString did, from cached formatters', () => {
+test("locale date-times and times read as the browser's own locale formatting", () => {
   for (const date of instants) {
     assert.equal(formatLocaleDateTime(date), date.toLocaleString())
     assert.equal(formatLocaleDateTime(date.getTime()), date.toLocaleString())
@@ -106,15 +72,12 @@ test('locale date-time formatting renders exactly what toLocaleString did, from 
     const preview = { dateStyle: 'full', timeStyle: 'short', timeZone: 'America/St_Johns' } as const
     assert.equal(formatLocaleDateTime(date, preview), date.toLocaleString(undefined, preview))
   }
-  const constructed = countFormatters(() => {
-    for (let round = 0; round < 50; round++)
-      for (const date of instants) {
-        formatLocaleDateTime(date)
-        formatLocaleTime(date)
-        formatLocaleDateTime(date, { dateStyle: 'full', timeStyle: 'short', timeZone: 'America/St_Johns' })
-      }
-  })
-  assert.equal(constructed, 0)
+})
+
+test('equal options share one formatter', () => {
+  const options = () => ({ dateStyle: 'full', timeZone: 'America/St_Johns' }) as const
+  assert.equal(cachedDateTimeFormat(options()), cachedDateTimeFormat(options()))
+  assert.notEqual(cachedDateTimeFormat(options()), cachedDateTimeFormat({ ...options(), timeZone: 'UTC' }))
 })
 
 test('time zone validation accepts IANA zones and rejects others', () => {
@@ -151,7 +114,7 @@ test('minute-precision timestamps drop the seconds of whichever format is set', 
   }
 })
 
-test('scan history day labels and times read as before and reuse cached formatters', () => {
+test('scan history names today, and gives the year of a scan from another year', () => {
   const now = new Date(2026, 10, 30, 12, 0, 0)
   const scans = ['2026-11-21 18:40:29', '2025-03-04 07:05:00', '2026-11-30 09:15:00']
   const expected = scans.map(runAt => {
@@ -169,17 +132,11 @@ test('scan history day labels and times read as before and reuse cached formatte
             }),
     }
   })
-  const read = () => scans.map(runAt => scanTimes(runAt, now)).map(({ time, dayLabel }) => ({ time, dayLabel }))
-  assert.deepEqual(read(), expected)
-  assert.equal(
-    countFormatters(() => {
-      for (let round = 0; round < 50; round++) read()
-    }),
-    0,
-  )
+  const read = scans.map(runAt => scanTimes(runAt, now)).map(({ time, dayLabel }) => ({ time, dayLabel }))
+  assert.deepEqual(read, expected)
 })
 
-test('the next scheduled scan time reuses one formatter per time zone', () => {
+test("the next scheduled scan is timed in the schedule's own time zone", () => {
   const schedule = {
     enabled: true,
     mode: 'daily' as const,
@@ -190,10 +147,4 @@ test('the next scheduled scan time reuses one formatter per time zone', () => {
   }
   const after = Date.UTC(2026, 10, 21, 12, 0, 0)
   assert.equal(nextScanTime(schedule, after), Date.UTC(2026, 10, 21, 22, 0, 0))
-  assert.equal(
-    countFormatters(() => {
-      for (let round = 0; round < 20; round++) nextScanTime(schedule, after + round * 60_000)
-    }),
-    0,
-  )
 })

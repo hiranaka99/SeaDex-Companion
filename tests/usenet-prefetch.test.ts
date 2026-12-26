@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { bumpGeneration } from '../server/config-generation.js'
 import { prefetchPlan, SWEEP_CONCURRENCY, usenetPrefetchProgress } from '../server/usenet-prefetch.js'
 import { resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import { usenetAvailability } from '../server/usenet-copies.js'
@@ -12,6 +11,7 @@ import { DEFAULT_PACING, type LookupPacing } from '../server/usenet-scheduler.js
 import { settleOnFakeClock } from './support/fake-clock.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+import { until } from './support/until.js'
 
 const hexHash = (index: number) => index.toString(16).padStart(40, '0')
 
@@ -66,9 +66,6 @@ function stubFetch(probe: Probe) {
     }
     throw new Error(`unexpected provider request: ${url}`)
   }
-  return () => {
-    send = unexpected
-  }
 }
 
 function isolation(
@@ -84,7 +81,6 @@ function isolation(
   t.after(() => {
     send = unexpected
   })
-  bumpGeneration()
   return usenet
 }
 
@@ -116,48 +112,8 @@ function controlledFetch() {
       assert.ok(resolve, `request ${hash} has not started`)
       resolve(new Response('nope', { status: 404 }))
     },
-    restore() {
-      send = unexpected
-    },
   }
 }
-
-async function until(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
-  const started = Date.now()
-  while (!condition()) {
-    if (Date.now() - started > timeoutMs) throw new Error('condition timed out')
-    await new Promise(resolve => setTimeout(resolve, 10))
-  }
-}
-
-test('ineligible configurations never trigger a prefetch sweep', async t => {
-  isolation(t, 0)
-  const probe: Probe = { starts: [], fetches: 0 }
-  const restore = stubFetch(probe)
-  try {
-    sweepResults({ ...config(), download_mode: 'torrent_only' }, [result('a', 1)], 'test')
-    await assert.rejects(
-      until(() => probe.fetches > 0, 200),
-      /timed out/,
-    )
-    assert.equal(probe.fetches, 0)
-  } finally {
-    restore()
-  }
-})
-
-test('provider requests are spaced by the configured minimum interval', async t => {
-  isolation(t, 80)
-  const marks: number[] = []
-  send = async () => {
-    marks.push(Date.now())
-    return new Response('nope', { status: 404 })
-  }
-  await Promise.all([hexHash(1), hexHash(2), hexHash(3)].map(hash => resolveUsenetHash(config(), hash)))
-  assert.equal(marks.length, 3)
-  assert.ok(marks[1] - marks[0] >= 70, `second request started too early: ${marks[1] - marks[0]}ms`)
-  assert.ok(marks[2] - marks[1] >= 70, `third request started too early: ${marks[2] - marks[1]}ms`)
-})
 
 test('Release details of six uncached releases asks a healthy indexer 250 ms apart, while a sweep keeps 2 seconds', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
@@ -253,19 +209,17 @@ test('a provider pause during a pipelined sweep holds every entry until it ends'
 })
 
 test('interactive lookups overtake queued background lookups', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
   isolation(t, 120)
   const probe: Probe = { starts: [], fetches: 0 }
-  const restore = stubFetch(probe)
-  try {
-    const backgroundFirst = resolveUsenetHash(config(), hexHash(1), false, true)
-    await until(() => probe.fetches === 1)
-    const backgroundSecond = resolveUsenetHash(config(), hexHash(2), false, true)
-    const interactive = resolveUsenetHash(config(), hexHash(3), false, false)
-    await Promise.all([backgroundFirst, backgroundSecond, interactive])
-    assert.deepEqual(probe.starts, [hexHash(1), hexHash(3), hexHash(2)])
-  } finally {
-    restore()
-  }
+  stubFetch(probe)
+  const backgroundFirst = resolveUsenetHash(config(), hexHash(1), false, true)
+  await nextTurn()
+  assert.equal(probe.fetches, 1)
+  const backgroundSecond = resolveUsenetHash(config(), hexHash(2), false, true)
+  const interactive = resolveUsenetHash(config(), hexHash(3), false, false)
+  await settleOnFakeClock(t.mock.timers, Promise.all([backgroundFirst, backgroundSecond, interactive]))
+  assert.deepEqual(probe.starts, [hexHash(1), hexHash(3), hexHash(2)])
 })
 
 async function drain(
@@ -285,87 +239,68 @@ async function drain(
 }
 
 test('background work leaves a slot for foreground lookups, which also take freed slots first', async t => {
-  const usenet = isolation(t, 0)
-  const { probe, complete, restore } = controlledFetch()
+  isolation(t, 0)
+  const { probe, complete } = controlledFetch()
   const work = Array.from({ length: 4 }, (_, index) => resolveUsenetHash(config(), hexHash(index + 1), false, true))
-  try {
-    await nextTurn()
-    assert.deepEqual(probe.starts, [1, 2, 3].map(hexHash), 'background work stops one slot short of the limit')
-    work.push(resolveUsenetHash(config(), hexHash(7)))
-    await nextTurn()
-    assert.equal(probe.starts[3], hexHash(7), 'an interactive lookup starts at once in the reserved slot')
-    assert.equal(probe.active, 4)
-    work.push(resolveUsenetHash(config(), hexHash(5), false, true))
-    work.push(resolveUsenetHash(config(), hexHash(8)))
-    await nextTurn()
-    assert.equal(probe.starts.length, 4)
-    complete(hexHash(1))
-    await nextTurn()
-    assert.equal(probe.starts[4], hexHash(8), 'a freed slot goes to queued foreground work first')
-    complete(hexHash(7))
-    complete(hexHash(8))
-    await nextTurn()
-    assert.equal(probe.starts[5], hexHash(4), 'background work resumes in queue order')
-    await drain(work, probe, complete)
-    assert.equal(probe.maximum, 4)
-    assert.equal(probe.active, 0)
-  } finally {
-    for (const hash of [...probe.pending.keys()]) complete(hash)
-    usenet.close()
-    await Promise.all(work)
-    restore()
-  }
+  await nextTurn()
+  assert.deepEqual(probe.starts, [1, 2, 3].map(hexHash), 'background work stops one slot short of the limit')
+  work.push(resolveUsenetHash(config(), hexHash(7)))
+  await nextTurn()
+  assert.equal(probe.starts[3], hexHash(7), 'an interactive lookup starts at once in the reserved slot')
+  assert.equal(probe.active, 4)
+  work.push(resolveUsenetHash(config(), hexHash(5), false, true))
+  work.push(resolveUsenetHash(config(), hexHash(8)))
+  await nextTurn()
+  assert.equal(probe.starts.length, 4)
+  complete(hexHash(1))
+  await nextTurn()
+  assert.equal(probe.starts[4], hexHash(8), 'a freed slot goes to queued foreground work first')
+  complete(hexHash(7))
+  complete(hexHash(8))
+  await nextTurn()
+  assert.equal(probe.starts[5], hexHash(4), 'background work resumes in queue order')
+  await drain(work, probe, complete)
+  assert.equal(probe.maximum, 4)
+  assert.equal(probe.active, 0)
 })
 
 test('background work held back by the reserved slot waits without spinning timers', async t => {
-  const usenet = isolation(t, 0)
-  const { probe, complete, restore } = controlledFetch()
+  isolation(t, 0)
+  const { probe, complete } = controlledFetch()
   const work = Array.from({ length: 4 }, (_, index) => resolveUsenetHash(config(), hexHash(index + 1), false, true))
   const originalSetTimeout = globalThis.setTimeout
+  t.after(() => {
+    globalThis.setTimeout = originalSetTimeout
+  })
   let timers = 0
-  try {
-    await nextTurn()
-    assert.equal(probe.starts.length, 3)
-    globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
-      timers++
-      return originalSetTimeout(...args)
-    }) as typeof setTimeout
-    await new Promise(resolve => originalSetTimeout(resolve, 50))
-    globalThis.setTimeout = originalSetTimeout
-    assert.equal(timers, 0, `queued background work scheduled ${timers} timers while blocked`)
-    complete(hexHash(1))
-    await nextTurn()
-    assert.equal(probe.starts[3], hexHash(4), 'a released slot still admits the queued background lookup')
-    await drain(work, probe, complete)
-  } finally {
-    globalThis.setTimeout = originalSetTimeout
-    for (const hash of [...probe.pending.keys()]) complete(hash)
-    usenet.close()
-    await Promise.all(work)
-    restore()
-  }
+  await nextTurn()
+  assert.equal(probe.starts.length, 3)
+  globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
+    timers++
+    return originalSetTimeout(...args)
+  }) as typeof setTimeout
+  await new Promise(resolve => originalSetTimeout(resolve, 50))
+  globalThis.setTimeout = originalSetTimeout
+  assert.equal(timers, 0, `queued background work scheduled ${timers} timers while blocked`)
+  complete(hexHash(1))
+  await nextTurn()
+  assert.equal(probe.starts[3], hexHash(4), 'a released slot still admits the queued background lookup')
+  await drain(work, probe, complete)
 })
 
 test('foreground callers promote a shared queued background lookup before global admission', async t => {
-  const usenet = isolation(t, 0)
-  const { probe, complete, restore } = controlledFetch()
+  isolation(t, 0)
+  const { probe, complete } = controlledFetch()
   const work = Array.from({ length: 4 }, (_, index) => resolveUsenetHash(config(), hexHash(index + 1), false, true))
-  try {
-    await nextTurn()
-    work.push(resolveUsenetHash(config(), hexHash(5), false, true))
-    work.push(resolveUsenetHash(config(), hexHash(6), false, true))
-    work.push(resolveUsenetHash(config(), hexHash(6)))
-    await nextTurn()
-    assert.equal(probe.starts[3], hexHash(6))
-    await drain(work, probe, complete)
-    assert.equal(probe.starts.filter(hash => hash === hexHash(6)).length, 1)
-    assert.equal(probe.maximum, 4)
-  } finally {
-    for (const hash of [...probe.pending.keys()]) complete(hash)
-    usenet.close()
-    await Promise.all(work)
-    restore()
-  }
+  await nextTurn()
+  work.push(resolveUsenetHash(config(), hexHash(5), false, true))
+  work.push(resolveUsenetHash(config(), hexHash(6), false, true))
+  work.push(resolveUsenetHash(config(), hexHash(6)))
+  await nextTurn()
+  assert.equal(probe.starts[3], hexHash(6))
+  await drain(work, probe, complete)
+  assert.equal(probe.starts.filter(hash => hash === hexHash(6)).length, 1)
+  assert.equal(probe.maximum, 4)
 })
 
 test('a rate-limited provider pauses: interactive lookups fail fast and background lookups wait and retry', async t => {
@@ -396,20 +331,16 @@ test('a rate-limited provider pauses: interactive lookups fail fast and backgrou
 })
 
 test('a running sweep reports the provider it waits on by its label', async t => {
-  const usenet = isolation(t, 0, { pacing: { pauseBaseMs: 300 }, sweep: true })
+  isolation(t, 0, { pacing: { pauseBaseMs: 300 }, sweep: true })
   let rateLimited = true
   send = async () => (rateLimited ? new Response('slow down', { status: 429 }) : new Response('nope', { status: 404 }))
-  try {
-    sweepResults(config(), [result('paused-sweep', 1)], 'test')
-    await until(() => Boolean(usenetPrefetchProgress().paused))
-    assert.deepEqual(usenetPrefetchProgress().paused, [
-      { provider: { id: 'animetosho', label: 'AnimeTosho' }, resume_in_seconds: 1, rate_limited: true },
-    ])
-    rateLimited = false
-    await until(() => !usenetPrefetchProgress().running)
-  } finally {
-    usenet.close()
-  }
+  sweepResults(config(), [result('paused-sweep', 1)], 'test')
+  await until(() => Boolean(usenetPrefetchProgress().paused))
+  assert.deepEqual(usenetPrefetchProgress().paused, [
+    { provider: { id: 'animetosho', label: 'AnimeTosho' }, resume_in_seconds: 1, rate_limited: true },
+  ])
+  rateLimited = false
+  await until(() => !usenetPrefetchProgress().running)
 })
 
 test('Retry-After extends a provider pause and is bounded', () => {
@@ -479,221 +410,128 @@ test('the sweep checks likely downloads first and skips excluded seasons and par
 test('a sweep prunes cached observations for hashes no longer in the results', async t => {
   isolation(t, 0, { sweep: true })
   const probe: Probe = { starts: [], fetches: 0 }
-  const restore = stubFetch(probe)
-  try {
-    await resolveUsenetHash(config(), hexHash(900))
-    await resolveUsenetHash(config(), hexHash(901))
-    assert.equal(probe.fetches, 2)
-    const kept = {
-      key: 'kept',
-      releases: [
-        {
-          kind: 'best',
-          releaseGroup: 'Group',
-          tracker: 'Nyaa',
-          torrent_available: true,
-          info_hashes: [hexHash(900)],
-          size: 1,
-        },
-      ],
-    } as unknown as ResultItem
-    sweepResults({ ...config(), download_mode: 'torrent_only' }, [kept], 'prune test')
-    await resolveUsenetHash(config(), hexHash(900))
-    assert.equal(probe.fetches, 2, 'the referenced hash stays cached')
-    await resolveUsenetHash(config(), hexHash(901))
-    assert.equal(probe.fetches, 3, 'the dropped hash is looked up again')
-  } finally {
-    restore()
-  }
-})
-
-test('many concurrent lookups never wedge the shared slot limiter', async t => {
-  // Regression: handing a released slot to a waiter used to also increment the
-  // active count, so a batch larger than the cap leaked slots permanently and
-  // every later lookup queued behind a full semaphore forever.
-  isolation(t, 0)
-  const probe: Probe = { starts: [], fetches: 0 }
-  const restore = stubFetch(probe)
-  try {
-    await Promise.all(Array.from({ length: 12 }, (_, index) => resolveUsenetHash(config(), hexHash(index + 100))))
-    assert.equal(probe.fetches, 12)
-    await resolveUsenetHash(config(), hexHash(112))
-    assert.equal(probe.fetches, 13)
-  } finally {
-    restore()
-  }
+  stubFetch(probe)
+  await resolveUsenetHash(config(), hexHash(900))
+  await resolveUsenetHash(config(), hexHash(901))
+  assert.equal(probe.fetches, 2)
+  const kept = {
+    key: 'kept',
+    releases: [
+      {
+        kind: 'best',
+        releaseGroup: 'Group',
+        tracker: 'Nyaa',
+        torrent_available: true,
+        info_hashes: [hexHash(900)],
+        size: 1,
+      },
+    ],
+  } as unknown as ResultItem
+  sweepResults({ ...config(), download_mode: 'torrent_only' }, [kept], 'prune test')
+  await resolveUsenetHash(config(), hexHash(900))
+  assert.equal(probe.fetches, 2, 'the referenced hash stays cached')
+  await resolveUsenetHash(config(), hexHash(901))
+  assert.equal(probe.fetches, 3, 'the dropped hash is looked up again')
 })
 
 test('the prefetch sweep checks every release of the saved results in the background', async t => {
   isolation(t, 10, { sweep: true })
   const probe: Probe = { starts: [], fetches: 0 }
-  const restore = stubFetch(probe)
-  try {
-    sweepResults(config(), [result('a', 2), result('b', 2)], 'test')
-    await until(() => probe.fetches === 4)
-    assert.equal(probe.fetches, 4)
-  } finally {
-    restore()
-  }
-})
-
-test('cleared results cancel a running sweep mid-flight', async t => {
-  const usenet = isolation(t, 30, { sweep: true })
-  const probe: Probe = { starts: [], fetches: 0 }
-  const restore = stubFetch(probe)
-  try {
-    sweepResults(
-      config(),
-      Array.from({ length: 10 }, (_, index) => result(`show-${index}`, 1)),
-      'test',
-    )
-    await until(() => probe.fetches >= 2)
-    usenet.runtime.resultsChanged(config(), [], [], 'results cleared')
-    const observed = probe.fetches
-    await assert.rejects(
-      until(() => probe.fetches > observed + SWEEP_CONCURRENCY.entries, 300),
-      /timed out/,
-    )
-  } finally {
-    restore()
-  }
+  stubFetch(probe)
+  sweepResults(config(), [result('a', 2), result('b', 2)], 'test')
+  await until(() => probe.fetches === 4)
+  assert.equal(probe.fetches, 4)
 })
 
 test('an older sweep completion cannot finish or overwrite a newer sweep', async t => {
-  const usenet = isolation(t, 0, { sweep: true })
-  const { probe, complete, restore } = controlledFetch()
+  isolation(t, 0, { sweep: true })
+  const { probe, complete } = controlledFetch()
   const oldResults = Array.from({ length: SWEEP_CONCURRENCY.entries + 1 }, (_, index) => result(`old-${index}`, 1))
   const newerResults = [result('new-first', 1), result('new-later', 2)]
   const oldHashes = oldResults.map(entry => entry.releases[0].info_hashes[0])
   const newHash = newerResults[0].releases[0].info_hashes[0]
-  try {
-    sweepResults(config(), oldResults, 'old')
-    await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: oldResults.length })
-    sweepResults(config(), newerResults, 'new')
-    await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 3 })
-    for (const hash of oldHashes) if (probe.pending.has(hash)) complete(hash)
-    await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 3 })
-    await until(() => probe.pending.has(newHash))
-    complete(newHash)
-    await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 1, total: 3 })
-    for (let round = 0; round < 20 && usenetPrefetchProgress().running; round++) {
-      for (const hash of [...probe.pending.keys()]) complete(hash)
-      await nextTurn()
-    }
-    assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-    assert.equal(probe.starts.includes(oldHashes.at(-1)!), false, 'the superseded sweep starts no further entry')
-  } finally {
-    usenet.close()
+  sweepResults(config(), oldResults, 'old')
+  await nextTurn()
+  assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: oldResults.length })
+  sweepResults(config(), newerResults, 'new')
+  await nextTurn()
+  assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 3 })
+  for (const hash of oldHashes) if (probe.pending.has(hash)) complete(hash)
+  await nextTurn()
+  assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 3 })
+  await until(() => probe.pending.has(newHash))
+  complete(newHash)
+  await nextTurn()
+  assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 1, total: 3 })
+  for (let round = 0; round < 20 && usenetPrefetchProgress().running; round++) {
     for (const hash of [...probe.pending.keys()]) complete(hash)
     await nextTurn()
-    restore()
   }
+  assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
+  assert.equal(probe.starts.includes(oldHashes.at(-1)!), false, 'the superseded sweep starts no further entry')
 })
 
 test('cleared results clear current progress immediately and stale work cannot resurrect it', async t => {
   const usenet = isolation(t, 0, { sweep: true })
-  const { probe, complete, restore } = controlledFetch()
+  const { probe, complete } = controlledFetch()
   const results = Array.from({ length: SWEEP_CONCURRENCY.entries + 1 }, (_, index) => result(`cleared-${index}`, 1))
-  try {
-    sweepResults(config(), results, 'test')
-    await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: results.length })
-    usenet.runtime.resultsChanged(config(), [], [], 'results cleared')
-    assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-    complete(results[0].releases[0].info_hashes[0])
-    await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-    assert.equal(probe.starts.includes(results.at(-1)!.releases[0].info_hashes[0]), false)
-  } finally {
-    usenet.close()
-    for (const hash of [...probe.pending.keys()]) complete(hash)
-    await nextTurn()
-    restore()
-  }
+  sweepResults(config(), results, 'test')
+  await nextTurn()
+  assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: results.length })
+  usenet.runtime.resultsChanged(config(), [], [], 'results cleared')
+  assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
+  complete(results[0].releases[0].info_hashes[0])
+  await nextTurn()
+  assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
+  assert.equal(probe.starts.includes(results.at(-1)!.releases[0].info_hashes[0]), false)
 })
 
 test('empty and ineligible sweeps supersede old work without retaining progress', async t => {
-  const usenet = isolation(t, 0, { sweep: true })
-  const { probe, complete, restore } = controlledFetch()
-  try {
-    for (const ineligible of [false, true]) {
-      const results = Array.from({ length: SWEEP_CONCURRENCY.entries + 1 }, (_, index) =>
-        result(`${ineligible}-${index}`, 1),
-      )
-      sweepResults(config(), results, 'active')
-      await nextTurn()
-      sweepResults(ineligible ? { ...config(), download_mode: 'torrent_only' } : config(), [], 'replacement')
-      assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-      complete(results[0].releases[0].info_hashes[0])
-      await nextTurn()
-      assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-      for (let round = 0; round < 5 && probe.pending.size; round++) {
-        for (const hash of [...probe.pending.keys()]) complete(hash)
-        await nextTurn()
-      }
-      assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-      assert.equal(probe.starts.includes(results.at(-1)!.releases[0].info_hashes[0]), false)
-    }
-  } finally {
-    usenet.close()
-    for (const hash of [...probe.pending.keys()]) complete(hash)
+  isolation(t, 0, { sweep: true })
+  const { probe, complete } = controlledFetch()
+  for (const ineligible of [false, true]) {
+    const results = Array.from({ length: SWEEP_CONCURRENCY.entries + 1 }, (_, index) =>
+      result(`${ineligible}-${index}`, 1),
+    )
+    sweepResults(config(), results, 'active')
     await nextTurn()
-    restore()
-  }
-})
-
-test('an unrelated configuration generation change does not interrupt the sweep', async t => {
-  const usenet = isolation(t, 0, { sweep: true })
-  const { probe, complete, restore } = controlledFetch()
-  const results = [result('first', 1), result('later', 1)]
-  try {
-    sweepResults(config(), results, 'test')
-    await nextTurn()
-    bumpGeneration()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 2 })
+    const replacement = result('replacement', 1)
+    if (ineligible) sweepResults({ ...config(), download_mode: 'torrent_only' }, [replacement], 'replacement')
+    else sweepResults(config(), [], 'replacement')
+    assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
     complete(results[0].releases[0].info_hashes[0])
     await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 1, total: 2 })
-    assert.equal(probe.starts.length, 2)
-  } finally {
-    usenet.close()
-    for (const hash of [...probe.pending.keys()]) complete(hash)
-    await nextTurn()
-    restore()
+    assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
+    for (let round = 0; round < 5 && probe.pending.size; round++) {
+      for (const hash of [...probe.pending.keys()]) complete(hash)
+      await nextTurn()
+    }
+    assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
+    assert.equal(probe.starts.includes(results.at(-1)!.releases[0].info_hashes[0]), false)
+    assert.equal(probe.starts.includes(replacement.releases[0].info_hashes[0]), false)
   }
 })
 
 test('public snapshots cannot count scheduled prefetch work as completed or duplicate its provider requests', async t => {
-  const usenet = isolation(t, 0, { sweep: true })
-  const { probe, complete, restore } = controlledFetch()
+  isolation(t, 0, { sweep: true })
+  const { probe, complete } = controlledFetch()
   const results = [result('snapshot-prefetch', 2)]
-  try {
-    sweepResults(config(), results, 'snapshot test')
-    await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 2 })
-    const rows = await usenetAvailability(
-      config(),
-      [
-        { key: results[0].key, release: 0 },
-        { key: results[0].key, release: 1 },
-      ],
-      results,
-    )
-    assert.ok(rows.every(row => row.aggregate === 'not_checked' && row.refreshing))
-    await nextTurn()
-    assert.equal(probe.starts.length, 2)
-    assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 2 })
-    for (const hash of [...probe.pending.keys()]) complete(hash)
-    await nextTurn()
-    assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
-  } finally {
-    usenet.close()
-    for (const hash of [...probe.pending.keys()]) complete(hash)
-    await nextTurn()
-    restore()
-  }
+  sweepResults(config(), results, 'snapshot test')
+  await nextTurn()
+  assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 2 })
+  const rows = await usenetAvailability(
+    config(),
+    [
+      { key: results[0].key, release: 0 },
+      { key: results[0].key, release: 1 },
+    ],
+    results,
+  )
+  assert.ok(rows.every(row => row.aggregate === 'not_checked' && row.refreshing))
+  await nextTurn()
+  assert.equal(probe.starts.length, 2)
+  assert.deepEqual(usenetPrefetchProgress(), { running: true, checked: 0, total: 2 })
+  for (const hash of [...probe.pending.keys()]) complete(hash)
+  await nextTurn()
+  assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
 })

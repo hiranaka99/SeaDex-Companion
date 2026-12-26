@@ -75,7 +75,7 @@ export const RATIO_SPREAD = 0.005
 export const SPREAD_MIN_BYTES = 64 * 1024 * 1024
 export const PROBABLE_MIN_FILES = 3
 export const PROBABLE_TRIAL_LIMIT = 64
-export const SIZE_ONLY_RATIO = [1.005, 1.35] as const
+const SIZE_ONLY_RATIO = [1.005, 1.35] as const
 
 export const NZB_GRADER_VERSION = 3
 

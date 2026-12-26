@@ -3,14 +3,7 @@ import { test } from 'node:test'
 import { createCatalogClient } from '../server/catalog-client.js'
 import { privateTrackers, seadexBest } from '../server/catalog.js'
 import { filesSourceId } from '../server/source-files.js'
-import { DEFAULT_CONFIG } from '../server/config.js'
-import { buildScanHistoryEntry } from '../server/history.js'
-import type { ScanHistoryEntry } from '../shared/contracts.js'
-import { fetchWithTimeout, scanRequests, sleep } from '../server/http.js'
-import { createScanService } from '../server/scan.js'
-import { committedResults, currentResults } from '../server/current-results.js'
-import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
-import { seedResults } from './support/results.js'
+import { fetchWithTimeout, scanRequests } from '../server/http.js'
 
 const pageData = (totalPages = 1, id = 42) => ({ totalPages, items: [{ alID: id }] })
 
@@ -267,101 +260,6 @@ test('catalog cancellation interrupts an in-flight request without retrying', as
   }
 })
 
-function libraryUntilStopped() {
-  const library = {
-    stopped: false,
-    load: () =>
-      new Promise<never>((_resolve, reject) => {
-        const signal = scanRequests.getStore()!
-        signal.addEventListener('abort', () => {
-          library.stopped = true
-          reject(signal.reason)
-        })
-      }),
-  }
-  return library
-}
-
-test('scan cancellation interrupts catalog backoff and the library loading alongside, and preserves previous results', async () => {
-  createScanCoordinator()
-  const library = libraryUntilStopped()
-  let waiting!: () => void,
-    calls = 0
-  const ready = new Promise<void>(resolve => {
-    waiting = resolve
-  })
-  let history: ScanHistoryEntry | undefined
-  const loadPage = createCatalogClient({
-    fetch: async () => {
-      calls++
-      return new Response('', { status: 429, headers: { 'Retry-After': '60' } })
-    },
-    sleep: async milliseconds => {
-      waiting()
-      await sleep(milliseconds)
-    },
-  })
-  const service = createScanService({
-    seadexBest: () => seadexBest({ loadPage }),
-    localItems: library.load,
-    recordReleaseChanges: async () => {},
-    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
-      (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
-  })
-  try {
-    await seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
-    const previous = committedResults()
-    const pending = service.run(DEFAULT_CONFIG)
-    await ready
-    assert.equal(scanCoordinator().cancel(), true)
-    await pending
-    assert.equal(calls, 1)
-    assert.equal(library.stopped, true, 'The library stops loading too')
-    assert.deepEqual(committedResults(), previous, 'Nothing is committed')
-    assert.deepEqual(currentResults(), previous)
-    assert.equal(scanCoordinator().statusFields().cancelled, true)
-    assert.equal(history?.outcome, 'cancelled')
-    assert.deepEqual(history?.changes, [], 'A cancelled scan compares the previous results with themselves')
-  } finally {
-    await seedResults([])
-  }
-})
-
-test('exhausted catalog retries stop the library loading alongside, preserve previous scan results and record useful failure details', async () => {
-  createScanCoordinator()
-  const library = libraryUntilStopped()
-  const client = fixture([
-    () => {
-      throw new TypeError('fetch failed')
-    },
-  ])
-  let history: ScanHistoryEntry | undefined
-  const service = createScanService({
-    seadexBest: () => seadexBest({ loadPage: client.loadPage }),
-    localItems: library.load,
-    recordReleaseChanges: async () => {},
-    recordScanHistory: async (comparison, runAt, _file, trigger, metadata) =>
-      (history = buildScanHistoryEntry(comparison, runAt, trigger, metadata)),
-  })
-  try {
-    await seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
-    const previous = committedResults()
-    await service.run(DEFAULT_CONFIG, 'scheduled')
-    assert.equal(client.calls(), 3)
-    assert.equal(library.stopped, true, 'The library stops loading once the catalog fails')
-    assert.deepEqual(committedResults(), previous, 'Nothing is committed')
-    assert.deepEqual(currentResults(), previous)
-    assert.equal(scanCoordinator().statusFields().running, false)
-    assert.equal(scanCoordinator().statusFields().cancelled, false)
-    assert.match(scanCoordinator().statusFields().error!, /SeaDex catalog page 1, attempt 3\/3: fetch failed/)
-    assert.equal(history?.outcome, 'failed')
-    assert.equal(history?.error, scanCoordinator().statusFields().error)
-    assert.deepEqual(history?.changes, [])
-  } finally {
-    await seedResults([])
-  }
-})
-
 test('catalog releases link to their tracker page, resolving AnimeBytes paths against its site', async () => {
   const torrent = (tracker: string, url: string, infoHash: string) => ({
     tracker,
@@ -504,15 +402,16 @@ test('complementary uploads become one release of the entry, even across seasons
       release.size,
       release.file_count,
       release.source_files?.length,
+      Object.fromEntries((release.torrent_files ?? []).map(({ hash, files }) => [hash[0], files.length])),
     ])
   assert.deepEqual(
     releases.sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
     [
-      ['0', 100, 1, 1],
-      ['ab', 400, 4, 4],
-      ['c', 200, 2, 2],
-      ['de', 200, 2, 2],
-      ['f', 100, 1, 1],
+      ['0', 100, 1, 1, { 0: 1 }],
+      ['ab', 400, 4, 4, { a: 2, b: 2 }],
+      ['c', 200, 2, 2, { c: 2 }],
+      ['de', 200, 2, 2, { d: 1, e: 1 }],
+      ['f', 100, 1, 1, { f: 1 }],
     ],
   )
 })

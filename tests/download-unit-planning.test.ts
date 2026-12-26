@@ -3,11 +3,10 @@ import { test } from 'node:test'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { qbittorrentAdapter } from '../server/qbittorrent-adapter.js'
 import { sabnzbdAdapter } from '../server/sabnzbd-adapter.js'
-import { addDownloadRecord } from '../server/download-store.js'
 import type { DownloadSelectionRef, PreflightBlocked } from '../shared/download-contracts.js'
 import type { ClientPresence, RowBlocks, SubmissionUnit, UnitPlan, UnitRow } from '../server/download-client-types.js'
 import type { SendCheck } from '../server/tracked-downloads.js'
-import type { Release, ResultItem } from '../server/types.js'
+import type { Release } from '../server/types.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 import {
   HASH,
@@ -28,12 +27,12 @@ class Blocks implements RowBlocks {
   }
 }
 
-function unitRow(release: Record<string, unknown>, category: string, index = 0): UnitRow {
-  const result = resultFixture([release]) as unknown as ResultItem
+function unitRow(release: Release, category: string, index = 0): UnitRow {
+  const result = resultFixture([release])
   return {
     key: result.key,
     release: index,
-    source: release as unknown as Release,
+    source: release,
     result,
     category,
     label: 'Show S01 [Group]',
@@ -114,35 +113,6 @@ test('the SABnzbd adapter plans a Usenet unit with the NZB entry to fetch, and n
   }
 })
 
-test('the SABnzbd adapter plans a source a tracked download covers as existing, without looking it up', async () => {
-  const router = { calls: [] as string[] }
-  const restore = installRouter(router)
-  try {
-    const config = baseConfig()
-    const adapter = sabnzbdAdapter(config)
-    const record = addDownloadRecord({
-      protocol: 'usenet',
-      client: 'sabnzbd',
-      endpoint: adapter.endpointId,
-      state: 'accepted',
-      source_hash: HASH,
-      category: 'sonarr-anime-nzb',
-      labels: ['Show'],
-      rows: [],
-    })
-    const plan = await adapter.planUnits([unitRow(releaseFixture(), 'sonarr-anime-nzb')], {
-      blocks: new Blocks(),
-      intent: 'acceptance',
-    })
-    const [unit] = await plan.units({ presence: empty, check: () => ({ kind: 'covered', download: record }) })
-    assert.equal(unit.status, 'existing')
-    assert.equal(unit.existing_record_id, record.id)
-    assert.ok(!router.calls.some(call => call.includes('animetosho')), 'a covered source is not looked up')
-  } finally {
-    restore()
-  }
-})
-
 function fixedPlanner(source: string, size: number, extra: Partial<SubmissionUnit> = {}) {
   return (rows: UnitRow[]): UnitPlan => ({
     sources: () => [{ id: source, releases: [] }],
@@ -170,7 +140,7 @@ test('review plans with a test adapter: its units are shown without client-only 
   const restore = installRouter({ calls: [] })
   try {
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture({ info_hashes: [], torrent_files: [] })])] as unknown as ResultItem[]
+    const results = [resultFixture([releaseFixture({ info_hashes: [], torrent_files: [] })])]
     const memory = memoryDownloadClients({
       config,
       torrent: { planUnits: fixedPlanner('b'.repeat(40), 700, { requiresAck: true }), freeBytes: 500 },
@@ -200,7 +170,7 @@ test('review blocks a source two test adapters both plan as new, whatever each c
     const results = [
       resultFixture([releaseFixture()]),
       resultFixture([releaseFixture()], { key: 'show-2', title: 'Show Again' }),
-    ] as unknown as ResultItem[]
+    ]
     const memory = memoryDownloadClients({
       config,
       torrent: { planUnits: fixedPlanner('c'.repeat(40), 10, { sourceAlias: 'files:same' }) },

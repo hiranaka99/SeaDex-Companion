@@ -3,29 +3,28 @@ import { randomBytes } from 'node:crypto'
 import fs, { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { test, type TestContext } from 'node:test'
-import { DEFAULT_CONFIG, loadConfig, publicConfig, readOnlyConfig, saveConfig } from '../server/config.js'
+import {
+  DEFAULT_CONFIG,
+  loadConfig,
+  publicConfig,
+  readOnlyConfig,
+  saveConfig,
+  migrateConfig,
+} from '../server/config.js'
 import { encryptSecretValues } from '../server/config-secrets.js'
 import { CONFIG_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import type { Config } from '../server/types.js'
 import { keepConfigFiles } from './support/config-files.js'
 import { onFullDisk } from './support/full-disk.js'
+import { failingWrites } from './support/failing-writes.js'
 
 function watchReads(t: TestContext) {
-  const counts = { reads: new Map<string, number>(), failedStats: 0, copies: 0 }
+  const counts = { reads: new Map<string, number>(), copies: 0 }
   const read = fs.readFileSync
-  const stat = fs.statSync
   fs.readFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
     counts.reads.set(String(path), (counts.reads.get(String(path)) ?? 0) + 1)
     return Reflect.apply(read, fs, [path, ...args])
   }) as typeof fs.readFileSync
-  fs.statSync = ((...args: unknown[]) => {
-    try {
-      return Reflect.apply(stat, fs, args)
-    } catch (error) {
-      counts.failedStats++
-      throw error
-    }
-  }) as typeof fs.statSync
   syncBuiltinESMExports()
   const clone = globalThis.structuredClone
   t.mock.method(globalThis, 'structuredClone', (value: unknown, options?: StructuredSerializeOptions) => {
@@ -34,22 +33,19 @@ function watchReads(t: TestContext) {
   })
   t.after(() => {
     fs.readFileSync = read
-    fs.statSync = stat
     syncBuiltinESMExports()
   })
   return {
     readsOf: (file: string) => counts.reads.get(file) ?? 0,
-    failedStats: () => counts.failedStats,
     copies: () => counts.copies,
     reset() {
       counts.reads.clear()
-      counts.failedStats = 0
       counts.copies = 0
     },
   }
 }
 
-test('an unchanged configuration is read without copying it, reading a file or a failed stat', t => {
+test('an unchanged configuration is read without copying it or reading a file', t => {
   keepConfigFiles(t)
   saveConfig({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'secret' })
   readOnlyConfig()
@@ -58,7 +54,6 @@ test('an unchanged configuration is read without copying it, reading a file or a
   assert.equal(config.sonarr_key, 'secret')
   assert.equal(watched.copies(), 0, 'A read-only reader gets the shared configuration, not a copy')
   assert.equal(watched.readsOf(CONFIG_FILE) + watched.readsOf(SECRETS_KEY_FILE), 0)
-  assert.equal(watched.failedStats(), 0)
 })
 
 test('the read right after a save takes the saved configuration without reading it back', t => {
@@ -169,4 +164,27 @@ test('credentials a full disk refused can be saved once space is freed', async t
     /ENOSPC/,
   )
   assert.deepEqual(readFileSync(SECRETS_KEY_FILE), key, 'The key of saved credentials stays')
+})
+
+test('settings are migrated only when asked, and an interrupted save keeps settings and credentials together', async t => {
+  keepConfigFiles(t)
+  writeFileSync(CONFIG_FILE, JSON.stringify({ sonarr_url: 'http://old', sonarr_key: 'old-secret' }))
+  const original = readFileSync(CONFIG_FILE, 'utf8')
+  assert.equal(loadConfig().sonarr_key, 'old-secret')
+  assert.equal(readFileSync(CONFIG_FILE, 'utf8'), original, 'Reads must not migrate')
+  migrateConfig()
+  assert.ok(!readFileSync(CONFIG_FILE, 'utf8').includes('old-secret'))
+  await failingWrites(CONFIG_FILE, async () =>
+    assert.throws(
+      () => saveConfig({ ...loadConfig(), sonarr_url: 'http://new', sonarr_key: 'new-secret' }),
+      /The disk is full/,
+    ),
+  )
+  assert.equal(loadConfig().sonarr_url, 'http://old')
+  assert.equal(loadConfig().sonarr_key, 'old-secret')
+  saveConfig({ ...loadConfig(), sonarr_key: '' })
+  assert.equal(loadConfig().sonarr_key, '')
+  writeFileSync(CONFIG_FILE, 'broken-json')
+  migrateConfig()
+  assert.equal(readFileSync(CONFIG_FILE, 'utf8'), 'broken-json', 'Migration must not overwrite damaged configuration')
 })

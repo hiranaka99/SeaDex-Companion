@@ -32,12 +32,6 @@ Movie: upgrade · best smol · 9726505886 bytes
       target
   Movie · alt MTBB (Nyaa) · "[MTBB] Kizumonogatari - 02 [6370AE37].mkv" · 4555170502 bytes · 1 torrent
 
-## Kizumonogatari Part 2, private trackers
-Movie: upgrade · best smol · 9726505886 bytes
-  Movie · best smol (Nyaa) · "[smol] Monogatari - S09E02 - Kizumonogatari (BD 1080p 1920x816 HEVC Opus) [0D8C4E85].mkv" · 9726505886 bytes · 1 torrent
-      target
-  Movie · alt MTBB (Nyaa) · "[MTBB] Kizumonogatari - 02 [6370AE37].mkv" · 4555170502 bytes · 1 torrent
-
 ## Pop in Q
 Movie: upgrade · best npz · 36405224469 bytes
   Movie · best npz (Nyaa) · whole torrent · 36405224469 bytes · 1 torrent

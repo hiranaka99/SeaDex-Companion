@@ -280,15 +280,7 @@ export async function replaySplitCatalog(
     }),
   )
   const item: LocalItem = { arr: 'Sonarr', id: 1, title: options.title || 'Replay', episodes, seasons }
-  const chain = [
-    {
-      season: 1,
-      id: options.alid,
-      ids: [options.alid],
-      episodeCount: total,
-      parts: [{ id: options.alid, episodeCount: total }],
-    },
-  ]
+  const chain = [chainSeason(1, [{ alid: options.alid, episodes: total }])]
   const results = linkSplitSeasons(
     assessTitle({
       item,
@@ -333,8 +325,7 @@ export async function replayMovie(
   options: MovieReplayOptions,
 ): Promise<{ result: ResultItem; violations: string[]; item: LocalItem }> {
   const best = await seadexBest({ loadPage: async () => ({ items, totalPages: 1 }) })
-  const { result, violations, item } = replayCatalogMovie(best, options)
-  return { result, violations, item }
+  return replayCatalogMovie(best, options)
 }
 
 export function replayCatalogMovie(
@@ -401,42 +392,32 @@ export function sonarrEpisodeList(file: string): JsonObject[] {
 export async function replayFixtureCase(
   fixture: FixtureCases,
   replay: ReplayCase,
-): Promise<{ results: ResultItem[]; violations: string[]; assumed: number[] }> {
+): Promise<{ results: ResultItem[]; violations: string[] }> {
   const items = fixtureItems(fixture)
   if ('split' in replay) {
-    const { results, violations } = await replaySplitCatalog(items, {
-      ...replay.split,
-      ...(replay.own ? { own: replay.own } : {}),
-      ...(replay.trackers ? { trackers: replay.trackers } : {}),
-      ...(replay.title ? { title: replay.title } : {}),
-      ...(replay.preferences ? { preferences: replay.preferences } : {}),
-    })
-    return { results, violations, assumed: [] }
+    return replaySplitCatalog(items, { ...replay, ...replay.split })
   }
   if ('movie' in replay) {
     const { result, violations } = await replayMovie(items, replay)
-    return { results: [result], violations, assumed: [] }
+    return { results: [result], violations }
   }
   if ('chain' in replay) {
     const { sonarrEpisodes, name: _name, ...options } = replay
-    const { results, violations } = await replayTitle(items, {
-      ...options,
-      sonarrEpisodes: sonarrEpisodeList(sonarrEpisodes),
-    })
-    return { results, violations, assumed: [] }
+    return replayTitle(items, { ...options, sonarrEpisodes: sonarrEpisodeList(sonarrEpisodes) })
   }
   const { sonarrEpisodes, ...options } = replay
   const { result, violations, assumed } = await replayCatalog(items, {
     ...options,
     ...(sonarrEpisodes ? { sonarrEpisodes: sonarrEpisodeList(sonarrEpisodes) } : {}),
   })
-  return { results: [result], violations, assumed }
+  if (assumed.length)
+    throw new Error(
+      `${fixture.fixture} "${replay.name}" leaves the episodes of season ${assumed.join(', ')} to AniList`,
+    )
+  return { results: [result], violations }
 }
 
-export async function replayCase(
-  file: string,
-  name: string,
-): Promise<{ results: ResultItem[]; violations: string[]; assumed: number[] }> {
+export async function replayCase(file: string, name: string): Promise<{ results: ResultItem[]; violations: string[] }> {
   const fixture = seadexCases().find(candidate => candidate.fixture === file)
   const replay = fixture?.cases.find(candidate => candidate.name === name)
   if (!fixture || !replay) throw new Error(`cases.json has no case "${name}" of ${file}`)

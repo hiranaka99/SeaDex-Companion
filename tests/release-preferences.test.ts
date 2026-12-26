@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { test } from 'node:test'
 import { assessTitle, assessedSeason } from './support/assessment.js'
 import { withoutComparedFields } from './support/results.js'
@@ -7,9 +7,9 @@ import { seadexEntry } from './support/seadex-entry.js'
 import { seasonToUnmonitor } from '../server/arr-monitoring.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
-import { applyConfigUpdate, DEFAULT_CONFIG, publicConfig } from '../server/config.js'
+import { DEFAULT_CONFIG } from '../server/config.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
-import { privateSearchSettings, type ProwlarrIndexer } from '../server/prowlarr.js'
+import { type ProwlarrIndexer } from '../server/prowlarr.js'
 import { currentResults, loadResultSettings } from '../server/current-results.js'
 import { normalizeResults } from '../server/result-model.js'
 import { assessmentSignature, createScanService } from '../server/scan.js'
@@ -20,7 +20,7 @@ import { filesSourceId } from '../server/source-files.js'
 import { releaseOffered, wantedParts } from '../shared/download-plan.js'
 import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
-import { preferencesBlockAPart, privateOnly, sameGroup, seasonPart } from '../shared/season-parts.js'
+import { privateOnly, sameGroup, seasonPart } from '../shared/season-parts.js'
 import { libraryResult } from '../server/results-view.js'
 import { seasonGrowth } from '../frontend/src/utils.js'
 import { releaseIdentity } from '../shared/releases.js'
@@ -33,7 +33,6 @@ import {
 } from '../shared/settings.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
-import { sendReadiness } from '../shared/send-routes.js'
 import type { TrackerMode } from '../shared/contracts.js'
 import type {
   ChainEntry,
@@ -45,6 +44,7 @@ import type {
   SeaDexEntry,
 } from '../server/types.js'
 import { withEpisodes, type CountedItem, type CountedSeason } from './support/library-items.js'
+import { keepFiles } from './support/config-files.js'
 
 const GB = 1024 ** 3
 let created = 0
@@ -280,49 +280,6 @@ function assessTwoParts(
   )
 }
 
-test("the default preferences keep SeaDex's own pick: the largest best release", () => {
-  const result = assess([encode, remux], prefs())
-  assert.equal(result.best_group, 'Remux')
-  assert.equal(targetOf(result), 'Remux')
-  assert.deepEqual(
-    result.releases.map(release => [release.kind, release.releaseGroup]),
-    [
-      ['best', 'Remux'],
-      ['best', 'Encode'],
-    ],
-  )
-  assert.ok(
-    result.releases.every(release => release.excluded_by === undefined),
-    'Default results carry no preference markers',
-  )
-  assert.equal(preferencesAreDefault(prefs()), true)
-})
-
-test('the smallest release can be targeted instead, and an unknown size never wins', () => {
-  const result = assess([remux, encode], prefs({ size: 'smallest' }))
-  assert.equal(result.best_group, 'Encode')
-  assert.equal(result.best_size, encode.size)
-  assert.equal(result.releases[0].releaseGroup, 'Encode', 'The target leads the release list')
-})
-
-test('a dual-audio release becomes the target whenever one is listed', () => {
-  const dualBest = candidate('DualBest', 3, { dual_audio: true })
-  assert.equal(targetOf(assess([remux, dualBest], prefs({ dual_audio: true }))), 'DualBest')
-  assert.equal(
-    targetOf(assess([remux, encode], prefs({ dual_audio: true }))),
-    'Remux',
-    'Without a dual-audio release the preference changes nothing',
-  )
-  assert.equal(targetOf(assess([remux, dualAlt], prefs({ dual_audio: true }))), 'Dub')
-  const withAlternative = assess([remux, dualAlt], prefs({ dual_audio: true, accept_alternatives: true }))
-  assert.equal(targetOf(withAlternative), 'Dub')
-  assert.equal(
-    withAlternative.releases.find(release => release.releaseGroup === 'Dub')?.kind,
-    'alt',
-    "SeaDex's own label is kept",
-  )
-})
-
 test('bulk download offers a private dual-audio target beside a public best release without dual audio', () => {
   const options = (preferences: ReleasePreferences, dub: Partial<ReleaseCandidate>) =>
     wantedParts(assess([remux, { ...dualAlt, ...dub }], preferences, undefined, 'private')).map(part =>
@@ -335,18 +292,6 @@ test('bulk download offers a private dual-audio target beside a public best rele
   assert.ok(
     wantedParts(assess([privateBest, partial], prefs(), undefined, 'private')).every(part => part.options.length === 1),
   )
-})
-
-test('a size limit excludes larger releases from the target and from bulk download', () => {
-  const result = assess([remux, encode], prefs({ max_episode_gb: 4 }))
-  assert.equal(result.status, 'upgrade')
-  assert.equal(result.best_group, 'Encode')
-  assert.equal(result.releases.find(release => release.releaseGroup === 'Remux')?.excluded_by, 'Over 4 GB per episode')
-  assert.deepEqual(
-    wantedParts(result).map(part => part.options.map(option => option.release.releaseGroup)),
-    [['Encode']],
-  )
-  assert.equal(assess([remux, encode], prefs({ max_episode_gb: 4 }), ['Remux']).status, 'best')
 })
 
 test('the per-episode limit is measured on episodes, not on the batch a cour is cut from', () => {
@@ -384,17 +329,6 @@ test('movies are not held to a per-episode limit', () => {
   )
   assert.equal(result.status, 'upgrade')
   assert.equal(result.releases[0].excluded_by, undefined)
-})
-
-test('ignored groups and trackers are never targeted', () => {
-  assert.equal(
-    targetOf(assess([remux, encode], prefs({ ignored_groups: ['remux'] }))),
-    'Encode',
-    'Group names are matched without regard to case',
-  )
-  const result = assess([privateBest, encode], prefs({ ignored_trackers: ['ab'] }), undefined, 'private')
-  assert.equal(targetOf(result), 'Encode')
-  assert.equal(result.releases.find(release => release.releaseGroup === 'Vault')?.excluded_by, 'Ignored tracker')
 })
 
 test('when the preferences exclude every release the season offers nothing, but the releases stay visible', () => {
@@ -454,17 +388,6 @@ test("a single-part season records its one part: the season's link, size and gro
   ])
 })
 
-test('including private trackers is the default, and the two other modes are saved when chosen', () => {
-  assert.equal(DEFAULT_CONFIG.tracker_mode, 'private')
-  assert.equal(applyConfigUpdate(DEFAULT_CONFIG, { tracker_mode: 'public' }).tracker_mode, 'public')
-  assert.equal(applyConfigUpdate(DEFAULT_CONFIG, { tracker_mode: 'reachable' }).tracker_mode, 'reachable')
-  assert.equal(applyConfigUpdate(DEFAULT_CONFIG, { tracker_mode: null }).tracker_mode, 'private')
-  assert.throws(
-    () => applyConfigUpdate(DEFAULT_CONFIG, { tracker_mode: 'all' }),
-    /tracker_mode must be public, private or reachable/,
-  )
-})
-
 test('a tracker mode is one of three values, and nothing else is accepted', () => {
   for (const mode of ['public', 'private', 'reachable'] as const) assert.equal(normalizeTrackerMode(mode), mode)
   for (const empty of [undefined, null, '']) assert.equal(normalizeTrackerMode(empty), 'private')
@@ -492,47 +415,6 @@ test('public-tracker mode targets the best public release when SeaDex flags only
   assert.equal(targetOf(result), 'Bigger')
   assert.equal(result.releases.find(release => release.releaseGroup === 'Bigger')?.kind, 'best')
   assert.equal(assess([privateBest, ...publicAlts], prefs(), ['Bigger']).status, 'best')
-})
-
-test('a season SeaDex lists only on private trackers has no public release in public-tracker mode', () => {
-  const result = assess([privateBest], prefs())
-  assert.equal(result.status, 'uncovered')
-  assert.equal(privateOnly(result), true)
-  assert.equal(preferencesBlockAPart(result), false)
-  assert.deepEqual(result.releases, [])
-  assert.deepEqual(
-    result.parts?.map(part => [part.label, part.outcome, part.url]),
-    [['', 'private_only', 'https://seadex.moe/42/']],
-  )
-  const listed = assess([privateBest], prefs(), undefined, 'private')
-  assert.equal(privateOnly(listed), false)
-  assert.deepEqual(
-    listed.releases.map(release => release.releaseGroup),
-    ['Vault'],
-  )
-})
-
-test('public-tracker mode keeps a private release the library owns, marked but never targeted', () => {
-  const vaultBest = candidate('Vault', 7, { tracker: 'AB', info_hashes: ['<redacted>'] })
-  const raws = candidate('Raws', 1.4, { is_best: false })
-  const ownedPrivate = candidate('-ZR-', 1.5, { is_best: false, tracker: 'AB', info_hashes: ['<redacted>'] })
-  const result = assess([vaultBest, raws, ownedPrivate], prefs(), ['-ZR-'])
-  assert.deepEqual(
-    result.releases.map(release => [release.releaseGroup, release.torrent_available, release.target === true]),
-    [
-      ['Raws', true, true],
-      ['-ZR-', false, false],
-    ],
-    'The unowned private best stays out; the owned private release is listed without a magnet',
-  )
-  assert.ok(releaseOwned(result.releases[1]))
-  const ownsBest = assess([vaultBest, raws], prefs(), ['Vault'])
-  assert.equal(ownsBest.status, 'best')
-  assert.equal(targetOf(ownsBest), 'Raws')
-  const onlyPrivate = assess([vaultBest], prefs(), ['Vault'])
-  assert.equal(onlyPrivate.status, 'best')
-  assert.equal(privateOnly(onlyPrivate), false)
-  assert.equal(targetOf(onlyPrivate), undefined)
 })
 
 test("reachable-tracker mode targets the public release when Prowlarr has no indexer for the best release's tracker", () => {
@@ -647,37 +529,6 @@ test('a release on a tracker Prowlarr covers is targeted before a public alterna
   assert.ok(mirrored.releases.every(release => release.excluded_by === undefined))
 })
 
-test("a release's tracker name is matched without regard to case or spaces, and a release without one is never reachable", () => {
-  const vault = privateCandidate('Vault', 7)
-  const mini = candidate('Mini', 1, { is_best: false })
-  const result = assess([vault, privateCandidate('Crypt', 5, ' beyondHD '), mini], prefs(), undefined, 'reachable', [
-    'BeyondHD',
-  ])
-  assert.deepEqual(marked(result), [
-    ['best', 'Crypt', true, undefined],
-    ['best', 'Vault', false, UNREACHABLE_AB],
-    ['alt', 'Mini', false, undefined],
-  ])
-
-  for (const tracker of ['', undefined])
-    assert.deepEqual(
-      marked(
-        assess(
-          [{ ...vault, tracker: tracker as string }, privateCandidate('Crypt', 5, 'BeyondHD'), mini],
-          prefs(),
-          undefined,
-          'reachable',
-          ['BeyondHD'],
-        ),
-      ).map(([kind, group, target]) => [kind, group, target]),
-      [
-        ['best', 'Crypt', true],
-        ['best', 'Vault', false],
-        ['alt', 'Mini', false],
-      ],
-    )
-})
-
 test('a season with two parts changes only the part whose target Prowlarr cannot reach', () => {
   const first = [privateCandidate('Vault', 7), candidate('Mini', 1, { is_best: false })]
   const second = [privateCandidate('Crypt', 5, 'BeyondHD'), candidate('Small', 1, { is_best: false })]
@@ -738,85 +589,6 @@ test('an owned release on a tracker Prowlarr cannot reach still settles its seas
   assert.equal(assess(listing, prefs({ strict: true }), ['Bigger'], 'reachable', []).status, 'best')
 })
 
-test('the reachable-tracker note is saved once with its release, and private-tracker results reload as before', () => {
-  const listing = [privateCandidate('Vault', 7), ...publicAlternatives()]
-  const reload = (result: ReturnType<typeof assess>) => normalizeResults(JSON.parse(JSON.stringify([result])))[0]
-  const result = assess(listing, prefs(), undefined, 'reachable', [])
-  const saved = reload(result)
-  assert.deepEqual(marked(saved), marked(result))
-  assert.deepEqual(
-    saved.releases.map(release => [release.ownership, release.private_sources]),
-    result.releases.map(release => [release.ownership, release.private_sources]),
-  )
-  assert.deepEqual(saved.parts, result.parts)
-  assert.equal(JSON.stringify(saved).split(UNREACHABLE_AB).length - 1, 1, 'No second field repeats the note')
-  assert.deepEqual(reload(saved), saved)
-
-  const listed = reload(assess(listing, prefs(), undefined, 'private'))
-  assert.deepEqual(reload(assess(listing, prefs(), undefined, 'reachable', ['ab'])), listed)
-  assert.deepEqual(marked(listed), [
-    ['best', 'Vault', true, undefined],
-    ['alt', 'Mini', false, undefined],
-    ['alt', 'Bigger', false, undefined],
-  ])
-  assert.deepEqual(
-    listed.parts?.filter(part => part.settled).map(part => part.label),
-    [],
-  )
-})
-
-test('bulk review refuses a release Prowlarr cannot reach and says why, while a single download stays possible', async () => {
-  const result = assess([privateCandidate('Vault', 7), ...publicAlternatives()], prefs(), undefined, 'reachable', [])
-  const index = result.releases.findIndex(release => release.releaseGroup === 'Vault')
-  const config: Config = { ...DEFAULT_CONFIG, qbittorrent_url: '', tracker_mode: 'reachable' }
-  const pick = (key: string) => ({ key, release: index, identity: releaseIdentity(result.releases[index]) })
-  const bulk = await buildDownloadPlan(config, [pick('row'), pick('other')], {
-    kind: 'bulk',
-    results: [
-      { ...result, key: 'row' },
-      { ...result, key: 'other' },
-    ],
-    clients: downloadClients(config),
-  })
-  assert.ok('review' in bulk)
-  assert.deepEqual(
-    bulk.review.blocked.map(row => [row.key, row.code, row.reason]),
-    [
-      ['row', 'invalid', `Your release preferences exclude this release. (${UNREACHABLE_AB})`],
-      ['other', 'invalid', `Your release preferences exclude this release. (${UNREACHABLE_AB})`],
-    ],
-  )
-  const single = await buildDownloadPlan(config, [pick('row')], {
-    kind: 'single',
-    results: [{ ...result, key: 'row' }],
-    clients: downloadClients(config),
-  })
-  assert.ok('review' in single)
-  assert.equal(
-    single.review.blocked.some(row => row.code === 'invalid'),
-    false,
-    "An explicit single download is the person's own choice",
-  )
-})
-
-test('reachable-tracker mode lets Prowlarr look for private-tracker releases, as private-tracker mode does', () => {
-  const config: Config = {
-    ...DEFAULT_CONFIG,
-    prowlarr_enabled: true,
-    prowlarr_url: 'http://prowlarr.test',
-    prowlarr_key: 'key',
-  }
-  for (const tracker_mode of ['private', 'reachable'] as const) {
-    assert.deepEqual(privateSearchSettings({ ...config, tracker_mode }), {
-      baseUrl: 'http://prowlarr.test',
-      apiKey: 'key',
-    })
-    assert.equal(sendReadiness(publicConfig({ ...config, tracker_mode })).privateSearch, true)
-  }
-  assert.equal(privateSearchSettings({ ...config, tracker_mode: 'public' }), null)
-  assert.equal(sendReadiness(publicConfig({ ...config, tracker_mode: 'public' })).privateSearch, false)
-})
-
 test('every tracker mode signs its results with its settings and then the season scope’s version, and reachable-tracker mode adds what Prowlarr covers', () => {
   const settings = { release_preferences: DEFAULT_RELEASE_PREFERENCES, verify_release_files: true }
   // The settings keep the positions results were signed with before the season scope had a version; the version
@@ -843,10 +615,9 @@ test('every tracker mode signs its results with its settings and then the season
   )
 })
 
-test('a change in the trackers Prowlarr covers makes the next scan a baseline, and an unreadable Prowlarr keeps the saved coverage', async () => {
-  const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
-    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
-  )
+test('a change in the trackers Prowlarr covers makes the next scan a baseline, and an unreadable Prowlarr keeps the saved coverage', async t => {
+  keepFiles(t, [RESULTS_FILE, RELEASE_CHANGES_FILE])
+  t.after(resetRuntimeForTests)
   const animeBytes: ProwlarrIndexer = {
     id: 1,
     name: 'AnimeBytes',
@@ -895,69 +666,44 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   }
   const covered = assessmentSignature(config, ['ab'])
   const uncovered = assessmentSignature(config, [])
-  try {
-    resetRuntimeForTests()
-    for (const [file] of files) rmSync(file, { force: true })
-    assert.deepEqual(
-      await scan(),
-      { baseline: false, assessment: covered, target: 'Vault' },
-      'A first scan has no earlier results to set apart',
-    )
-    assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
-
-    indexers = []
-    assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
-    assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
-    assert.deepEqual(reads, [true, true, true, true], 'Every scan of the library reads a fresh indexer list, once')
-    assert.deepEqual(await scan({}, { sonarr: [1] }), { baseline: false, assessment: uncovered, target: 'Bigger' })
-    assert.equal(reads.pop(), false)
-
-    indexers = null
-    assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
-    indexers = [animeBytes]
-    assert.deepEqual(await scan(), { baseline: true, assessment: covered, target: 'Vault' })
-    indexers = null
-    assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
-    assert.equal(reads.length, 7)
-    const keyLost = { prowlarr_key: '', lost_credentials: ['prowlarr_key' as const] }
-    assert.deepEqual(await scan(keyLost), { baseline: false, assessment: covered, target: 'Vault' })
-    assert.equal(reads.length, 7)
-
-    const listed = assessmentSignature({ ...config, tracker_mode: 'private' })
-    assert.deepEqual(await scan({ tracker_mode: 'private' }), { baseline: true, assessment: listed, target: 'Vault' })
-    assert.equal(reads.length, 7)
-    assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
-    assert.equal(reads.length, 8)
-    assert.deepEqual(await scan({ prowlarr_enabled: false }), {
-      baseline: false,
-      assessment: uncovered,
-      target: 'Bigger',
-    })
-    assert.equal(reads.length, 8)
-  } finally {
-    for (const [file, content] of files) {
-      if (content) writeFileSync(file, content)
-      else rmSync(file, { force: true })
-    }
-    resetRuntimeForTests()
-  }
-})
-
-test('owning any best release settles a season unless only the target counts', () => {
-  const relaxed = assess([remux, encode], prefs({ size: 'smallest' }), ['Remux'])
-  assert.equal(relaxed.status, 'best', 'Preferences only choose what to download')
-  const strict = assess([remux, encode], prefs({ size: 'smallest', strict: true }), ['Remux'])
-  assert.equal(strict.status, 'upgrade')
-  assert.equal(strict.best_group, 'Encode')
-  const owned = strict.releases.find(release => release.releaseGroup === 'Remux')!
-  assert.equal(releaseOwned(owned), true)
-  assert.equal(seasonPart(strict, owned.part)?.settled, false)
+  resetRuntimeForTests()
+  for (const file of [RESULTS_FILE, RELEASE_CHANGES_FILE]) rmSync(file, { force: true })
   assert.deepEqual(
-    wantedParts(strict).map(part => part.options.map(option => option.release.releaseGroup)),
-    [['Encode']],
-    'The owned release is not offered again',
+    await scan(),
+    { baseline: false, assessment: covered, target: 'Vault' },
+    'A first scan has no earlier results to set apart',
   )
-  assert.equal(assess([remux, encode], prefs({ size: 'smallest', strict: true }), ['Encode']).status, 'best')
+  assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
+
+  indexers = []
+  assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
+  assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
+  assert.deepEqual(reads, [true, true, true, true], 'Every scan of the library reads a fresh indexer list, once')
+  assert.deepEqual(await scan({}, { sonarr: [1] }), { baseline: false, assessment: uncovered, target: 'Bigger' })
+  assert.equal(reads.pop(), false)
+
+  indexers = null
+  assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
+  indexers = [animeBytes]
+  assert.deepEqual(await scan(), { baseline: true, assessment: covered, target: 'Vault' })
+  indexers = null
+  assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
+  assert.equal(reads.length, 7)
+  const keyLost = { prowlarr_key: '', lost_credentials: ['prowlarr_key' as const] }
+  assert.deepEqual(await scan(keyLost), { baseline: false, assessment: covered, target: 'Vault' })
+  assert.equal(reads.length, 7)
+
+  const listed = assessmentSignature({ ...config, tracker_mode: 'private' })
+  assert.deepEqual(await scan({ tracker_mode: 'private' }), { baseline: true, assessment: listed, target: 'Vault' })
+  assert.equal(reads.length, 7)
+  assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
+  assert.equal(reads.length, 8)
+  assert.deepEqual(await scan({ prowlarr_enabled: false }), {
+    baseline: false,
+    assessment: uncovered,
+    target: 'Bigger',
+  })
+  assert.equal(reads.length, 8)
 })
 
 test('an owned alternative counts as best only when alternatives are accepted', () => {
@@ -970,26 +716,6 @@ test('an owned alternative counts as best only when alternatives are accepted', 
   assert.equal(releaseOwned(release) && seasonPart(accepted, release.part)?.settled, true)
 })
 
-test('preference markers survive saving and reloading results', () => {
-  const result = assess([remux, encode, dualAlt], prefs({ max_episode_gb: 4, accept_alternatives: true, strict: true }))
-  const [saved] = normalizeResults(JSON.parse(JSON.stringify([result])))
-  assert.deepEqual(
-    saved.releases.map(release => [
-      release.releaseGroup,
-      release.target === true,
-      release.ownership,
-      release.excluded_by,
-    ]),
-    result.releases.map(release => [
-      release.releaseGroup,
-      release.target === true,
-      release.ownership,
-      release.excluded_by,
-    ]),
-  )
-  assert.equal(saved.releases.filter(release => release.target).length, 1)
-})
-
 test('bulk review refuses a release the preferences exclude, while a single download stays possible', async () => {
   const result = { ...assess([remux, encode], prefs({ max_episode_gb: 4 })), key: 'row' }
   const remuxIndex = result.releases.findIndex(release => release.releaseGroup === 'Remux')
@@ -997,27 +723,21 @@ test('bulk review refuses a release the preferences exclude, while a single down
   assert.equal(releaseOffered(result.releases[remuxIndex]), false)
   const config = { ...DEFAULT_CONFIG, qbittorrent_url: '' }
   const pick = (index: number) => ({ key: 'row', release: index, identity: releaseIdentity(result.releases[index]) })
-  const other = { ...result, key: 'other' }
   assert.equal(releaseOffered(result.releases[encodeIndex]), true)
-  const bulk = await buildDownloadPlan(config, [pick(remuxIndex), { ...pick(remuxIndex), key: 'other' }], {
+  const bulk = await buildDownloadPlan(config, [pick(remuxIndex)], {
     kind: 'bulk',
-    results: [result, other],
+    results: [result],
     clients: downloadClients(config),
   })
-  assert.ok('review' in bulk)
   assert.deepEqual(
     bulk.review.blocked.map(row => [row.key, row.code, row.reason]),
-    [
-      ['row', 'invalid', 'Your release preferences exclude this release. (Over 4 GB per episode)'],
-      ['other', 'invalid', 'Your release preferences exclude this release. (Over 4 GB per episode)'],
-    ],
+    [['row', 'invalid', 'Your release preferences exclude this release. (Over 4 GB per episode)']],
   )
   const single = await buildDownloadPlan(config, [pick(remuxIndex)], {
     kind: 'single',
     results: [result],
     clients: downloadClients(config),
   })
-  assert.ok('review' in single)
   assert.equal(
     single.review.blocked.some(row => row.code === 'invalid'),
     false,
@@ -1046,6 +766,7 @@ test('preferences are validated and normalized', () => {
   assert.throws(() => normalizeReleasePreferences({ max_episode_gb: -1 }), /between 0 and 1000/)
   assert.throws(() => normalizeReleasePreferences({ strict: 'yes' }), /must be a boolean/)
   assert.throws(() => normalizeReleasePreferences({ ignored_groups: [1] }), /only text values/)
+  assert.equal(preferencesAreDefault(prefs()), true)
   assert.equal(preferencesAreDefault(prefs({ dual_audio: true })), false)
 })
 

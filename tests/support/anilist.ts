@@ -41,12 +41,10 @@ export interface TestAniListRuntime {
   readonly runtime: AniList
   readonly cacheFile: string
   restart(overrides?: AniListOptions): AniList
-  fresh(overrides?: AniListOptions): AniList
-  close(): void
 }
 
 export function testAniListRuntime(
-  t: { after(fn: () => void): void } | undefined,
+  t: { after(fn: () => void): void },
   options: AniListOptions = {},
 ): TestAniListRuntime {
   const dir = fs.mkdtempSync(join(tmpdir(), 'anilist-runtime-'))
@@ -58,7 +56,6 @@ export function testAniListRuntime(
       cacheFile: settings.cacheFile !== undefined ? settings.cacheFile : cacheFile,
     })
   let runtime = build()
-  let closed = false
   const handle: TestAniListRuntime = {
     get runtime() {
       return runtime
@@ -71,18 +68,11 @@ export function testAniListRuntime(
       runtime = build()
       return runtime
     },
-    fresh(overrides = {}) {
-      fs.rmSync(handle.cacheFile, { force: true })
-      return handle.restart(overrides)
-    },
-    close() {
-      if (closed) return
-      closed = true
-      createAniListRuntime()
-      fs.rmSync(dir, { recursive: true, force: true })
-    },
   }
-  t?.after(handle.close)
+  t.after(() => {
+    createAniListRuntime()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
   return handle
 }
 
@@ -93,7 +83,6 @@ export interface AniListStubOptions {
     requests: readonly AniListTitleRequest[],
     onLookup?: (title: string, done: number, total: number) => void,
   ) => void | Promise<void>
-  onSave?: () => boolean
 }
 
 export function stubAniList(options: AniListStubOptions = {}): AniListScanner {
@@ -123,6 +112,6 @@ export function stubAniList(options: AniListStubOptions = {}): AniListScanner {
       }
       return { chain, matches, groupId: titleGroupId(request, chain, matches) }
     },
-    save: async () => options.onSave?.() ?? false,
+    save: async () => false,
   }
 }
