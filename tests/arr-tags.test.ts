@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { removeArrTags, syncArrTags, titleTagState } from '../server/arr-tags.js'
 import { applyConfigUpdate, DEFAULT_CONFIG } from '../server/config.js'
+import { recentLog } from '../server/logging.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from '../server/types.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+import { countHostOverlap, withFetch } from './support/fetch.js'
 
 const hash = 'a'.repeat(40)
 function season(status: ResultItem['status'], changes: SeasonFields = {}): ResultItem {
@@ -16,15 +18,7 @@ function season(status: ResultItem['status'], changes: SeasonFields = {}): Resul
     status,
     match_status: 'matched',
     have: ['Old'],
-    local_size: 0,
     best_group: 'Best',
-    best_size: 0,
-    url: null,
-    notes: null,
-    image: null,
-    banner: null,
-    anilist_id: 1,
-    arr_url: null,
     releases:
       status === 'missing' || status === 'uncovered'
         ? []
@@ -132,16 +126,6 @@ function serve(tags: Record<string, JsonObject[]>, calls: Call[], titles: Record
   }) as typeof fetch
 }
 
-async function withFetch<T>(handler: typeof fetch, action: () => Promise<T>): Promise<T> {
-  const original = globalThis.fetch
-  globalThis.fetch = handler
-  try {
-    return await action()
-  } finally {
-    globalThis.fetch = original
-  }
-}
-
 const config = (changes: Partial<Config> = {}): Config => ({
   ...DEFAULT_CONFIG,
   sonarr_url: 'http://sonarr',
@@ -163,6 +147,8 @@ const forShow = (id: number, result: ResultItem): ResultItem => ({
   key: `Sonarr:${id}:${result.season}`,
   library_key: `Sonarr:item${id}`,
 })
+const movie: LocalItem = { arr: 'Radarr', id: 3, title: 'Movie', tags: [], seasons: {} }
+const movieResult = season('best', { arr: 'Radarr', season: 0, key: 'Radarr:3:0', library_key: 'Radarr:item3' })
 const writes = (calls: Call[]) =>
   calls.filter(call => call.method !== 'GET').map(call => [call.method, call.route, call.body])
 
@@ -229,12 +215,6 @@ test('tags follow the scan: missing ones are added, outdated ones removed, and o
 
 test('a renamed or skipped tag is honoured, and movies use the movie editor', async () => {
   const calls: Call[] = []
-  const movie: LocalItem = { arr: 'Radarr', id: 3, title: 'Movie', tags: [], seasons: {} }
-  const result: ResultItem = {
-    ...season('best', { arr: 'Radarr', season: 0 }),
-    key: 'Radarr:3:0',
-    library_key: 'Radarr:item3',
-  }
   const settings = applyConfigUpdate(config(), {
     arr_tag_best: 'Top-Release',
     arr_tag_upgrade: '',
@@ -246,7 +226,7 @@ test('a renamed or skipped tag is honoured, and movies use the movie editor', as
     syncArrTags(settings, {
       items: [movie, show(1)],
       outOfScope: [],
-      results: [result, forShow(1, season('upgrade'))],
+      results: [movieResult, forShow(1, season('upgrade'))],
       sourceErrors: {},
     }),
   )
@@ -289,7 +269,7 @@ test('tag names are validated and must differ', () => {
 
 test('an instance that failed its scan or rejects a write does not stop the others', async () => {
   const calls: Call[] = []
-  const base = serve({}, calls)
+  const base = serve({}, calls, { sonarr: [{ id: 1 }] })
   const flaky = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
     if (url.host === 'sonarr' && url.pathname.endsWith('/editor')) {
@@ -298,12 +278,7 @@ test('an instance that failed its scan or rejects a write does not stop the othe
     }
     return base(input, init)
   }) as typeof fetch
-  const movie: LocalItem = { arr: 'Radarr', id: 3, title: 'Movie', tags: [], seasons: {} }
-  const movieResult: ResultItem = {
-    ...season('best', { arr: 'Radarr', season: 0 }),
-    key: 'Radarr:3:0',
-    library_key: 'Radarr:item3',
-  }
+  const before = recentLog().lines.length
   await withFetch(flaky, () =>
     syncArrTags(config(), {
       items: [show(1), movie],
@@ -316,6 +291,11 @@ test('an instance that failed its scan or rejects a write does not stop the othe
     calls.some(call => call.route === 'radarr/api/v3/movie/editor'),
     true,
     'Radarr is still tagged after Sonarr rejected its write',
+  )
+  assert.ok(
+    recentLog()
+      .lines.slice(before)
+      .some(line => line.includes('[WARNING] Status tags could not be written to Sonarr: ')),
   )
   calls.length = 0
   await withFetch(serve({}, calls), () =>
@@ -378,30 +358,9 @@ test('removing the tags clears them from every title and nothing else', async ()
   assert.deepEqual(Object.keys(failed.errors).sort(), ['Radarr', 'Sonarr'])
 })
 
-function slowServe(tags: Record<string, JsonObject[]>, calls: Call[], titles: Record<string, JsonObject[]> = {}) {
-  const base = serve(tags, calls, titles)
-  const waiting = new Map<string, number>()
-  const seen = { most: 0 }
-  const handler = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const host = new URL(String(input)).host
-    waiting.set(host, (waiting.get(host) || 0) + 1)
-    seen.most = Math.max(seen.most, [...waiting.values()].filter(Boolean).length)
-    await new Promise(resolve => setTimeout(resolve, 10))
-    waiting.set(host, waiting.get(host)! - 1)
-    return base(input, init)
-  }) as typeof fetch
-  return { handler, seen }
-}
-
 test('instances sync and remove their status tags at the same time', async () => {
-  const movie: LocalItem = { arr: 'Radarr', id: 3, title: 'Movie', tags: [], seasons: {} }
-  const movieResult: ResultItem = {
-    ...season('best', { arr: 'Radarr', season: 0 }),
-    key: 'Radarr:3:0',
-    library_key: 'Radarr:item3',
-  }
   const tags = { sonarr: [{ id: 5, label: 'seadex-best' }], radarr: [{ id: 4, label: 'seadex-best' }] }
-  const syncing = slowServe(tags, [])
+  const syncing = countHostOverlap(serve(tags, []))
   await withFetch(syncing.handler, () =>
     syncArrTags(config(), {
       items: [show(1), movie],
@@ -411,7 +370,7 @@ test('instances sync and remove their status tags at the same time', async () =>
     }),
   )
   assert.equal(syncing.seen.most, 2, 'Sonarr and Radarr are tagged together')
-  const removing = slowServe(tags, [], { sonarr: [{ id: 1, tags: [5] }], radarr: [{ id: 3, tags: [4] }] })
+  const removing = countHostOverlap(serve(tags, [], { sonarr: [{ id: 1, tags: [5] }], radarr: [{ id: 3, tags: [4] }] }))
   const outcome = await withFetch(removing.handler, () => removeArrTags(config()))
   assert.deepEqual(outcome, { removed: 2, errors: {} })
   assert.equal(removing.seen.most, 2, 'Sonarr and Radarr are cleared together')

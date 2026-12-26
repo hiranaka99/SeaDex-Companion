@@ -4,6 +4,7 @@ import { arrWrite, editTitles, runArrWriters, type ArrWriteInput, type ArrWriter
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { recentLog } from '../server/logging.js'
 import type { ArrInstance } from '../shared/arr-instances.js'
+import { withFetch } from './support/fetch.js'
 
 const input: ArrWriteInput = { items: [], outOfScope: [], results: [], sourceErrors: {} }
 
@@ -19,16 +20,6 @@ function deferred() {
 
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve))
-}
-
-async function withFetch<T>(handler: typeof fetch, action: () => Promise<T>): Promise<T> {
-  const original = globalThis.fetch
-  globalThis.fetch = handler
-  try {
-    return await action()
-  } finally {
-    globalThis.fetch = original
-  }
 }
 
 test('the Sonarr and Radarr writers run one after the other, in order', async () => {

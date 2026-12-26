@@ -38,12 +38,6 @@ const season = (overrides: SeasonFields = {}): LibraryResult =>
     best_group: 'Group A',
     best_size: 1000,
     releases: [release()],
-    url: null,
-    notes: null,
-    image: null,
-    banner: null,
-    anilist_id: 1,
-    arr_url: null,
     ...overrides,
   })
 

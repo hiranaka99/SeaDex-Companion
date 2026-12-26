@@ -8,6 +8,7 @@ import { recentLog } from '../server/logging.js'
 import { seasonStatus } from '../shared/season-status.js'
 import type { Config, JsonObject, LocalItem, LocalSeason, Release, ResultItem } from '../server/types.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+import { countHostOverlap, withFetch } from './support/fetch.js'
 
 function keepConfigFiles(t: TestContext): void {
   const files = [CONFIG_FILE, SECRETS_KEY_FILE]
@@ -127,16 +128,6 @@ function fakeSonarr(series: Record<string, JsonObject>, calls: Call[]) {
     if (method === 'PUT') return Response.json(body, { status: 202 })
     return new Response('not allowed', { status: 405 })
   }) as typeof fetch
-}
-
-async function withFetch<T>(handler: typeof fetch, action: () => Promise<T>): Promise<T> {
-  const original = globalThis.fetch
-  globalThis.fetch = handler
-  try {
-    return await action()
-  } finally {
-    globalThis.fetch = original
-  }
 }
 
 const config = (changes: Partial<Config> = {}): Config => ({
@@ -349,20 +340,10 @@ const bothLibraries = () =>
 
 test('each instance is written only with its own titles, all at the same time', async () => {
   const calls: Call[] = []
-  const base = fakeSonarr(bothSeries, calls)
-  const waiting = new Map<string, number>()
-  let most = 0
-  const slow = (async (request: RequestInfo | URL, init?: RequestInit) => {
-    const host = new URL(String(request)).host
-    waiting.set(host, (waiting.get(host) || 0) + 1)
-    most = Math.max(most, [...waiting.values()].filter(Boolean).length)
-    await new Promise(resolve => setTimeout(resolve, 10))
-    waiting.set(host, waiting.get(host)! - 1)
-    return base(request, init)
-  }) as typeof fetch
+  const { handler, seen } = countHostOverlap(fakeSonarr(bothSeries, calls))
   const before = recentLog().lines.length
-  await withFetch(slow, () => unmonitorBestOwned(twoInstances(), bothLibraries()))
-  assert.equal(most, 2, 'Both instances are written together')
+  await withFetch(handler, () => unmonitorBestOwned(twoInstances(), bothLibraries()))
+  assert.equal(seen.most, 2, 'Both instances are written together')
   assert.deepEqual(
     writes(calls)
       .map(call => call.route)

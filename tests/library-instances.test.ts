@@ -28,8 +28,7 @@ import { assessmentSignature, createScanService, librarySignature, resultSetting
 import { currentResults, loadResultSettings } from '../server/current-results.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
 import { stubAniList } from './support/anilist.js'
-import { resetRuntimeForTests } from './support/runtime.js'
-import { seedResults } from './support/results.js'
+import { withFetch } from './support/fetch.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { cardKey } from '../shared/ids.js'
 import { groupResults } from '../frontend/src/utils.js'
@@ -48,16 +47,6 @@ function serveArr(routes: Record<string, unknown>, calls: string[] = []) {
     if (found === null) return new Response('not found', { status: 404 })
     return Response.json(routes[found])
   }) as typeof fetch
-}
-
-async function withFetch<T>(handler: typeof fetch, action: () => Promise<T>): Promise<T> {
-  const original = globalThis.fetch
-  globalThis.fetch = handler
-  try {
-    return await action()
-  } finally {
-    globalThis.fetch = original
-  }
 }
 
 const aired = '2020-01-05T09:00:00Z'
@@ -391,105 +380,6 @@ test('a library is connected through any instance, primary or additional', () =>
   assert.equal(libraryConnected(null), false)
 })
 
-test('the same anime in two instances stays two results, two cards, and two sources of errors', async () => {
-  resetRuntimeForTests()
-  const config = applyConfigUpdate(sonarr(), { arr_instances: [additionalInstance()] })
-  const routes = {
-    ...sonarrRoutes('sonarr', [series(10, 'Shared Anime')]),
-    ...sonarrRoutes('sonarr4k', [series(10, 'Shared Anime')]),
-  }
-  const dependencies = {
-    seadexBest: async () =>
-      new Map([
-        [
-          42,
-          seadexEntry(
-            [
-              {
-                releaseGroup: 'Best',
-                tracker: 'Nyaa',
-                quality: '1080p',
-                tags: [],
-                size: 100,
-                file_count: 2,
-                info_hashes: ['a'.repeat(40)],
-                is_best: true,
-              },
-            ],
-            { url: 'https://seadex.moe/42/', notes: '' },
-          ),
-        ],
-      ]),
-    anilist: stubAniList({
-      chain: [{ season: 1, id: 42, ids: [42], episodeCount: 2, parts: [{ id: 42, episodeCount: 2 }] }],
-    }),
-    recordReleaseChanges: async () => {},
-    autoNotifyNew: async () => 0,
-    recordScanHistory: async () => ({}) as never,
-    onScanFinished: () => {},
-  }
-  try {
-    await withFetch(serveArr(routes), () => createScanService(dependencies).run(config))
-    const results = currentResults().results
-    assert.equal(scanCoordinator().statusFields().error, null)
-    assert.deepEqual(
-      results.map(result => [result.key, result.library_key, result.instance, result.instance_name, result.arr_url]),
-      [
-        ['Sonarr:42:1:Best', 'Sonarr:item10', undefined, undefined, 'http://sonarr/series/shared-anime'],
-        ['Sonarr@uhd4k:42:1:Best', 'Sonarr@uhd4k:item10', 'uhd4k', 'Sonarr 4K', 'http://sonarr4k/series/shared-anime'],
-      ],
-    )
-    assert.deepEqual(results.map(cardKey), ['42', 'uhd4k:42'])
-    assert.deepEqual(
-      groupResults(libraryResults(results)).map(card => [card.key, card.source, card.anilist_id, card.seasons.length]),
-      [
-        ['42', 'Sonarr', 42, 1],
-        ['uhd4k:42', 'Sonarr 4K', 42, 1],
-      ],
-    )
-
-    const broken = { ...routes } as Record<string, unknown>
-    delete broken['sonarr4k/api/v3/series']
-    await withFetch(serveArr(broken), () => createScanService(dependencies).run(config))
-    assert.deepEqual(scanCoordinator().statusFields().source_errors, { 'Sonarr 4K': 'HTTP 404' })
-    assert.deepEqual(
-      currentResults()
-        .results.map(result => result.library_key)
-        .sort(),
-      ['Sonarr:item10', 'Sonarr@uhd4k:item10'],
-    )
-
-    await withFetch(serveArr(routes), () => createScanService(dependencies).run(sonarr()))
-    assert.deepEqual(
-      currentResults().results.map(result => result.library_key),
-      ['Sonarr:item10'],
-    )
-  } finally {
-    resetRuntimeForTests()
-  }
-})
-
-test('a renamed instance that cannot be reached at the next scan keeps its results', async () => {
-  resetRuntimeForTests()
-  await seedResults([])
-  const named = (name: string) => applyConfigUpdate(sonarr(), { arr_instances: [additionalInstance({ name })] })
-  const routes: Record<string, unknown> = {
-    ...sonarrRoutes('sonarr', [series(10, 'Shared Anime')]),
-    ...sonarrRoutes('sonarr4k', [series(10, 'Shared Anime')]),
-  }
-  try {
-    await scopedScan(routes, named('Sonarr 2'), {})
-    assert.deepEqual(loadedTitles(), ['Sonarr:item10', 'Sonarr@uhd4k:item10'])
-    delete routes['sonarr4k/api/v3/series']
-    await scopedScan(routes, named('Sonarr 4K'), {})
-    assert.deepEqual(scanCoordinator().statusFields().source_errors, { 'Sonarr 4K': 'HTTP 404' })
-    assert.deepEqual(loadedTitles(), ['Sonarr:item10', 'Sonarr@uhd4k:item10'])
-  } finally {
-    await seedResults([])
-    resetRuntimeForTests()
-  }
-})
-
 test('an additional instance is tested and offers its tags and root folders from the unsaved draft', async () => {
   const draft = integrationConfig(DEFAULT_CONFIG, 'arr:uhd4k', {
     arr_instances: [additionalInstance()],
@@ -566,34 +456,121 @@ async function scopedScan(routes: Record<string, unknown>, config: Config, scope
 const catalogReads = (calls: string[]) => calls.filter(call => /\/api\/v3\/(series|movie)$/.test(call))
 const loadedTitles = () => [...new Set(currentResults().results.map(result => result.library_key))].sort()
 
-test('a title read on its own is held to the library scope like one read from the whole catalog', async () => {
-  resetRuntimeForTests()
-  await seedResults([])
-  const review = { id: 7, label: 'seadex-review' }
-  const routes = {
-    ...sonarrRoutes(
-      'sonarr',
-      [series(10, 'Named Anime'), series(11, 'Western Show', { seriesType: 'standard', tags: [7] })],
-      [review],
-    ),
-    ...radarrRoutes(
-      'radarr',
-      [movie(20), movie(21, { tags: [7], rootFolderPath: '/movies/other', path: '/movies/other/Movie 21' })],
-      [review],
-    ),
-    'sonarr/api/v3/series/editor': {},
-    'radarr/api/v3/movie/editor': {},
-  }
-  const config = radarr(
-    sonarr({
-      arr_tags_enabled: true,
-      sonarr_scope: { anime_only: true, include_tags: [], exclude_tags: [], root_folders: [] },
-    }),
-    {
-      radarr_scope: { anime_only: false, include_tags: [], exclude_tags: [], root_folders: ['/movies/anime'] },
-    },
-  )
-  try {
+describe('a scan of several instances or of named titles', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  test('the same anime in two instances stays two results, two cards, and two sources of errors', async () => {
+    const config = applyConfigUpdate(sonarr(), { arr_instances: [additionalInstance()] })
+    const routes = {
+      ...sonarrRoutes('sonarr', [series(10, 'Shared Anime')]),
+      ...sonarrRoutes('sonarr4k', [series(10, 'Shared Anime')]),
+    }
+    const dependencies = {
+      seadexBest: async () =>
+        new Map([
+          [
+            42,
+            seadexEntry(
+              [
+                {
+                  releaseGroup: 'Best',
+                  tracker: 'Nyaa',
+                  quality: '1080p',
+                  tags: [],
+                  size: 100,
+                  file_count: 2,
+                  info_hashes: ['a'.repeat(40)],
+                  is_best: true,
+                },
+              ],
+              { url: 'https://seadex.moe/42/', notes: '' },
+            ),
+          ],
+        ]),
+      anilist: stubAniList({
+        chain: [{ season: 1, id: 42, ids: [42], episodeCount: 2, parts: [{ id: 42, episodeCount: 2 }] }],
+      }),
+      recordReleaseChanges: async () => {},
+      autoNotifyNew: async () => 0,
+      recordScanHistory: async () => ({}) as never,
+      onScanFinished: () => {},
+    }
+    await withFetch(serveArr(routes), () => createScanService(dependencies).run(config))
+    const results = currentResults().results
+    assert.equal(scanCoordinator().statusFields().error, null)
+    assert.deepEqual(
+      results.map(result => [result.key, result.library_key, result.instance, result.instance_name, result.arr_url]),
+      [
+        ['Sonarr:42:1:Best', 'Sonarr:item10', undefined, undefined, 'http://sonarr/series/shared-anime'],
+        ['Sonarr@uhd4k:42:1:Best', 'Sonarr@uhd4k:item10', 'uhd4k', 'Sonarr 4K', 'http://sonarr4k/series/shared-anime'],
+      ],
+    )
+    assert.deepEqual(results.map(cardKey), ['42', 'uhd4k:42'])
+    assert.deepEqual(
+      groupResults(libraryResults(results)).map(card => [card.key, card.source, card.anilist_id, card.seasons.length]),
+      [
+        ['42', 'Sonarr', 42, 1],
+        ['uhd4k:42', 'Sonarr 4K', 42, 1],
+      ],
+    )
+
+    const broken = { ...routes } as Record<string, unknown>
+    delete broken['sonarr4k/api/v3/series']
+    await withFetch(serveArr(broken), () => createScanService(dependencies).run(config))
+    assert.deepEqual(scanCoordinator().statusFields().source_errors, { 'Sonarr 4K': 'HTTP 404' })
+    assert.deepEqual(
+      currentResults()
+        .results.map(result => result.library_key)
+        .sort(),
+      ['Sonarr:item10', 'Sonarr@uhd4k:item10'],
+    )
+
+    await withFetch(serveArr(routes), () => createScanService(dependencies).run(sonarr()))
+    assert.deepEqual(
+      currentResults().results.map(result => result.library_key),
+      ['Sonarr:item10'],
+    )
+  })
+
+  test('a renamed instance that cannot be reached at the next scan keeps its results', async () => {
+    const named = (name: string) => applyConfigUpdate(sonarr(), { arr_instances: [additionalInstance({ name })] })
+    const routes: Record<string, unknown> = {
+      ...sonarrRoutes('sonarr', [series(10, 'Shared Anime')]),
+      ...sonarrRoutes('sonarr4k', [series(10, 'Shared Anime')]),
+    }
+    await scopedScan(routes, named('Sonarr 2'), {})
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10', 'Sonarr@uhd4k:item10'])
+    delete routes['sonarr4k/api/v3/series']
+    await scopedScan(routes, named('Sonarr 4K'), {})
+    assert.deepEqual(scanCoordinator().statusFields().source_errors, { 'Sonarr 4K': 'HTTP 404' })
+    assert.deepEqual(loadedTitles(), ['Sonarr:item10', 'Sonarr@uhd4k:item10'])
+  })
+
+  test('a title read on its own is held to the library scope like one read from the whole catalog', async () => {
+    const review = { id: 7, label: 'seadex-review' }
+    const routes = {
+      ...sonarrRoutes(
+        'sonarr',
+        [series(10, 'Named Anime'), series(11, 'Western Show', { seriesType: 'standard', tags: [7] })],
+        [review],
+      ),
+      ...radarrRoutes(
+        'radarr',
+        [movie(20), movie(21, { tags: [7], rootFolderPath: '/movies/other', path: '/movies/other/Movie 21' })],
+        [review],
+      ),
+      'sonarr/api/v3/series/editor': {},
+      'radarr/api/v3/movie/editor': {},
+    }
+    const config = radarr(
+      sonarr({
+        arr_tags_enabled: true,
+        sonarr_scope: { anime_only: true, include_tags: [], exclude_tags: [], root_folders: [] },
+      }),
+      {
+        radarr_scope: { anime_only: false, include_tags: [], exclude_tags: [], root_folders: ['/movies/anime'] },
+      },
+    )
     const calls = await scopedScan(routes, config, { sonarr: [10, 11], radarr: [20, 21] })
     assert.deepEqual(catalogReads(calls), [])
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'], 'Titles outside the scope are not scanned')
@@ -612,19 +589,12 @@ test('a title read on its own is held to the library scope like one read from th
       ],
       'A status tag left on a title outside the scope is removed',
     )
-  } finally {
-    await seedResults([])
-    resetRuntimeForTests()
-  }
-})
+  })
 
-test('a named title deleted from Sonarr or Radarr loses its results without failing the scan', async () => {
-  resetRuntimeForTests()
-  await seedResults([])
-  const shows = [series(10, 'Named Anime'), series(12, 'Deleted Anime')]
-  const movies = [movie(20), movie(22)]
-  const config = radarr(sonarr())
-  try {
+  test('a named title deleted from Sonarr or Radarr loses its results without failing the scan', async () => {
+    const shows = [series(10, 'Named Anime'), series(12, 'Deleted Anime')]
+    const movies = [movie(20), movie(22)]
+    const config = radarr(sonarr())
     await scopedScan({ ...sonarrRoutes('sonarr', shows), ...radarrRoutes('radarr', movies) }, config, {})
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Radarr:item22', 'Sonarr:item10', 'Sonarr:item12'])
     const routes = { ...sonarrRoutes('sonarr', shows), ...radarrRoutes('radarr', movies) } as Record<string, unknown>
@@ -634,27 +604,20 @@ test('a named title deleted from Sonarr or Radarr loses its results without fail
     assert.deepEqual(catalogReads(calls), [])
     assert.deepEqual(scanCoordinator().statusFields().source_errors, {}, 'A deleted title is no integration error')
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
-  } finally {
-    await seedResults([])
-    resetRuntimeForTests()
-  }
-})
+  })
 
-test('a scoped scan naming more titles than the direct-read limit reads the whole catalog once', async () => {
-  resetRuntimeForTests()
-  await seedResults([])
-  const ids = Array.from({ length: DIRECT_READ_LIMIT + 1 }, (_, index) => index + 1)
-  const routes = {
-    ...sonarrRoutes(
-      'sonarr',
-      ids.map(id => series(id, `Anime ${id}`)),
-    ),
-    ...radarrRoutes(
-      'radarr',
-      ids.map(id => movie(id)),
-    ),
-  }
-  try {
+  test('a scoped scan naming more titles than the direct-read limit reads the whole catalog once', async () => {
+    const ids = Array.from({ length: DIRECT_READ_LIMIT + 1 }, (_, index) => index + 1)
+    const routes = {
+      ...sonarrRoutes(
+        'sonarr',
+        ids.map(id => series(id, `Anime ${id}`)),
+      ),
+      ...radarrRoutes(
+        'radarr',
+        ids.map(id => movie(id)),
+      ),
+    }
     const atLimit = await scopedScan(routes, radarr(sonarr()), {
       sonarr: ids.slice(0, DIRECT_READ_LIMIT),
       radarr: ids.slice(0, DIRECT_READ_LIMIT),
@@ -668,54 +631,82 @@ test('a scoped scan naming more titles than the direct-read limit reads the whol
       'No title is read on its own once the catalog is',
     )
     assert.equal(loadedTitles().length, ids.length * 2)
-  } finally {
-    await seedResults([])
-    resetRuntimeForTests()
-  }
-})
-
-test('an additional instance reads the titles a scoped scan names one by one too', async () => {
-  resetRuntimeForTests()
-  await seedResults([])
-  const config = applyConfigUpdate(radarr(sonarr()), {
-    arr_instances: [
-      additionalInstance(),
-      additionalInstance({ id: 'films2', kind: 'radarr', name: 'Radarr 2', url: 'http://radarr2/' }),
-    ],
   })
-  const routes = {
-    ...sonarrRoutes('sonarr', [series(10, 'Primary Anime')]),
-    ...sonarrRoutes('sonarr4k', [series(10, 'Named Anime'), series(11, 'Other Anime')]),
-    ...radarrRoutes('radarr', [movie(20)]),
-    ...radarrRoutes('radarr2', [movie(20), movie(21)]),
-  }
-  try {
+
+  test('an additional instance reads the titles a scoped scan names one by one too', async () => {
+    const config = applyConfigUpdate(radarr(sonarr()), {
+      arr_instances: [
+        additionalInstance(),
+        additionalInstance({ id: 'films2', kind: 'radarr', name: 'Radarr 2', url: 'http://radarr2/' }),
+      ],
+    })
+    const routes = {
+      ...sonarrRoutes('sonarr', [series(10, 'Primary Anime')]),
+      ...sonarrRoutes('sonarr4k', [series(10, 'Named Anime'), series(11, 'Other Anime')]),
+      ...radarrRoutes('radarr', [movie(20)]),
+      ...radarrRoutes('radarr2', [movie(20), movie(21)]),
+    }
     const calls = await scopedScan(routes, config, { uhd4k: [10], films2: [21] })
     assert.deepEqual(catalogReads(calls), [])
     assert.ok(calls.includes('GET sonarr4k/api/v3/series/10'))
     assert.ok(calls.includes('GET radarr2/api/v3/movie/21'))
     assert.deepEqual(loadedTitles(), ['Radarr@films2:item21', 'Sonarr@uhd4k:item10'])
-  } finally {
-    await seedResults([])
-    resetRuntimeForTests()
-  }
-})
+  })
 
-test('a scoped scan naming only an instance no longer in the settings keeps every saved result', async () => {
-  resetRuntimeForTests()
-  await seedResults([])
-  const routes = { ...sonarrRoutes('sonarr', [series(10, 'Primary Anime')]), ...radarrRoutes('radarr', [movie(20)]) }
-  const config = radarr(sonarr())
-  try {
+  test('a scoped scan naming only an instance no longer in the settings keeps every saved result', async () => {
+    const routes = { ...sonarrRoutes('sonarr', [series(10, 'Primary Anime')]), ...radarrRoutes('radarr', [movie(20)]) }
+    const config = radarr(sonarr())
     await scopedScan(routes, config, {})
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
     const calls = await scopedScan(routes, config, { uhd4k: [11] })
     assert.deepEqual(calls, [], 'No instance in the settings is read')
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
-  } finally {
-    await seedResults([])
-    resetRuntimeForTests()
-  }
+  })
+
+  test('a movie that leaves the library with its file loses its status tag', async () => {
+    // TMDB has no release date for many original videos, so only the file makes such a movie part of the library.
+    const undated = { inCinemas: undefined, tags: [3, 7] }
+    const held = movie(20, { ...undated, tags: [3], movieFile: { id: 1, size: 5, releaseGroup: 'Best' } })
+    const routes = (film: JsonObject) => ({
+      ...radarrRoutes('radarr', [film, movie(21, { tags: [7] })], [{ id: 7, label: 'seadex-review' }]),
+      'radarr/api/v3/movie/editor': {},
+    })
+    const config: Config = { ...DEFAULT_CONFIG, radarr_url: 'http://radarr', radarr_key: 'key', arr_tags_enabled: true }
+    const writes = (calls: string[]) => calls.filter(call => call.startsWith('PUT'))
+    assert.deepEqual(writes(await scopedScan(routes(held), config, {})), [
+      'PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"add"}',
+    ])
+    const deleted = writes(await scopedScan(routes(movie(20, undated)), config, {}))
+    assert.deepEqual(loadedTitles(), ['Radarr:item21'], 'The movie is no longer in the library')
+    assert.deepEqual(deleted, ['PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"remove"}'])
+  })
+
+  test('a series left with no file and no aired episode loses its status tag', async () => {
+    const routes = (tags: number[], fileId: number) => ({
+      ...sonarrRoutes(
+        'sonarr',
+        [series(10, 'Undated Anime', { tags }), series(11, 'Aired Anime', { tags: [7] })],
+        [{ id: 7, label: 'seadex-review' }],
+      ),
+      'sonarr/api/v3/episode?seriesId=10&includeEpisodeFile=true': [
+        {
+          seasonNumber: 1,
+          episodeNumber: 1,
+          episodeFileId: fileId,
+          ...(fileId ? { episodeFile: { id: fileId, size: 5, releaseGroup: 'Best' } } : {}),
+        },
+      ],
+      'sonarr/api/v3/series/editor': {},
+    })
+    const config = sonarr({ arr_tags_enabled: true })
+    const writes = (calls: string[]) => calls.filter(call => call.startsWith('PUT'))
+    assert.deepEqual(writes(await scopedScan(routes([3], 1), config, {})), [
+      'PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"add"}',
+    ])
+    const deleted = writes(await scopedScan(routes([3, 7], 0), config, {}))
+    assert.deepEqual(loadedTitles(), ['Sonarr:item11'], 'The series is no longer in the library')
+    assert.deepEqual(deleted, ['PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"remove"}'])
+  })
 })
 
 function serveArrOverlap(routes: Record<string, unknown>, calls: string[], overlapped: Set<string>) {
@@ -906,65 +897,6 @@ test('saved results are stale once scope, instances, or release preferences chan
     false,
     'Unrelated settings leave the results current',
   )
-})
-
-test('a movie that leaves the library with its file loses its status tag', async () => {
-  resetRuntimeForTests()
-  await seedResults([])
-  // TMDB has no release date for many original videos, so only the file makes such a movie part of the library.
-  const undated = { inCinemas: undefined, tags: [3, 7] }
-  const held = movie(20, { ...undated, tags: [3], movieFile: { id: 1, size: 5, releaseGroup: 'Best' } })
-  const routes = (film: JsonObject) => ({
-    ...radarrRoutes('radarr', [film, movie(21, { tags: [7] })], [{ id: 7, label: 'seadex-review' }]),
-    'radarr/api/v3/movie/editor': {},
-  })
-  const config: Config = { ...DEFAULT_CONFIG, radarr_url: 'http://radarr', radarr_key: 'key', arr_tags_enabled: true }
-  const writes = (calls: string[]) => calls.filter(call => call.startsWith('PUT'))
-  try {
-    assert.deepEqual(writes(await scopedScan(routes(held), config, {})), [
-      'PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"add"}',
-    ])
-    const deleted = writes(await scopedScan(routes(movie(20, undated)), config, {}))
-    assert.deepEqual(loadedTitles(), ['Radarr:item21'], 'The movie is no longer in the library')
-    assert.deepEqual(deleted, ['PUT radarr/api/v3/movie/editor {"movieIds":[20],"tags":[7],"applyTags":"remove"}'])
-  } finally {
-    await seedResults([])
-    resetRuntimeForTests()
-  }
-})
-
-test('a series left with no file and no aired episode loses its status tag', async () => {
-  resetRuntimeForTests()
-  await seedResults([])
-  const routes = (tags: number[], fileId: number) => ({
-    ...sonarrRoutes(
-      'sonarr',
-      [series(10, 'Undated Anime', { tags }), series(11, 'Aired Anime', { tags: [7] })],
-      [{ id: 7, label: 'seadex-review' }],
-    ),
-    'sonarr/api/v3/episode?seriesId=10&includeEpisodeFile=true': [
-      {
-        seasonNumber: 1,
-        episodeNumber: 1,
-        episodeFileId: fileId,
-        ...(fileId ? { episodeFile: { id: fileId, size: 5, releaseGroup: 'Best' } } : {}),
-      },
-    ],
-    'sonarr/api/v3/series/editor': {},
-  })
-  const config = sonarr({ arr_tags_enabled: true })
-  const writes = (calls: string[]) => calls.filter(call => call.startsWith('PUT'))
-  try {
-    assert.deepEqual(writes(await scopedScan(routes([3], 1), config, {})), [
-      'PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"add"}',
-    ])
-    const deleted = writes(await scopedScan(routes([3, 7], 0), config, {}))
-    assert.deepEqual(loadedTitles(), ['Sonarr:item11'], 'The series is no longer in the library')
-    assert.deepEqual(deleted, ['PUT sonarr/api/v3/series/editor {"seriesIds":[10],"tags":[7],"applyTags":"remove"}'])
-  } finally {
-    await seedResults([])
-    resetRuntimeForTests()
-  }
 })
 
 describe('settings changed before a scan that cannot reach one instance', () => {
