@@ -25,7 +25,7 @@ function job(id: string | null, changes: Partial<DownloadJobStatus> = {}): Downl
   return { id, ok: true, finished: false, pending: [], added: [], existing: [], failures: [], targets: [], ...changes }
 }
 
-const result = (key: string) => ({ key, title: key }) as ResultItem
+const result = (key: string) => ({ key, title: key, releases: [] as ResultItem['releases'] }) as ResultItem
 const SNAPSHOT: BulkReviewSnapshot = {
   filtered: [result('one'), result('two')],
   all: [result('one'), result('two'), result('three')],

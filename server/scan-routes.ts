@@ -52,7 +52,6 @@ export function currentStatus(): Status {
     message: scans.message,
     error: scans.error,
     cancelled: scans.cancelled,
-    trigger: scans.trigger,
     source_errors: scans.source_errors,
     last_run: committedLastRun(),
     next_check: scans.next_check,
@@ -82,7 +81,7 @@ export function createScanRoutes(start: ScanStarter = runScan): Route[] {
         const source = params[0] as 'sonarr' | 'radarr'
         await authenticateBasic(request)
         const data = await readJson(request)
-        const instance = findArrInstance(params[1] ? loadConfig() : {}, params[1] || source)
+        const instance = findArrInstance(params[1] ? loadConfig() : readOnlyConfig(), params[1] || source)
         if (!instance || instance.kind !== source) throw new HttpError(404, 'Unknown instance')
         const event = arrWebhookEvent(source, data.eventType)
         if (event.kind === 'attention') {

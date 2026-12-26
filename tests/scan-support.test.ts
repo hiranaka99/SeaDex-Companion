@@ -563,7 +563,10 @@ describe('Sonarr and Radarr URL normalization', () => {
     assert.equal(arrBaseUrl('https://sonarr.example.com/api/v3/'), 'https://sonarr.example.com')
     assert.equal(arrApiUrl('https://sonarr.example.com/api/v3'), 'https://sonarr.example.com/api/v3')
     assert.equal(
-      arrItemUrl({ sonarr_url: 'https://host.example/sonarr/api/v3' }, { arr: 'Sonarr', slug: 'example' }),
+      arrItemUrl(
+        { ...DEFAULT_CONFIG, sonarr_url: 'https://host.example/sonarr/api/v3' },
+        { arr: 'Sonarr', slug: 'example' },
+      ),
       'https://host.example/sonarr/series/example',
     )
   })

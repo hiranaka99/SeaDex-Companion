@@ -189,14 +189,7 @@ export function createStatusStore({
 
 export const statusStore = createStatusStore()
 
-export const {
-  subscribeStatus,
-  observeStatus,
-  restartStatus,
-  startScan,
-  getStatusUpdatedAt,
-  subscribeStatusUpdatedAt,
-} = statusStore
+export const { subscribeStatus, restartStatus, startScan, getStatusUpdatedAt, subscribeStatusUpdatedAt } = statusStore
 
 function sameValue(left: unknown, right: unknown): boolean {
   if (left === right) return true

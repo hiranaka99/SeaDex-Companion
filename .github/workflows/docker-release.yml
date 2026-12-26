@@ -99,14 +99,13 @@ jobs:
           wait "$pid_web"
           wait "$pid_lint"
 
-          npm run format:check > /tmp/format-check.log 2>&1 &
-          pid_fmt=$!
+          SKIP_BUILD=1 TEST_WORKERS=3 npm test
+          SKIP_BUILD=1 BROWSER_WORKERS=2 npm run test:browser
 
-          failed=0
-          { SKIP_BUILD=1 TEST_WORKERS=3 npm test && SKIP_BUILD=1 BROWSER_WORKERS=2 npm run test:browser; } || failed=1
-          wait "$pid_fmt" || failed=1
-          cat /tmp/format-check.log
-          exit "$failed"
+      - name: Check formatting
+        # Also after a failed test, so that one run reports both.
+        if: ${{ !cancelled() }}
+        run: npm run format:check
 
       - name: Build the in-app update package
         run: node scripts/release-bundle.mjs bundle release-assets

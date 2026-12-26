@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { log, recentLog } from '../server/logging.js'
+import { log } from '../server/logging.js'
 import { LOG_FILE } from '../server/paths.js'
 import { startServer, type ServerProcess } from './support/server-process.js'
 
@@ -138,26 +138,17 @@ test('a repeated log poll gets 304 from memory, and a new line changes the tag',
   assert.match(changed.lines.at(-1) || '', /Login successful: administrator/)
 })
 
-test('the log read returns the lines the file holds, after an outside change and after a restart', async () => {
+test('the log read returns the lines the file holds, also after a restart', async () => {
   const app = await loggedServer()
   await settled(app.logFile, /Administrator account created/)
-  assert.deepEqual((await logs(app)).lines, fileLines(app.logFile))
-
-  writeFileSync(app.logFile, 'replaced first\nreplaced second\n')
-  await eventually(
-    async () => (await logs(app)).lines.join('\n') === 'replaced first\nreplaced second',
-    'the log read answers with the replaced file',
-  )
-  await signIn(app.server.baseUrl, false)
-  await settled(app.logFile, /Login successful/)
-  assert.deepEqual((await logs(app)).lines, fileLines(app.logFile))
-  assert.equal(fileLines(app.logFile)[0], 'replaced first')
+  const before = fileLines(app.logFile)
+  assert.deepEqual((await logs(app)).lines, before)
 
   await app.server.stop()
   const restarted = await loggedServer(app.dataDir)
   await settled(restarted.logFile, /Login successful/)
   const lines = fileLines(restarted.logFile)
-  assert.equal(lines[0], 'replaced first', 'Lines from before the restart are kept')
+  assert.deepEqual(lines.slice(0, before.length), before, 'Lines from before the restart are kept')
   assert.deepEqual((await logs(restarted)).lines, lines)
 })
 
@@ -340,22 +331,6 @@ process.stdout.write('READ ' + JSON.stringify(recentLog().lines) + '\\n')`,
   } finally {
     rmSync(dataDir, { recursive: true, force: true })
   }
-})
-
-test('a log read while the writer is idle makes no synchronous filesystem call', async () => {
-  const marker = `Idle read ${Date.now()}`
-  log('INFO', marker)
-  await eventually(
-    async () => (await readFile(LOG_FILE, 'utf8').catch(() => '')).trimEnd().endsWith(marker),
-    'the line is on disk',
-  )
-  for (let read = 0; read < 3; read += 1) {
-    recentLog()
-    await delay(20)
-  }
-  const calls = await synchronousCalls(() => recentLog())
-  assert.deepEqual(calls, [])
-  assert.equal(recentLog().lines.at(-1)?.endsWith(marker), true)
 })
 
 test('a write still under way when the process exits, landing after the exit flush, leaves every line once', async () => {

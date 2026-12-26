@@ -5,7 +5,8 @@ import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { spaceVerdict } from '../server/download-client-types.js'
 import { consumePlan } from '../server/download-plans.js'
-import { acceptDownloadPlan, type PlanRejected, receiptFromJob } from '../server/download-submit.js'
+import { acceptDownloadPlan, receiptFromJob } from '../server/download-submit.js'
+import type { HttpError } from '../server/http-error.js'
 import { downloadJobs } from '../server/download-jobs.js'
 import { addDownloadRecord, downloadRecords, findDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
 import { findTorrentRecord } from './support/ledger.js'
@@ -85,7 +86,7 @@ test('live disk and whole-source acknowledgements are checked before any intent 
       clients: downloadClients(config),
     })
     assert.ok('review' in built)
-    assert.equal(built.plan.requires_space_ack, false)
+    assert.equal(built.review.requires_space_ack, false)
     state.qbFreeBytes = '0'
     later()
     await assert.rejects(
@@ -114,7 +115,7 @@ test('live disk and whole-source acknowledgements are checked before any intent 
       clients: downloadClients(config),
     })
     assert.ok('review' in scoped)
-    assert.equal(scoped.plan.requires_whole_ack, false)
+    assert.equal(scoped.review.requires_whole_ack, false)
     state.animetosho = animetoshoMatch
     cleanup.usenet.fresh()
     await assert.rejects(
@@ -315,7 +316,6 @@ test('fresh client presence distinguishes accepted, missing, unknown, and unboun
       })
       assert.ok('review' in unbound)
       assert.equal(unbound.review.units[0].status, 'existing')
-      assert.equal(unbound.review.units[0].existing_unbound, true)
     } finally {
       cleanup()
     }
@@ -457,7 +457,6 @@ test('a whole-library review keeps more than 200 selections in one deduplicated 
       clients: downloadClients(config),
     })
     assert.ok('review' in built)
-    assert.equal(built.review.selection_count, 201)
     assert.equal(built.review.units.length, 1)
     assert.equal(built.review.units[0].selections.length, 201)
     assert.equal(built.plan.selections.length, 201)
@@ -513,7 +512,7 @@ test('a multi-source single submission returns a partial failure receipt instead
     assert.ok('ok' in receipt)
     assert.equal(receipt.ok, false)
     assert.equal(receipt.failures?.length, 1)
-    assert.equal(receipt.failures?.[0].source_hash, secondHash)
+    assert.ok(receipt.failures?.[0].unit_id?.includes(secondHash))
     assert.match(receipt.error || '', /source\(s\) ready, but/)
   } finally {
     globalThis.fetch = router
@@ -628,10 +627,8 @@ test('accepted SABnzbd jobs retain ownership when binding or outcome persistence
         assert.equal(finished.failures.length, 1)
         assert.match(finished.failures[0].error, /accepted job persistence failed/)
       } else {
-        assert.deepEqual(
-          finished.added.map(unit => unit.native_id),
-          ['accepted-nzo'],
-        )
+        assert.equal(finished.added.length, 1)
+        assert.equal(downloadRecords()[0].native_id, 'accepted-nzo')
         assert.deepEqual(finished.failures, [])
       }
       resetOwnedRuntime()
@@ -936,7 +933,7 @@ test('a review whose every selection was blocked is refused at acceptance instea
     )
     await assert.rejects(
       acceptDownloadPlan(config, consumePlan(built.review.plan_id)!, undefined, [], downloadClients(config)),
-      (error: PlanRejected) => error.status === 409 && error.message.includes('Nothing in this review'),
+      (error: HttpError) => error.status === 409 && error.message.includes('Nothing in this review'),
     )
   } finally {
     cleanup()

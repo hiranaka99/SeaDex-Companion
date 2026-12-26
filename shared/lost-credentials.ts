@@ -1,7 +1,7 @@
 import type { ArrInstanceConfig, Config, CredentialId, SecretConfigKey } from './contracts.js'
 
-type LostCredentialSettings = Partial<Omit<Config, 'arr_instances'>> & {
-  arr_instances?: readonly Pick<ArrInstanceConfig, 'id' | 'name'>[]
+type LostCredentialSettings = Omit<Config, 'arr_instances'> & {
+  arr_instances: readonly Pick<ArrInstanceConfig, 'id' | 'name'>[]
 }
 
 export interface MissingCredential {
@@ -30,12 +30,12 @@ const CREDENTIALS: Record<
 
 /** The lost credentials of services still in use. The others stay marked, for when their service is used again. */
 export function missingCredentials(config: LostCredentialSettings): MissingCredential[] {
-  return (config.lost_credentials ?? []).flatMap((id): MissingCredential[] => {
+  return config.lost_credentials.flatMap((id): MissingCredential[] => {
     if (!id.startsWith('arr:')) {
       const { label, library = false, used } = CREDENTIALS[id as SecretConfigKey]
       return used(config) ? [{ id, label, library }] : []
     }
-    const instance = config.arr_instances?.find(other => instanceCredential(other.id) === id)
+    const instance = config.arr_instances.find(other => instanceCredential(other.id) === id)
     return instance ? [{ id, label: `${instance.name} API key`, library: true }] : []
   })
 }

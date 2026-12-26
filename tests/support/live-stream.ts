@@ -120,11 +120,10 @@ export const idleStatus = (changes: Partial<Status> = {}): Status => ({
   message: 'Idle',
   error: null,
   cancelled: false,
-  trigger: null,
   source_errors: {},
   last_run: '2026-12-01T10:00:00.000Z',
   next_check: null,
-  webhook_scan: { queued: false, due_at: null, sources: [] },
+  webhook_scan: { queued: false, sources: [] },
   ...changes,
 })
 

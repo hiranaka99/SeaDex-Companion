@@ -262,7 +262,7 @@ In **Let me choose per release** mode, pick **Torrent** or **Usenet** per releas
 
 Use **Re-check** in release details or **Refresh review** in **Upgrade plan** to force a new check. A failed refresh keeps the previous result with a warning rather than clearing it. Downloads still require a valid review and a validated NZB before anything is sent to SABnzbd.
 
-Usenet sources cannot be split per episode: the whole upload is downloaded, including files beyond the selected episodes. **Upgrade plan** lists the known extra files and requires your acknowledgement before sending; **Download** in release details sends the whole source without asking.
+Usenet sources cannot be split per episode: the whole upload is downloaded, including files beyond the selected episodes. **Upgrade plan** requires your acknowledgement before sending; **Download** in release details sends the whole source without asking.
 
 ## Private-tracker releases through Prowlarr
 
@@ -423,7 +423,7 @@ The interface is password-protected and works on desktop and mobile. Integration
 When a new version is available, the version label at the bottom of the sidebar says so; on phones, a button with the new version number appears in the header. Select it to see how that release installs:
 
 - **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute, also when a reverse proxy drops the connection while the update downloads. Settings and library data stay where they are. Wait for a running scan to finish and for current downloads to be sent first. While an update installs, you cannot start a scan, send downloads or cancel them. Scans that Sonarr or Radarr ask for wait and run after the restart, and so does a scheduled scan unless missed scans are set to be skipped. If the install fails, waiting scans run right away.
-- **Needs a new Docker image**: some releases change the container itself, for example the Node.js version or server components. The label turns amber, and the details list what changed and the commands to run on the host. These releases cannot be installed from the app; update the image as described in the [README](../README.md#updating-and-backups).
+- **Needs a new Docker image**: some releases change the container itself, for example the Node.js version or server components. The label turns amber, and the details list the commands to run on the host. These releases cannot be installed from the app; update the image as described in the [README](../README.md#updating-and-backups).
 
 If an update installed from the app fails to start, SeaDex Companion returns to the version you had and explains what happened the next time you open the update details. The Server log has the details.
 

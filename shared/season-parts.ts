@@ -2,6 +2,7 @@
 import type { IgnoreKind, PartOutcome, PartRecord, ResultItem, SeaDexPartListing } from './contracts.js'
 import { seasonTag } from './ids.js'
 import { ignoreKindOf } from './ignore-kinds.js'
+import { addToList } from './maps.js'
 
 export const groupKey = (group: string): string => group.trim().toLowerCase()
 
@@ -87,12 +88,7 @@ function partView<R extends PartRelease>(
 
 function releasesByPart<R extends PartRelease>(releases: readonly R[]): Map<string, IndexedRelease<R>[]> {
   const byPart = new Map<string, IndexedRelease<R>[]>()
-  releases.forEach((release, index) => {
-    const key = release.part || ''
-    const bucket = byPart.get(key)
-    if (bucket) bucket.push({ index, release })
-    else byPart.set(key, [{ index, release }])
-  })
+  releases.forEach((release, index) => addToList(byPart, release.part || '', { index, release }))
   return byPart
 }
 

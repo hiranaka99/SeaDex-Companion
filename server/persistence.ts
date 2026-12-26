@@ -38,48 +38,6 @@ export function loadStringSet(
   return new Set(stored.map(normalize).filter((value): value is string => value !== null))
 }
 
-const ensuredDirectories = new Set<string>()
-
-function ensureDirectory(directory: string): void {
-  if (ensuredDirectories.has(directory)) return
-  mkdirSync(directory, { recursive: true })
-  ensuredDirectories.add(directory)
-}
-
-async function ensureDirectoryOffLoop(directory: string): Promise<void> {
-  if (ensuredDirectories.has(directory)) return
-  await mkdir(directory, { recursive: true })
-  ensuredDirectories.add(directory)
-}
-
-function directoryRemoved(error: unknown, directory: string): boolean {
-  return (error as NodeJS.ErrnoException).code === 'ENOENT' && ensuredDirectories.delete(directory)
-}
-
-function inDirectory<T>(file: string, write: () => T): T {
-  const directory = resolve(dirname(file))
-  ensureDirectory(directory)
-  try {
-    return write()
-  } catch (error) {
-    if (!directoryRemoved(error, directory)) throw error
-    ensureDirectory(directory)
-    return write()
-  }
-}
-
-async function inDirectoryOffLoop<T>(file: string, write: () => Promise<T>): Promise<T> {
-  const directory = resolve(dirname(file))
-  await ensureDirectoryOffLoop(directory)
-  try {
-    return await write()
-  } catch (error) {
-    if (!directoryRemoved(error, directory)) throw error
-    await ensureDirectoryOffLoop(directory)
-    return await write()
-  }
-}
-
 const synchronousWrites = new Map<string, number>()
 
 /**
@@ -90,11 +48,10 @@ export function writeJsonAtomic(file: string, value: unknown, pretty = false, mo
   const key = resolve(file)
   synchronousWrites.set(key, (synchronousWrites.get(key) ?? 0) + 1)
   const temporary = `${file}.tmp`
-  inDirectory(file, () => {
-    writeFileSync(temporary, JSON.stringify(value, null, pretty ? 2 : undefined), { encoding: 'utf8', mode })
-    if (mode !== undefined) chmodSync(temporary, mode)
-    renameSync(temporary, file)
-  })
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(temporary, JSON.stringify(value, null, pretty ? 2 : undefined), { encoding: 'utf8', mode })
+  if (mode !== undefined) chmodSync(temporary, mode)
+  renameSync(temporary, file)
 }
 
 /**
@@ -102,9 +59,10 @@ export function writeJsonAtomic(file: string, value: unknown, pretty = false, mo
  * an empty one does not pass for the real one.
  */
 export function createFileOnce(file: string, content: string | Buffer, mode: number): boolean {
+  mkdirSync(dirname(file), { recursive: true })
   let created: number
   try {
-    created = inDirectory(file, () => openSync(file, 'wx', mode))
+    created = openSync(file, 'wx', mode)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
     throw error
@@ -181,10 +139,9 @@ async function writeInBackground(
   const temporary = `${file}.${process.pid}.${++backgroundWrites}.tmp`
   const discard = () => rm(temporary, { force: true }).catch(() => undefined)
   try {
-    await inDirectoryOffLoop(file, async () => {
-      await writeFile(temporary, text, { encoding: 'utf8', mode })
-      if (mode !== undefined) await chmod(temporary, mode)
-    })
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(temporary, text, { encoding: 'utf8', mode })
+    if (mode !== undefined) await chmod(temporary, mode)
     if (overtaken()) {
       await discard()
       return null

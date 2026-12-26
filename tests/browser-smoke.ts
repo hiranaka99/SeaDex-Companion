@@ -13,14 +13,12 @@ import type {
   ActiveDownloads,
   ConfigUpdate,
   IgnoreKind,
-  IgnoreRuleChange,
   PublicConfig,
   Release,
   ReleaseChange,
   ReleaseChangeDetail,
-  ReleaseChangeRestore,
-  ReleaseChangeReview,
   ResultItem,
+  ResultsMutation,
   ResultsResponse,
   ScanHistoryChange,
   ScanHistoryEntry,
@@ -182,6 +180,7 @@ let anilistSearchResults: AniListSearchResult[] = [
 const mappingRequests: MappingOverrideRequest[] = []
 let mappingFailure = false
 let config: FixtureConfig = {
+  ...publicConfig(DEFAULT_CONFIG),
   sonarr_url: 'http://sonarr.local',
   sonarr_key: '',
   sonarr_key_configured: true,
@@ -438,7 +437,6 @@ const progressFor = (): DownloadProgress => {
     season: example.season,
     part: release.part || '',
     release_group: release.releaseGroup,
-    tracker: release.tracker,
     size: release.size,
     associations: [{ key: example.key, release: 1 }],
     progress: phase === 'complete' ? 1 : 0.5,
@@ -447,7 +445,6 @@ const progressFor = (): DownloadProgress => {
     speed: phase === 'error' ? 0 : 10,
     ...(phase === 'error' ? { error: 'Fixture client error: the torrent is incomplete.' } : {}),
     capabilities,
-    updated_at: '2026-11-20T10:00:00.000Z',
   }
 }
 interface CancelableSource {
@@ -460,31 +457,29 @@ interface CancelableSource {
 }
 const cancelableFor = (item: CancelableSource, index: number): CancelableDownload => ({
   record_id: `record-cancel-${index}`,
-  protocol: 'torrent',
   client: 'qbittorrent',
-  native_id: (index ? 'b' : 'd').repeat(40),
   phase: index ? 'downloading' : 'queued',
   title: item.title,
   season: item.season ?? null,
   part: item.part || '',
   release_group: item.release_group || item.releases?.[0]?.releaseGroup || 'Example',
-  category: 'sonarr-anime',
   associations: item.associations || [item.title],
   size: 200,
   capabilities,
 })
 const progressForCancelable = (item: CancelableDownload): DownloadProgress => ({
   ...item,
-  source_hash: item.native_id,
+  protocol: 'torrent',
+  source_hash: 'd'.repeat(40),
+  native_id: 'd'.repeat(40),
+  category: 'sonarr-anime',
   state: item.phase === 'queued' ? 'Queued' : 'Downloading',
   labels: item.associations,
-  tracker: '',
   associations: [],
   progress: 0.5,
   downloaded: 100,
   total_size: 200,
   speed: 0,
-  updated_at: '2026-11-20T10:00:00.000Z',
 })
 let preflightDelay = 0
 let preflightMode: PreflightMode = 'low'
@@ -521,11 +516,10 @@ const fixtureStatus = (): Status =>
     message: 'Idle',
     error: null,
     cancelled: false,
-    trigger: null,
     source_errors: {},
     last_run: '2026-10-02 12:00:00',
     next_check: null,
-    webhook_scan: { queued: false, due_at: null, sources: [] },
+    webhook_scan: { queued: false, sources: [] },
     active_downloads: activeFixtureDownloads(),
     active_download_job_id: bulkState.finished ? null : bulkState.id,
     ...statusOverrides,
@@ -626,17 +620,14 @@ const plannedUnit = (selection: DownloadSelection, index: number): PlannedUnit =
     source_hash: release.info_hashes[0],
     category: protocol === 'usenet' ? config.sabnzbd_sonarr_category : 'sonarr-anime',
     status: existing ? 'existing' : 'new',
-    ...(existing ? { existing_record_id: `record-existing-${index}`, existing_native_id: release.info_hashes[0] } : {}),
+    ...(existing ? { existing_record_id: `record-existing-${index}` } : {}),
     whole_source: protocol === 'usenet',
-    scope_expanded: protocol === 'usenet' && Boolean(release.selected_files?.length),
     size_bytes: existing ? null : protocol === 'usenet' ? 200 : selection.release === 1 ? 200 : 120,
     approximate: protocol === 'usenet',
     ...(protocol === 'usenet'
       ? {
           provider: 'animetosho',
           nzb_name: `${item.title}.nzb`,
-          known_extra_files: ['03.mkv', '04.mkv', '05.mkv', '06.mkv'],
-          extra_file_count: 4,
         }
       : {}),
     labels: [release.releaseGroup || item.title],
@@ -686,15 +677,16 @@ const preflightFor = (body: { selections: DownloadSelection[] }): DownloadPrefli
   const preflight: DownloadPreflight = {
     ok: true,
     plan_id: planId,
-    expires_in: 300,
-    mode: config.download_mode,
-    selection_count: body.selections.length,
     units,
     new_torrents: newUnits.filter(unit => unit.protocol === 'torrent').length,
     new_nzbs: newUnits.filter(unit => unit.protocol === 'usenet').length,
     existing_units: units.length - newUnits.length,
     blocked: [],
-    requires_whole_ack: newUnits.some(unit => unit.scope_expanded),
+    requires_whole_ack: newUnits.some(
+      unit =>
+        unit.protocol === 'usenet' &&
+        unit.selections.some(ref => itemFor(ref).releases[ref.release].selected_files?.length),
+    ),
     requires_space_ack: diskSpace.some(check => check.sufficient !== true),
     total_new_bytes: totalNewBytes,
     unknown_bytes: 0,
@@ -707,8 +699,6 @@ const preflightFor = (body: { selections: DownloadSelection[] }): DownloadPrefli
 const jobUnit = (unit: PlannedUnit): DownloadUnitEntry => ({
   unit_id: unit.unit_id,
   protocol: unit.protocol,
-  record_id: `record-${unit.source_hash}`,
-  native_id: unit.protocol === 'usenet' ? `SABnzbd_nzo_${unit.source_hash.slice(0, 8)}` : unit.source_hash,
   source_hash: unit.source_hash,
   label: unit.selections.map(ref => itemFor(ref).title).join(' / '),
   selections: unit.selections,
@@ -829,7 +819,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const libraryKey = decodeURIComponent(path.split('/')[3])
       titleFilesRequests.push(libraryKey)
       await titleFilesHeld
-      const manifest = titleFiles(servedResults(), libraryKey, String(revision))
+      const manifest = titleFiles(servedResults(), libraryKey)
       if (titleFilesFailures > 0) {
         titleFilesFailures--
         res.statusCode = 503
@@ -855,10 +845,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         const previous = String(revision++)
         response = {
           ok: true,
-          reviewed: reviewed.size,
           previous_results_revision: previous,
           results_revision: String(revision),
-        } satisfies ReleaseChangeReview
+        } satisfies ResultsMutation
       }
     } else if (path === '/api/release-changes/restore') {
       const { changes } = body as { changes: { key: string; change: ReleaseChange }[] }
@@ -879,10 +868,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const previous = String(revision++)
       response = {
         ok: true,
-        restored: changes.length,
         previous_results_revision: previous,
         results_revision: String(revision),
-      } satisfies ReleaseChangeRestore
+      } satisfies ResultsMutation
     } else if (path === '/api/exclusions') {
       const rule = body as (typeof exclusionRequests)[number]
       exclusionRequests.push(rule)
@@ -907,10 +895,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         const previous = String(revision++)
         response = {
           ok: true,
-          excluded: rule.excluded,
           previous_results_revision: previous,
           results_revision: String(revision),
-        } satisfies IgnoreRuleChange
+        } satisfies ResultsMutation
       }
     } else if (path === '/api/downloads') response = fixtureProgress()
     else if (path === '/api/logs') {
@@ -1043,18 +1030,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { ok: false, error: 'Fixture client temporarily unavailable' }
       } else {
         const selection = plan.selections[0]
-        const sourceHash =
-          itemFor(selection).releases[selection.release].info_hashes[0] ??
-          (typeof selection.nzb === 'string' ? selection.nzb : 'private').padEnd(40, '0')
         const usenet = selection.protocol === 'usenet'
         const receipt: DownloadReceipt = {
           ok: singleSendMode !== 'unknown',
-          record_id: `record-${sourceHash}`,
-          native_id: usenet ? `SABnzbd_nzo_${sourceHash.slice(0, 8)}` : sourceHash,
-          source_hash: sourceHash,
-          protocol: usenet ? 'usenet' : 'torrent',
           client: usenet ? 'sabnzbd' : 'qbittorrent',
-          category: usenet ? config.sabnzbd_sonarr_category : 'sonarr-anime',
           ...(singleSendMode === 'unknown'
             ? {
                 acceptance_unknown: true,
@@ -1119,12 +1098,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { ok: true, job_id: id }
         void finish()
       }
-    } else if (
-      path === '/api/download-jobs' ||
-      path === '/api/download-jobs/latest' ||
-      path.startsWith('/api/download-jobs/')
-    )
-      response = bulkState
+    } else if (path.startsWith('/api/download-jobs/')) response = bulkState
     else if (path === '/api/downloads/cancelable') {
       if (holdNextCancelable) {
         holdNextCancelable = false
@@ -2975,7 +2949,7 @@ try {
         statusOverrides = {}
         await pollStatusNow()
         await wait(`!document.querySelector('${notices}')?.textContent.includes('queued')`)
-        statusOverrides = { webhook_scan: { queued: true, due_at: null, sources } }
+        statusOverrides = { webhook_scan: { queued: true, sources } }
         await pollStatusNow()
         await wait(`document.querySelector('${notices}')?.textContent.includes('queued')`)
         return evaluate(`[...document.querySelectorAll('${notices} .min-w-0 > div')].map(line => line.textContent)`)
@@ -3028,7 +3002,7 @@ try {
         'On desktop, an idle poll that reports no change re-renders nothing',
       )
 
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime' }
       await pollStatusNow()
       await wait(`document.body.textContent.includes('Scanning Example anime')`)
       assert.deepEqual(
@@ -3075,7 +3049,7 @@ try {
       assert.equal(eventStreams.size, 1, 'The library opens one event stream')
       await evaluate(nextFrames)
       const polledBefore = statusRequests
-      statusOverrides = { running: true, progress: 2, total: 4, message: 'Scanning Streamed anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 2, total: 4, message: 'Scanning Streamed anime' }
       sendStatusEvent()
       await wait(`document.body.textContent.includes('Scanning Streamed anime')`)
       statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Next streamed anime' }
@@ -3097,7 +3071,7 @@ try {
       eventStreamServed = true
       await send('Network.enable')
       await send('Network.setBlockedURLs', { urls: ['*/api/events*'] })
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Blocked anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Blocked anime' }
       const requestsBefore = apiRequests.length
       await reload()
       await wait(`document.body.textContent.includes('Scanning Blocked anime')`)
@@ -3118,7 +3092,7 @@ try {
 
       eventStreamServed = true
       eventStreamBuffered = true
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime' }
       await reload()
       await wait(`document.body.textContent.includes('Scanning Buffered anime')`)
       for (let attempt = 0; attempt < 200 && !eventStreams.size; attempt++) await pause(10)
@@ -3149,7 +3123,7 @@ try {
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
       for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Seen anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Seen anime' }
       for (const stream of eventStreams) stream.write(`id: 41\n${statusEvent()}`)
       await wait(`document.body.textContent.includes('Scanning Seen anime')`)
       await setPageHidden(true)
@@ -8238,8 +8212,6 @@ try {
         {
           unit_id: 'recovered-unit',
           protocol: 'torrent',
-          record_id: 'record-recovered',
-          native_id: 'a'.repeat(40),
           source_hash: 'a'.repeat(40),
           label: 'Example anime',
           selections: [{ key: example.key, release: 1 }],

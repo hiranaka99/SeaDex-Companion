@@ -1,6 +1,7 @@
 import { getOrCreate } from '../shared/maps.js'
 import { VIDEO_FILE, releaseComparison, sameEpisodes } from '../shared/releases.js'
-import { isDownloadable, type Ownership } from '../shared/download-plan.js'
+import type { Ownership } from '../shared/contracts.js'
+import { isDownloadable } from '../shared/download-plan.js'
 import { releaseOwned } from '../shared/release-ownership.js'
 import { groupKey } from '../shared/season-parts.js'
 import { listedRelease } from './season-scope.js'

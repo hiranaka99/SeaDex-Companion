@@ -145,7 +145,6 @@ test('clearing scanned data leaves the status as it is before any scan', async (
       message: 'Scan cancelled',
       error: 'Radarr: HTTP 502',
       cancelled: true,
-      trigger: 'manual',
       source_errors: { Sonarr: 'HTTP 400' },
     }),
   )
@@ -268,7 +267,6 @@ test('queued webhooks debounce into one scan of their titles, named after their 
   coordinator.queueWebhook(arrWebhookEvent('radarr', 'MovieAdded'), 20, 1_003)
   assert.deepEqual(coordinator.statusFields().webhook_scan, {
     queued: true,
-    due_at: 1_013,
     sources: ['sonarr', 'radarr'],
   })
   const { calls, start } = recordStarts()
@@ -276,7 +274,7 @@ test('queued webhooks debounce into one scan of their titles, named after their 
   assert.deepEqual(calls, [], 'each webhook restarts the debounce')
   await coordinator.runDue(() => DEFAULT_CONFIG, start, 1_013)
   assert.deepEqual(calls, [{ trigger: 'sonarr+radarr', scope: { sonarrIds: [10], radarrIds: [20] } }])
-  assert.deepEqual(coordinator.statusFields().webhook_scan, { queued: false, due_at: null, sources: [] })
+  assert.deepEqual(coordinator.statusFields().webhook_scan, { queued: false, sources: [] })
   await coordinator.runDue(() => DEFAULT_CONFIG, start, 1_100)
   assert.equal(calls.length, 1, 'the queue is emptied by the scan it started')
 })

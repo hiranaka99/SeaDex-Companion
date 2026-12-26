@@ -78,10 +78,10 @@ export const DEFAULT_CONFIG: Config = {
   lost_credentials: [],
 }
 
-export const MAX_ARR_INSTANCES = 10
+const MAX_ARR_INSTANCES = 10
 const INSTANCE_ID_PATTERN = /^[a-z0-9]{4,20}$/
 
-export function serviceBaseUrl(value: unknown, label: string): string {
+function serviceBaseUrl(value: unknown, label: string): string {
   const raw = String(value ?? '').trim()
   if (!raw) return ''
   let parsed: URL
@@ -117,17 +117,12 @@ interface LoadedConfig {
 
 let loadedConfig: LoadedConfig | null = null
 
-const freezeShared = process.env.NODE_ENV === 'test' || import.meta.url.endsWith('.ts')
-
-function freezeOutsideProduction(config: Config): Readonly<Config> {
-  if (freezeShared) deepFreeze(config)
-  return config
-}
-
-function deepFreeze(value: unknown): void {
-  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return
-  Object.freeze(value)
-  for (const child of Object.values(value)) deepFreeze(child)
+function deepFreeze<T>(value: T): Readonly<T> {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    for (const child of Object.values(value)) deepFreeze(child)
+  }
+  return value
 }
 
 const configFilesVersion = (): string => [CONFIG_FILE, SECRETS_KEY_FILE].map(fileVersion).join('|')
@@ -143,7 +138,7 @@ function currentConfig(): LoadedConfig {
   const before = loadedConfig?.problem
   const read = readConfig()
   const { problem } = read
-  loadedConfig = { ...read, version, config: freezeOutsideProduction(read.config) }
+  loadedConfig = { ...read, version, config: deepFreeze(read.config) }
   if (problem && problem.reason !== before?.reason)
     log(
       'ERROR',
@@ -195,8 +190,6 @@ export function loadConfig(): Config {
 }
 
 type StoredConfig = Partial<Config> & {
-  scan_webhook_secret?: string
-  webhook_debounce_seconds?: number
   _secrets?: EncryptedSecretsPayload | null
 }
 
@@ -330,7 +323,7 @@ function writeConfig(stored: JsonObject, secrets: SecretValues, problem: Credent
   writeJsonAtomic(CONFIG_FILE, stored, true, 0o600)
   loadedConfig = {
     version: configFilesVersion(),
-    config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets, problem)),
+    config: deepFreeze(configFrom(structuredClone(stored) as StoredConfig, secrets, problem)),
     problem,
   }
   forgetSonarrApiRoots()
@@ -399,9 +392,8 @@ function normalizeArrInstances(raw: unknown, previous: ArrInstanceConfig[]): Arr
   const ids = new Set<string>()
   const names = new Set<string>(['sonarr', 'radarr'])
   return raw.map(entry => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry))
-      throw new Error('Each additional instance must be an object')
-    const source = entry as Record<string, unknown>
+    if (!isRecord(entry)) throw new Error('Each additional instance must be an object')
+    const source = entry
     const id = String(source.id ?? '').trim()
     if (!INSTANCE_ID_PATTERN.test(id) || PRIMARY_INSTANCE_IDS.includes(id))
       throw new Error('Each additional instance needs an identifier of 4 to 20 lowercase letters or digits')
@@ -509,8 +501,7 @@ export function applyConfigUpdate(config: Config, input: unknown): Config {
   if ('scan_schedule' in data) next.scan_schedule = normalizeScanSchedule(data.scan_schedule)
   if ('sonarr_scope' in data) next.sonarr_scope = normalizeLibraryScope(data.sonarr_scope, 'sonarr_scope')
   if ('radarr_scope' in data) next.radarr_scope = normalizeLibraryScope(data.radarr_scope, 'radarr_scope')
-  if ('arr_instances' in data)
-    next.arr_instances = normalizeArrInstances(data.arr_instances, config.arr_instances || [])
+  if ('arr_instances' in data) next.arr_instances = normalizeArrInstances(data.arr_instances, config.arr_instances)
   if ('release_preferences' in data) next.release_preferences = normalizeReleasePreferences(data.release_preferences)
   if ('tracker_mode' in data) next.tracker_mode = normalizeTrackerMode(data.tracker_mode)
   next.lost_credentials = config.lost_credentials.filter(id => !cleared.has(id) && !credentialValue(next, id))

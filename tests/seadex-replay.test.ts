@@ -781,7 +781,6 @@ test("a review of Broken Blade 3 sends the client the third movie's file and cou
   )
   const estimate = estimateDownloads(selections)
   assert.equal(estimate.new_bytes, 4_086_336_389)
-  assert.equal(estimate.selected_file_count, 1)
 })
 
 test("a library owns Broken Blade 3 by that movie's file, not by another movie of the same torrent", async () => {

@@ -1,4 +1,4 @@
-import { createReadStream, type Stats } from 'node:fs'
+import type { Stats } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import type { ServerResponse } from 'node:http'
 import { extname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
@@ -24,17 +24,13 @@ const MIME_TYPES: Record<string, string> = {
 }
 
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.txt', '.svg'])
-const MEMORY_MAX_BYTES = 8 * 1024 * 1024
-const SMALL_FILE_BYTES = 512 * 1024
 
 const isHashed = (relativeFile: string) => relativeFile.startsWith('assets/')
 
 interface StaticEntry {
-  file: string
   headers: Record<string, string>
-  size: number
   compressible: boolean
-  body?: () => Promise<Buffer>
+  body: () => Promise<Buffer>
   compressed: (encoding: ContentEncoding) => Promise<Buffer>
 }
 
@@ -63,28 +59,23 @@ function cachedRead<T>(read: () => Promise<T>): () => Promise<T> {
 
 function entryFor(file: string, relativeFile: string, stat: Stats): StaticEntry {
   const extension = extname(file).toLowerCase()
-  const hashed = isHashed(relativeFile)
-  const compressible = COMPRESSIBLE.has(extension) && stat.size >= COMPRESS_MIN_BYTES && stat.size <= MEMORY_MAX_BYTES
+  const compressible = COMPRESSIBLE.has(extension) && stat.size >= COMPRESS_MIN_BYTES
   const headers: Record<string, string> = {
     ...SECURITY_HEADERS,
     'Content-Type': MIME_TYPES[extension] || 'application/octet-stream',
     // Hashed files are cached indefinitely. index.html and every other file keeps its name across
     // versions: the browser keeps a copy but asks whether it is still current, so a new deploy is
     // picked up on reload without downloading unchanged files again.
-    'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'Cache-Control': isHashed(relativeFile) ? 'public, max-age=31536000, immutable' : 'no-cache',
     ETag: entityTag(stat),
     ...(compressible ? { Vary: 'Accept-Encoding' } : {}),
   }
-  const held = hashed ? stat.size <= MEMORY_MAX_BYTES : !compressible && stat.size <= SMALL_FILE_BYTES
-  const body = held ? cachedRead(() => readFile(file)) : undefined
-  const content = body ?? (() => readFile(file))
+  const body = cachedRead(() => readFile(file))
   const encoded = (encoding: ContentEncoding) =>
-    cachedRead(() => content().then(bytes => compress(bytes, encoding, 'small')))
+    cachedRead(() => body().then(bytes => compress(bytes, encoding, 'small')))
   const compressed = { br: encoded('br'), gzip: encoded('gzip') }
   return {
-    file,
     headers,
-    size: stat.size,
     compressible,
     body,
     compressed: encoding => compressed[encoding](),
@@ -119,32 +110,19 @@ export function staticFiles(directory: string): StaticFiles {
 
   async function send(entry: StaticEntry, response: ServerResponse, head: boolean): Promise<void> {
     const request = response.req
-    if (tagMatches(request?.headers['if-none-match'], entry.headers.ETag)) {
+    if (tagMatches(request.headers['if-none-match'], entry.headers.ETag)) {
       response.writeHead(304, entry.headers)
       response.end()
       return
     }
-    const encoding = entry.compressible ? acceptedEncoding(request?.headers['accept-encoding']) : null
-    if (encoding) {
-      const body = await entry.compressed(encoding)
-      response.writeHead(200, { ...entry.headers, 'Content-Encoding': encoding, 'Content-Length': String(body.length) })
-      response.end(head ? undefined : body)
-      return
-    }
-    if (entry.body) {
-      const body = await entry.body()
-      response.writeHead(200, { ...entry.headers, 'Content-Length': String(body.length) })
-      response.end(head ? undefined : body)
-      return
-    }
-    response.writeHead(200, { ...entry.headers, 'Content-Length': String(entry.size) })
-    if (head) response.end()
-    else {
-      const stream = createReadStream(entry.file)
-      stream.on('error', () => response.destroy())
-      response.on('close', () => stream.destroy())
-      stream.pipe(response)
-    }
+    const encoding = entry.compressible ? acceptedEncoding(request.headers['accept-encoding']) : null
+    const body = encoding ? await entry.compressed(encoding) : await entry.body()
+    response.writeHead(200, {
+      ...entry.headers,
+      ...(encoding ? { 'Content-Encoding': encoding } : {}),
+      'Content-Length': String(body.length),
+    })
+    response.end(head ? undefined : body)
   }
 
   return {

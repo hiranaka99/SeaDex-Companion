@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
 /**
  * What an app bundle needs from the Docker image it runs in. The Dockerfile, the entrypoint and server/launcher.ts are
@@ -57,32 +58,8 @@ export function isRuntimeIdentity(value: unknown): value is RuntimeIdentity {
   )
 }
 
-export function runtimeDifferences(installed: RuntimeIdentity, required: unknown): string[] {
-  if (!isRuntimeIdentity(required)) return ['This release describes its container requirements in a newer format.']
-  const reasons: string[] = []
-  if (installed.node !== required.node)
-    reasons.push(`Node.js changes from version ${installed.node} to ${required.node}.`)
-  else if (installed.image !== required.image) reasons.push('The container base system or startup script changes.')
-  if (installed.launcher !== required.launcher) reasons.push('The built-in update launcher changes.')
-  const names = new Set([...Object.keys(installed.dependencies), ...Object.keys(required.dependencies)])
-  const changed: string[] = []
-  let nativeChanged = false
-  for (const name of [...names].sort()) {
-    const before = installed.dependencies[name]
-    const after = required.dependencies[name]
-    if (before === after) continue
-    if (/-(linux|darwin|win32|android|freebsd|wasm32)(-|$)/.test(name)) {
-      nativeChanged = true
-      continue
-    }
-    changed.push(
-      before && after ? `${name} ${before} → ${after}` : after ? `${name} ${after} (new)` : `${name} (removed)`,
-    )
-  }
-  if (changed.length)
-    reasons.push(
-      `Server dependencies change: ${changed.slice(0, 4).join(', ')}${changed.length > 4 ? `, and ${changed.length - 4} more` : ''}.`,
-    )
-  else if (nativeChanged) reasons.push('Native server components change.')
-  return reasons
-}
+export const sameRuntime = (installed: RuntimeIdentity, required: RuntimeIdentity): boolean =>
+  installed.node === required.node &&
+  installed.image === required.image &&
+  installed.launcher === required.launcher &&
+  isDeepStrictEqual(installed.dependencies, required.dependencies)

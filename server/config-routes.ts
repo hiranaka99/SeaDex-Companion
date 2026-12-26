@@ -91,7 +91,7 @@ export const configRoutes: Route[] = [
     const requested = Number.parseInt(url.searchParams.get('lines') || String(DEFAULT_LOG_LINES), 10)
     const count = Math.max(1, Math.min(Number.isFinite(requested) ? requested : DEFAULT_LOG_LINES, LOG_LINES_KEPT))
     const recent = recentLog()
-    logTail.send(response, `${recent.revision}|${count}`, () => {
+    logTail.send(response, `${recent.lastId}|${count}`, () => {
       const lines = recent.lines.slice(-count)
       return { lines, total: lines.length, last_id: recent.lastId }
     })

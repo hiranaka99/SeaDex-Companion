@@ -232,14 +232,7 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
         ) : mode === 'image_required' ? (
           <>
             <Callout tone="warn" title="This update can't be installed from here">
-              <p className="mt-0 mb-1.5 text-muted">
-                v{latest} changes the container itself, so you need to download the new Docker image:
-              </p>
-              <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-ink">
-                {(info.install?.reasons ?? []).map(reason => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
+              <p className="m-0 text-muted">v{latest} needs a new Docker image.</p>
             </Callout>
             <p className="mt-0 mb-2 text-sm text-ink">
               Back up your <code>seadex-data</code> volume, then update the container from the host:

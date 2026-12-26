@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readSync, statSync, writeSync } from 'node:fs'
-import { mkdir, open, rename, stat } from 'node:fs/promises'
+import { mkdir, open, rename } from 'node:fs/promises'
 import { parseLogLineId, type LogLine } from '../shared/contracts.js'
 import { LOG_DIR, LOG_FILE } from './paths.js'
 
@@ -15,13 +15,6 @@ const ROTATED_FILES = 3
 const SEED_BYTES = 256 * 1024
 const WRITE_AT = constants.O_WRONLY | constants.O_CREAT
 
-const PROCESS_ID = randomUUID()
-
-interface FileState {
-  ino: number | null
-  size: number
-}
-
 interface Batch {
   data: Buffer
   lines: number
@@ -29,30 +22,16 @@ interface Batch {
 }
 
 let kept: string[] = []
-let sequence = 0
 let firstNumber = 1
 let seeds = 0
 let seeded = false
-let file: FileState | null = null
-let changedOutside = false
 let directoryReady = false
 let queued: string[] = []
 let writing: Batch | null = null
 let draining = false
 let rotating = false
-let drains = 0
-let looking = false
 
 const text = (lines: string[]): string => lines.map(line => `${line}\n`).join('')
-
-function stateOf(found: { ino: number; size: number } | undefined): FileState {
-  return { ino: found?.ino ?? null, size: found?.size ?? 0 }
-}
-
-function found(state: FileState): void {
-  if (file && (file.ino !== state.ino || file.size !== state.size)) changedOutside = true
-  file = state
-}
 
 async function rotate(): Promise<void> {
   rotating = true
@@ -75,17 +54,15 @@ async function writeBatch(batch: Batch): Promise<void> {
   }
   let handle = await open(LOG_FILE, WRITE_AT)
   try {
-    let current = await handle.stat()
-    found(stateOf(current))
-    if (current.size >= ROTATE_AT) {
+    let { size } = await handle.stat()
+    if (size >= ROTATE_AT) {
       await handle.close()
       await rotate()
       handle = await open(LOG_FILE, WRITE_AT)
-      current = await handle.stat()
+      size = (await handle.stat()).size
     }
-    batch.start = current.size
-    await handle.write(batch.data, 0, batch.data.length, batch.start)
-    file = { ino: current.ino, size: batch.start + batch.data.length }
+    batch.start = size
+    await handle.write(batch.data, 0, batch.data.length, size)
   } finally {
     await handle.close()
   }
@@ -105,7 +82,6 @@ async function writeBatchOrRetry(batch: Batch): Promise<void> {
 
 async function drain(): Promise<void> {
   draining = true
-  drains += 1
   try {
     while (queued.length) {
       const batch: Batch = { data: Buffer.from(text(queued), 'utf8'), lines: queued.length, start: null }
@@ -143,7 +119,6 @@ process.on('exit', flushOnExit)
 
 export function log(level: 'INFO' | 'WARNING' | 'ERROR', message: string): void {
   const line = `${timestamp()} [${level}] ${message}`
-  sequence += 1
   kept.push(line)
   const id = lineId(firstNumber + kept.length - 1)
   if (kept.length > LOG_LINES_KEPT * 2) {
@@ -169,11 +144,9 @@ function seed(): void {
   const unwritten = queued.length + (writing?.lines ?? 0)
   const pending = kept.slice(Math.max(0, kept.length - unwritten))
   kept = [...linesOnDisk(writing?.start ?? Number.POSITIVE_INFINITY), ...pending].slice(-LOG_LINES_KEPT)
-  sequence += 1
   seeds += 1
   firstNumber = 1
   seeded = true
-  changedOutside = false
 }
 
 function linesOnDisk(end: number): string[] {
@@ -190,26 +163,13 @@ function readableSize(logFile: string, end: number): number {
   }
 }
 
-function lookInBackground(): void {
-  if (looking || draining) return
-  looking = true
-  const since = drains
-  void stat(LOG_FILE)
-    .then(stateOf, () => stateOf(undefined))
-    .then(state => {
-      looking = false
-      if (!draining && since === drains) found(state)
-    })
-}
-
-export function recentLog(): { revision: string; lines: readonly string[]; lastId: string } {
-  if (!seeded || changedOutside) seed()
-  else lookInBackground()
-  return { revision: `${PROCESS_ID}|${sequence}|${kept.length}`, lines: kept, lastId: lineId(lastNumber()) }
+export function recentLog(): { lines: readonly string[]; lastId: string } {
+  if (!seeded) seed()
+  return { lines: kept, lastId: lineId(lastNumber()) }
 }
 
 export function logLinesSince(id: string | null): { lines: LogLine[] | null; lastId: string } {
-  if (!seeded || changedOutside) seed()
+  if (!seeded) seed()
   const last = lastNumber()
   const lastId = lineId(last)
   const named = parseLogLineId(id)

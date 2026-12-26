@@ -217,9 +217,9 @@ test('webhook scan queue changes arrive as status events', async t => {
   t.after(() => createScanCoordinator())
   const queued = coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 42, 1_000)
   assert.ok(queued.accepted)
-  assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: true, due_at: queued.dueAt, sources: ['sonarr'] })
+  assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: true, sources: ['sonarr'] })
   assert.ok(coordinator.startManual(DEFAULT_CONFIG, {}, async () => {}))
-  assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: false, due_at: null, sources: [] })
+  assert.deepEqual((await nextStatus(stream)).webhook_scan, { queued: false, sources: [] })
   coordinator.queueImport({ id: 'sonarr' }, 7, 2_000)
   assert.equal((await nextStatus(stream)).webhook_scan.queued, true)
 })
@@ -293,7 +293,7 @@ test("a bulk download's acceptance, each unit completion and its finish arrive a
   const job = downloadJobs.begin([{ key: 'show-1', release: 0 }], units)
   const accepted = await nextJob(stream)
   assert.deepEqual(accepted, { ok: true, ...job })
-  downloadJobs.added(job.id, units[1].unit_id, { native_id: units[1].source_hash })
+  downloadJobs.added(job.id, units[1].unit_id)
   downloadJobs.failure(job.id, { ...units[0], code: 'client', error: 'refused' })
   downloadJobs.added(job.id, units[2].unit_id)
   const steps = [await nextJob(stream), await nextJob(stream), await nextJob(stream)]
@@ -475,39 +475,6 @@ test('a stream that replaces another of its session ends it first, so a swap nev
   assert.equal(swap.status, 200, 'the replacement is not refused')
   await replaced.ended
   assert.notEqual(streamId(swap), streamId(replaced))
-})
-
-test('job subscribers reuse a revision and receive every new one', async t => {
-  let revision = 0
-  let reads = 0
-  const hub = createEventHub({
-    snapshots: { download_job: () => ({ revision, read: ++reads }) },
-    revisions: { download_job: () => revision },
-    stepped: ['download_job'],
-  })
-  const server = createServer((request, response) => hub.open(request, response))
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
-  t.after(async () => {
-    hub.close()
-    server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
-  })
-  const first = await openEventStream(url)
-  const second = await openEventStream(url)
-  assert.equal((await first.next()).data, (await second.next()).data)
-  liveChanged('download_job')
-  assert.equal(reads, 1)
-  revision++
-  liveChanged('download_job')
-  revision++
-  liveChanged('download_job')
-  for (const stream of [first, second]) {
-    assert.deepEqual(JSON.parse((await stream.next()).data), { revision: 1, read: 2 })
-    assert.deepEqual(JSON.parse((await stream.next()).data), { revision: 2, read: 3 })
-    stream.close()
-  }
 })
 
 test('a hub holds no more streams than its total cap, whatever the sessions', async t => {

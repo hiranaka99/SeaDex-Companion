@@ -56,15 +56,11 @@ function splitListings<T extends SplitResult>(results: readonly T[]) {
   const identity = (release: Release): string => getOrCreate(identities, release, () => wholeReleaseIdentity(release))
   const positions = new WeakMap<T, Map<string, number>>()
   const position = (result: T, wanted: string): number => {
-    let index = positions.get(result)
-    if (!index) {
-      index = new Map()
-      for (const [at, release] of result.releases.entries()) {
-        const key = identity(release)
-        if (!index.has(key)) index.set(key, at)
-      }
-      positions.set(result, index)
-    }
+    const index = getOrCreate(positions, result, () => {
+      const first = new Map<string, number>()
+      for (const [at, release] of result.releases.entries()) getOrCreate(first, identity(release), () => at)
+      return first
+    })
     return index.get(wanted) ?? -1
   }
 

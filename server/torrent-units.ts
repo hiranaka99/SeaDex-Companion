@@ -78,7 +78,7 @@ function listedBytes(entry: PlannedTorrent, names: readonly string[]): number | 
 
 export async function planTorrentUnits(
   config: Config,
-  client: Pick<DownloadClientAdapter, 'protocol' | 'client' | 'endpointId'>,
+  client: Pick<DownloadClientAdapter, 'client'>,
   rows: UnitRow[],
   blocks: RowBlocks,
 ): Promise<UnitPlan<TorrentUnit>> {
@@ -131,7 +131,6 @@ export async function planTorrentUnits(
           const torrent = found.get(entry.hash)
           const alias = torrent ? { sourceAlias: torrent.sourceId } : {}
           if (held.kind === 'widen') {
-            const bytes = listedBytes(entry, held.files)
             units.push({
               unit_id: `torrent:${entry.hash}:${entry.category}`,
               protocol: 'torrent',
@@ -140,12 +139,10 @@ export async function planTorrentUnits(
               category: entry.category,
               status: 'new',
               widens: true,
-              ...existingFields(held.download, client),
+              ...existingFields(held.download),
               whole_source: !entry.selectedFiles,
-              scope_expanded: false,
-              size_bytes: bytes,
+              size_bytes: listedBytes(entry, held.files),
               approximate: false,
-              scope_unknown: bytes === null,
               labels: [row.label],
               selections: [{ key: row.key, release: row.release }],
               requiresAck: false,
@@ -167,12 +164,10 @@ export async function planTorrentUnits(
             source_hash: entry.hash,
             category: entry.category,
             status: covering ? 'existing' : 'new',
-            ...existingFields(covering, client),
+            ...existingFields(covering),
             whole_source: !entry.selectedFiles,
-            scope_expanded: false,
             size_bytes: estimate?.existing ? 0 : (estimate?.bytes ?? null),
             approximate: estimate?.approximate ?? true,
-            scope_unknown: estimate?.bytes === null && !estimate?.existing,
             labels: [row.label],
             selections: [{ key: row.key, release: row.release }],
             requiresAck: false,

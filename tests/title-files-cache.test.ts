@@ -17,9 +17,7 @@ function scriptedServer() {
 }
 
 const manifest = (libraryKey: string, revision: string): TitleFiles => ({
-  library_key: libraryKey,
-  results_revision: revision,
-  seasons: [],
+  seasons: [{ key: `${libraryKey}@${revision}`, releases: [] }],
 })
 
 const turn = () => new Promise(resolve => setImmediate(resolve))

@@ -353,7 +353,6 @@ test('a .torrent file yields its v1 info hash and every file under the torrent f
   const { bytes, hash } = torrentFile()
   const parsed = parseTorrentFile(bytes)
   assert.equal(parsed.info_hash, hash)
-  assert.equal(parsed.private, true)
   assert.deepEqual(
     parsed.files.map(file => file.name),
     FILES.map(file => `[Vault] Show/${file.name}`),

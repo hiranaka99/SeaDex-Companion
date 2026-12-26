@@ -91,7 +91,6 @@ const IDLE: ScanProgress = {
   message: 'Idle',
   error: null,
   cancelled: false,
-  trigger: null,
   source_errors: {},
 }
 
@@ -292,7 +291,7 @@ function buildScanCoordinator(): ScanCoordinator {
       ...progress,
       scan_revision: admissions.current(),
       next_check: schedule.next,
-      webhook_scan: { queued: queue.dueAt !== null, due_at: queue.dueAt, sources: [...queue.sources] },
+      webhook_scan: { queued: queue.dueAt !== null, sources: [...queue.sources] },
     }),
     scanning: () => active !== null,
     async idle() {

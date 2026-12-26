@@ -203,7 +203,7 @@ test('acquisition lookups are protocol-filtered and skip removed records', () =>
   assert.equal(findAcquisitionRecord('9'.repeat(40)), null)
 })
 
-test('setDownloadNative confirms acceptance and clones one record per extra native job', () => {
+test('setDownloadNative confirms acceptance and keeps the associations', () => {
   cleanLedger()
   const rows = [
     { key: 'season-one', release: 0 },
@@ -224,26 +224,15 @@ test('setDownloadNative confirms acceptance and clones one record per extra nati
   assert.equal(pending.state, 'acceptance_unknown')
   assert.equal(pending.native_id, '')
   assert.equal(findSabnzbdRecord('nzo-missing'), null)
-  const updated = setDownloadNative(pending.id, ['nzo-a', 'nzo-b'])!
-  assert.equal(updated.state, 'accepted', 'Native ids flip acceptance')
-  assert.equal(updated.native_id, 'nzo-a', 'The first native id owns the base record')
-  const clones = downloadRecords().filter(record => record.source_hash === h5)
-  assert.equal(clones.length, 2)
-  const clone = clones.find(record => record.id !== pending.id)!
-  assert.equal(clone.native_id, 'nzo-b')
-  assert.equal(clone.state, 'accepted')
-  assert.equal(clone.category, 'anime')
-  assert.deepEqual(clone.labels, ['retry'])
-  assert.deepEqual(downloadRows(pending.id), rows)
-  assert.deepEqual(downloadRows(clone.id), rows, 'Every native job retains the submission associations')
-  assert.match(clone.id, new RegExp(`^u:${h5.slice(0, 12)}:`))
-  setDownloadNative(pending.id, ['nzo-a', 'nzo-b'])
-  assert.equal(
-    downloadRecords().filter(record => record.source_hash === h5).length,
-    2,
-    'Already-recorded native ids never duplicate',
+  const updated = setDownloadNative(pending.id, 'nzo-a')!
+  assert.equal(updated.state, 'accepted', 'A native ID flips acceptance')
+  assert.equal(updated.native_id, 'nzo-a')
+  assert.deepEqual(
+    downloadRecords().filter(record => record.source_hash === h5),
+    [updated],
   )
-  assert.equal(setDownloadNative(pending.id, []), null)
+  assert.deepEqual(downloadRows(pending.id), rows)
+  assert.equal(setDownloadNative('u:unknown', 'nzo-b'), null)
   setDownloadPhase(pending.id, 'downloading')
   assert.equal(findSabnzbdRecord('nzo-a')!.last_phase, 'downloading')
   setDownloadPhase(pending.id, 'downloading')
@@ -319,7 +308,7 @@ test('failed ledger writes leave records, associations, and native bindings unch
     )
     assert.throws(() => setDownloadPhase(record.id, 'downloading'))
     assert.throws(() => markDownloadRemoved(accepted.id))
-    assert.throws(() => setDownloadNative(record.id, ['nzo-a', 'nzo-b']))
+    assert.throws(() => setDownloadNative(record.id, 'nzo-a'))
     assert.deepEqual(allDownloadRecords(), beforeRecords)
     assert.deepEqual(downloadRows(record.id), rows)
     assert.deepEqual(downloadRows(accepted.id), rows)
@@ -327,17 +316,14 @@ test('failed ledger writes leave records, associations, and native bindings unch
     assert.equal(findAcquisitionRecord(h2)?.state, 'accepted')
     assert.equal(findAcquisitionRecord(h3), null)
     assert.equal(findSabnzbdRecord('nzo-a'), null)
-    assert.equal(findSabnzbdRecord('nzo-b'), null)
     assert.equal(readFileSync(ledgerFile, 'utf8'), beforeFile)
   } finally {
     rmSync(`${ledgerFile}.tmp`, { recursive: true, force: true })
   }
-  setDownloadNative(record.id, ['nzo-a', 'nzo-b'])
-  assert.equal(downloadRecords().filter(candidate => candidate.source_hash === h1).length, 2)
+  setDownloadNative(record.id, 'nzo-a')
   resetOwnedRuntime()
   assert.equal(findSabnzbdRecord('nzo-a')?.state, 'accepted')
-  assert.equal(findSabnzbdRecord('nzo-b')?.state, 'accepted')
-  assert.deepEqual(downloadRows(findSabnzbdRecord('nzo-b')!.id), rows)
+  assert.deepEqual(downloadRows(record.id), rows)
   setDownloadPhase(record.id, 'downloading')
   markDownloadRemoved(accepted.id)
   addDownloadRecord({ ...torrentInput, source_hash: h3 })
@@ -436,17 +422,15 @@ test('lookups by record ID follow adds, widenings, native bindings and removals'
     source_hash: h3,
     category: 'anime',
   })
-  setDownloadNative(usenet.id, ['nzo-1', 'nzo-2'])
+  setDownloadNative(usenet.id, 'nzo-1')
   assert.equal(findDownloadRecord(usenet.id)?.native_id, 'nzo-1')
-  const sibling = findSabnzbdRecord('nzo-2')!
-  assert.equal(findDownloadRecord(sibling.id)?.native_id, 'nzo-2')
   markDownloadRemoved(`t:${h1}`)
   assert.ok(findDownloadRecord(`t:${h1}`)?.removed_at)
   assert.equal(findDownloadRecord('t:unknown'), null)
   resetOwnedRuntime()
   assert.deepEqual(
-    [`t:${h1}`, added.id, usenet.id, sibling.id].map(id => findDownloadRecord(id)?.id),
-    [`t:${h1}`, added.id, usenet.id, sibling.id],
+    [`t:${h1}`, added.id, usenet.id].map(id => findDownloadRecord(id)?.id),
+    [`t:${h1}`, added.id, usenet.id],
     'The index is rebuilt from the file on load',
   )
 })
@@ -805,7 +789,7 @@ test('a torrent sent again long after it was removed gets the grace period of a 
       category: 'anime',
     }
     const first = addDownloadRecord(input)
-    setDownloadNative(first.id, [h1])
+    setDownloadNative(first.id, h1)
     markDownloadRemoved(first.id)
     const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString()
     const stored = JSON.parse(readFileSync(ledgerFile, 'utf8'))
@@ -815,7 +799,7 @@ test('a torrent sent again long after it was removed gets the grace period of a 
     resetOwnedRuntime()
 
     const again = addDownloadRecord(input)
-    setDownloadNative(again.id, [h1])
+    setDownloadNative(again.id, h1)
     assert.notEqual(findDownloadRecord(again.id)?.added_at, hourAgo, 'The record is dated by the new send')
     assert.equal(activeDownloads().count, 1, 'A torrent just accepted counts as on its way')
     const progress = await collectDownloadProgress(config, downloadClients(config))

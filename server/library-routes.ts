@@ -20,10 +20,7 @@ import { IGNORE_KIND_LABELS, ignoreKindOf } from '../shared/ignore-kinds.js'
 import {
   IGNORE_KINDS,
   type IgnoreKind,
-  type IgnoreRuleChange,
   type ReleaseChange,
-  type ReleaseChangeRestore,
-  type ReleaseChangeReview,
   type ResultsMutation,
   type ResultsResponse,
   type ScannedDataInfo,
@@ -36,11 +33,11 @@ function requireIdleScan(): void {
 
 let resultsChanges: Promise<unknown> = Promise.resolve()
 
-function resultsChange<T extends object>(change: () => Promise<T>): Promise<T & ResultsMutation> {
+function resultsChange(change: () => Promise<unknown>): Promise<ResultsMutation> {
   const turn = resultsChanges.then(async () => {
     const previous = resultsRevision()
-    const answer = await change()
-    return { ok: true as const, ...answer, previous_results_revision: previous, results_revision: resultsRevision() }
+    await change()
+    return { ok: true, previous_results_revision: previous, results_revision: resultsRevision() }
   })
   resultsChanges = turn.catch(() => undefined)
   return turn
@@ -72,7 +69,7 @@ export const libraryRoutes: Route[] = [
     const revision = resultsRevision()
     const current = currentResults().results
     if (!titleSeasons(current).has(libraryKey)) throw new HttpError(404, 'Library title not found — run a scan first')
-    manifests.send(response, `${revision}\u0000${libraryKey}`, () => titleFiles(current, libraryKey, revision))
+    manifests.send(response, `${revision}\u0000${libraryKey}`, () => titleFiles(current, libraryKey))
   }),
   route('GET', '/api/history', ({ response }) =>
     history.send(response, scanHistoryRevision(), () => ({ scans: loadScanHistory() })),
@@ -131,7 +128,7 @@ export const libraryRoutes: Route[] = [
     if (!libraryKey || !Number.isInteger(season) || season < 0 || !findSeason()) {
       throw new HttpError(404, 'Season not found — run a scan first')
     }
-    const answer = (await resultsChange(async () => {
+    const answer = await resultsChange(async () => {
       const targets =
         excluded && kind === 'until_targets_change' ? ignoreTargets(findSeason() ?? { releases: [] }, part) : undefined
       if (targets && !targets.length)
@@ -139,8 +136,7 @@ export const libraryRoutes: Route[] = [
       const current = findSeason() ?? { releases: [] }
       const anilistId = (part ? savedPart(current, part) : seasonPart(current, ''))?.anilistId
       await setExclusion(libraryKey, season, part, excluded, targets, anilistId)
-      return { excluded }
-    })) satisfies IgnoreRuleChange
+    })
     const name = `${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''}`
     log('INFO', `${name} ${excluded ? IGNORE_KIND_LABELS[kind].ignored : 'restored'}`)
     sendJson(response, 200, answer)
@@ -153,11 +149,7 @@ export const libraryRoutes: Route[] = [
     ) {
       throw new HttpError(400, 'Provide the change IDs to mark reviewed')
     }
-    sendJson(
-      response,
-      200,
-      (await resultsChange(async () => ({ reviewed: await reviewReleaseChanges(ids) }))) satisfies ReleaseChangeReview,
-    )
+    sendJson(response, 200, await resultsChange(() => reviewReleaseChanges(ids)))
   }),
   route('POST', '/api/release-changes/restore', async ({ request, response }) => {
     const { changes } = await readJson(request, LIBRARY_BODY_BYTES)
@@ -178,9 +170,7 @@ export const libraryRoutes: Route[] = [
     sendJson(
       response,
       200,
-      (await resultsChange(async () => ({
-        restored: await restoreReleaseChanges(changes as { key: string; change: ReleaseChange }[]),
-      }))) satisfies ReleaseChangeRestore,
+      await resultsChange(() => restoreReleaseChanges(changes as { key: string; change: ReleaseChange }[])),
     )
   }),
   route('GET', '/api/scanned-data', ({ response }) => {

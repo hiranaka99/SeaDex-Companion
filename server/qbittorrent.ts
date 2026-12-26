@@ -12,9 +12,6 @@ interface QbSession {
 }
 interface QbConnection {
   session: Promise<QbSession> | null
-  cache: { data: JsonObject[]; timestamp: number } | null
-  pending: Promise<JsonObject[]> | null
-  revision: number
   locks: Map<string, Promise<void>>
   storage: Map<string, { promise: Promise<QbStorageReading>; timestamp: number }>
   /**
@@ -37,9 +34,6 @@ function connectionFor(config: Config): QbConnection {
     endpointLocks.set(base, locks)
     connection = {
       session: null,
-      cache: null,
-      pending: null,
-      revision: 0,
       locks,
       storage: new Map(),
       pathApiUnsupported: false,
@@ -48,12 +42,6 @@ function connectionFor(config: Config): QbConnection {
     connections.set(key, connection)
   }
   return connection
-}
-function invalidateQbCache(config: Config): void {
-  const connection = connectionFor(config)
-  connection.cache = null
-  connection.pending = null
-  connection.revision += 1
 }
 const QB_METADATA_TIMEOUT_MS = 15_000
 const QB_METADATA_POLL_DELAYS_MS = [100, 150, 250, 400, 600, 1_000]
@@ -170,11 +158,6 @@ async function qbRequest(
   return response
 }
 
-function magnetInfoHash(magnet: string): string | null {
-  const hash = magnet.match(/(?:[?&]xt=urn:btih:)([0-9a-f]{40})(?:&|$)/i)?.[1]
-  return hash ? hash.toLowerCase() : null
-}
-
 const normalizedTorrentPath = (value: unknown) => normalizeTorrentPath(String(value || ''))
 
 async function qbPostWithFallback(config: Config, paths: string[], body: URLSearchParams): Promise<string> {
@@ -204,20 +187,6 @@ async function qbSetTorrentState(config: Config, state: 'stop' | 'start', body: 
   const { modern, legacy } = QB_STATE_ENDPOINTS[state]
   const paths = connection.legacyStateEndpoints ? [legacy, modern] : [modern, legacy]
   connection.legacyStateEndpoints = (await qbPostWithFallback(config, paths, body)) === legacy
-}
-
-async function qbTorrentExists(config: Config, hash: string): Promise<boolean> {
-  const response = await qbRequest(config, `/api/v2/torrents/info?hashes=${encodeURIComponent(hash)}`)
-  const text = await response.text()
-  if (response.status !== 200)
-    throw new Error(`Could not check existing torrents (HTTP ${response.status}: ${text.slice(0, 120)})`)
-  let torrents: JsonObject[]
-  try {
-    torrents = JSON.parse(text) as JsonObject[]
-  } catch {
-    throw new Error('qBittorrent returned an invalid existing-torrents response')
-  }
-  return torrents.some(torrent => String(torrent.hash || '').toLowerCase() === hash)
 }
 
 interface IndexedFile {
@@ -341,7 +310,6 @@ export async function qbEnableTorrentFiles(config: Config, hash: string, paths: 
         new URLSearchParams({ hash: id, id: ids, priority: '1' }),
       )
     }
-    invalidateQbCache(config)
   })
 }
 
@@ -352,23 +320,18 @@ export interface QbOwnershipHooks {
 
 export class QbittorrentAmbiguousError extends Error {}
 
-export type QbTorrentSource = string | { hash: string; file: Uint8Array }
-
+/** Adds the torrent from its file, or by magnet without one. */
 export async function qbAddTorrent(
   config: Config,
-  source: QbTorrentSource,
+  source: { hash: string; file?: Uint8Array },
   category?: string,
   selectedFiles: string[] = [],
   timeoutMs = QB_METADATA_TIMEOUT_MS,
   ownership?: QbOwnershipHooks,
 ): Promise<void> {
-  const fromFile = typeof source === 'string' ? null : source
-  const magnet = typeof source === 'string' ? source : ''
-  const lockKey = fromFile?.hash || magnetInfoHash(magnet) || magnet
-  return withTorrentLocks(config, [lockKey], async () => {
-    const hash = fromFile ? fromFile.hash.toLowerCase() : magnetInfoHash(magnet)
-    if (selectedFiles.length && !hash) throw new Error('Cannot select torrent files without a v1 info hash')
-    if (hash && (await qbTorrentExists(config, hash)))
+  const hash = source.hash.toLowerCase()
+  return withTorrentLocks(config, [hash], async () => {
+    if ((await qbReadTorrents(config, [hash])).length)
       throw new Error('Torrent already exists in qBittorrent and was not marked as app-owned')
     const fields: Record<string, string> = {}
     if (category) fields.category = category
@@ -377,17 +340,17 @@ export async function qbAddTorrent(
       fields.stopped = 'true'
     }
     let init: RequestInit
-    if (fromFile) {
+    if (source.file) {
       const form = new FormData()
       form.set(
         'torrents',
-        new Blob([new Uint8Array(fromFile.file)], { type: 'application/x-bittorrent' }),
-        `${fromFile.hash}.torrent`,
+        new Blob([new Uint8Array(source.file)], { type: 'application/x-bittorrent' }),
+        `${hash}.torrent`,
       )
       for (const [name, value] of Object.entries(fields)) form.set(name, value)
       init = { method: 'POST', body: form }
     } else {
-      const body = new URLSearchParams({ urls: magnet, ...fields })
+      const body = new URLSearchParams({ urls: `magnet:?xt=urn:btih:${hash}`, ...fields })
       init = { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body }
     }
     let dispatched = false
@@ -432,30 +395,26 @@ export async function qbAddTorrent(
         throw new QbittorrentAmbiguousError('qBittorrent did not confirm whether it accepted the torrent')
       if (accepted) {
         try {
-          if (hash) ownership?.record(hash)
+          ownership?.record(hash)
           if (selectedFiles.length)
-            await qbSelectTorrentFiles(config, hash!, selectedFiles, timeoutMs, Boolean(fromFile))
+            await qbSelectTorrentFiles(config, hash, selectedFiles, timeoutMs, Boolean(source.file))
         } catch (error) {
-          if (!hash) throw error
           try {
             await qbPostWithFallback(
               config,
               ['/api/v2/torrents/delete'],
               new URLSearchParams({ hashes: hash, deleteFiles: 'false' }),
             )
-            if ((await qbGetTorrents(config, [hash], true)).length)
+            if ((await qbReadTorrents(config, [hash])).length)
               throw new Error('qBittorrent did not confirm removal; the torrent is still present', { cause: error })
             ownership?.forget(hash)
           } catch (cleanupError) {
             throw new QbittorrentAmbiguousError(
               `${errorMessage(error)}; cleanup failed and the torrent may remain in qBittorrent: ${errorMessage(cleanupError)}`,
             )
-          } finally {
-            invalidateQbCache(config)
           }
           throw error
         }
-        invalidateQbCache(config)
         return
       }
     }
@@ -465,7 +424,7 @@ export async function qbAddTorrent(
 
 const QB_HASH_FILTER_LIMIT = 100
 
-async function qbTorrentList(config: Config, query = ''): Promise<JsonObject[]> {
+async function qbTorrentList(config: Config, query: string): Promise<JsonObject[]> {
   const response = await qbRequest(config, `/api/v2/torrents/info${query}`)
   const text = await response.text()
   if (response.status !== 200) throw new Error(`qBittorrent error (HTTP ${response.status}: ${text.slice(0, 120)})`)
@@ -486,33 +445,9 @@ async function qbTorrentList(config: Config, query = ''): Promise<JsonObject[]> 
 
 export async function qbReadTorrents(config: Config, hashes: string[]): Promise<JsonObject[]> {
   const wanted = new Set(hashes.map(hash => hash.toLowerCase()))
-  if (wanted.size > QB_HASH_FILTER_LIMIT) return qbGetTorrents(config, hashes, true)
   if (!wanted.size) return []
-  const torrents = await qbTorrentList(config, `?hashes=${[...wanted].map(encodeURIComponent).join('|')}`)
-  return torrents.filter(torrent => wanted.has(String(torrent.hash || '').toLowerCase()))
-}
-
-export async function qbGetTorrents(config: Config, hashes?: string[], fresh = false): Promise<JsonObject[]> {
-  if (fresh) invalidateQbCache(config)
-  const connection = connectionFor(config)
-  let torrents =
-    connection.cache && performance.now() - connection.cache.timestamp < 2000 ? connection.cache.data : null
-  if (!torrents) {
-    if (!connection.pending) {
-      const revision = connection.revision
-      const pending = (async () => {
-        const parsed = await qbTorrentList(config)
-        if (revision === connection.revision) connection.cache = { data: parsed, timestamp: performance.now() }
-        return parsed
-      })().finally(() => {
-        if (connection.pending === pending) connection.pending = null
-      })
-      connection.pending = pending
-    }
-    torrents = await connection.pending
-  }
-  if (!hashes) return torrents
-  const wanted = new Set(hashes.map(hash => hash.toLowerCase()))
+  const query = wanted.size > QB_HASH_FILTER_LIMIT ? '' : `?hashes=${[...wanted].map(encodeURIComponent).join('|')}`
+  const torrents = await qbTorrentList(config, query)
   return torrents.filter(torrent => wanted.has(String(torrent.hash || '').toLowerCase()))
 }
 
@@ -672,33 +607,12 @@ async function readDownloadStorage(
   return { locations, complete }
 }
 
-export type QbTorrentAction = 'pause' | 'resume' | 'remove'
-
-export async function qbControlTorrents(
-  config: Config,
-  hashes: string[],
-  action: QbTorrentAction,
-  deleteFiles = false,
-): Promise<void> {
+export async function qbRemoveTorrents(config: Config, hashes: string[], deleteFiles: boolean): Promise<void> {
+  // qBittorrent reads `all` as every torrent it holds, so only info hashes are sent.
   const validHashes = [...new Set(hashes.map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash)))]
   if (!validHashes.length) throw new Error('No valid torrent hashes provided')
-  return withTorrentLocks(config, validHashes, () => sendTorrentControl(config, validHashes, action, deleteFiles))
-}
-
-async function sendTorrentControl(
-  config: Config,
-  hashes: string[],
-  action: QbTorrentAction,
-  deleteFiles = false,
-): Promise<void> {
-  const body = new URLSearchParams({ hashes: hashes.join('|') })
-  if (action === 'pause') await qbSetTorrentState(config, 'stop', body)
-  else if (action === 'resume') await qbSetTorrentState(config, 'start', body)
-  else {
-    body.set('deleteFiles', String(deleteFiles))
-    await qbPostWithFallback(config, ['/api/v2/torrents/delete'], body)
-  }
-  invalidateQbCache(config)
+  const body = new URLSearchParams({ hashes: validHashes.join('|'), deleteFiles: String(deleteFiles) })
+  await withTorrentLocks(config, validHashes, () => qbPostWithFallback(config, ['/api/v2/torrents/delete'], body))
 }
 
 const QB_CONTROL_POLL_MS = 250
@@ -717,7 +631,7 @@ export async function qbControlUntil(
   const id = hash.toLowerCase()
   if (!INFO_HASH_PATTERN.test(id)) throw new Error('No valid torrent hashes provided')
   return withTorrentLocks(config, [id], async () => {
-    await sendTorrentControl(config, [id], action)
+    await qbSetTorrentState(config, action === 'pause' ? 'stop' : 'start', new URLSearchParams({ hashes: id }))
     const deadline = performance.now() + QB_CONTROL_WAIT_MS
     try {
       for (;;) {
@@ -741,8 +655,5 @@ export function invalidateQbSnapshots(): void {
   for (const connection of connections.values()) {
     connection.storage.clear()
     connection.pathApiUnsupported = false
-    connection.cache = null
-    connection.pending = null
-    connection.revision += 1
   }
 }

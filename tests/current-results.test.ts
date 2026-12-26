@@ -126,7 +126,6 @@ test('ignoring and restoring through the route answers with the results revision
     const library_key = season === null ? 'Radarr:item12' : 'Sonarr:item10'
     assert.deepEqual((await post('/api/exclusions', { library_key, season, part, excluded })).body, {
       ok: true,
-      excluded,
       previous_results_revision: revision,
       results_revision: resultsRevision(),
     })
@@ -171,7 +170,6 @@ test('reviewing and restoring a change through the routes reads only its season 
 
   assert.deepEqual((await post('/api/release-changes/review', { ids: ['reviewed'] })).body, {
     ok: true,
-    reviewed: 1,
     previous_results_revision: revision,
     results_revision: resultsRevision(),
   })
@@ -189,7 +187,6 @@ test('reviewing and restoring a change through the routes reads only its season 
   const key = releaseResultIdentity(beforeRestore[1])
   assert.deepEqual((await post('/api/release-changes/restore', { changes: [{ key, change: reviewed }] })).body, {
     ok: true,
-    restored: 1,
     previous_results_revision: revision,
     results_revision: resultsRevision(),
   })

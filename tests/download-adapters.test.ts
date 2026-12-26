@@ -114,7 +114,7 @@ test('download submission writes durable intent, handles rejection and ambiguity
       torrent: {
         submit: (unit, ownership) => {
           stateDuringSubmit = findTorrentRecord(unit.source_hash)?.state || ''
-          ownership.accepted([unit.source_hash])
+          ownership.accepted(unit.source_hash)
           return unit.source_hash
         },
       },
@@ -137,7 +137,7 @@ test('download submission writes durable intent, handles rejection and ambiguity
     assert.equal(okAdapter.torrent.submitted.length, 1)
     assert.equal(findTorrentRecord(HASH)?.state, 'accepted')
     const receipt = receiptFromJob(downloadJobs.get(job.id)!)
-    assert.ok(!('error' in receipt) && receipt.ok && receipt.native_id === HASH)
+    assert.ok(!('error' in receipt) && receipt.ok)
 
     resetOwnedRuntime()
     purgeTestDataDir()

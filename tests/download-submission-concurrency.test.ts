@@ -96,7 +96,7 @@ function recordingClients(real: DownloadClients, fake: FakeSend = {}) {
         if (refusal) throw refusal
         const nativeId = adapter.protocol === 'torrent' ? hash : `nzo-${key}`
         fake.beforeAccepting?.(key)
-        ownership.accepted([nativeId])
+        ownership.accepted(nativeId)
         if (!ledgerOnDisk().some(record => record.source_hash === hash && record.state === 'accepted'))
           problems.push(`${key} was accepted but its native ID was not on disk`)
         return nativeId
@@ -226,7 +226,6 @@ test('outcomes, the receipt and row results read as a one-at-a-time submission w
     )
     const receipt = receiptFromJob(finished)
     assert.ok('ok' in receipt)
-    assert.equal(receipt.source_hash, torrentHash(0))
     assert.deepEqual(
       receipt.failures?.map(failure => failure.selections[0].key),
       ['t-1', 'u-0'],

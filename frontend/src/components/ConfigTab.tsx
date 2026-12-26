@@ -435,7 +435,7 @@ function ConfigTab({
       </section>
     )
   const selectedInstanceSaved = Boolean(findArrInstance(config, librarySource)?.configured)
-  const missing = missingCredentials({ ...config, lost_credentials: form.lost_credentials })
+  const missing = missingCredentials({ ...config, lost_credentials: form.lost_credentials ?? [] })
   const cacheInvalid = Boolean(scannedData && (!scannedData.cache_valid || !scannedData.results_valid))
   const tabAttention: Partial<Record<SettingsTabId, boolean>> = {
     library: failed(['sonarr', 'radarr', ...instances.map(instanceService)]),

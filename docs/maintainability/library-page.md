@@ -54,7 +54,7 @@ A save puts the configuration the server answered with in place of the draft, al
 
 ## Dates, layout and the address
 
-Dates and times are formatted through cached `Intl.DateTimeFormat` instances (`cachedDateTimeFormat`, `formatLocaleDateTime` and `formatLocaleTime` in `shared/datetime-format.ts`, each cache bounded at 64 entries), so a page listing many times builds no formatter per row; `isValidTimeZone` checks a schedule's time zone the same way. In a date format of the user's own, a single `Y` prints the full year rather than being refused, so a format saved with it stays valid.
+Dates and times are formatted through cached `Intl.DateTimeFormat` instances (`cachedDateTimeFormat`, `formatLocaleDateTime` and `formatLocaleTime` in `shared/datetime-format.ts`), so a page listing many times builds no formatter per row. In a date format of the user's own, a single `Y` prints the full year rather than being refused, so a format saved with it stays valid.
 
 The app mounts only the chrome of the current viewport (`useMobileLayout` in `frontend/src/useMediaQuery.ts`): below 900 px wide the mobile header, bottom navigation and operation banner, otherwise the sidebar, its resizer and the desktop navigation, so the hidden chrome keeps no observers or timers running. `MOBILE_LAYOUT_MEDIA` must stay in step with the `max-[900px]` breakpoints in the styles.
 

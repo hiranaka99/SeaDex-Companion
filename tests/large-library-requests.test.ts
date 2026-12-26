@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test'
 import type { IncomingMessage } from 'node:http'
 import { LIBRARY_BODY_BYTES, readJson } from '../server/http-response.js'
 import type { Release, ResultsResponse } from '../shared/contracts.js'
+import type { DownloadPreflight } from '../shared/download-contracts.js'
 import type { ReviewedChange } from '../frontend/src/release-changes.js'
 import { identityOf, planRows } from '../frontend/src/upgrade-plan.js'
 import { releaseResultIdentity } from '../shared/release-changes.js'
@@ -92,9 +93,9 @@ test('an upgrade plan holding every upgrade of a large library is reviewed', asy
   )
   assert.equal(selections.length, 1500)
   const review = await post('/api/download_bulk/preflight', { selections, review: 'bulk' })
-  const answer = (await review.json()) as { error?: string; selection_count?: number }
+  const answer = (await review.json()) as DownloadPreflight & { error?: string }
   assert.equal(answer.error, undefined)
-  assert.equal(answer.selection_count, 1500)
+  assert.equal(answer.blocked.length + answer.units.flatMap(unit => unit.selections).length, 1500)
 })
 
 test('Undo brings back every change that Mark all reviewed marked in a large library', async () => {
@@ -112,9 +113,8 @@ test('Undo brings back every change that Mark all reviewed marked in a large lib
   const reviewed = await post('/api/release-changes/review', { ids: changes.map(({ change }) => change.id) })
   assert.equal(reviewed.status, 200, 'Marking them reviewed is accepted')
   const restored = await post('/api/release-changes/restore', { changes })
-  const answer = (await restored.json()) as { error?: string; restored?: number }
-  assert.equal(answer.error, undefined)
-  assert.equal(answer.restored, 6000)
+  assert.equal(restored.status, 200)
+  assert.equal((await library()).flatMap(result => result.unseen_changes ?? []).length, 6000)
 })
 
 test('a request that does not grow with the library is still refused above 1 MiB', async () => {

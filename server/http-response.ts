@@ -14,16 +14,12 @@ export function clientAddress(request: IncomingMessage): string {
   return request.socket.remoteAddress || 'unknown'
 }
 
-const compressing = new WeakSet<ServerResponse>()
-
 export function sendJson(
   response: ServerResponse,
   status: number,
   value: unknown,
   headers: Record<string, string> = {},
 ): void {
-  // A response is answered once: a failure after this answer began must not start a second one.
-  if (compressing.has(response)) return
   const body = Buffer.from(JSON.stringify(value), 'utf8')
   sendJsonBody(response, status, body, encoding => compress(body, encoding, 'fast'), {
     'Cache-Control': 'no-store',
@@ -38,17 +34,14 @@ export function sendJsonBody(
   encode: (encoding: ContentEncoding) => Promise<Buffer>,
   headers: Record<string, string>,
 ): void {
-  if (compressing.has(response)) return
   const base = { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' }
-  const encoding = body.length >= COMPRESS_MIN_BYTES ? acceptedEncoding(response.req?.headers['accept-encoding']) : null
+  const encoding = body.length >= COMPRESS_MIN_BYTES ? acceptedEncoding(response.req.headers['accept-encoding']) : null
   if (!encoding) {
     response.writeHead(status, { ...base, 'Content-Length': body.length, ...headers })
     response.end(body)
     return
   }
-  compressing.add(response)
   const send = (sent: Buffer, encoded: Record<string, string>) => {
-    compressing.delete(response)
     if (response.destroyed || response.headersSent) return
     response.writeHead(status, {
       ...base,
