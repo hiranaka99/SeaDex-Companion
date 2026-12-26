@@ -955,7 +955,9 @@ test('refresh bypasses cached answers and lets rows be checked once more', async
   const before = w.observations.length
   await w.preflight()
   assert.equal(w.observations.length, before, 'A check that proved nothing is not repeated')
+  const replaced = w.observations.at(-1)
   w.review.dispatch({ type: 'refresh' })
+  assert.equal(replaced?.signal.aborted, true, 'The observation before the refresh stops polling')
   const refreshed = w.observations.at(-1)
   assert.equal(refreshed?.refresh, true)
   assert.deepEqual(

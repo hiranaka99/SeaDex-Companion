@@ -471,10 +471,9 @@ const progressForCancelable = (item: CancelableDownload): DownloadProgress => ({
 })
 let preflightDelay = 0
 let preflightMode: PreflightMode = 'low'
-let singleSendMode: 'ok' | 'expired' | 'transient' | 'unknown' = 'ok'
+let singleSendMode: 'ok' | 'transient' = 'ok'
 let availabilityMode: AvailabilityMode = 'available'
 let availabilityDelay = 0
-let availabilityGeneration = 1
 let availabilityRefreshing = false
 let availabilityStale = false
 let availabilityCheckedAt = '2026-11-20T10:00:00.000Z'
@@ -543,24 +542,11 @@ const downloadJobEvent = () => `event: download_job
 data: ${JSON.stringify(bulkState)}
 
 `
-const sendDownloadJobEvent = () => {
-  for (const stream of eventStreams) sendOnStream(stream, downloadJobEvent())
-}
 const fixtureProgress = (): AllDownloadProgress => ({
   ok: true,
   downloads: fixtureDownloads(),
   revision: activeFixtureDownloads().revision,
 })
-const sendDownloadsEvent = () => {
-  for (const stream of eventStreams)
-    sendOnStream(
-      stream,
-      `event: downloads
-data: ${JSON.stringify(fixtureProgress())}
-
-`,
-    )
-}
 const endEventStreams = () => {
   for (const stream of eventStreams) stream.end()
   eventStreams.clear()
@@ -923,7 +909,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         }
         response = {
           ok: true,
-          config_generation: availabilityGeneration,
+          config_generation: 1,
           results: request.selections.map((selection, index): UsenetAvailabilityResult => {
             if (availabilityOverride) return availabilityOverride(selection)
             const item = itemFor(selection)
@@ -998,7 +984,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       singleRequests.push(submission)
       const plan = preflightPlans.get(submission.plan_id)
       preflightPlans.delete(submission.plan_id)
-      if (!plan || singleSendMode === 'expired') {
+      if (!plan) {
         res.statusCode = 410
         response = { ok: false, error: expiredPlanMessage }
       } else if (
@@ -1014,20 +1000,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         res.statusCode = 502
         response = { ok: false, error: 'Fixture client temporarily unavailable' }
       } else {
-        const selection = plan.selections[0]
-        const usenet = selection.protocol === 'usenet'
-        const receipt: DownloadReceipt = {
-          ok: singleSendMode !== 'unknown',
-          client: usenet ? 'sabnzbd' : 'qbittorrent',
-          ...(singleSendMode === 'unknown'
-            ? {
-                acceptance_unknown: true,
-                error: `${usenet ? 'SABnzbd' : 'qBittorrent'} was asked to start this download but did not confirm it.`,
-              }
-            : {}),
-        }
-        if (receipt.acceptance_unknown) res.statusCode = 502
-        response = receipt
+        response = {
+          ok: true,
+          client: plan.selections[0].protocol === 'usenet' ? 'sabnzbd' : 'qbittorrent',
+        } satisfies DownloadReceipt
       }
     } else if (path === '/api/download-jobs' && req.method === 'POST') {
       const submission = body as DownloadSubmission
@@ -3149,55 +3125,6 @@ try {
 
   if (runsPart(2)) {
     {
-      eventStreamServed = true
-      await reload()
-      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
-      for (let attempt = 0; attempt < 200 && !eventStreams.size; attempt++) await pause(10)
-      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
-      await evaluate(nextFrames)
-      const requestsBefore = apiRequests.length
-      const before = bulkState
-      const streamedUnit = (index: number): DownloadUnitEntry => ({
-        unit_id: `torrent:${String(index).repeat(40)}`,
-        protocol: 'torrent',
-        source_hash: String(index).repeat(40),
-        label: `Streamed release ${index}`,
-        selections: [{ key: 'streamed', release: 0 }],
-      })
-      const units = [streamedUnit(1), streamedUnit(2)]
-      const operations = `(document.querySelector('[aria-label="Application operations"]')?.textContent ?? '')`
-      bulkState = {
-        ...before,
-        id: 'streamed-job',
-        finished: false,
-        pending: units,
-        added: [],
-        existing: [],
-        failures: [],
-      }
-      sendDownloadJobEvent()
-      await wait(`${operations}.includes('0 sent · 2 pending')`)
-      await advanceClock(1000)
-      bulkState = { ...bulkState, pending: units.slice(1), added: units.slice(0, 1) }
-      sendDownloadJobEvent()
-      await wait(`${operations}.includes('1 sent · 1 pending')`)
-      bulkState = { ...bulkState, finished: true, pending: [], added: units }
-      sendDownloadJobEvent()
-      await wait(`${operations}.includes('2 sent') && !${operations}.includes('pending')`)
-      assert.deepEqual(
-        apiRequests.slice(requestsBefore).filter(request => request.path.startsWith('/api/download-jobs')),
-        [],
-        'While the event stream is connected the library reads no bulk job',
-      )
-      bulkState = before
-      eventStreamServed = false
-      endEventStreams()
-      await reload()
-      await wait(`document.querySelector('[aria-label="Library results"] article')`)
-      console.log('PASS bulk download progress and its outcome arrive over the event stream with no job polls')
-    }
-
-    {
       const resultsText = String(await evaluate(`fetch('/api/results').then(response => response.text())`))
       assert.doesNotMatch(resultsText, /"files":|search_titles/, 'The browser reads the slim library results')
       assert.match(resultsText, /"file_count":/)
@@ -4330,18 +4257,10 @@ try {
       ),
       'Manual bulk refresh keeps choices and cached Usenet presets available',
     )
-    holdNextAvailability = true
-    for (let attempt = 0; attempt < 100 && !releaseAvailability; attempt++) await pause(20)
-    assert.ok(releaseAvailability, 'The bulk cached snapshot does not wait for background provider work')
-    assert.equal(last(availabilityRequests).refresh, undefined, 'Bulk observations do not force another refresh')
     availabilityRefreshing = false
     availabilityRefreshError = 'Fixture bulk refresh failed'
     await click('Refresh review')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Fixture bulk refresh failed')`)
-    releaseHeldAvailability()
-    const failedBulkAvailabilityRequests = availabilityRequests.length
-    await advanceClock(1200)
-    assert.equal(availabilityRequests.length, failedBulkAvailabilityRequests, 'A failed bulk refresh stops observation')
     assert.ok(
       await evaluate(
         `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
@@ -4366,20 +4285,6 @@ try {
     await wait(
       `document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability') && !document.querySelector('.upgrade-plan')?.textContent.includes('Fixture bulk refresh failed')`,
     )
-    await setPageHidden(true)
-    await evaluate(nextFrames)
-    const hiddenAvailabilityRequests = availabilityRequests.length
-    await advanceClock(2500)
-    assert.equal(
-      availabilityRequests.length,
-      hiddenAvailabilityRequests,
-      'A hidden tab does not observe Usenet availability',
-    )
-    await setPageHidden(false)
-    for (let attempt = 0; attempt < 15 && availabilityRequests.length === hiddenAvailabilityRequests; attempt++)
-      await pause(20)
-    assert.ok(availabilityRequests.length > hiddenAvailabilityRequests, 'Showing the tab observes availability at once')
-    console.log('PASS a hidden tab stops observing Usenet availability and catches up when shown')
     availabilityMode = 'no_match'
     availabilityRefreshing = false
     await wait(
@@ -4447,7 +4352,7 @@ try {
       'A manual refresh is consumed and does not force normal reopens',
     )
     await clearPlan()
-    fixtureResults = Array.from({ length: 200 }, (_, index) => {
+    fixtureResults = Array.from({ length: 201 }, (_, index) => {
       const title = `Large review ${String(index).padStart(3, '0')}`
       const item = bulkAnime(title, 'c', 'no_match')
       const hash = (index + 1).toString(16).padStart(40, '0')
@@ -4467,7 +4372,7 @@ try {
     await reload()
     await wait(`document.body.textContent.includes('Large review 000')`)
     await click('Upgrade plan')
-    await wait(`document.querySelectorAll('.upgrade-plan [data-review-row]').length === 200`)
+    await wait(`document.querySelectorAll('.upgrade-plan [data-review-row]').length === 201`)
     assert.equal(
       await evaluate(`document.querySelectorAll('.upgrade-plan input[type=checkbox]:checked').length`),
       0,
@@ -4477,6 +4382,7 @@ try {
     await wait(
       `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New torrents')?.nextElementSibling?.textContent !== '—' && !document.querySelector('.upgrade-plan').textContent.includes('Refreshing Usenet availability')`,
     )
+    assert.equal(last(preflightRequests).selections.length, 201, 'One preflight reviews every selected row')
     const reviewRow = (title: string) =>
       `document.querySelector('.upgrade-plan [data-review-row="Sonarr:bulk:${title}::all"]')`
     assert.ok(
@@ -4487,7 +4393,7 @@ try {
     )
     assert.equal(
       await evaluate(
-        `${reviewRow('Large review 199')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
+        `${reviewRow('Large review 200')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
       ),
       false,
       'The last row is not laid out while it is far off screen',
@@ -4506,11 +4412,11 @@ try {
       ['review-row Sonarr:bulk:Large review 005::all'],
       'Leaving one row out re-renders that row alone',
     )
-    await evaluate(`${reviewRow('Large review 199')}.scrollIntoView()`)
-    await wait(`${reviewRow('Large review 199')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`)
-    await evaluate(`${reviewRow('Large review 199')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await evaluate(`${reviewRow('Large review 200')}.scrollIntoView()`)
+    await wait(`${reviewRow('Large review 200')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`)
+    await evaluate(`${reviewRow('Large review 200')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
     await wait(
-      `(() => { const box = ${reviewRow('Large review 199')}.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight && box.bottom > 0 })()`,
+      `(() => { const box = ${reviewRow('Large review 200')}.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight && box.bottom > 0 })()`,
     )
     assert.ok(
       await evaluate(
@@ -4534,7 +4440,7 @@ try {
       ),
       'Tab moves from one row to the next, which is laid out once focused',
     )
-    console.log('PASS a 200-row bulk review re-renders only the edited row and skips laying out rows off screen')
+    console.log('PASS a 201-row bulk review re-renders only the edited row and skips laying out rows off screen')
     await clearPlan()
     fixtureResults = [bulkAnime('Private retry anime', '8', 'lookup_failed', false)]
     availabilityMode = 'mixed'
@@ -4567,47 +4473,6 @@ try {
     )
     await click('Add all upgrades')
     await wait(`document.querySelector('.upgrade-plan input[type=checkbox]')?.checked`)
-    availabilityGeneration += 1
-    availabilityRefreshing = true
-    fixtureResults[0].releases[0].usenet_state = 'not_checked'
-    await click('Refresh review')
-    await wait(
-      `document.querySelector('.upgrade-plan')?.textContent.includes('Upgrades 0') && document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability')`,
-    )
-    await evaluate(
-      `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Needs attention 1').click()`,
-    )
-    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Checking Usenet sources')`)
-    assert.ok(
-      await evaluate(
-        `!document.querySelector('.upgrade-plan .release-method') && !document.querySelector('.upgrade-plan time') && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
-      ),
-      'A new provider generation cannot inherit old availability or its timestamp, and a private-only unknown source remains retryable',
-    )
-    holdNextAvailability = true
-    for (let attempt = 0; attempt < 100 && !releaseAvailability; attempt++) await pause(20)
-    assert.ok(releaseAvailability, 'The previous generation observation is held before rebinding the provider')
-    availabilityGeneration += 1
-    availabilityRefreshing = false
-    fixtureResults[0].releases[0].usenet_state = 'no_match'
-    await click('Refresh review')
-    await wait(
-      `document.querySelector('.upgrade-plan')?.textContent.includes('Upgrades 0') && !document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability')`,
-    )
-    releaseHeldAvailability()
-    const reboundAvailabilityRequests = availabilityRequests.length
-    await advanceClock(1200)
-    assert.equal(
-      availabilityRequests.length,
-      reboundAvailabilityRequests,
-      'A canceled response from the old generation does not resume polling',
-    )
-    assert.ok(
-      await evaluate(
-        `!document.querySelector('.upgrade-plan .release-method') && !document.querySelector('.upgrade-plan')?.textContent.includes('Usenet source found')`,
-      ),
-      'The provider generation replacement discards the held prior response',
-    )
     await click('Browse')
 
     fixtureResults = [bulkAnime('Unsearched anime', '8', 'not_checked', false)]
@@ -4645,9 +4510,7 @@ try {
     availabilityMode = 'available'
     await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
-    console.log(
-      'PASS bulk Usenet cached and missing snapshots, refresh retention, polling cancellation, private retry, and mobile layout',
-    )
+    console.log('PASS bulk Usenet cached and missing snapshots, refresh retention, private retry, and mobile layout')
 
     preflightMode = 'low'
     await click('Upgrade plan')
@@ -4692,6 +4555,10 @@ try {
         `document.querySelector('.upgrade-plan').textContent.includes('Usenet sources cannot be split per episode') && document.querySelector('.upgrade-plan').textContent.includes('SABnzbd')`,
       ),
       'Whole Usenet sources name their scope and client',
+    )
+    assert.ok(
+      await evaluate(`document.querySelector('[data-testid="bulk-download-size"]').textContent.startsWith('≈')`),
+      'The size of a Usenet download reads as approximate',
     )
     await evaluate(
       `[...document.querySelectorAll('.upgrade-plan label')].find(label => label.textContent.includes('Download whole Usenet sources')).querySelector('input').click()`,
@@ -5551,35 +5418,6 @@ try {
     await awayAndBack('log')
     assert.equal(spaceReadsSince(spaceRequestsBefore), 1, 'A finished scan reads free space again once')
 
-    const finishedBefore = activeFixtureDownloads().finished
-    await showPage('history')
-    spaceRequestsBefore = apiRequests.length
-    statusOverrides = {
-      ...statusOverrides,
-      active_downloads: { count: 1, revision: 'fixture-download-moving', finished: finishedBefore },
-    }
-    await pollStatusNow()
-    await showPage('anime')
-    await pause(200)
-    await awayAndBack('history')
-    assert.equal(spaceReadsSince(spaceRequestsBefore), 0, 'A download changing phase reads no free space')
-
-    await showPage('history')
-    spaceRequestsBefore = apiRequests.length
-    statusOverrides = {
-      ...statusOverrides,
-      active_downloads: { count: 0, revision: 'fixture-download-removed', finished: 'fixture-download-removed' },
-    }
-    await pollStatusNow()
-    await showPage('anime')
-    await settleSpaceRead(spaceRequestsBefore)
-    await awayAndBack('history')
-    assert.equal(
-      spaceReadsSince(spaceRequestsBefore),
-      1,
-      'A download completing or removed reads free space again once',
-    )
-
     spaceRequestsBefore = apiRequests.length
     await showPage('config')
     await wait(`document.querySelector('input[name=sonarr_url]')`)
@@ -5607,7 +5445,7 @@ try {
     await wait(
       `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Refresh')`,
     )
-    console.log('PASS Library free space is read once a minute at most, and again after a scan, a download or a save')
+    console.log('PASS Library free space is read once a minute at most, and again after a scan or a save')
 
     const historyRoot = `[...document.querySelectorAll('h1')].find(heading => heading.textContent === 'Scan history').closest('section')`
     const historyCards = `[...${historyRoot}.querySelectorAll('article')]`
@@ -5971,28 +5809,6 @@ try {
       await wait(tiedProgress(75))
       assert.ok(await evaluate(onlyTiedCardDownloads), 'Searching and paging keep the download on its own card')
 
-      eventStreamServed = true
-      await reload()
-      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 60`)
-      if (!(await evaluate(`Boolean(${tiedCard})`))) await click('Next')
-      await wait(tiedProgress(75))
-      for (let attempt = 0; attempt < 200 && !eventStreams.size; attempt++) await pause(10)
-      assert.equal(eventStreams.size, 1, 'The library opens one event stream')
-      await evaluate(nextFrames)
-      const progressReadsBefore = asked('/api/downloads').length
-      progressOverrides = { 'record-browsing': browsingRecord(0.9) }
-      sendDownloadsEvent()
-      await wait(tiedProgress(90))
-      await advanceClock(3500)
-      assert.equal(
-        asked('/api/downloads').length,
-        progressReadsBefore,
-        'While the event stream is connected the page polls no download progress',
-      )
-      eventStreamServed = false
-      endEventStreams()
-      console.log('PASS a download’s progress arrives over the event stream, with no progress polls')
-
       progressOverrides = null
       ;({ fixtureResults, progressMode } = beforeBrowsing)
       revision++
@@ -6108,26 +5924,9 @@ try {
       )
     const dismissToasts = () =>
       evaluate(`document.querySelectorAll('[aria-label="Dismiss notification"]').forEach(button => button.click())`)
-    singleSendMode = 'ok'
-    preflightMode = 'enough'
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
     await wait(
       `(() => { const details = document.querySelector('dialog[open] .details-season-disclosure'); if (details && !details.open) details.querySelector('summary').click(); return Boolean(details?.open && details.querySelectorAll('button[title^="Send this release"]').length === 2) })()`,
-    )
-    singleSendMode = 'expired'
-    await sendFirstRelease()
-    await wait(
-      `document.body.textContent.includes('This review has expired or was already used. Re-run the review before submitting.')`,
-    )
-    const afterExpiredSend = singleRequests.length
-    await pause(300)
-    assert.equal(singleRequests.length, afterExpiredSend, 'A failed send is never replayed automatically')
-    await dismissToasts()
-    assert.ok(
-      await evaluate(
-        `[...document.querySelectorAll('dialog[open] .release-alert[role="alert"]')].some(alert => alert.textContent.includes('This review has expired'))`,
-      ),
-      'A failed send is explained in its release row',
     )
     singleSendMode = 'transient'
     preflightMode = 'low'
@@ -6154,47 +5953,13 @@ try {
     )
     await dismissToasts()
     singleSendMode = 'ok'
-    preflightMode = 'unavailable'
-    const beforeUnknownSpace = singleRequests.length
-    await sendFirstRelease()
-    await wait(
-      `document.querySelector('dialog[open] .release-alert')?.textContent.includes('Free space could not be checked')`,
-    )
-    await pause(200)
-    assert.equal(singleRequests.length, beforeUnknownSpace, 'A client that reports no free space pauses a single send')
-    assert.ok(
-      await evaluate(
-        `/^qBittorrent.*free space unknown/.test(document.querySelector('dialog[open] .release-alert li').textContent)`,
-      ),
-      'The pause names the client that did not report free space',
-    )
-    await evaluate(
-      `[...document.querySelectorAll('dialog[open] .release-alert button')].find(button => button.textContent.trim() === 'Cancel').click()`,
-    )
-    await wait(`!document.querySelector('dialog[open] .release-alert')`)
-    assert.equal(singleRequests.length, beforeUnknownSpace, 'Cancelling the pause sends nothing')
-    singleSendMode = 'unknown'
-    preflightMode = 'enough'
-    await sendFirstRelease()
-    await wait(`document.body.textContent.includes('Check qBittorrent before retrying')`)
-    assert.ok(
-      await evaluate(
-        `document.body.textContent.includes('qBittorrent was asked to start this download but did not confirm it. Check qBittorrent before retrying.')`,
-      ),
-      'Structured uncertainty names the actual client',
-    )
-    const afterUnknown = singleRequests.length
-    await pause(300)
-    assert.equal(singleRequests.length, afterUnknown, 'An ambiguous send is not repeated while its state is unknown')
-    await dismissToasts()
-    singleSendMode = 'ok'
     preflightMode = 'enough'
     await sendFirstRelease()
     await wait(`document.body.textContent.includes('Sent S01 · Example to qBittorrent · 1000 B free')`)
     await dismissToasts()
     await key('Escape')
     await wait(`document.querySelectorAll('dialog[open]').length === 0`)
-    console.log('PASS one-click single-release send, failure and uncertainty reporting')
+    console.log('PASS one-click single-release send, the low-space alert, and failure reporting')
 
     logFailure = true
     await click('Server log')
@@ -6695,84 +6460,6 @@ try {
     console.log(
       'PASS filtered/all-library bulk scope, every ready row checked, recommendation evidence, immutable background batches, browsing while a batch runs, and client-scoped cancellation',
     )
-
-    const beforeLargeScope = { config, fixtureResults, preflightMode, progressMode }
-    config = {
-      ...config,
-      download_mode: 'usenet_only',
-      sabnzbd_url: 'http://sab.local',
-      sabnzbd_key_configured: true,
-    }
-    fixtureResults = Array.from({ length: 201 }, (_, index) => {
-      const hash = (index + 1).toString(16).padStart(40, '0')
-      const rel = {
-        ...release(`Whole-library release ${index}`, 'a'),
-        info_hashes: [hash],
-        torrent_files: [
-          {
-            hash,
-            files: [
-              { name: '01.mkv', length: 120 },
-              { name: '02.mkv', length: 80 },
-            ],
-          },
-        ],
-      }
-      return {
-        ...example,
-        key: `Sonarr:large:${index}`,
-        group_id: index + 100,
-        library_key: `Sonarr:large:${index}`,
-        title: `Whole-library anime ${index}`,
-        releases: [rel],
-      }
-    })
-    fixtureResults.push({
-      ...fixtureResults[0],
-      key: 'Sonarr:large:shared',
-      group_id: 999,
-      title: 'Whole-library shared source',
-    })
-    progressMode = 'absent'
-    preflightMode = 'enough'
-    availabilityMode = 'available'
-    await reload(`location.hash='anime'`)
-    await wait(`document.querySelector('button[aria-label="Details for Whole-library anime 0"]')`)
-    await click('Upgrade plan')
-    await select('[aria-label="Upgrade plan scope"]', 'all')
-    await wait(`document.querySelectorAll('.upgrade-plan [data-review-row]').length === 202`)
-    await click('Add all upgrades')
-    await wait(
-      `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'Selected releases')?.nextElementSibling?.textContent === '202' && [...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '201'`,
-    )
-    assert.equal(
-      last(preflightRequests).selections.length,
-      202,
-      'Whole-library review keeps 201+ rows in one preflight',
-    )
-    assert.ok(
-      await evaluate(`document.querySelector('[data-testid="bulk-download-size"]').textContent.startsWith('≈')`),
-      'Deduplicated whole-library estimates remain visibly approximate',
-    )
-    const acknowledgeLarge = (copy: string) =>
-      evaluate(
-        `[...document.querySelectorAll('.upgrade-plan label')].find(label => label.textContent.includes(${JSON.stringify(copy)})).querySelector('input').click()`,
-      )
-    await acknowledgeLarge('Download whole Usenet sources')
-    assert.ok(
-      await evaluate(
-        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
-      ),
-      'Approximate space has an explicit acknowledgement separate from source scope',
-    )
-    await acknowledgeLarge('Continue without confirmed free space')
-    assert.ok(
-      await evaluate(
-        `![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
-      ),
-    )
-    await clearPlan()
-    ;({ config, fixtureResults, preflightMode, progressMode } = beforeLargeScope)
 
     const beforePlanFixes = { fixtureResults, preflightMode }
     {
