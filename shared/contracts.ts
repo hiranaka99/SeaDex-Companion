@@ -155,11 +155,7 @@ export interface SeaDexRelease {
   dual_audio: boolean
   size: number
   torrents: string[]
-  /** The same release on other trackers, left out when there are none. */
-  copies?: SeaDexCopy[]
 }
-
-export type SeaDexCopy = Pick<SeaDexRelease, 'tracker' | 'best' | 'dual_audio' | 'size' | 'torrents'>
 
 export interface SeaDexPartListing {
   releases: SeaDexRelease[]

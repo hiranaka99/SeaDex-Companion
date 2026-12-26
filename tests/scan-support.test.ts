@@ -395,7 +395,7 @@ describe('manual rules and scan history', () => {
     const added = Array.from({ length: 300 }, (_, index) =>
       resultItem({ library_key: `Sonarr:item${index}`, season: 1, title: `Show ${index}`, arr: 'Sonarr' }),
     )
-    const description = "S01 no longer ignored: SeaDex's target changed"
+    const description = 'S01 no longer ignored: its target changed'
     const comparison = withEndedIgnores(compareScans([], added), [
       { season: added[299], description, ignore: { part: '' } },
     ])

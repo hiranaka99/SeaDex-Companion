@@ -10,7 +10,6 @@ import {
   type PartRecord,
   type Release,
   type ResultItem,
-  type SeaDexCopy,
   type SeaDexRelease,
 } from '../shared/contracts.js'
 import { needsFileSelection, torrentHashes } from '../shared/download-plan.js'
@@ -152,27 +151,21 @@ const partSize = (value: unknown): number | undefined =>
 
 const partOutcome = (value: unknown): PartOutcome => PART_OUTCOMES.find(known => known === value) ?? 'no_releases'
 
-const savedTerms = (release: Record<string, unknown>): SeaDexCopy => ({
-  tracker: text(release.tracker) || '',
-  best: release.best === true,
-  dual_audio: release.dual_audio === true,
-  size: number(release.size),
-  torrents: torrentHashes({ info_hashes: strings(release.torrents) }),
-})
-
 function savedSeaDexListing(value: unknown): SeaDexPartListing | undefined {
   if (!isRecord(value) || !Array.isArray(value.releases)) return undefined
   const notes = text(value.notes)
   return {
     releases: value.releases.map((raw): SeaDexRelease => {
       const release = asRecord(raw)
-      const copies = Array.isArray(release.copies) ? release.copies.filter(isRecord).map(savedTerms) : []
       return {
-        ...savedTerms(release),
         group: text(release.group) || '',
+        tracker: text(release.tracker) || '',
+        best: release.best === true,
         quality: text(release.quality) || '',
         tags: strings(release.tags),
-        ...(copies.length ? { copies } : {}),
+        dual_audio: release.dual_audio === true,
+        size: number(release.size),
+        torrents: torrentHashes({ info_hashes: strings(release.torrents) }),
       }
     }),
     ...(notes ? { notes } : {}),

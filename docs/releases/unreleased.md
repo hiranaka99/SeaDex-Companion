@@ -8,6 +8,7 @@
 - **A scheduled scan that a restart cuts off is not repeated.** The next one runs at its scheduled time.
 - **Titles that Sonarr or Radarr report just before a restart wait for the next full scan.** With automatic scans off, run a scan yourself to pick them up.
 - **An interval counts from when a scheduled scan starts.** While a due scan waits for another one to finish, the time until the next check shows 0 min.
+- **Scan history gives shorter reasons for an ended ignore.** It names your preferences or the AniList match, and otherwise says that the target changed. What SeaDex changed is listed beside it. When an ignore ends has not changed.
 - **After you change preferences, unseen changes and regressions start again once a scan reaches every Sonarr and Radarr.** Before, an instance that was down held them back only for its own titles.
 
 ## Fixed
