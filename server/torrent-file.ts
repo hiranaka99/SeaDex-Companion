@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-export interface TorrentFileEntry {
+interface TorrentFileEntry {
   name: string
   length: number
 }
@@ -9,7 +9,6 @@ export interface ParsedTorrent {
   info_hash: string
   name: string
   files: TorrentFileEntry[]
-  private: boolean
 }
 
 export const TORRENT_FILE_MAX_BYTES = 4 * 1024 * 1024
@@ -129,6 +128,5 @@ export function parseTorrentFile(bytes: Uint8Array): ParsedTorrent {
     info_hash: createHash('sha1').update(bytes.subarray(start, end)).digest('hex'),
     name,
     files,
-    private: info.get('private') === 1,
   }
 }

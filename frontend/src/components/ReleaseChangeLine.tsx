@@ -28,11 +28,11 @@ function ReleaseChangeLine({
         <dl className="mt-1 mb-1 space-y-2 rounded-lg border border-line bg-canvas-soft px-3 py-2">
           <div>
             <dt className="text-xs font-bold text-muted">Previous note</dt>
-            <dd className="m-0 whitespace-pre-wrap text-[13px] wrap-anywhere">{detail.note.previous ?? 'No note'}</dd>
+            <dd className="whitespace-pre-wrap text-[13px] wrap-anywhere">{detail.note.previous ?? 'No note'}</dd>
           </div>
           <div>
             <dt className="text-xs font-bold text-muted">New note</dt>
-            <dd className="m-0 whitespace-pre-wrap text-[13px] wrap-anywhere">{detail.note.next ?? 'No note'}</dd>
+            <dd className="whitespace-pre-wrap text-[13px] wrap-anywhere">{detail.note.next ?? 'No note'}</dd>
           </div>
         </dl>
       </details>

@@ -86,11 +86,11 @@ function ImageCommands() {
           Copy
         </button>
       </div>
-      <pre className="m-0 overflow-x-auto rounded-lg border border-line bg-canvas-soft px-3 py-2.5 font-mono text-xs leading-relaxed text-ink">
+      <pre className="overflow-x-auto rounded-lg border border-line bg-canvas-soft px-3 py-2.5 font-mono text-xs leading-relaxed text-ink">
         {COMMANDS[method]}
       </pre>
       {method === 'run' && (
-        <p className="mt-2 mb-0 text-xs text-muted">
+        <p className="mt-2 text-xs text-muted">
           Then run your original <code>docker run</code> command again with the same <code>seadex-data</code> volume.
         </p>
       )}
@@ -109,12 +109,7 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
   const failure = info.last_failure?.version === latest ? info.last_failure : null
 
   useEffect(() => {
-    if (!open) return
-    if (!busy) setPhase({ step: 'idle' })
     closeRef.current?.focus()
-  }, [open])
-
-  useEffect(() => {
     const mounted = new AbortController()
     mountedRef.current = mounted
     return () => mounted.abort()
@@ -161,10 +156,10 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
             <Icon name={mode === 'image_required' ? 'alert' : 'download'} />
           </span>
           <div className="min-w-0">
-            <h2 id={`${id}-title`} className="m-0 text-lg font-bold">
+            <h2 id={`${id}-title`} className="text-lg font-bold">
               {title}
             </h2>
-            <p id={`${id}-description`} className="mt-1 mb-0 text-sm text-muted">
+            <p id={`${id}-description`} className="mt-1 text-sm text-muted">
               You are running v{info.current}
               {info.managed && info.image !== info.current
                 ? ` (installed in-app on Docker image v${info.image})`
@@ -185,7 +180,7 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
 
         {failure && phase.step === 'idle' && (
           <Callout tone="bad" title="The last install did not start">
-            <p className="m-0 text-muted">
+            <p className="text-muted">
               v{failure.version} {failure.reason}, so SeaDex Companion returned to v{failure.restored}. The Server log
               has details. You can try again, or pull the new Docker image instead.
             </p>
@@ -194,7 +189,7 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
 
         {phase.step === 'error' && (
           <Callout tone="bad" title={phase.title}>
-            <p className="m-0 text-muted">{phase.message}</p>
+            <p className="text-muted">{phase.message}</p>
           </Callout>
         )}
 
@@ -210,10 +205,10 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
           </div>
         ) : mode === 'in_app' ? (
           <>
-            <p className="mt-0 mb-3 text-sm text-ink">
+            <p className="mb-3 text-sm text-ink">
               SeaDex Companion downloads the update, verifies it, and restarts. This usually takes less than a minute.
             </p>
-            <ul className="mt-0 mb-4 flex list-none flex-col gap-1.5 p-0 text-sm text-muted">
+            <ul className="mb-4 flex flex-col gap-1.5 text-sm text-muted">
               <li className="flex gap-2">
                 <Icon name="check" size={16} className="mt-0.5 shrink-0 text-good" />
                 Settings, library data, and download tracking stay in place.
@@ -232,29 +227,22 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
         ) : mode === 'image_required' ? (
           <>
             <Callout tone="warn" title="This update can't be installed from here">
-              <p className="mt-0 mb-1.5 text-muted">
-                v{latest} changes the container itself, so you need to download the new Docker image:
-              </p>
-              <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-ink">
-                {(info.install?.reasons ?? []).map(reason => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
+              <p className="text-muted">v{latest} needs a new Docker image.</p>
             </Callout>
-            <p className="mt-0 mb-2 text-sm text-ink">
+            <p className="mb-2 text-sm text-ink">
               Back up your <code>seadex-data</code> volume, then update the container from the host:
             </p>
             <ImageCommands />
           </>
         ) : (
           <div className="mb-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm">
-            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-muted">
+            <ul className="flex flex-col gap-1 text-muted">
               {(info.install?.reasons ?? []).map(reason => (
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
             {info.managed && (
-              <p className="mt-2 mb-0 text-muted">
+              <p className="mt-2 text-muted">
                 You can still update by pulling the new Docker image.{' '}
                 <a
                   href={UPDATE_GUIDE}

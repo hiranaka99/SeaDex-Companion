@@ -1,20 +1,12 @@
-import { statSync, type Stats } from 'node:fs'
-import { stat } from 'node:fs/promises'
-
-function versionOf(info: Stats | undefined): string {
-  return info ? `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}` : ''
-}
+import { statSync } from 'node:fs'
 
 export function fileVersion(file: string): string {
   try {
-    return versionOf(statSync(file, { throwIfNoEntry: false }))
+    const info = statSync(file, { throwIfNoEntry: false })
+    return info ? `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}` : ''
   } catch {
     return ''
   }
-}
-
-export async function fileVersionAsync(file: string): Promise<string> {
-  return versionOf(await stat(file).catch(() => undefined))
 }
 
 export interface StampedFile<Value> {

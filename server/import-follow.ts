@@ -51,7 +51,7 @@ function seasonResults(results: ResultItem[]): SeasonResults {
 }
 const resultOf = (results: SeasonResults, target: LibraryTarget) => results.get(seasonKey(target.key, target.season))
 
-export const MISMATCH_MESSAGE = 'The downloaded files are not the release SeaDex lists; their sizes differ.'
+const MISMATCH_MESSAGE = 'The downloaded files are not the release SeaDex lists; their sizes differ.'
 
 /** A download sent for a season while it was one part without a label can hold the parts it has been split into since. */
 const partsOf = (result: ResultItem, target: LibraryTarget) => {
@@ -256,7 +256,7 @@ export async function readArrQueue(instance: ArrInstance): Promise<ArrQueueItem[
     const data = (await withArrApi(instance, base =>
       api(`${base}/queue?page=1&pageSize=${pageSize}&${unknown}=true`, instance.key, {}, instance.kind === 'sonarr'),
     )) as JsonObject
-    const records: JsonObject[] = Array.isArray(data) ? data : Array.isArray(data?.records) ? data.records : []
+    const records: JsonObject[] = Array.isArray(data?.records) ? data.records : []
     return { records, total: Number(data?.totalRecords) || 0 }
   }
   let { records, total } = await read(QUEUE_PAGE)

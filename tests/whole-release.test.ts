@@ -366,8 +366,6 @@ test('a whole-release Usenet send needs no acknowledgement of extra or unknown f
     assert.deepEqual(review.blocked, [])
     const [unit] = review.units
     assert.equal(unit.protocol, 'usenet')
-    assert.equal(unit.scope_expanded, false)
-    assert.equal(unit.scope_unknown, false)
     assert.equal(review.requires_whole_ack, false)
     assert.equal(unit.size_bytes, 500_000_000)
     assert.equal(unit.approximate, true)

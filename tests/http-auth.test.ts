@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import fs, { rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { createRequire, syncBuiltinESMExports } from 'node:module'
+import { createRequire } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import { AUTH_FILE, AUTH_SESSIONS_FILE } from '../server/auth.js'
 import { closeServer, makeServer } from '../server/index.js'
@@ -37,48 +37,6 @@ function cookie(response: Response): string {
   return value.split(';', 1)[0]
 }
 
-async function watchingFiles<T>(
-  names: Array<'existsSync' | 'statSync' | 'renameSync'>,
-  body: (calls: (name: string, file: string) => number) => Promise<T>,
-): Promise<T> {
-  const seen: Array<[string, string]> = []
-  const originals = new Map(names.map(name => [name, fs[name]] as const))
-  for (const [name, original] of originals) {
-    const watched = (...args: unknown[]) => {
-      seen.push([name, String(name === 'renameSync' ? args[1] : args[0])])
-      return Reflect.apply(original, fs, args) as unknown
-    }
-    Object.assign(fs, { [name]: watched })
-  }
-  syncBuiltinESMExports()
-  try {
-    return await body((name, file) => seen.filter(([called, path]) => called === name && path === file).length)
-  } finally {
-    for (const [name, original] of originals) Object.assign(fs, { [name]: original })
-    syncBuiltinESMExports()
-  }
-}
-
-test('account setup saves the new session once', async t => {
-  const baseUrl = await serve(t)
-  await watchingFiles(['renameSync'], async calls => {
-    const setup = await post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })
-    assert.equal(setup.status, 201)
-    assert.equal(calls('renameSync', AUTH_SESSIONS_FILE), 1)
-  })
-})
-
-test('an authenticated request does not check the unchanged auth file on disk', async t => {
-  const baseUrl = await serve(t)
-  const setup = await post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })
-  const session = cookie(setup)
-  await watchingFiles(['existsSync', 'statSync'], async calls => {
-    for (let request = 0; request < 3; request++)
-      assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: session } })).status, 200)
-    assert.equal(calls('existsSync', AUTH_FILE) + calls('statSync', AUTH_FILE), 0)
-  })
-})
-
 test('removing the auth file by hand returns the app to account setup', async t => {
   const baseUrl = await serve(t)
   const setup = await post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })
@@ -86,9 +44,9 @@ test('removing the auth file by hand returns the app to account setup', async t 
   assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: session } })).status, 200)
 
   rmSync(AUTH_FILE)
+  assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: session } })).status, 401)
   const status = await (await fetch(`${baseUrl}/api/auth/status`, { headers: { Cookie: session } })).json()
   assert.deepEqual(status, { setup_required: true, authenticated: false, username: null })
-  assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: session } })).status, 401)
   const login = await post(`${baseUrl}/api/auth/login`, { username: 'administrator', password: PASSWORD })
   assert.equal(login.status, 409, 'Signing in asks for the account to be created first')
 
@@ -103,31 +61,15 @@ const argon2: {
   verify: (hashed: string, password: string) => Promise<boolean>
 } = createRequire(import.meta.url)('@node-rs/argon2')
 
-async function watchingArgon2<T>(
-  width: number,
-  body: (runs: { total: () => number; mostAtOnce: () => number }) => Promise<T>,
-): Promise<T> {
+async function countingArgon2<T>(body: (runs: () => number) => Promise<T>): Promise<T> {
   const original = argon2.verify
   let total = 0
-  let running = 0
-  let most = 0
-  const started = Promise.withResolvers<void>()
-  argon2.verify = async (hashed, password) => {
+  argon2.verify = (hashed, password) => {
     total++
-    running++
-    most = Math.max(most, running)
-    if (total >= width) started.resolve()
-    setTimeout(started.resolve, 1_500).unref()
-    try {
-      const result = await original(hashed, password)
-      await started.promise
-      return result
-    } finally {
-      running--
-    }
+    return original(hashed, password)
   }
   try {
-    return await body({ total: () => total, mostAtOnce: () => most })
+    return await body(() => total)
   } finally {
     argon2.verify = original
   }
@@ -146,17 +88,16 @@ function webhook(
   )
 }
 
-test('a webhook burst verifies the password once, beside a sign-in that does not wait for it', async t => {
+test('a webhook burst verifies the password once', async t => {
   const baseUrl = await serve(t)
   assert.equal((await post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })).status, 201)
-  await watchingArgon2(2, async runs => {
+  await countingArgon2(async runs => {
     const burst = Array.from({ length: 24 }, () => webhook(baseUrl, 'administrator', PASSWORD))
     const login = post(`${baseUrl}/api/auth/login`, { username: 'administrator', password: PASSWORD })
     const statuses = (await Promise.all(burst)).map(response => response.status)
     assert.deepEqual(statuses, Array<number>(24).fill(204))
     assert.equal((await login).status, 200)
-    assert.equal(runs.total(), 2, 'One verification for the burst and one for the sign-in')
-    assert.equal(runs.mostAtOnce(), 2, 'The sign-in verifies while the burst does')
+    assert.equal(runs(), 2, 'One verification for the burst and one for the sign-in')
   })
 })
 
@@ -201,9 +142,9 @@ test('removing or replacing the auth file by hand ends the trust in webhook cred
     AUTH_FILE,
     JSON.stringify({ version: 2, username: 'administrator', password_hash: await argon2.hash(replacement) }),
   )
-  await watchingArgon2(1, async runs => {
+  await countingArgon2(async runs => {
     assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 401, 'The old password is refused')
-    assert.equal(runs.total(), 1, 'The old password is verified against the replaced file')
+    assert.equal(runs(), 1, 'The old password is verified against the replaced file')
   })
   assert.equal((await webhook(baseUrl, 'administrator', replacement)).status, 204)
 })
@@ -212,13 +153,13 @@ test('wrong webhook passwords are verified every time and count against the sign
   const baseUrl = await serve(t)
   await setupWithTrustedWebhook(baseUrl)
   const now = Date.now()
-  await watchingArgon2(1, async runs => {
+  await countingArgon2(async runs => {
     for (let attempt = 0; attempt < 5; attempt++)
       assert.equal((await webhook(baseUrl, 'administrator', 'a wrong password')).status, 401)
-    assert.equal(runs.total(), 5)
+    assert.equal(runs(), 5)
     assert.equal((await webhook(baseUrl, 'administrator', 'a wrong password')).status, 429)
     assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 429, 'Trusted credentials wait too')
-    assert.equal(runs.total(), 5, 'A refused address verifies nothing')
+    assert.equal(runs(), 5, 'A refused address verifies nothing')
   })
   t.mock.method(Date, 'now', () => now + 16 * 60 * 1000)
   assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
@@ -230,12 +171,12 @@ test('webhook credentials are trusted for five minutes', async t => {
   const now = Date.now()
   let later = 4 * 60 * 1000
   t.mock.method(Date, 'now', () => now + later)
-  await watchingArgon2(1, async runs => {
+  await countingArgon2(async runs => {
     assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
-    assert.equal(runs.total(), 0, 'Still trusted after four minutes')
+    assert.equal(runs(), 0, 'Still trusted after four minutes')
     later = 5 * 60 * 1000 + 1_000
     assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
-    assert.equal(runs.total(), 1, 'Verified again once five minutes have passed')
+    assert.equal(runs(), 1, 'Verified again once five minutes have passed')
   })
 })
 

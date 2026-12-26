@@ -224,7 +224,6 @@ test('account setup, authenticated access, revocation, and login throttling work
         times: ['03:00'],
         weekdays: [],
         timezone: 'UTC',
-        missed_run: 'run_once',
       },
     }),
   })
@@ -275,10 +274,7 @@ test('account setup, authenticated access, revocation, and login throttling work
     await (await fetch(`${baseUrl}/api/status`, { headers: { Cookie: updatedCookie } })).json()
   ).results_revision
   const reviewed = await (await reviewChanges([change.id])).json()
-  assert.deepEqual(
-    [reviewed.ok, reviewed.reviewed, reviewed.previous_results_revision],
-    [true, 1, revisionBeforeReview],
-  )
+  assert.deepEqual([reviewed.ok, reviewed.previous_results_revision], [true, revisionBeforeReview])
   assert.deepEqual(
     (await readResults())[0].unseen_changes.map((entry: { id: string }) => entry.id),
     ['newer-change'],
@@ -308,7 +304,7 @@ test('account setup, authenticated access, revocation, and login throttling work
   assert.equal((await restoreChanges([{ key: changeKey, change: { ...change, kind: 'invented' } }])).status, 400)
   assert.equal((await restoreChanges([{ key: '', change }])).status, 400)
   const restored = await (await restoreChanges([{ key: changeKey, change }])).json()
-  assert.deepEqual([restored.ok, restored.restored, restored.previous_results_revision], [true, 1, revisionAfterReview])
+  assert.deepEqual([restored.ok, restored.previous_results_revision], [true, revisionAfterReview])
   assert.deepEqual(
     (await readResults())[0].unseen_changes.map((entry: { id: string }) => entry.id).sort(),
     ['newer-change', 'observed-change'],
@@ -452,26 +448,6 @@ test('large JSON answers are compressed for browsers that accept it, with an exa
     assert.equal(small.headers['content-encoding'], undefined, 'A short answer is sent as it is')
     assert.equal(small.headers['content-length'], String(small.body.length))
     assert.deepEqual(JSON.parse(small.body.toString('utf8')), { ok: true })
-  } finally {
-    server.close()
-    await once(server, 'close')
-  }
-})
-
-test('a failure while a JSON answer is being compressed does not start a second response', async () => {
-  const large = { results: Array.from({ length: 200 }, (_, index) => ({ key: `Sonarr:${index}:1`, title: 'Anime' })) }
-  const server = createHttpServer((_request, response) => {
-    sendJson(response, 200, large)
-    sendJson(response, 500, { error: 'Failed after answering' })
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-  assert.ok(address && typeof address !== 'string')
-  try {
-    const response = await fetch(`http://127.0.0.1:${address.port}/`, { headers: { 'Accept-Encoding': 'br' } })
-    assert.equal(response.status, 200)
-    assert.deepEqual(await response.json(), large)
   } finally {
     server.close()
     await once(server, 'close')

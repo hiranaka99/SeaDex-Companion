@@ -869,8 +869,6 @@ function seasonOfTwoTorrents(
         1: {
           groups: held.length ? ['Best'] : [],
           size: held.length * 1_000_000,
-          episode_count: 4,
-          episode_numbers: numbers,
           groups_by_episode: held.length ? { Best: held } : {},
           ...(otherSizes
             ? { files: held.map(episode => ({ group: 'Best', episodes: [episode], size: 5_000 + episode })) }
@@ -1482,7 +1480,6 @@ test('download progress reports the import state with the name of the instance',
       state: 'blocked',
       app: 'Sonarr 4K',
       message: 'Unable to parse file',
-      completed_at: finished.import?.completed_at,
     })
   } finally {
     globalThis.fetch = original
@@ -1705,15 +1702,6 @@ test('an exact download, a hash-provider download and a torrent are never reject
   assert.deepEqual(rejections, [])
   for (const download of [exact, hashed, amenzb, torrent])
     assert.equal(tracking(download.id).state, 'pending', 'The download keeps waiting, as before')
-})
-
-test('a near-exact download from before entry IDs were kept is reported without a rejection', () => {
-  const rejections: string[] = []
-  const counting = { rejectCandidate: (_sourceId: string, entryId: string) => rejections.push(entryId) > 0 }
-  const download = nzbRecord({ entry_id: undefined })
-  assert.doesNotThrow(() => settleImports([mismatched()], Date.now(), counting))
-  assert.deepEqual(rejections, [])
-  assert.equal(tracking(download.id).state, 'mismatch')
 })
 
 test('a confirmed import and files that did not change since sending leave the search store alone', async t => {

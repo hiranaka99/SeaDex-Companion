@@ -7,13 +7,15 @@ import { saveSettings } from '../server/config-service.js'
 import type { OwnedDownloadRecord } from '../server/download-store.js'
 import { CONFIG_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { prowlarrCoverage, prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
-import { clearResults, commitResults, committedResults } from '../server/current-results.js'
+import { clearResults, committedResults } from '../server/current-results.js'
 import { createScanService } from '../server/scan.js'
 import { setExclusion } from '../server/user-rules.js'
+import { seedResults } from './support/results.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
-import { HASH_LOOKUP_PACING, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
+import { resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import type { SearchRecord } from '../server/usenet-search-store.js'
-import { scheduleStartupSweep } from '../server/usenet-runtime.js'
+import { scheduleStartupSweep, usenetParts } from '../server/usenet-runtime.js'
+import { DEFAULT_PACING } from '../server/usenet-scheduler.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { heldTitle, seasonCandidate } from './support/scanned-library.js'
@@ -246,7 +248,7 @@ test('changed Prowlarr settings drop the indexer list and what other connections
   })
   const settings = { baseUrl: PROWLARR, apiKey: KEY }
   const fingerprint = prowlarrFingerprint(settings)
-  usenet.searchStore.put(searchRecord(HASH))
+  usenetParts().search.store.put(searchRecord(HASH))
   await prowlarrIndexers(settings)
   usenet.configChanged(prowlarrConfig(), prowlarrConfig({ prowlarr_search_limit: 5, webhook: 'https://hook.test' }))
   await prowlarrIndexers(settings)
@@ -254,9 +256,9 @@ test('changed Prowlarr settings drop the indexer list and what other connections
   usenet.configChanged(prowlarrConfig(), prowlarrConfig({ prowlarr_enabled: false }))
   await prowlarrIndexers(settings)
   assert.equal(listed, 2, 'turning Prowlarr off reads the indexer list again')
-  assert.ok(usenet.searchStore.get(fingerprint, HASH), 'turning Prowlarr off alone keeps its results')
+  assert.ok(usenetParts().search.store.get(fingerprint, HASH), 'turning Prowlarr off alone keeps its results')
   usenet.configChanged(prowlarrConfig(), prowlarrConfig({ prowlarr_key: 'another-key' }))
-  assert.equal(usenet.searchStore.get(fingerprint, HASH), undefined, 'another key drops the old results')
+  assert.equal(usenetParts().search.store.get(fingerprint, HASH), undefined, 'another key drops the old results')
 })
 
 test('Prowlarr coverage asks through the runtime fetch and fills its indexer list', async t => {
@@ -305,7 +307,8 @@ test('new results keep what they and active downloads name, and drop the rest', 
   await resolveUsenetHash(config(), HASH)
   await resolveUsenetHash(config(), OTHER)
   const settled = `files:${'b'.repeat(40)}`
-  for (const source of [HASH, OTHER, PRIVATE, LEDGER_HASH, ALIAS, settled]) usenet.searchStore.put(searchRecord(source))
+  for (const source of [HASH, OTHER, PRIVATE, LEDGER_HASH, ALIAS, settled])
+    usenetParts().search.store.put(searchRecord(source))
   const ledger = [
     ledgerRecord({ source_alias: ALIAS }),
     ledgerRecord({ source_hash: OTHER, last_phase: 'complete' }),
@@ -315,7 +318,7 @@ test('new results keep what they and active downloads name, and drop the rest', 
   assert.equal(cachedHashState(config(), HASH), 'available')
   assert.equal(cachedHashState(config(), OTHER), 'not_checked', 'a hash no result names is forgotten')
   const kept = [HASH, OTHER, PRIVATE, LEDGER_HASH, ALIAS, settled].filter(source =>
-    usenet.searchStore.get(fingerprint, source),
+    usenetParts().search.store.get(fingerprint, source),
   )
   assert.deepEqual(kept, [HASH, PRIVATE, LEDGER_HASH, ALIAS])
 })
@@ -323,25 +326,11 @@ test('new results keep what they and active downloads name, and drop the rest', 
 test('without a readable ledger no search record is dropped', async t => {
   const { runtime: usenet } = testUsenetRuntime(t, { sweep: true })
   const fingerprint = prowlarrFingerprint({ baseUrl: PROWLARR, apiKey: KEY })
-  usenet.searchStore.put(searchRecord(OTHER))
+  usenetParts().search.store.put(searchRecord(OTHER))
   usenet.resultsChanged(config(), [result([release(HASH)])], undefined, 'test')
-  assert.ok(usenet.searchStore.get(fingerprint, OTHER))
+  assert.ok(usenetParts().search.store.get(fingerprint, OTHER))
   usenet.resultsChanged(config(), [result([release(HASH)])], [], 'test')
-  assert.equal(usenet.searchStore.get(fingerprint, OTHER), undefined)
-})
-
-test('a runtime without sweeps prunes nothing', async t => {
-  const { runtime: usenet } = testUsenetRuntime(t)
-  const fingerprint = prowlarrFingerprint({ baseUrl: PROWLARR, apiKey: KEY })
-  usenet.searchStore.put(searchRecord(OTHER))
-  usenet.resultsChanged(config(), [result([release(HASH)])], [], 'test')
-  assert.ok(usenet.searchStore.get(fingerprint, OTHER))
-})
-
-test('a replaced runtime can no longer be used', t => {
-  const { runtime: first } = testUsenetRuntime(t)
-  testUsenetRuntime(t)
-  assert.throws(() => first.shutdown(), /replaced/)
+  assert.equal(usenetParts().search.store.get(fingerprint, OTHER), undefined)
 })
 
 test('changed Usenet eligibility sweeps the saved results again, and an unrelated change does not', async t => {
@@ -359,7 +348,7 @@ test('changed Usenet eligibility sweeps the saved results again, and an unrelate
     if (saved) fs.writeFileSync(RESULTS_FILE, saved)
     else fs.rmSync(RESULTS_FILE, { force: true })
   })
-  await commitResults([result([release(HASH)])], '2026-11-27T00:00:00Z')
+  await seedResults([result([release(HASH)])], '2026-11-27T00:00:00Z')
   const torrents = config({
     sabnzbd_url: 'http://sab.test:8080/',
     sabnzbd_key: 'sab-key',
@@ -406,15 +395,6 @@ test('a season restored after the last scan is swept again without a rescan', as
   usenet.configChanged(torrents, { ...torrents, download_mode: 'choose' })
   await until(() => swept.length === 1)
   assert.deepEqual(swept, [HASH], 'saving settings sweeps the restored season')
-})
-
-test('a replaced runtime writes nothing it had pending, as a process that exits', t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { runtime: first, paths } = testUsenetRuntime(t)
-  first.searchStore.put(searchRecord(HASH))
-  testUsenetRuntime(t)
-  t.mock.timers.tick(5 * 60_000)
-  assert.equal(fs.existsSync(paths.search), false, 'the pending write of the replaced runtime is dropped')
 })
 
 function sweptOrigins(t: TestContext): string[] {
@@ -464,12 +444,12 @@ test('settings saved while a scan runs hold for the sweep that follows it', asyn
 
 test('settings saved and titles scanned just after a start hold for the startup sweep', async t => {
   const asked = sweptOrigins(t)
-  await commitResults([result([release(HASH)])], '2026-12-01T12:00:00.000Z')
+  await seedResults([result([release(HASH)])], '2026-12-01T12:00:00.000Z')
   t.mock.timers.enable({ apis: ['setTimeout'] })
   scheduleStartupSweep()
   saveSettings({ animetosho_url: MOVED })
   await until(() => asked.length === 1)
-  await commitResults([result([release(HASH), release(OTHER)])], '2026-12-01T12:00:10.000Z')
+  await seedResults([result([release(HASH), release(OTHER)])], '2026-12-01T12:00:10.000Z')
   t.mock.timers.tick(30_000)
   await until(() => asked.length === 2)
   assert.deepEqual(asked, [MOVED, MOVED], 'The title scanned since the start is looked up, at the address saved since')
@@ -479,7 +459,7 @@ test('a system clock set back does not hold the next lookup', async t => {
   let setBack = 0
   testUsenetRuntime(t, {
     now: () => Date.now() - setBack,
-    pacing: { hashes: HASH_LOOKUP_PACING },
+    pacing: { hashes: DEFAULT_PACING },
     fetch: async input => toshoMatch(new URL(String(input)).searchParams.get('hash') || HASH),
   })
   assert.equal((await resolveUsenetHash(config(), HASH)).state, 'available')

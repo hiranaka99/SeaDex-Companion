@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -130,13 +130,6 @@ test('the list is downloaded once a week, kept over a restart, and a failed refr
   assert.equal(downloads, 5)
 })
 
-test('a list an earlier version saved, which names one entry a series, is downloaded again', async t => {
-  const file = join(temporaryDirectory(t), 'anime_ids.json')
-  writeFileSync(file, JSON.stringify({ fetched_at: 100 * DAY, ids: [[1, 9]] }))
-  const seriesIds = createSeriesIds({ file, now: () => 100 * DAY, fetch: async () => Response.json([listed(1, 10)]) })
-  assert.deepEqual([...(await seriesIds())], [[1, [10]]])
-})
-
 test('without a list or a saved copy no series has an ID, and the download is tried again', async t => {
   let downloads = 0
   const seriesIds = createSeriesIds({
@@ -231,21 +224,6 @@ test('a title without a match is searched again after three days, also over a re
   clock += 1
   assert.deepEqual(await scan(start()), { looked: ['Nowhere'], groupId: 5 })
   assert.deepEqual(sent, ['Nowhere', 'Nowhere', [5]])
-})
-
-test('a 404 is not remembered as a title without a match', async () => {
-  let searches = 0
-  const anilist = createAniList({
-    now: () => 1_000_000,
-    sleep: async () => {},
-    fetch: async () => {
-      searches++
-      return new Response('', { status: 404 })
-    },
-  })
-  await anilist.warm([series('Show')])
-  await anilist.warm([series('Show')])
-  assert.equal(searches, 2)
 })
 
 function removalFixture(match: {

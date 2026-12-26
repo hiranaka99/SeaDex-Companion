@@ -83,10 +83,7 @@ interface ChannelState {
 
 interface Channel extends ChannelState {
   label: string
-  minimums: ChannelMinimums
 }
-
-type ChannelMinimums = Partial<Pick<LookupPacing, 'foregroundMinIntervalMs' | 'backgroundMinIntervalMs'>>
 
 interface Waiter {
   channel: string
@@ -144,18 +141,14 @@ export class LookupScheduler {
     }
   }
 
-  describe(channel: string, { label, ...minimums }: { label: string } & ChannelMinimums): void {
-    const state = this.channel(channel)
-    state.label = label
-    for (const [key, value] of Object.entries(minimums) as [keyof ChannelMinimums, number | undefined][])
-      if (value !== undefined) state.minimums[key] = value
-    this.pump()
+  describe(channel: string, label: string): void {
+    this.channel(channel).label = label
   }
 
   interval(channel: string, { foreground = false }: { foreground?: boolean } = {}): number {
     const state = this.channel(channel)
     const kind = foreground && !state.widenedMs ? 'foregroundMinIntervalMs' : 'backgroundMinIntervalMs'
-    return Math.max(this.minimum(state, kind), state.widenedMs)
+    return Math.max(this.pacing[kind], state.widenedMs)
   }
 
   isPaused(channel: string, now = this.now()): boolean {
@@ -215,7 +208,7 @@ export class LookupScheduler {
       if (++health.successes < NARROW_AFTER_SUCCESSES) return
       health.successes = 0
       const narrowed = Math.round(health.widenedMs * NARROW_FACTOR)
-      health.widenedMs = narrowed > this.minimum(health, 'backgroundMinIntervalMs') ? narrowed : 0
+      health.widenedMs = narrowed > this.pacing.backgroundMinIntervalMs ? narrowed : 0
       return
     }
     health.successes = 0
@@ -338,7 +331,7 @@ export class LookupScheduler {
   private channel(name: string): Channel {
     this.followClock()
     let state = this.channels.get(name)
-    if (!state) this.channels.set(name, (state = { label: name, minimums: {}, ...idle() }))
+    if (!state) this.channels.set(name, (state = { label: name, ...idle() }))
     return state
   }
 
@@ -352,10 +345,6 @@ export class LookupScheduler {
       state.lastStartedAt -= setBack
       if (!state.pauseEndGiven || state.pausedUntil <= previous) state.pausedUntil -= setBack
     }
-  }
-
-  private minimum(state: Channel, kind: keyof ChannelMinimums): number {
-    return state.minimums[kind] ?? this.pacing[kind]
   }
 
   private readyAt({ channel, background }: Waiter): number {

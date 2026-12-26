@@ -2,6 +2,7 @@
 import type { IgnoreKind, PartOutcome, PartRecord, ResultItem, SeaDexPartListing } from './contracts.js'
 import { seasonTag } from './ids.js'
 import { ignoreKindOf } from './ignore-kinds.js'
+import { addToList } from './maps.js'
 
 export const groupKey = (group: string): string => group.trim().toLowerCase()
 
@@ -87,12 +88,7 @@ function partView<R extends PartRelease>(
 
 function releasesByPart<R extends PartRelease>(releases: readonly R[]): Map<string, IndexedRelease<R>[]> {
   const byPart = new Map<string, IndexedRelease<R>[]>()
-  releases.forEach((release, index) => {
-    const key = release.part || ''
-    const bucket = byPart.get(key)
-    if (bucket) bucket.push({ index, release })
-    else byPart.set(key, [{ index, release }])
-  })
+  releases.forEach((release, index) => addToList(byPart, release.part || '', { index, release }))
   return byPart
 }
 
@@ -144,6 +140,13 @@ export function seasonPart<R extends PartRelease>(
 ): SeasonPart<R> | undefined {
   return seasonParts(season).find(part => part.key === (key || ''))
 }
+
+/** The bytes a release would replace: the files of the episodes it names, or those of its part. */
+export const localBytes = (
+  season: SeasonPartsSource,
+  release: PartRelease & { episode_selection?: { local_size?: number } },
+): number | undefined =>
+  release.episode_selection ? release.episode_selection.local_size : seasonPart(season, release.part)?.localSize
 
 /** The part something was saved for, which a scan may have renamed since. */
 export function savedPart<R extends PartRelease>(season: SeasonPartsSource<R>, key: string): SeasonPart<R> | undefined {

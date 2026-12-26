@@ -39,7 +39,6 @@ export interface MemoryClientOptions {
   diskChecks?: (units: SubmissionUnit[]) => Promise<DiskSpaceCheck[]> | DiskSpaceCheck[]
   freeSpace?: (categories: string[]) => Promise<DownloadSpaceLocation[]> | DownloadSpaceLocation[]
   control?: (nativeId: string, action: 'pause' | 'resume') => Promise<void> | void
-  remove?: (nativeId: string, removeFiles: boolean, job: LiveJob | undefined) => Promise<void> | void
   adoptUnconfirmed?: (records: OwnedDownloadRecord[]) => Promise<boolean> | boolean
   forgotten?: (recordId: string) => void
 }
@@ -154,7 +153,7 @@ function createMemoryClient(
       state.submitted.push(unit)
       if (options.submit) return await options.submit(unit, ownership)
       const nativeId = protocol === 'torrent' ? unit.source_hash : `nzo-${++nextId}`
-      ownership.accepted([nativeId])
+      ownership.accepted(nativeId)
       state.jobs.set(nativeId, {
         phase: 'downloading',
         state: 'downloading',
@@ -184,13 +183,12 @@ function createMemoryClient(
         })
       }
     },
-    async remove(nativeId, removeFiles, job) {
-      state.removed.push({ nativeId, removeFiles })
-      if (options.remove) {
-        await options.remove(nativeId, removeFiles, job)
-        return
-      }
-      state.jobs.delete(nativeId)
+    async removeMany(removals) {
+      return removals.map(({ nativeId, removeFiles }) => {
+        state.removed.push({ nativeId, removeFiles })
+        state.jobs.delete(nativeId)
+        return { ok: true }
+      })
     },
     async diskChecks(units) {
       if (options.diskChecks) return await options.diskChecks(units)

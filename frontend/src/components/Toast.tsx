@@ -48,7 +48,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             host === document.body ? 'top-4 max-[900px]:top-auto max-[900px]:bottom-24' : 'bottom-4',
           )}
           aria-live="polite"
-          aria-atomic="true"
         >
           {items.map(item => (
             <div

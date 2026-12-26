@@ -18,8 +18,6 @@ export interface UserRules {
   ignored_entries?: Record<string, number>
 }
 
-export type StoredIgnore = { kind: 'always' } | { kind: 'until_targets_change'; targets: IgnoredTarget[] }
-
 const EMPTY_USER_RULES: UserRules = { mappings: {}, exclusions: [] }
 
 const rulesFiles = stampedFile(parseUserRules)
@@ -85,10 +83,6 @@ function ofRules<Value>(
 
 const keptIgnoreTargets = (exclusions: readonly string[], targets: Record<string, IgnoredTarget[]> | undefined) =>
   ofRules(exclusions, targets && Object.fromEntries(Object.entries(targets).filter(([, value]) => value.length)))
-
-export function saveUserRules(rules: UserRules, file = USER_RULES_FILE): Promise<void> {
-  return changeUserRules(() => rules, file)
-}
 
 function changeUserRules(change: (rules: UserRules) => UserRules, file = USER_RULES_FILE): Promise<void> {
   return changeUserRulesFor(rules => ({ rules: change(rules), result: undefined }), file)
@@ -156,18 +150,6 @@ function ruleKind(rules: UserRules, ruleKey: string): IgnoreKind | null {
   return rules.ignore_targets?.[ruleKey] ? 'until_targets_change' : 'always'
 }
 
-export function ignoreRuleOf(
-  rules: UserRules,
-  libraryKey: string,
-  season: number | null,
-  part: string,
-): StoredIgnore | null {
-  const key = exclusionRuleKey(libraryKey, season, part)
-  const kind = ruleKind(rules, key)
-  if (!kind) return null
-  return kind === 'always' ? { kind } : { kind, targets: rules.ignore_targets![key] }
-}
-
 /**
  * The rule set on "Cour 1" of a season that is that part alone now, without a label. Only the same AniList entry counts:
  * under another match the rule would hide episodes nobody ignored.
@@ -194,9 +176,7 @@ function ruleScope(ruleKey: string): { libraryKey: string; season: number; part:
 export function targetIgnoresByTitle(rules: UserRules): Map<string, TargetIgnore[]> {
   const byTitle = new Map<string, TargetIgnore[]>()
   const targets = rules.ignore_targets ?? {}
-  const active = ignoreRuleSet(rules)
   for (const ruleKey of Object.keys(targets).sort()) {
-    if (!active.has(ruleKey)) continue
     const scope = ruleScope(ruleKey)
     if (!scope) continue
     const { libraryKey, season, part } = scope
@@ -231,7 +211,6 @@ export function renewTargetIgnores(
 }
 
 export function endTargetIgnores(ignores: readonly JudgedIgnore[], file = USER_RULES_FILE): Promise<string[]> {
-  if (!ignores.length) return Promise.resolve([])
   return changeUserRulesFor(rules => {
     const ended = ignores.filter(ignore => stillStored(rules, ignore)).map(({ ruleKey }) => ruleKey)
     const endedKeys = new Set(ended)
@@ -250,7 +229,7 @@ export function endTargetIgnores(ignores: readonly JudgedIgnore[], file = USER_R
 
 export function ignoredFlags(result: RuleScopedResult, rules = loadUserRules()): (IgnoreKind | null)[] {
   const { library_key: libraryKey, season, parts = [] } = result
-  const kind = (label: string) => ignoreRuleOf(rules, libraryKey, season, label)?.kind ?? null
+  const kind = (label: string) => ruleKind(rules, exclusionRuleKey(libraryKey, season, label))
   const [only] = parts
   if (parts.length === 1 && !only.label && !kind('')) {
     const ruleKey = firstPartRule(rules, libraryKey, season, only.anilist_id)
@@ -336,9 +315,9 @@ export function setExclusion(
 type RuledSeason = SeasonPartsSource & Pick<ResultItem, 'library_key'>
 
 /** Rules saved by 3.6.3 or earlier name a part by its label alone, so each learns its entry while the season has it. */
-export async function nameIgnoredEntries(results: readonly RuledSeason[], file = USER_RULES_FILE): Promise<void> {
+export async function nameIgnoredEntries(results: readonly RuledSeason[]): Promise<void> {
   const unnamed = (rules: UserRules) => rules.exclusions.filter(key => !rules.ignored_entries?.[key])
-  if (!unnamed(loadUserRules(file)).some(key => ruleScope(key)?.part)) return
+  if (!unnamed(loadUserRules()).some(key => ruleScope(key)?.part)) return
   const seasons = new Map(results.map(result => [`${result.library_key}:${result.season ?? 0}`, result]))
   const learned = (rules: UserRules) =>
     unnamed(rules).flatMap(key => {
@@ -347,9 +326,9 @@ export async function nameIgnoredEntries(results: readonly RuledSeason[], file =
       const anilistId = season && seasonPart(season, scope!.part)?.anilistId
       return anilistId ? [[key, anilistId] as const] : []
     })
-  if (!learned(loadUserRules(file)).length) return
-  await changeUserRules(
-    rules => ({ ...rules, ignored_entries: { ...rules.ignored_entries, ...Object.fromEntries(learned(rules)) } }),
-    file,
-  )
+  if (!learned(loadUserRules()).length) return
+  await changeUserRules(rules => ({
+    ...rules,
+    ignored_entries: { ...rules.ignored_entries, ...Object.fromEntries(learned(rules)) },
+  }))
 }

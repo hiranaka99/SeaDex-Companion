@@ -9,6 +9,8 @@ export interface SourceFile {
   length: number
 }
 
+export const sourceBytes = (files: readonly SourceFile[]): number => files.reduce((sum, file) => sum + file.length, 0)
+
 const baseName = (name: string): string => normalizeTorrentPath(name).split('/').pop() || ''
 const fileKey = (name: string, length: number): string => `${baseName(name)}\u0000${length}`
 
@@ -23,27 +25,10 @@ function counts(keys: string[]): Map<string, number> {
   return map
 }
 
-export function sameFiles(actual: SourceFile[], expected: SourceFile[]): boolean {
-  if (!expected.length || actual.length !== expected.length) return false
-  const wanted = counts(expected.map(file => fileKey(file.name, file.length)))
-  for (const [key, count] of counts(actual.map(file => fileKey(file.name, file.length))))
-    if (wanted.get(key) !== count) return false
-  return true
-}
-
 export function nzbFiles(bytes: Uint8Array): NzbFile[] {
   const document = readNzbDocument(bytes)
   if (document.kind === 'error') throw new Error('NZB response had the wrong root element')
   return document.files
-}
-
-export function nzbHasFiles(files: NzbFile[], expected: SourceFile[]): boolean {
-  const videos = expected.filter(file => VIDEO_FILE.test(file.name))
-  if (!videos.length) return false
-  const available = counts(files.filter(file => file.size !== null).map(file => fileKey(file.name, file.size!)))
-  for (const [key, count] of counts(videos.map(file => fileKey(file.name, file.length))))
-    if ((available.get(key) || 0) < count) return false
-  return true
 }
 
 export interface NzbFileMatches {
@@ -179,7 +164,7 @@ export function gradeNzb(files: NzbFile[], expected: SourceFile[]): NzbGrade {
     return { proof, ...(ratio ? { ratio } : {}), ...matches }
   }
   const named = ratiosByName(files, videos)
-  if (nzbHasFiles(files, expected)) return grade('exact', named)
+  if (videos.length && matches.files_matched === videos.length) return grade('exact', named)
   if (nearExact(videos, named)) return grade('near_exact', named)
   const sized = ratiosBySize(files, videos)
   if (sized) return grade('probable', sized)

@@ -38,12 +38,7 @@ import { claimOperation } from '../server/download-operation.js'
 import { endInstallHold, onRestartRequest, updateInstalling } from '../server/lifecycle.js'
 import { DATA_DIR } from '../server/paths.js'
 import { routeTable } from '../server/router.js'
-import {
-  UPDATE_MANIFEST_ASSET,
-  bundleAssetName,
-  runtimeDifferences,
-  type RuntimeIdentity,
-} from '../server/runtime-identity.js'
+import { UPDATE_MANIFEST_ASSET, bundleAssetName, type RuntimeIdentity } from '../server/runtime-identity.js'
 import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import { packTarGz, unpackTarGz } from '../server/tar.js'
 import {
@@ -118,38 +113,6 @@ test('versions are ordered with each prerelease before its finished version', ()
 })
 
 describe('deciding how a release installs', () => {
-  test('explains each container change that needs a new image', () => {
-    assert.deepEqual(runtimeDifferences(runtime, runtime), [])
-    assert.deepEqual(runtimeDifferences(runtime, { ...runtime, node: '26', image: 'c'.repeat(64) }), [
-      'Node.js changes from version 24 to 26.',
-    ])
-    assert.deepEqual(runtimeDifferences(runtime, { ...runtime, image: 'c'.repeat(64) }), [
-      'The container base system or startup script changes.',
-    ])
-    assert.deepEqual(
-      runtimeDifferences(runtime, {
-        ...runtime,
-        dependencies: {
-          '@node-rs/argon2': '2.3.0',
-          '@node-rs/argon2-linux-x64-musl': '2.3.0',
-          'fast-xml-parser': '5.12.1',
-          'new-package': '1.0.0',
-        },
-      }),
-      ['Server dependencies change: @node-rs/argon2 2.2.2 → 2.3.0, new-package 1.0.0 (new).'],
-    )
-    assert.deepEqual(
-      runtimeDifferences(runtime, {
-        ...runtime,
-        dependencies: { ...runtime.dependencies, '@node-rs/argon2-linux-x64-musl': '2.2.3' },
-      }),
-      ['Native server components change.'],
-    )
-    assert.deepEqual(runtimeDifferences(runtime, { format: 2 }), [
-      'This release describes its container requirements in a newer format.',
-    ])
-  })
-
   test('chooses in-app, image, or unavailable', () => {
     const manifest = {
       format: 1,
@@ -158,19 +121,24 @@ describe('deciding how a release installs', () => {
       runtime,
     }
     const base = { latest: '9.9.9', managed: true, manifest, runtime }
+    const imageRequired = { mode: 'image_required', reasons: ['This release needs a new Docker image.'] }
     assert.deepEqual(installPlan(base), { mode: 'in_app', reasons: [] })
     assert.equal(installPlan({ ...base, managed: false }).mode, 'unavailable')
-    assert.deepEqual(installPlan({ ...base, manifest: null }), {
-      mode: 'image_required',
-      reasons: ['This release does not include an in-app update package.'],
-    })
+    assert.deepEqual(installPlan({ ...base, manifest: null }), imageRequired)
+    assert.equal(installPlan({ ...base, manifest: { ...manifest, runtime: { format: 2 } } }).mode, 'unavailable')
     assert.equal(installPlan({ ...base, manifestError: 'HTTP 503' }).mode, 'unavailable')
     assert.equal(installPlan({ ...base, latest: '9.9.8' }).mode, 'unavailable', 'Manifest must describe the release')
-    assert.equal(installPlan({ ...base, runtime: null }).mode, 'image_required')
-    assert.deepEqual(installPlan({ ...base, runtime: { ...runtime, node: '22' } }), {
-      mode: 'image_required',
-      reasons: ['Node.js changes from version 22 to 24.'],
-    })
+    for (const installed of [
+      null,
+      { ...runtime, node: '22' },
+      { ...runtime, image: 'c'.repeat(64) },
+      { ...runtime, launcher: 'c'.repeat(64) },
+      { ...runtime, dependencies: { ...runtime.dependencies, '@node-rs/argon2': '2.0.0' } },
+      { ...runtime, dependencies: { ...runtime.dependencies, 'dropped-package': '1.0.0' } },
+    ])
+      assert.deepEqual(installPlan({ ...base, runtime: installed }), imageRequired)
+    const reordered = Object.fromEntries(Object.entries(runtime.dependencies).reverse())
+    assert.equal(installPlan({ ...base, runtime: { ...runtime, dependencies: reordered } }).mode, 'in_app')
   })
 })
 
@@ -401,11 +369,11 @@ describe('installing an update from a release', () => {
   test('requires a new image when the release needs a different runtime', async () => {
     release({ runtime: { ...runtime, node: '26', image: 'c'.repeat(64) } })
     const info = await checkForUpdates()
-    assert.deepEqual(info.install, { mode: 'image_required', reasons: ['Node.js changes from version 24 to 26.'] })
+    assert.deepEqual(info.install, { mode: 'image_required', reasons: ['This release needs a new Docker image.'] })
     await assert.rejects(installUpdate(), (error: unknown) => {
       assert.ok(error instanceof HttpError)
       assert.equal(error.status, 409)
-      assert.equal(error.message, 'Node.js changes from version 24 to 26.')
+      assert.equal(error.message, 'This release needs a new Docker image.')
       return true
     })
     assert.equal(existsSync(activeFile(DATA_DIR)), false)

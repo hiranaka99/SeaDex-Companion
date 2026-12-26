@@ -2,7 +2,7 @@ import type { DownloadMode } from '../../../../shared/download-contracts'
 import type { ArrTagKey } from '../../../../shared/settings'
 import { useEffect, useMemo, useState, useId, type ReactNode } from 'react'
 import { copyText } from '../../clipboard'
-import type { ConfigDraft } from '../../config-services'
+import type { Config } from '../../types'
 import Icon from '../Icons'
 import BrandLogo, { type BrandName } from '../BrandLogo'
 import { useToast } from '../Toast'
@@ -31,86 +31,13 @@ export type StringField =
   | 'prowlarr_key'
   | 'webhook'
   | ArrTagKey
-export interface FieldProps<Name extends StringField> {
-  name: Name
-  type: string
-  label: string
-  hint?: string
-  placeholder?: string
-  required?: boolean
-  configured?: boolean
-  onClear?: () => void
-  form: Pick<ConfigDraft, Name>
-  set: (name: StringField, value: string) => void
-}
 export type ConnectionState = { phase: 'idle' | 'testing' | 'success' | 'error'; message?: string }
-export type StatusTone = 'good' | 'bad' | 'busy' | 'muted' | 'dim'
-export interface ServiceStatus {
-  word: string
-  tone: StatusTone
-}
 export const downloadModes: [DownloadMode, string][] = [
   ['torrent_only', 'Torrents only (qBittorrent)'],
   ['usenet_only', 'Usenet only (SABnzbd)'],
   ['choose', 'Choose per release'],
 ]
 export const subheading = 'm-0 text-base font-bold'
-
-export function Field<Name extends StringField>({
-  name,
-  type,
-  label,
-  hint,
-  placeholder,
-  required,
-  configured,
-  onClear,
-  form,
-  set,
-}: FieldProps<Name>) {
-  const fieldId = useId()
-  const hintId = fieldId + '-hint'
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={fieldId} className="text-xs font-semibold text-ink">
-        {label}
-      </label>
-      <input
-        id={fieldId}
-        aria-describedby={configured || hint ? hintId : undefined}
-        className={cx(control, 'w-full bg-canvas-soft')}
-        type={type}
-        name={name}
-        placeholder={configured ? '••••••••  Configured' : placeholder}
-        required={required}
-        value={form[name] ?? ''}
-        onChange={event => set(name, event.target.value)}
-      />
-      {configured ? (
-        <div id={hintId} className="flex items-center justify-between gap-3 text-xs text-muted">
-          <span className="inline-flex items-start gap-1">
-            <Icon name="check" size={12} className="mt-0.5 shrink-0 text-good" />
-            Stored securely; blank keeps the current value
-          </span>
-          {onClear && (
-            <button
-              className="touch-target shrink-0 cursor-pointer rounded-lg px-2 py-1 font-bold text-bad hover:bg-bad/10 hover:underline"
-              type="button"
-              aria-label={`Clear stored ${name.replace(/_/g, ' ')}`}
-              onClick={onClear}
-            >
-              Clear
-            </button>
-          )}
-        </div>
-      ) : hint ? (
-        <span id={hintId} className="text-xs text-muted-dim">
-          {hint}
-        </span>
-      ) : null}
-    </div>
-  )
-}
 
 interface InputFieldProps {
   label: string
@@ -124,8 +51,6 @@ interface InputFieldProps {
   configured?: boolean
   onClear?: () => void
   clearLabel?: string
-  inputMode?: 'decimal' | 'numeric'
-  className?: string
 }
 
 export function InputField({
@@ -140,13 +65,11 @@ export function InputField({
   configured,
   onClear,
   clearLabel,
-  inputMode,
-  className,
 }: InputFieldProps) {
   const fieldId = useId()
   const hintId = fieldId + '-hint'
   return (
-    <div className={cx('flex flex-col gap-1.5', className)}>
+    <div className="flex flex-col gap-1.5">
       <label htmlFor={fieldId} className="text-xs font-semibold text-ink">
         {label}
       </label>
@@ -156,7 +79,6 @@ export function InputField({
         className={cx(control, 'w-full bg-canvas-soft')}
         type={type}
         name={name}
-        inputMode={inputMode}
         placeholder={configured ? '••••••••  Configured' : placeholder}
         required={required}
         value={value}
@@ -185,6 +107,24 @@ export function InputField({
         </span>
       ) : null}
     </div>
+  )
+}
+
+interface FieldProps extends Omit<InputFieldProps, 'value' | 'onChange' | 'clearLabel'> {
+  name: StringField
+  form: Config
+  set: (name: StringField, value: string) => void
+}
+
+export function Field({ name, form, set, ...field }: FieldProps) {
+  return (
+    <InputField
+      {...field}
+      name={name}
+      value={form[name]}
+      onChange={value => set(name, value)}
+      clearLabel={`Clear stored ${name.replace(/_/g, ' ')}`}
+    />
   )
 }
 
@@ -374,7 +314,6 @@ export function ToggleRow({
 
 export function IntegrationCard({
   brand,
-  icon,
   title,
   description,
   configured,
@@ -385,8 +324,7 @@ export function IntegrationCard({
   footerAction,
   children,
 }: {
-  brand?: BrandName
-  icon?: ReactNode
+  brand: BrandName
   title: string
   description: string
   configured: boolean
@@ -411,18 +349,17 @@ export function IntegrationCard({
     <section className="flex flex-col rounded-2xl border border-line bg-panel p-5 shadow-[0_10px_28px_rgba(0,0,0,.12)]">
       <header className="mb-5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 max-[600px]:grid-cols-[auto_minmax(0,1fr)]">
         <span className="grid size-10 shrink-0 place-items-center text-accent-bright">
-          {brand ? <BrandLogo name={brand} size={22} tile /> : icon}
+          <BrandLogo name={brand} size={22} tile />
         </span>
         <div className="min-w-0 flex-1">
           <h3 className={cx(subheading, 'wrap-anywhere')}>{title}</h3>
-          <p className="mt-1 mb-0 text-xs leading-relaxed text-muted">{description}</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted">{description}</p>
         </div>
         <span
           className={cx(
             'max-w-full rounded-full border whitespace-nowrap max-[600px]:col-start-2 max-[600px]:w-fit px-2.5 py-1 text-xs font-semibold',
             badge[0],
           )}
-          title={badge[1]}
         >
           {badge[1]}
         </span>
@@ -448,9 +385,9 @@ export function IntegrationCard({
           </button>
           {footerAction}
         </div>
-        {connection.phase === 'error' && <p className="mt-2 mb-0 text-center text-xs text-bad">{connection.message}</p>}
+        {connection.phase === 'error' && <p className="mt-2 text-center text-xs text-bad">{connection.message}</p>}
         {connection.phase === 'success' && connection.message && (
-          <p className="mt-2 mb-0 text-center text-xs text-muted">{connection.message}</p>
+          <p className="mt-2 text-center text-xs text-muted">{connection.message}</p>
         )}
       </div>
     </section>

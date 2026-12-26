@@ -1,6 +1,6 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type GroupedCard, type ResultItem, type Config } from '../types'
-import { scrollBackTo, seasonLabel } from '../utils'
+import { formatBytes, scrollBackTo, seasonLabel } from '../utils'
 import { cx } from '../styles'
 import Icon from './Icons'
 import BrandLogo from './BrandLogo'
@@ -11,7 +11,6 @@ import { preloadOnIntent } from '../deferred'
 import ArtBackdrop from './ArtBackdrop'
 import SeasonBadge from './SeasonBadge'
 import TitlePlanMarker from './TitlePlanMarker'
-import LibrarySizeChange from './LibrarySizeChange'
 import { presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import { useResultsEdits } from '../useResultsEdits'
@@ -71,7 +70,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
     return watchOverflow(copy, setCopyOverflows)
   }, [group.title, titleKind, comparing])
 
-  const handleOpenDetails = useCallback(() => openDetails(null), [openDetails])
+  const handleOpenDetails = () => openDetails(null)
 
   useEffect(() => {
     if (active && openRequested) {
@@ -102,6 +101,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
             !seasonView.rows.some(row => row.transfers.some(transfer => transfer.entry.record_id === entry.record_id)),
         )
       : view.downloads.active
+  const unit = group.arr === 'Radarr' ? 'movie' : 'season'
   const statusBadge = (
     <div className="library-status-badge" data-library-status={titleKind}>
       <span className="library-status-label">
@@ -112,21 +112,13 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
         <span className="library-status-upgrades">
           <Icon name="arrow-up" size={13} className="shrink-0" />
           <span>
-            {upgradableSeasons}{' '}
-            {group.arr === 'Radarr'
-              ? upgradableSeasons === 1
-                ? 'movie'
-                : 'movies'
-              : upgradableSeasons === 1
-                ? 'season'
-                : 'seasons'}{' '}
-            upgradable
+            {upgradableSeasons} {unit}
+            {upgradableSeasons === 1 ? '' : 's'} upgradable
           </span>
         </span>
       )}
     </div>
   )
-  const unit = group.arr === 'Radarr' ? 'movie' : 'season'
 
   return (
     <>
@@ -167,7 +159,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
               role={copyOverflows ? 'group' : undefined}
               aria-label={copyOverflows ? `${group.title}: scroll to read the full title` : undefined}
             >
-              <h3 className="anime-art-title m-0 text-ink wrap-anywhere" title={group.title}>
+              <h3 className="anime-art-title text-ink wrap-anywhere" title={group.title}>
                 {group.title}
               </h3>
               {comparing && seasonCount > 1 && (
@@ -193,7 +185,6 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
                       selected={comparing ? season === selected : undefined}
                       onIntent={comparing ? undefined : preloadDetails}
                       animeTitle={group.title}
-                      className="rounded-md border px-2 py-1 text-xs font-extrabold"
                     />
                   )
                 )
@@ -249,7 +240,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
         )}
         {!comparing && unseenChanges.length > 0 && (
           <div
-            className="library-unseen-summary mx-3.5 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 max-[600px]:mx-3"
+            className="mx-3.5 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 max-[600px]:mx-3"
             aria-label={`Unseen changes for ${group.title}`}
           >
             <div className="min-w-0 flex-1 space-y-1">
@@ -292,7 +283,14 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
               {delta === null ? (
                 <span className="text-xs text-muted-dim">Size change unknown</span>
               ) : delta !== 0 ? (
-                <LibrarySizeChange delta={delta} title={group.title} note={delta > 0 ? 'if upgraded' : undefined} />
+                <span className="relative text-xs text-muted">
+                  <span className="sr-only">{group.title}: Estimated library size change: </span>
+                  <strong className="tabular-nums">
+                    {delta > 0 ? '+' : ''}
+                    {formatBytes(delta)}
+                  </strong>
+                  {delta > 0 && <span className="ml-1 text-muted-dim max-[600px]:hidden">if upgraded</span>}
+                </span>
               ) : (
                 unit === 'season' && (
                   <span className="text-xs text-muted-dim">
@@ -306,7 +304,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
               {group.arr_url ? (
                 <a
                   className={cx(
-                    'library-card-source touch-target shrink-0 rounded-lg transition-colors hover:bg-panel-raised',
+                    'touch-target shrink-0 rounded-lg transition-colors hover:bg-panel-raised',
                     namedSource
                       ? 'inline-flex h-8 max-w-36 items-center gap-1.5 px-1.5 hover:no-underline'
                       : 'grid size-8 place-items-center',
@@ -325,7 +323,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
               ) : (
                 <span
                   className={cx(
-                    'library-card-source shrink-0 rounded-lg',
+                    'shrink-0 rounded-lg',
                     namedSource
                       ? 'inline-flex h-8 max-w-36 items-center gap-1.5 px-1.5'
                       : 'grid size-8 place-items-center',

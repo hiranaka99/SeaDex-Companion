@@ -25,8 +25,6 @@ test('bulk size counts shared hashes and overlapping file scopes once', () => {
     select({ ...release, info_hashes: [a.toUpperCase(), a], selected_files: [files[0].name, files[1].name] }),
   ])
   assert.equal(estimate.new_bytes, 300)
-  assert.equal(estimate.new_torrents, 1)
-  assert.equal(estimate.selected_file_count, 2)
   assert.equal(estimate.unknown_torrents, 0)
   assert.equal(estimate.approximate_torrents, 0)
 })
@@ -38,8 +36,6 @@ test('whole-torrent requests override file scopes and include extras and other s
     select(release),
   ])
   assert.equal(estimate.new_bytes, 350)
-  assert.equal(estimate.whole_torrents, 1)
-  assert.equal(estimate.selected_file_count, 0)
 })
 
 test('merged releases retain per-hash sizes and exclude existing torrents independently', () => {
@@ -49,13 +45,11 @@ test('merged releases retain per-hash sizes and exclude existing torrents indepe
     torrent_files: [release.torrent_files![0], { hash: b, files: [{ name: 'Show.S01E03.mkv', length: 200 }] }],
     selected_files: [files[0].name, 'Show.S01E03.mkv'],
   }
-  const estimate = estimateDownloads([select(merged)], [a.toUpperCase()])
+  const planned = planTorrents([select(merged)])
+  const estimate = estimatePlannedDownloads(planned, [a.toUpperCase()])
   assert.equal(estimate.new_bytes, 200)
-  assert.equal(estimate.new_torrents, 1)
-  assert.equal(estimate.existing_torrents, 1)
-  assert.equal(estimate.selected_file_count, 1)
   assert.equal(estimate.unknown_torrents, 0)
-  assert.equal(estimateDownloads([select(merged)], [a, b]).new_bytes, 0)
+  assert.equal(estimatePlannedDownloads(planned, [a, b]).new_bytes, 0)
 })
 
 test('legacy totals are approximate and unresolved overlapping or multi-hash sizes stay unknown', () => {
@@ -115,6 +109,6 @@ test('torrents planned once estimate exactly as planning from the selections', (
     select({ ...release, size: 0, selected_files: ['missing.mkv'] }),
   ]
   const planned = planTorrents(selections)
-  assert.deepEqual(estimatePlannedDownloads(planned, [b.toUpperCase()]), estimateDownloads(selections, [b]))
+  assert.deepEqual(estimatePlannedDownloads(planned), estimateDownloads(selections))
   assert.deepEqual(estimatePlannedDownloads([]), estimateDownloads([]))
 })

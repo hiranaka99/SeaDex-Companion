@@ -1,6 +1,7 @@
 import * as api from './api.js'
 import type { SelectionInput, UsenetAvailabilityResult } from './api.js'
 import type { ProwlarrIndexerUsage } from '../../shared/usenet-contracts.js'
+import { errorMessage } from '../../shared/errors.js'
 import { rowKey } from '../../shared/ids.js'
 import { browserPage, whenShownAfter, type PageEnvironment } from './page-environment.js'
 
@@ -10,7 +11,6 @@ export const availabilityKey = (row: Pick<SelectionInput, 'key' | 'release' | 'i
 export interface AvailabilitySnapshot {
   rows: Record<string, UsenetAvailabilityResult>
   configGeneration: number | null
-  sabnzbdConfigured: boolean
   loading: boolean
   error: string | null
   usage?: ProwlarrIndexerUsage[]
@@ -70,7 +70,6 @@ export async function observeUsenetAvailability(
   let snapshot: AvailabilitySnapshot = {
     rows: Object.fromEntries(Object.entries(options.initial?.rows || {}).filter(([key]) => expected.has(key))),
     configGeneration: options.initial?.configGeneration ?? null,
-    sabnzbdConfigured: options.initial?.sabnzbdConfigured ?? false,
     loading: selections.length > 0,
     error: options.initial?.error ?? null,
     ...(options.initial?.usage ? { usage: options.initial.usage } : {}),
@@ -98,7 +97,6 @@ export async function observeUsenetAvailability(
           cancel_verify: cancel,
         })
         if (signal.aborted) return
-        if (!response.ok) throw new Error(response.error || 'Could not check Usenet sources')
         if (verify.length || cancel.length) options.onRequested?.({ verify, cancel })
         const changed = snapshot.configGeneration !== null && snapshot.configGeneration !== response.config_generation
         const rows: Record<string, UsenetAvailabilityResult> = changed ? {} : { ...snapshot.rows }
@@ -113,7 +111,6 @@ export async function observeUsenetAvailability(
         snapshot = {
           rows,
           configGeneration: response.config_generation,
-          sabnzbdConfigured: response.sabnzbd_configured,
           loading: offset + batch.length < pending.length,
           error: availabilityErrors(Object.values(rows)),
           ...(response.prowlarr_usage
@@ -133,7 +130,7 @@ export async function observeUsenetAvailability(
     }
   } catch (error) {
     if (signal.aborted) return
-    const message = error instanceof Error ? error.message : 'Could not check Usenet sources'
+    const message = errorMessage(error)
     const failed = new Set(pending.map(availabilityKey))
     snapshot = {
       ...snapshot,

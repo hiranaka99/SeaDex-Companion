@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useId, useRef } from 'react'
+import { memo, useContext, useEffect, useId, useRef, type ComponentProps, type ReactNode } from 'react'
 import { PlanContext } from '../PlanContext'
 import EpisodeCuts from './EpisodeCuts'
 import ReleaseTags from './ReleaseTags'
@@ -8,10 +8,11 @@ import { planRowId } from '../upgrade-plan'
 import type { Release, ResultItem } from '../types'
 import { formatBytes, formatEta, seasonLabel } from '../utils'
 import { buttonBase, cx, downloadTextTone } from '../styles'
-import Icon from './Icons'
+import Icon, { type IconName } from './Icons'
+import MethodPicker from './MethodPicker'
 import ProgressFill from './ProgressFill'
 import LazyDetails from './LazyDetails'
-import { DownloadActions, ImportStatusLine } from './DownloadsPanel'
+import { DownloadActions, downloadHint, ImportStatusLine } from './DownloadsPanel'
 import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from '../download-entry'
 import type { DownloadProtocol } from '../api'
 import { DiskLine } from './PlanReview'
@@ -61,6 +62,67 @@ function CandidateSummary({ item: { candidate, facts, finding } }: { item: Candi
   )
 }
 
+const ALERT = {
+  neutral: { icon: 'info', title: 'text-ink' },
+  warn: { icon: 'alert', title: 'text-warn' },
+  bad: { icon: 'alert', title: 'text-bad' },
+} as const
+
+function RowAlert({
+  tone,
+  title,
+  actions,
+  className = 'mt-3',
+  children,
+}: {
+  tone: keyof typeof ALERT
+  title: string
+  actions: ReactNode
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <div className={cx('release-alert', `release-alert-${tone}`, className)} role="alert">
+      <p className={cx('flex items-start gap-1.5 text-sm font-semibold', ALERT[tone].title)}>
+        <Icon name={ALERT[tone].icon} size={15} className="mt-0.5 shrink-0" />
+        <span>{title}</span>
+      </p>
+      {children}
+      <div className="mt-3 flex flex-wrap gap-2">{actions}</div>
+    </div>
+  )
+}
+
+const ALERT_BUTTON = {
+  strong: 'border-line-strong bg-panel text-ink enabled:hover:bg-panel-raised',
+  bordered: 'border-line bg-panel text-ink enabled:hover:bg-panel-raised',
+  warn: 'border-warn/45 bg-warn/12 text-warn enabled:hover:bg-warn/20',
+  quiet: 'border-transparent bg-transparent text-muted enabled:hover:text-ink',
+}
+
+function AlertButton({
+  tone,
+  icon,
+  children,
+  ...button
+}: ComponentProps<'button'> & { tone: keyof typeof ALERT_BUTTON; icon?: IconName }) {
+  return (
+    <button type="button" className={cx(buttonBase, 'min-h-11 px-3 text-xs', ALERT_BUTTON[tone])} {...button}>
+      {icon && <Icon name={icon} size={15} />}
+      {children}
+    </button>
+  )
+}
+
+function RowNote({ icon, tone = 'text-muted', children }: { icon: IconName; tone?: string; children: ReactNode }) {
+  return (
+    <p className={cx('mb-3 flex items-start gap-1.5 text-xs', tone)}>
+      <Icon name={icon} size={14} className="mt-0.5 shrink-0" />
+      <span className="min-w-0">{children}</span>
+    </p>
+  )
+}
+
 export default memo(function ReleaseDetails({ result: r, release: rel, row, dispatch }: Props) {
   const { ref, transfers, overall, inClient, complete, send: verdict, whole, prompt, failure, locked: sendLocked } = row
   const isBest = rel.kind === 'best'
@@ -97,13 +159,8 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
 
   const rowRef = useRef<HTMLElement>(null)
   const downloadRef = useRef<HTMLButtonElement>(null)
-  const confirmRef = useRef<HTMLButtonElement>(null)
-  const confirmWholeRef = useRef<HTMLButtonElement>(null)
-  const nzbConfirmRef = useRef<HTMLButtonElement>(null)
-  const lowSpaceRef = useRef<HTMLButtonElement>(null)
+  const promptRef = useRef<HTMLButtonElement>(null)
   const retryRef = useRef<HTMLButtonElement>(null)
-  const torrentRadioRef = useRef<HTMLButtonElement>(null)
-  const usenetRadioRef = useRef<HTMLButtonElement>(null)
   const keepFocus = useRef(false)
   /**
    * The browser can still report a button it just removed as focused until its next frame: that focus has not moved on
@@ -115,10 +172,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
     return focusIsLost(current) || Boolean(rowRef.current?.contains(current))
   }
   useEffect(() => {
-    if (prompt?.kind === 'redownload') confirmRef.current?.focus()
-    else if (prompt?.kind === 'whole') confirmWholeRef.current?.focus()
-    else if (prompt?.kind === 'nzb') nzbConfirmRef.current?.focus()
-    else if (prompt?.kind === 'low_space' && focusIsHere()) lowSpaceRef.current?.focus()
+    if (prompt && (prompt.kind !== 'low_space' || focusIsHere())) promptRef.current?.focus()
   }, [prompt?.id])
   useEffect(() => {
     if (failure && keepFocus.current && focusIsHere()) retryRef.current?.focus()
@@ -173,7 +227,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
       <a
         className={cx(
           buttonBase,
-          'release-manual-link min-h-11 min-w-0 max-w-full justify-center border-line-strong bg-panel px-3 text-xs text-ink hover:bg-panel-raised hover:no-underline max-[600px]:w-full',
+          'min-h-11 min-w-0 max-w-full justify-center border-line-strong bg-panel px-3 text-xs text-ink hover:bg-panel-raised hover:no-underline max-[600px]:w-full',
         )}
         href={row.action.href}
         target="_blank"
@@ -198,7 +252,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           title={buttonTitle}
           // The accessible name starts with the visible label so voice control can target it.
           aria-label={`${buttonLabel} · ${r.title} · ${releaseLabel}`}
-          aria-description={buttonTitle}
           data-recommended={recommended || undefined}
           onClick={startSend({ kind: 'season' }, row.owned)}
         >
@@ -218,61 +271,15 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
     )
 
   const method = row.method
-  const pickMethod = (protocol: DownloadProtocol) => {
-    void dispatch({ type: 'pick', ref, protocol })
-    ;(protocol === 'torrent' ? torrentRadioRef : usenetRadioRef).current?.focus()
-  }
-  const methodButton =
-    'touch-target inline-flex min-h-9 cursor-pointer items-center rounded-lg border px-3 text-xs font-semibold transition-colors'
-  const methodPicker = method && (
-    <div
-      className="release-method flex flex-wrap items-center gap-1.5"
-      role="radiogroup"
-      aria-label={`Download method · ${releaseLabel}`}
-      onKeyDown={event => {
-        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
-        event.preventDefault()
-        const next: DownloadProtocol = chosen === 'torrent' ? 'usenet' : 'torrent'
-        if (method[next].usable) pickMethod(next)
-      }}
-    >
-      <button
-        ref={torrentRadioRef}
-        type="button"
-        role="radio"
-        aria-checked={chosen === 'torrent'}
-        tabIndex={method.tabStop === 'torrent' ? 0 : -1}
-        disabled={!method.torrent.usable}
-        title={method.torrent.title}
-        onClick={() => pickMethod('torrent')}
-        className={cx(
-          methodButton,
-          chosen === 'torrent'
-            ? 'border-accent bg-accent/14 text-ink'
-            : 'border-line bg-panel text-muted hover:text-ink',
-          !method.torrent.usable && 'cursor-not-allowed opacity-50',
-        )}
-      >
-        Torrent
-      </button>
-      <button
-        ref={usenetRadioRef}
-        type="button"
-        role="radio"
-        aria-checked={chosen === 'usenet'}
-        tabIndex={method.tabStop === 'usenet' ? 0 : -1}
-        disabled={!method.usenet.usable}
-        title={method.usenet.title}
-        onClick={() => pickMethod('usenet')}
-        className={cx(
-          methodButton,
-          chosen === 'usenet' ? 'border-sky bg-sky/14 text-ink' : 'border-line bg-panel text-muted hover:text-ink',
-          !method.usenet.usable && 'cursor-not-allowed opacity-50',
-        )}
-      >
-        Usenet
-      </button>
-    </div>
+  const redownloadActions = (
+    <>
+      <AlertButton tone="strong" icon="download" ref={promptRef} disabled={sendLocked} onClick={answer('confirm')}>
+        Re-download anyway
+      </AlertButton>
+      <AlertButton tone="quiet" onClick={answer('cancel')}>
+        Keep current files
+      </AlertButton>
+    </>
   )
 
   return (
@@ -335,7 +342,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               )}
               {privateTracker && (
                 <span
-                  className="release-private inline-flex min-w-0 max-w-full items-center gap-1"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1"
                   title={tracker ? `${tracker} is a private tracker` : 'This release is on a private tracker'}
                 >
                   <Icon name="lock" size={13} className="shrink-0" />
@@ -346,104 +353,73 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             </div>
           </header>
           {row.episodeSummary && (
-            <p className="m-0 mb-3 text-xs font-medium text-muted wrap-anywhere">{row.episodeSummary}</p>
+            <p className="mb-3 text-xs font-medium text-muted wrap-anywhere">{row.episodeSummary}</p>
           )}
           {leader && (
-            <p className="release-difference m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-              <span className="min-w-0 wrap-anywhere">
-                <span className="font-semibold text-ink">
-                  {leader.group} is the suggested pick
-                  {LEAD_REASON[leader.why]}.
-                </span>{' '}
-                {leader.difference
-                  ? `This one: ${leader.difference}.`
-                  : 'SeaDex lists the same tags, quality and size for both.'}
-              </span>
-            </p>
+            <RowNote icon="info">
+              <span className="font-semibold text-ink">
+                {leader.group} is the suggested pick
+                {LEAD_REASON[leader.why]}.
+              </span>{' '}
+              {leader.difference
+                ? `This one: ${leader.difference}.`
+                : 'SeaDex lists the same tags, quality and size for both.'}
+            </RowNote>
           )}
           {verified && (
-            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs font-semibold text-good">
-              <Icon name="check" size={14} className="mt-0.5 shrink-0" />
-              <span>Your files match this release exactly.</span>
-            </p>
+            <RowNote icon="check" tone="font-semibold text-good">
+              Your files match this release exactly.
+            </RowNote>
           )}
           {row.yourFiles === 'sibling' && (
-            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-              <span className="min-w-0">
-                Your {rel.releaseGroup} files are the group's other release listed here, not this one.
-              </span>
-            </p>
+            <RowNote icon="info">
+              Your {rel.releaseGroup} files are the group's other release listed here, not this one.
+            </RowNote>
           )}
           {row.yourFiles === 'partial' && (
-            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-              <span className="min-w-0">
-                Your {rel.releaseGroup} files hold only some of these episodes. They count for the episodes they hold,
-                not as this whole release.
-              </span>
-            </p>
+            <RowNote icon="info">
+              Your {rel.releaseGroup} files hold only some of these episodes. They count for the episodes they hold, not
+              as this whole release.
+            </RowNote>
           )}
           {row.yourFiles === 'mismatched' && (
-            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-warn" role="note">
-              <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
-              <span className="min-w-0">
-                <span className="font-semibold">Your {rel.releaseGroup} files differ from this release.</span>
-                <span className="mt-0.5 block text-ink">
-                  Their sizes do not match the files SeaDex lists, so they are an earlier version or a different release
-                  by the same group.
-                </span>
+            <RowNote icon="alert" tone="text-warn">
+              <span className="font-semibold">Your {rel.releaseGroup} files differ from this release.</span>
+              <span className="mt-0.5 block text-ink">
+                Their sizes do not match the files SeaDex lists, so they are an earlier version or a different release
+                by the same group.
               </span>
-            </p>
+            </RowNote>
           )}
           {row.exclusion &&
             (row.exclusion.downloadable ? (
-              <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-                <Icon name="ban" size={14} className="mt-0.5 shrink-0" />
-                <span className="min-w-0">
-                  <span className="font-semibold text-ink">{row.exclusion.title}</span>
-                  <span className="mt-0.5 block">
-                    {row.exclusion.detail}
-                    {row.manualOnly ? '' : ' You can still download it here.'}
-                  </span>
+              <RowNote icon="ban">
+                <span className="font-semibold text-ink">{row.exclusion.title}</span>
+                <span className="mt-0.5 block">
+                  {row.exclusion.detail}
+                  {row.manualOnly ? '' : ' You can still download it here.'}
                 </span>
-              </p>
+              </RowNote>
             ) : (
-              <p className="release-misfit m-0 mb-3 flex items-start gap-1.5 text-xs text-warn" role="note">
-                <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
-                <span className="min-w-0">
-                  <span className="font-semibold">{row.exclusion.title}</span>
-                  <span className="mt-0.5 block text-ink">{row.exclusion.detail}</span>
-                </span>
-              </p>
+              <RowNote icon="alert" tone="text-warn">
+                <span className="font-semibold">{row.exclusion.title}</span>
+                <span className="mt-0.5 block text-ink">{row.exclusion.detail}</span>
+              </RowNote>
             ))}
-          {row.wrongEpisodes && (
-            <p className="m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-              <span className="min-w-0">{row.wrongEpisodes}</span>
-            </p>
-          )}
-          {row.bundledSpecials && (
-            <p className="release-bundled m-0 mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
-              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-              <span className="min-w-0 wrap-anywhere">{row.bundledSpecials}</span>
-            </p>
-          )}
+          {row.wrongEpisodes && <RowNote icon="info">{row.wrongEpisodes}</RowNote>}
+          {row.bundledSpecials && <RowNote icon="info">{row.bundledSpecials}</RowNote>}
         </div>
         {whole && (!row.manualOnly || whole.enabled) && (
-          <div className="release-whole mb-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
             <div className="min-w-0 flex-1 basis-44">
-              <p className="m-0 text-sm font-semibold text-ink">Whole release</p>
-              <p className="release-whole-facts mt-0.5 mb-0 text-xs text-muted wrap-anywhere">
-                {whole.facts || whole.reason}
-              </p>
+              <p className="text-sm font-semibold text-ink">Whole release</p>
+              <p className="mt-0.5 text-xs text-muted wrap-anywhere">{whole.facts || whole.reason}</p>
             </div>
             <button
               type="button"
               className={cx(
                 buttonBase,
-                'release-whole-button min-h-11 min-w-0 max-w-full justify-center px-3 text-xs max-[600px]:w-full',
+                'min-h-11 min-w-0 max-w-full justify-center px-3 text-xs max-[600px]:w-full',
                 whole.enabled && !held
                   ? 'border-line-strong bg-panel text-ink enabled:hover:bg-panel-raised'
                   : 'border-line bg-panel-raised text-muted',
@@ -452,7 +428,6 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               aria-busy={sendingWhole}
               title={whole.reason}
               aria-label={`${whole.label} · ${r.title} · ${releaseLabel}`}
-              aria-description={whole.reason}
               onClick={startSend({ kind: 'whole' }, whole.everyHeld)}
             >
               {sendingWhole ? (
@@ -468,45 +443,21 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               </span>
             </button>
             {prompt?.kind === 'whole' && (
-              <div className="release-alert release-alert-neutral basis-full" role="alert">
-                <p className="m-0 flex items-start gap-1.5 text-sm font-semibold text-ink">
-                  <Icon name="info" size={15} className="mt-0.5 shrink-0" />
-                  <span>Every season already holds this release</span>
-                </p>
-                <p className="mt-1 mb-0 text-xs text-muted wrap-anywhere">
+              <RowAlert
+                tone="neutral"
+                title="Every season already holds this release"
+                className="basis-full"
+                actions={redownloadActions}
+              >
+                <p className="mt-1 text-xs text-muted wrap-anywhere">
                   Sending it again downloads the whole release to {prompt.destination} alongside the files you have.
                 </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    ref={confirmWholeRef}
-                    type="button"
-                    className={cx(
-                      buttonBase,
-                      'min-h-11 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
-                    )}
-                    disabled={sendLocked}
-                    onClick={answer('confirm')}
-                  >
-                    <Icon name="download" size={15} />
-                    Re-download anyway
-                  </button>
-                  <button
-                    type="button"
-                    className={cx(
-                      buttonBase,
-                      'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted enabled:hover:text-ink',
-                    )}
-                    onClick={answer('cancel')}
-                  >
-                    Keep current files
-                  </button>
-                </div>
-              </div>
+              </RowAlert>
             )}
           </div>
         )}
         {row.cuts && (
-          <div className="release-cuts mb-3 grid gap-2">
+          <div className="mb-3 grid gap-2">
             <EpisodeCuts
               view={row.cuts}
               name={`${r.title} · ${releaseLabel}`}
@@ -518,23 +469,21 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         <div className="release-decision flex min-w-0 flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 flex-1 basis-44">
             {row.decision === 'status' ? (
-              <p
-                className={cx('m-0 text-sm font-semibold wrap-anywhere', inClient ? 'text-accent-bright' : 'text-ink')}
-              >
+              <p className={cx('text-sm font-semibold wrap-anywhere', inClient ? 'text-accent-bright' : 'text-ink')}>
                 {row.status}
               </p>
             ) : row.decision === 'forbidden' ? (
-              <div className="release-manual">
-                <p className="m-0 text-sm font-semibold text-ink">Not offered for download</p>
-                <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
+              <div>
+                <p className="text-sm font-semibold text-ink">Not offered for download</p>
+                <p className="mt-1 max-w-[60ch] text-xs text-muted wrap-anywhere">
                   Sonarr cannot import this release for your series. Get it from its tracker yourself if you want it
                   outside Sonarr{rel.size > 0 ? ` (${formatBytes(rel.size)})` : ''}.
                 </p>
               </div>
             ) : row.decision === 'public_only' ? (
-              <div className="release-manual">
-                <p className="m-0 text-sm font-semibold text-ink">Not offered in public-tracker mode</p>
-                <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
+              <div>
+                <p className="text-sm font-semibold text-ink">Not offered in public-tracker mode</p>
+                <p className="mt-1 max-w-[60ch] text-xs text-muted wrap-anywhere">
                   {row.owned
                     ? 'You own this private-tracker release, so it is listed here and counts toward your library. '
                     : ''}
@@ -542,9 +491,9 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                 </p>
               </div>
             ) : row.decision === 'manual' ? (
-              <div className="release-manual">
-                <p className="m-0 text-sm font-semibold text-ink">Manual download only</p>
-                <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
+              <div>
+                <p className="text-sm font-semibold text-ink">Manual download only</p>
+                <p className="mt-1 max-w-[60ch] text-xs text-muted wrap-anywhere">
                   {tracker ? `${tracker} is a private tracker` : 'This release is on a private tracker'}, so there is no
                   public magnet to send to qBittorrent. Download it from the tracker yourself
                   {rel.size > 0 ? ` (${formatBytes(rel.size)})` : ''}.
@@ -563,28 +512,28 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                 )}
               </div>
             ) : row.decision === 'usenet_only' ? (
-              <p className="m-0 text-sm font-semibold text-ink wrap-anywhere">
+              <p className="text-sm font-semibold text-ink wrap-anywhere">
                 Usenet only — individual download unavailable
               </p>
             ) : (
               <>
-                <dl className="release-sizes m-0 flex flex-wrap gap-x-6 gap-y-2 wrap-anywhere">
+                <dl className="release-sizes flex flex-wrap gap-x-6 gap-y-2 wrap-anywhere">
                   <div>
                     <dt className="mb-0.5 text-xs text-muted">Download size</dt>
-                    <dd className="m-0 text-base font-bold tabular-nums text-ink">{row.sizes.download}</dd>
+                    <dd className="text-base font-bold tabular-nums text-ink">{row.sizes.download}</dd>
                   </div>
                   {row.sizes.libraryChange && (
                     <div>
                       <dt className="mb-0.5 text-xs text-muted">Library change</dt>
-                      <dd className="m-0 text-base font-bold tabular-nums text-ink">{row.sizes.libraryChange}</dd>
+                      <dd className="text-base font-bold tabular-nums text-ink">{row.sizes.libraryChange}</dd>
                     </div>
                   )}
                 </dl>
                 {verdict.facts ? (
-                  <p className="release-send-facts mt-1.5 mb-0 text-sm text-muted wrap-anywhere">{verdict.facts}</p>
+                  <p className="release-send-facts mt-1.5 text-sm text-muted wrap-anywhere">{verdict.facts}</p>
                 ) : (
                   disabled && (
-                    <p className="release-blocked-reason mt-1.5 mb-0 flex items-start gap-1.5 text-xs text-muted wrap-anywhere">
+                    <p className="mt-1.5 flex items-start gap-1.5 text-xs text-muted wrap-anywhere">
                       <Icon name="info" size={13} className="mt-0.5 shrink-0" />
                       <span className="min-w-0">{verdict.reason}</span>
                     </p>
@@ -592,11 +541,17 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                 )}
               </>
             )}
-            {row.sizes.note && <p className="mt-1 mb-0 max-w-[70ch] text-xs text-muted">{row.sizes.note}</p>}
+            {row.sizes.note && <p className="mt-1 max-w-[70ch] text-xs text-muted">{row.sizes.note}</p>}
           </div>
-          {(methodPicker || rowAction) && (
+          {(method || rowAction) && (
             <div className="release-action flex min-w-0 max-w-full flex-col items-end gap-2">
-              {methodPicker}
+              {method && (
+                <MethodPicker
+                  method={method}
+                  label={`Download method · ${releaseLabel}`}
+                  onPick={protocol => void dispatch({ type: 'pick', ref, protocol })}
+                />
+              )}
               {rowAction}
               {plan && row.planEligible && (inPlan || verdict.enabled) && (
                 <button
@@ -615,179 +570,110 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         </div>
       </div>
       {prompt?.kind === 'low_space' && (
-        <div className="release-alert release-alert-warn mt-3" role="alert">
-          <p className="m-0 flex items-start gap-1.5 text-sm font-semibold text-warn">
-            <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
-            <span>
-              {prompt.reason === 'low' ? 'Not enough free space for this release' : 'Free space could not be checked'}
-            </span>
-          </p>
-          <ul className="mt-2 mb-0 list-none divide-y divide-line p-0">
+        <RowAlert
+          tone="warn"
+          title={prompt.reason === 'low' ? 'Not enough free space for this release' : 'Free space could not be checked'}
+          actions={
+            <>
+              <AlertButton tone="warn" icon="download" onClick={answer('confirm')} disabled={sendLocked}>
+                Send anyway
+              </AlertButton>
+              <AlertButton tone="bordered" ref={promptRef} onClick={answer('cancel')}>
+                Cancel
+              </AlertButton>
+            </>
+          }
+        >
+          <ul className="mt-2 divide-y divide-line">
             {prompt.checks.map((check, index) => (
               <DiskLine key={`${check.client}-${index}`} check={check} />
             ))}
           </ul>
-          <p className="mt-2 mb-0 text-xs text-muted">
-            {prompt.reason === 'low'
-              ? 'The download stalls when the disk fills up and resumes once space is freed.'
-              : `${prompt.clients} did not report free space, so the fit cannot be confirmed. The download stalls if the disk fills up.`}
+          <p className="mt-2 text-xs text-muted">
+            The download stalls if the disk fills up and resumes once space is freed.
           </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={cx(
-                buttonBase,
-                'min-h-11 border-warn/45 bg-warn/12 px-3 text-xs text-warn enabled:hover:bg-warn/20',
-              )}
-              onClick={answer('confirm')}
-              disabled={sendLocked}
-            >
-              <Icon name="download" size={15} />
-              Send anyway
-            </button>
-            <button
-              type="button"
-              className={cx(
-                buttonBase,
-                'min-h-11 border-line bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
-              )}
-              ref={lowSpaceRef}
-              onClick={answer('cancel')}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+        </RowAlert>
       )}
       {prompt?.kind === 'nzb' && (
-        <div className="release-alert release-alert-warn mt-3" role="alert">
-          <p className="m-0 flex items-start gap-1.5 text-sm font-semibold text-warn">
-            <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
-            <span>
-              {prompt.findings.length > 1
-                ? 'These NZBs were not proven to be this release'
-                : 'This NZB was not proven to be this release'}
-            </span>
-          </p>
+        <RowAlert
+          tone="warn"
+          title={
+            prompt.findings.length > 1
+              ? 'These NZBs were not proven to be this release'
+              : 'This NZB was not proven to be this release'
+          }
+          actions={
+            <>
+              <AlertButton
+                tone="warn"
+                icon="download"
+                ref={promptRef}
+                disabled={sendLocked}
+                onClick={answer('confirm')}
+              >
+                Download anyway
+              </AlertButton>
+              <AlertButton tone="quiet" onClick={answer('cancel')}>
+                Cancel
+              </AlertButton>
+            </>
+          }
+        >
           {prompt.findings.length > 1 ? (
             <>
-              <ul className="mt-1 mb-0 list-none space-y-1 p-0 text-xs text-ink wrap-anywhere">
+              <ul className="mt-1 space-y-1 text-xs text-ink wrap-anywhere">
                 {prompt.findings.map(({ label, text }) => (
                   <li key={label}>
                     <span className="font-semibold">{label}.</span> {text}
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 mb-0 text-xs text-ink wrap-anywhere">
+              <p className="mt-1 text-xs text-ink wrap-anywhere">
                 Download them only if you checked them on {prompt.indexer}. SABnzbd downloads each whole post{' '}
                 {prompt.category}.
               </p>
             </>
           ) : (
-            <p className="mt-1 mb-0 text-xs text-ink wrap-anywhere">
+            <p className="mt-1 text-xs text-ink wrap-anywhere">
               {prompt.findings[0]?.text} Download it only if you checked it on {prompt.indexer}. SABnzbd downloads the
               whole post {prompt.category}.
             </p>
           )}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              ref={nzbConfirmRef}
-              type="button"
-              className={cx(
-                buttonBase,
-                'min-h-11 border-warn/45 bg-warn/12 px-3 text-xs text-warn enabled:hover:bg-warn/20',
-              )}
-              disabled={sendLocked}
-              onClick={answer('confirm')}
-            >
-              <Icon name="download" size={15} />
-              Download anyway
-            </button>
-            <button
-              type="button"
-              className={cx(
-                buttonBase,
-                'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted enabled:hover:text-ink',
-              )}
-              onClick={answer('cancel')}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+        </RowAlert>
       )}
       {prompt?.kind === 'redownload' && (
-        <div className="release-alert release-alert-neutral mt-3" role="alert">
-          <p className="m-0 flex items-start gap-1.5 text-sm font-semibold text-ink">
-            <Icon name="info" size={15} className="mt-0.5 shrink-0" />
-            <span>You already have this release</span>
-          </p>
-          <p className="mt-1 mb-0 text-xs text-muted wrap-anywhere">
+        <RowAlert tone="neutral" title="You already have this release" actions={redownloadActions}>
+          <p className="mt-1 text-xs text-muted wrap-anywhere">
             Sending it again downloads {prompt.what} to {prompt.destination} alongside the files you have.
           </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              ref={confirmRef}
-              type="button"
-              className={cx(
-                buttonBase,
-                'min-h-11 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
-              )}
-              disabled={sendLocked}
-              onClick={answer('confirm')}
-            >
-              <Icon name="download" size={15} />
-              Re-download anyway
-            </button>
-            <button
-              type="button"
-              className={cx(
-                buttonBase,
-                'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted enabled:hover:text-ink',
-              )}
-              onClick={answer('cancel')}
-            >
-              Keep current files
-            </button>
-          </div>
-        </div>
+        </RowAlert>
       )}
       {failure && prompt?.kind !== 'low_space' && (
-        <div className="release-alert release-alert-bad mt-3" role="alert">
-          <p className="m-0 flex items-start gap-1.5 text-sm font-semibold text-bad">
-            <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
-            <span>Could not send this release</span>
-          </p>
-          <p className="mt-1 mb-0 text-xs text-ink wrap-anywhere">{failure.message}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={cx(
-                buttonBase,
-                'min-h-11 border-line-strong bg-panel px-3 text-xs text-ink enabled:hover:bg-panel-raised',
-              )}
-              ref={retryRef}
-              onClick={holdFocus(() => void dispatch({ type: 'retry', ref }))}
-              disabled={sendLocked || !failure.retryable}
-            >
-              <Icon name="refresh" size={15} />
-              Try again
-            </button>
-            <button
-              type="button"
-              className={cx(
-                buttonBase,
-                'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted enabled:hover:text-ink',
-              )}
-              onClick={holdFocus(() => void dispatch({ type: 'dismiss', ref }))}
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
+        <RowAlert
+          tone="bad"
+          title="Could not send this release"
+          actions={
+            <>
+              <AlertButton
+                tone="strong"
+                icon="refresh"
+                ref={retryRef}
+                onClick={holdFocus(() => void dispatch({ type: 'retry', ref }))}
+                disabled={sendLocked || !failure.retryable}
+              >
+                Try again
+              </AlertButton>
+              <AlertButton tone="quiet" onClick={holdFocus(() => void dispatch({ type: 'dismiss', ref }))}>
+                Dismiss
+              </AlertButton>
+            </>
+          }
+        >
+          <p className="mt-1 text-xs text-ink wrap-anywhere">{failure.message}</p>
+        </RowAlert>
       )}
       {usenet && (
-        <div className="release-usenet mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-2.5 text-xs">
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-2.5 text-xs">
           <span
             className={cx(
               'font-semibold',
@@ -849,20 +735,18 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           )}
           {usenet.firstCheck && (
             <span className="basis-full text-muted" role="status">
-              Checking Usenet sources. No previous provider check.
+              Checking Usenet sources…
             </span>
           )}
           {usenet.refreshError && (
             <span className="basis-full text-warn wrap-anywhere" role="status">
               Refresh failed: {usenet.refreshError.message}.{' '}
-              {usenet.refreshError.usable
-                ? 'Last-known availability is still shown. The download review revalidates the source.'
-                : 'Re-check the sources to try again.'}
+              {usenet.refreshError.usable ? 'The last known result is shown.' : 'Re-check the sources to try again.'}
             </span>
           )}
           {candidates && (
             <div className="release-nzb-candidates basis-full">
-              <p className="m-0 text-muted">{candidates.intro}</p>
+              <p className="text-muted">{candidates.intro}</p>
               {candidates.uploads.map(({ source, number, label, list }) => (
                 <div
                   key={source}
@@ -870,9 +754,9 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                   role={label ? 'radiogroup' : undefined}
                   aria-label={label ? `NZB for upload ${number} · ${releaseLabel}` : undefined}
                 >
-                  {label && <p className="m-0 mb-1.5 font-semibold text-ink">{label}</p>}
+                  {label && <p className="mb-1.5 font-semibold text-ink">{label}</p>}
                   {list.length > 0 ? (
-                    <ul className="m-0 list-none divide-y divide-line rounded-lg border border-line p-0">
+                    <ul className="divide-y divide-line rounded-lg border border-line">
                       {list.map(item => (
                         <li
                           key={item.candidate.entry_id}
@@ -934,13 +818,13 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                       ))}
                     </ul>
                   ) : (
-                    <p className="m-0 text-muted">No result was found for this upload.</p>
+                    <p className="text-muted">No result was found for this upload.</p>
                   )}
                 </div>
               ))}
               {candidates.choice && (
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                  <p className="m-0 min-w-0 flex-1 basis-60 text-muted wrap-anywhere" role="status">
+                  <p className="min-w-0 flex-1 basis-60 text-muted wrap-anywhere" role="status">
                     {candidates.choice.waits ?? 'Every upload has its NZB.'}
                   </p>
                   <button
@@ -969,7 +853,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         </div>
       )}
       {files?.state === 'loading' && (
-        <p className="release-files-loading mt-3 mb-0 flex min-h-8 items-center text-xs text-muted" role="status">
+        <p className="release-files-loading mt-3 flex min-h-8 items-center text-xs text-muted" role="status">
           Loading files…
         </p>
       )}
@@ -1000,7 +884,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           }
         >
           <ul
-            className="app-scrollbar mt-2 mb-0 max-h-52 list-none overflow-y-auto rounded-lg bg-canvas/50 px-3 py-2"
+            className="app-scrollbar mt-2 max-h-52 overflow-y-auto rounded-lg bg-canvas/50 px-3 py-2"
             aria-label={`${rel.releaseGroup} ${files.selected ? 'selected' : 'release'} files`}
           >
             {files.files.map(file => (
@@ -1013,7 +897,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             ))}
           </ul>
           {files.fullRelease && (
-            <p className="mt-2 mb-0 text-xs text-muted">
+            <p className="mt-2 text-xs text-muted">
               Full release · <span className="tabular-nums">{formatBytes(rel.size)}</span>. Only the selected files
               download.
             </p>
@@ -1046,7 +930,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             </div>
           )}
           {(overall.speed > 0 || overall.unknown > 0) && (
-            <p className="mt-2 mb-0 text-xs text-muted wrap-anywhere">
+            <p className="mt-2 text-xs text-muted wrap-anywhere">
               {[
                 overall.speed > 0 ? `${formatBytes(overall.speed)}/s` : '',
                 overall.speed > 0 ? formatEta(Math.max(0, overall.total - overall.downloaded), overall.speed) : '',
@@ -1081,10 +965,11 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
     const percent = Math.max(0, Math.min(100, Math.round(transfer.progress * 1000) / 10))
     const showsBar = transfer.phase !== 'complete'
     const client = clientName(transfer.client)
+    const hint = downloadHint(transfer)
     return (
       <div key={transfer.record_id} className={cx('border-t border-line', nested ? 'mt-2 pt-2.5' : 'mt-3 pt-3')}>
         {name && (
-          <p className="m-0 mb-1.5 text-xs font-semibold text-ink wrap-anywhere" title={name.path}>
+          <p className="mb-1.5 text-xs font-semibold text-ink wrap-anywhere" title={name.path}>
             {name.label}
           </p>
         )}
@@ -1115,35 +1000,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             />
           </div>
         )}
-        {transfer.phase === 'error' && (
-          <div className="mt-3 rounded-lg bg-bad/5 p-3">
-            <p className="m-0 text-sm font-semibold text-bad">{client} reported a download error</p>
-            <p className="mt-1 mb-2 text-xs text-ink wrap-anywhere">
-              {transfer.error || `Open this download in ${client}, resolve the issue, then retry.`}
-            </p>
-          </div>
-        )}
-        {transfer.phase === 'acceptance_unknown' && (
-          <p className="mt-2 mb-0 text-xs text-warn">
-            {client} was asked to start this download but did not confirm it. It is picked up automatically if it
-            appears in {client}. If it is not there, stop tracking it to send it again.
-          </p>
-        )}
-        {transfer.phase === 'missing' && (
-          <p className="mt-2 mb-0 text-xs text-bad">
-            This download is no longer in {client}. Remove the entry and send it again if you still want it.
-          </p>
-        )}
-        {transfer.unbound && (
-          <p className="mt-2 mb-0 text-xs text-warn">
-            This download belongs to a different client URL and cannot be controlled from here.
-          </p>
-        )}
-        {transfer.error &&
-          !transfer.unbound &&
-          !['error', 'acceptance_unknown', 'missing'].includes(transfer.phase) && (
-            <p className="mt-2 mb-0 text-xs text-warn wrap-anywhere">{transfer.error}</p>
-          )}
+        {hint && <p className={cx('mt-2 text-xs wrap-anywhere', hint.tone)}>{hint.text}</p>}
         {transfer.import && transfer.import.state !== 'waiting' && (
           <div className="mt-2">
             <ImportStatusLine entry={transfer} />

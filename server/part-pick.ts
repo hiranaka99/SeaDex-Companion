@@ -1,6 +1,6 @@
 import { groupKey } from '../shared/season-parts.js'
-import type { PartOutcome, PrivateSource } from '../shared/contracts.js'
-import { isDownloadable, releaseForbidden, type Ownership } from '../shared/download-plan.js'
+import type { Ownership, PartOutcome, PrivateSource } from '../shared/contracts.js'
+import { isDownloadable, releaseForbidden } from '../shared/download-plan.js'
 import type { ListedFile, TorrentFiles } from '../shared/file-summaries.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { releaseComparison } from '../shared/releases.js'
@@ -27,14 +27,12 @@ export interface SeasonPick {
 
 export interface UnpickedPart {
   picked: false
-  label: string | null
   outcome: Exclude<PartOutcome, 'listed' | 'outside_preferences'>
   url?: string
 }
 
 export interface PickedPart {
   picked: true
-  label: string | null
   outcome: 'listed' | 'outside_preferences'
   url: string
   notes?: string
@@ -53,9 +51,9 @@ export function pickPart(
   { label, entry, candidates, holdings }: PartToPick,
   { season, settings }: SeasonPick,
 ): PartPick {
-  if (!entry) return { picked: false, label, outcome: 'not_listed' }
+  if (!entry) return { picked: false, outcome: 'not_listed' }
   const { url } = entry
-  if (!entry.releases.length) return { picked: false, label, outcome: 'no_releases', url }
+  if (!entry.releases.length) return { picked: false, outcome: 'no_releases', url }
   const preferences = season === 0 ? { ...settings.preferences, max_episode_gb: 0 } : settings.preferences
   // Public-tracker mode treats a release nobody can fetch without a private-tracker account as unlisted,
   // unless the library already holds it: then it stays listed, so your own release is recognized, but never targeted.
@@ -63,8 +61,8 @@ export function pickPart(
   const episodes = holdings.episodes || []
   const ownership = partOwnership(holdings, settings.verify)
   const listed = publicOnly ? ownership.listedInPublicMode(candidates) : [...candidates]
-  if (candidates.length && !listed.length) return { picked: false, label, outcome: 'private_only', url }
-  if (!listed.length) return { picked: false, label, outcome: 'none_in_scope', url }
+  if (candidates.length && !listed.length) return { picked: false, outcome: 'private_only', url }
+  if (!listed.length) return { picked: false, outcome: 'none_in_scope', url }
   const excludes = preferenceExclusion(preferences)
   const withExclusion = (candidate: ScopedCandidate): ScopedCandidate => {
     const { release } = candidate
@@ -99,7 +97,7 @@ export function pickPart(
               (candidate.release.is_best && !candidate.release.excluded_by && unreachable(candidate)),
           )
         : []
-    const selected = replacement ?? preferred ?? pickBest(eligible, DEFAULT_RELEASE_PREFERENCES, { seadexPick: true })!
+    const selected = replacement ?? preferred ?? pickBest(eligible, DEFAULT_RELEASE_PREFERENCES)!
     return { selected, displaced, blocked: !preferred }
   }
 
@@ -234,7 +232,6 @@ export function pickPart(
   }
   return {
     picked: true,
-    label,
     outcome: dormant ? 'outside_preferences' : 'listed',
     url,
     ...(entry.notes ? { notes: entry.notes } : {}),
@@ -262,10 +259,10 @@ const excluded = (candidate: ScopedCandidate, release: Partial<ReleaseCandidate>
 type PreferenceExclusion = (candidate: ScopedCandidate) => string | undefined
 
 function preferenceExclusion(preferences: ReleasePreferences): PreferenceExclusion {
-  const groups = new Set(preferences.ignored_groups.map(group => groupKey(group || '')))
+  const groups = new Set(preferences.ignored_groups.map(groupKey))
   const trackers = new Set(preferences.ignored_trackers.map(trackerKey))
   return ({ release, facts }) => {
-    if (groups.has(groupKey(release.releaseGroup || ''))) return 'Ignored release group'
+    if (groups.has(groupKey(release.releaseGroup))) return 'Ignored release group'
     if (trackers.has(trackerKey(release.tracker))) return 'Ignored tracker'
     if (preferences.max_episode_gb > 0 && facts.episode_bytes > preferences.max_episode_gb * 1024 ** 3)
       return `Over ${preferences.max_episode_gb} GB per episode`
@@ -281,18 +278,13 @@ function preferenceExclusion(preferences: ReleasePreferences): PreferenceExclusi
 function pickBest(
   candidates: ScopedCandidate[],
   preferences: ReleasePreferences,
-  {
-    seadexPick = false,
-    standIn = false,
-    excludes,
-  }: { seadexPick?: boolean; standIn?: boolean; excludes?: PreferenceExclusion } = {},
+  { standIn = false, excludes }: { standIn?: boolean; excludes?: PreferenceExclusion } = {},
 ): ScopedCandidate | null {
   if (!candidates.length) return null
   const anyFlagged = candidates.some(candidate => candidate.release.is_best)
   const countsAsBest = (candidate: ScopedCandidate) => candidate.release.is_best || !anyFlagged
-  const exclusion = seadexPick ? null : (excludes ?? preferenceExclusion(preferences))
   const allowed = candidates.filter(
-    candidate => !exclusion || (!releaseForbidden(candidate.release) && !exclusion(candidate)),
+    candidate => !excludes || (!releaseForbidden(candidate.release) && !excludes(candidate)),
   )
   let pool = allowed.filter(candidate => countsAsBest(candidate) || preferences.accept_alternatives)
   if (preferences.dual_audio) {
@@ -369,10 +361,10 @@ function releaseDict(
     releaseGroup: release.releaseGroup,
     tracker: release.tracker,
     quality: release.quality,
-    tags: release.tags || [],
+    tags: release.tags,
     dual_audio: Boolean(release.dual_audio),
-    size: release.size || 0,
-    listed_size: (release.listed_size ?? release.size) || 0,
+    size: release.size,
+    listed_size: release.listed_size ?? release.size,
     info_hashes: scopeHashes(release),
     torrent_available: false,
   }

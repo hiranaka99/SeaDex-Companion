@@ -13,14 +13,12 @@ import type {
   ActiveDownloads,
   ConfigUpdate,
   IgnoreKind,
-  IgnoreRuleChange,
   PublicConfig,
   Release,
   ReleaseChange,
   ReleaseChangeDetail,
-  ReleaseChangeRestore,
-  ReleaseChangeReview,
   ResultItem,
+  ResultsMutation,
   ResultsResponse,
   ScanHistoryChange,
   ScanHistoryEntry,
@@ -75,17 +73,6 @@ const served = (items: FixtureItem[]): FixtureItem[] =>
     const { parts: _parts, ...fields } = item
     return { ...item, parts: seasonResult(fields).parts }
   })
-type FixtureConfig = Partial<PublicConfig> &
-  Pick<
-    PublicConfig,
-    | 'download_mode'
-    | 'qbittorrent_url'
-    | 'sabnzbd_url'
-    | 'sabnzbd_key_configured'
-    | 'sabnzbd_sonarr_category'
-    | 'animetosho_enabled'
-    | 'amenzb_enabled'
-  >
 type ProgressMode = 'downloading' | 'paused' | 'complete' | 'error' | 'absent'
 type PreflightMode = 'low' | 'enough' | 'existing' | 'unavailable' | 'failure'
 type AvailabilityMode = UsenetUnitState | 'mixed' | 'cached_missing'
@@ -181,7 +168,8 @@ let anilistSearchResults: AniListSearchResult[] = [
 ]
 const mappingRequests: MappingOverrideRequest[] = []
 let mappingFailure = false
-let config: FixtureConfig = {
+let config: PublicConfig = {
+  ...publicConfig(DEFAULT_CONFIG),
   sonarr_url: 'http://sonarr.local',
   sonarr_key: '',
   sonarr_key_configured: true,
@@ -216,7 +204,6 @@ let config: FixtureConfig = {
     times: ['03:00'],
     weekdays: [0],
     timezone: 'UTC',
-    missed_run: 'skip',
   },
 }
 let storedConfig = DEFAULT_CONFIG
@@ -438,7 +425,6 @@ const progressFor = (): DownloadProgress => {
     season: example.season,
     part: release.part || '',
     release_group: release.releaseGroup,
-    tracker: release.tracker,
     size: release.size,
     associations: [{ key: example.key, release: 1 }],
     progress: phase === 'complete' ? 1 : 0.5,
@@ -447,7 +433,6 @@ const progressFor = (): DownloadProgress => {
     speed: phase === 'error' ? 0 : 10,
     ...(phase === 'error' ? { error: 'Fixture client error: the torrent is incomplete.' } : {}),
     capabilities,
-    updated_at: '2026-11-20T10:00:00.000Z',
   }
 }
 interface CancelableSource {
@@ -460,31 +445,29 @@ interface CancelableSource {
 }
 const cancelableFor = (item: CancelableSource, index: number): CancelableDownload => ({
   record_id: `record-cancel-${index}`,
-  protocol: 'torrent',
   client: 'qbittorrent',
-  native_id: (index ? 'b' : 'd').repeat(40),
   phase: index ? 'downloading' : 'queued',
   title: item.title,
   season: item.season ?? null,
   part: item.part || '',
   release_group: item.release_group || item.releases?.[0]?.releaseGroup || 'Example',
-  category: 'sonarr-anime',
   associations: item.associations || [item.title],
   size: 200,
   capabilities,
 })
 const progressForCancelable = (item: CancelableDownload): DownloadProgress => ({
   ...item,
-  source_hash: item.native_id,
+  protocol: 'torrent',
+  source_hash: 'd'.repeat(40),
+  native_id: 'd'.repeat(40),
+  category: 'sonarr-anime',
   state: item.phase === 'queued' ? 'Queued' : 'Downloading',
   labels: item.associations,
-  tracker: '',
   associations: [],
   progress: 0.5,
   downloaded: 100,
   total_size: 200,
   speed: 0,
-  updated_at: '2026-11-20T10:00:00.000Z',
 })
 let preflightDelay = 0
 let preflightMode: PreflightMode = 'low'
@@ -521,11 +504,10 @@ const fixtureStatus = (): Status =>
     message: 'Idle',
     error: null,
     cancelled: false,
-    trigger: null,
     source_errors: {},
     last_run: '2026-10-02 12:00:00',
     next_check: null,
-    webhook_scan: { queued: false, due_at: null, sources: [] },
+    webhook_scan: { queued: false, sources: [] },
     active_downloads: activeFixtureDownloads(),
     active_download_job_id: bulkState.finished ? null : bulkState.id,
     ...statusOverrides,
@@ -626,17 +608,14 @@ const plannedUnit = (selection: DownloadSelection, index: number): PlannedUnit =
     source_hash: release.info_hashes[0],
     category: protocol === 'usenet' ? config.sabnzbd_sonarr_category : 'sonarr-anime',
     status: existing ? 'existing' : 'new',
-    ...(existing ? { existing_record_id: `record-existing-${index}`, existing_native_id: release.info_hashes[0] } : {}),
+    ...(existing ? { existing_record_id: `record-existing-${index}` } : {}),
     whole_source: protocol === 'usenet',
-    scope_expanded: protocol === 'usenet' && Boolean(release.selected_files?.length),
     size_bytes: existing ? null : protocol === 'usenet' ? 200 : selection.release === 1 ? 200 : 120,
     approximate: protocol === 'usenet',
     ...(protocol === 'usenet'
       ? {
           provider: 'animetosho',
           nzb_name: `${item.title}.nzb`,
-          known_extra_files: ['03.mkv', '04.mkv', '05.mkv', '06.mkv'],
-          extra_file_count: 4,
         }
       : {}),
     labels: [release.releaseGroup || item.title],
@@ -686,15 +665,16 @@ const preflightFor = (body: { selections: DownloadSelection[] }): DownloadPrefli
   const preflight: DownloadPreflight = {
     ok: true,
     plan_id: planId,
-    expires_in: 300,
-    mode: config.download_mode,
-    selection_count: body.selections.length,
     units,
     new_torrents: newUnits.filter(unit => unit.protocol === 'torrent').length,
     new_nzbs: newUnits.filter(unit => unit.protocol === 'usenet').length,
     existing_units: units.length - newUnits.length,
     blocked: [],
-    requires_whole_ack: newUnits.some(unit => unit.scope_expanded),
+    requires_whole_ack: newUnits.some(
+      unit =>
+        unit.protocol === 'usenet' &&
+        unit.selections.some(ref => itemFor(ref).releases[ref.release].selected_files?.length),
+    ),
     requires_space_ack: diskSpace.some(check => check.sufficient !== true),
     total_new_bytes: totalNewBytes,
     unknown_bytes: 0,
@@ -707,8 +687,6 @@ const preflightFor = (body: { selections: DownloadSelection[] }): DownloadPrefli
 const jobUnit = (unit: PlannedUnit): DownloadUnitEntry => ({
   unit_id: unit.unit_id,
   protocol: unit.protocol,
-  record_id: `record-${unit.source_hash}`,
-  native_id: unit.protocol === 'usenet' ? `SABnzbd_nzo_${unit.source_hash.slice(0, 8)}` : unit.source_hash,
   source_hash: unit.source_hash,
   label: unit.selections.map(ref => itemFor(ref).title).join(' / '),
   selections: unit.selections,
@@ -829,7 +807,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const libraryKey = decodeURIComponent(path.split('/')[3])
       titleFilesRequests.push(libraryKey)
       await titleFilesHeld
-      const manifest = titleFiles(servedResults(), libraryKey, String(revision))
+      const manifest = titleFiles(servedResults(), libraryKey)
       if (titleFilesFailures > 0) {
         titleFilesFailures--
         res.statusCode = 503
@@ -855,10 +833,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         const previous = String(revision++)
         response = {
           ok: true,
-          reviewed: reviewed.size,
           previous_results_revision: previous,
           results_revision: String(revision),
-        } satisfies ReleaseChangeReview
+        } satisfies ResultsMutation
       }
     } else if (path === '/api/release-changes/restore') {
       const { changes } = body as { changes: { key: string; change: ReleaseChange }[] }
@@ -879,10 +856,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const previous = String(revision++)
       response = {
         ok: true,
-        restored: changes.length,
         previous_results_revision: previous,
         results_revision: String(revision),
-      } satisfies ReleaseChangeRestore
+      } satisfies ResultsMutation
     } else if (path === '/api/exclusions') {
       const rule = body as (typeof exclusionRequests)[number]
       exclusionRequests.push(rule)
@@ -907,10 +883,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         const previous = String(revision++)
         response = {
           ok: true,
-          excluded: rule.excluded,
           previous_results_revision: previous,
           results_revision: String(revision),
-        } satisfies IgnoreRuleChange
+        } satisfies ResultsMutation
       }
     } else if (path === '/api/downloads') response = fixtureProgress()
     else if (path === '/api/logs') {
@@ -949,9 +924,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = {
           ok: true,
           config_generation: availabilityGeneration,
-          providers_enabled: { animetosho: config.animetosho_enabled, amenzb: config.amenzb_enabled },
-          prowlarr_configured: false,
-          sabnzbd_configured: Boolean(config.sabnzbd_url && config.sabnzbd_key_configured),
           results: request.selections.map((selection, index): UsenetAvailabilityResult => {
             if (availabilityOverride) return availabilityOverride(selection)
             const item = itemFor(selection)
@@ -1043,18 +1015,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { ok: false, error: 'Fixture client temporarily unavailable' }
       } else {
         const selection = plan.selections[0]
-        const sourceHash =
-          itemFor(selection).releases[selection.release].info_hashes[0] ??
-          (typeof selection.nzb === 'string' ? selection.nzb : 'private').padEnd(40, '0')
         const usenet = selection.protocol === 'usenet'
         const receipt: DownloadReceipt = {
           ok: singleSendMode !== 'unknown',
-          record_id: `record-${sourceHash}`,
-          native_id: usenet ? `SABnzbd_nzo_${sourceHash.slice(0, 8)}` : sourceHash,
-          source_hash: sourceHash,
-          protocol: usenet ? 'usenet' : 'torrent',
           client: usenet ? 'sabnzbd' : 'qbittorrent',
-          category: usenet ? config.sabnzbd_sonarr_category : 'sonarr-anime',
           ...(singleSendMode === 'unknown'
             ? {
                 acceptance_unknown: true,
@@ -1119,12 +1083,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { ok: true, job_id: id }
         void finish()
       }
-    } else if (
-      path === '/api/download-jobs' ||
-      path === '/api/download-jobs/latest' ||
-      path.startsWith('/api/download-jobs/')
-    )
-      response = bulkState
+    } else if (path.startsWith('/api/download-jobs/')) response = bulkState
     else if (path === '/api/downloads/cancelable') {
       if (holdNextCancelable) {
         holdNextCancelable = false
@@ -1571,6 +1530,7 @@ const pastedText = async () => {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', commands: ['paste'] })
   return evaluate<string>(`(() => { const field = document.activeElement; field.remove(); return field.value })()`)
 }
+const configSaved = `document.querySelector('.configuration-save-controls')?.textContent.includes('Saved')`
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
 const asked = (path: string) => apiRequests.filter(request => request.path === path)
 const toldHidden = (hidden: boolean) =>
@@ -1615,10 +1575,6 @@ const renderRecorder = `(() => {
     if (card) return 'card ' + card.dataset.libraryKey
     const historyScan = element.closest('[data-history-scan]')
     if (historyScan) return 'scan ' + historyScan.dataset.historyScan
-    // A part of a settings panel that follows the draft's unsaved changes, apart from the panel around it.
-    if (element.closest('[data-follows-draft]')) return 'draft-state'
-    const settingsPanel = element.closest('[data-settings-tab]')
-    if (settingsPanel) return 'settings-panel ' + settingsPanel.dataset.settingsTab
     const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
     return element.tagName.toLowerCase() + (className ? '.' + className : '')
   }
@@ -2019,7 +1975,7 @@ try {
       `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Find private-tracker releases through Prowlarr').click()`,
     )
     await click('Save configuration')
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
     assert.equal(config.prowlarr_enabled, false, 'Prowlarr is switched off')
     await wait(coverage.allAnswered)
     await evaluate(nextFrames)
@@ -2975,16 +2931,16 @@ try {
         statusOverrides = {}
         await pollStatusNow()
         await wait(`!document.querySelector('${notices}')?.textContent.includes('queued')`)
-        statusOverrides = { webhook_scan: { queued: true, due_at: null, sources } }
+        statusOverrides = { webhook_scan: { queued: true, sources } }
         await pollStatusNow()
         await wait(`document.querySelector('${notices}')?.textContent.includes('queued')`)
         return evaluate(`[...document.querySelectorAll('${notices} .min-w-0 > div')].map(line => line.textContent)`)
       }
-      assert.deepEqual(await queuedNotice(['sonarr']), ['Scan queued', 'Starts after new sonarr entries settle'])
-      assert.deepEqual(await queuedNotice(['radarr']), ['Scan queued', 'Starts after new radarr entries settle'])
+      assert.deepEqual(await queuedNotice(['sonarr']), ['Scan queued', 'Starts shortly after changes in Sonarr'])
+      assert.deepEqual(await queuedNotice(['radarr']), ['Scan queued', 'Starts shortly after changes in Radarr'])
       assert.deepEqual(await queuedNotice(['sonarr', 'radarr']), [
         'Scan queued',
-        'Starts after new sonarr + radarr entries settle',
+        'Starts shortly after changes in Sonarr and Radarr',
       ])
       assert.deepEqual(
         await queuedNotice([]),
@@ -3028,7 +2984,7 @@ try {
         'On desktop, an idle poll that reports no change re-renders nothing',
       )
 
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime' }
       await pollStatusNow()
       await wait(`document.body.textContent.includes('Scanning Example anime')`)
       assert.deepEqual(
@@ -3075,7 +3031,7 @@ try {
       assert.equal(eventStreams.size, 1, 'The library opens one event stream')
       await evaluate(nextFrames)
       const polledBefore = statusRequests
-      statusOverrides = { running: true, progress: 2, total: 4, message: 'Scanning Streamed anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 2, total: 4, message: 'Scanning Streamed anime' }
       sendStatusEvent()
       await wait(`document.body.textContent.includes('Scanning Streamed anime')`)
       statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Next streamed anime' }
@@ -3097,7 +3053,7 @@ try {
       eventStreamServed = true
       await send('Network.enable')
       await send('Network.setBlockedURLs', { urls: ['*/api/events*'] })
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Blocked anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Blocked anime' }
       const requestsBefore = apiRequests.length
       await reload()
       await wait(`document.body.textContent.includes('Scanning Blocked anime')`)
@@ -3118,7 +3074,7 @@ try {
 
       eventStreamServed = true
       eventStreamBuffered = true
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime' }
       await reload()
       await wait(`document.body.textContent.includes('Scanning Buffered anime')`)
       for (let attempt = 0; attempt < 200 && !eventStreams.size; attempt++) await pause(10)
@@ -3149,7 +3105,7 @@ try {
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
       for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Seen anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Seen anime' }
       for (const stream of eventStreams) stream.write(`id: 41\n${statusEvent()}`)
       await wait(`document.body.textContent.includes('Scanning Seen anime')`)
       await setPageHidden(true)
@@ -3419,7 +3375,7 @@ try {
     await wait(`!document.querySelector('.release-files-loading')`)
     assert.ok(
       await evaluate(
-        `(() => { const [example, alternative] = document.querySelectorAll('.release-row'); return !example.querySelector('.release-bundled') && alternative.querySelector('.release-bundled')?.textContent === 'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.' })()`,
+        `(() => { const [example, alternative] = document.querySelectorAll('.release-row'); const note = 'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.'; return !example.textContent.includes('Includes the special') && alternative.textContent.includes(note) })()`,
       ),
       'Release details name a bundled special by its Sonarr number and title',
     )
@@ -4066,16 +4022,16 @@ try {
     )
     assert.deepEqual(
       await evaluate(
-        `[...document.querySelectorAll('[role="radiogroup"][aria-label^="Download method ·"]')[0].querySelectorAll('[role="radio"]')].map(radio => [radio.textContent.trim(), radio.getAttribute('aria-checked')])`,
+        `[...document.querySelectorAll('[role="radiogroup"][aria-label^="Download method ·"]')[0].querySelectorAll('input')].map(radio => [radio.parentElement.textContent.trim(), radio.checked])`,
       ),
       [
-        ['Torrent', 'true'],
-        ['Usenet', 'false'],
+        ['Torrent', true],
+        ['Usenet', false],
       ],
       'Releases default to the torrent path',
     )
     await evaluate(
-      `document.querySelectorAll('[role="radiogroup"][aria-label^="Download method ·"]')[0].querySelectorAll('[role="radio"]')[1].click()`,
+      `document.querySelectorAll('[role="radiogroup"][aria-label^="Download method ·"]')[0].querySelectorAll('input')[1].click()`,
     )
     await wait(`document.querySelector('.release-download-button')?.textContent.includes('Download on Usenet')`)
     availabilityRefreshing = true
@@ -4178,7 +4134,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `!document.querySelectorAll('.release-row')[0].querySelector('[role=radio]:last-child').disabled && document.querySelectorAll('.release-row')[1].querySelector('[role=radio]:last-child').disabled && !document.querySelectorAll('.release-row')[1].textContent.includes('Not found on Usenet indexers') && !document.querySelectorAll('.release-row')[1].querySelector('time')`,
+        `!document.querySelectorAll('.release-row')[0].querySelector('.release-method label:last-child input').disabled && document.querySelectorAll('.release-row')[1].querySelector('.release-method label:last-child input').disabled && !document.querySelectorAll('.release-row')[1].textContent.includes('Not found on Usenet indexers') && !document.querySelectorAll('.release-row')[1].querySelector('time')`,
       ),
       'Mixed cached and unknown sources show cached choices immediately without inventing a no-match or timestamp',
     )
@@ -4288,17 +4244,17 @@ try {
       'The preset waits for confirmed availability',
     )
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]').length === 2`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)').length === 2`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(`!document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability')`)
     assert.ok(
-      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked`),
       'Availability results preserve a release selected while the lookup was pending',
     )
     await click('Add all upgrades')
     assert.deepEqual(
       await evaluate(
-        `[...document.querySelectorAll('.upgrade-plan [role=radiogroup]')].filter(group => [...group.querySelectorAll('[role=radio]')].some(button => button.textContent.trim() === 'Usenet')).map(group => group.getAttribute('aria-label')).sort()`,
+        `[...document.querySelectorAll('.upgrade-plan .release-method')].filter(group => group.textContent.includes('Usenet')).map(group => group.getAttribute('aria-label')).sort()`,
       ),
       ['Download method for Available anime', 'Download method for Private available anime'],
       'Only confirmed Usenet releases expose the Usenet method',
@@ -4322,16 +4278,14 @@ try {
       ].sort(),
       'The batch keeps missing, partial, processing, and failed sources on torrents and excludes unavailable private releases',
     )
-    const availableMethods = `[...document.querySelectorAll('[role=radiogroup][aria-label="Download method for Available anime"] [role=radio]')]`
+    const availableMethods = `[...document.querySelectorAll('[role=radiogroup][aria-label="Download method for Available anime"] input')]`
     await evaluate(`${availableMethods}[1].focus()`)
     for (const [arrow, chosen, newNzbs] of [
       ['ArrowLeft', 0, '1'],
       ['ArrowRight', 1, '2'],
     ] as const) {
       await key(arrow)
-      await wait(
-        `${availableMethods}[${chosen}].getAttribute('aria-checked') === 'true' && document.activeElement === ${availableMethods}[${chosen}]`,
-      )
+      await wait(`${availableMethods}[${chosen}].checked && document.activeElement === ${availableMethods}[${chosen}]`)
       await wait(
         `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '${newNzbs}'`,
       )
@@ -4346,7 +4300,7 @@ try {
     )
     await capture('bulk-usenet-mixed-mobile')
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[0].click()`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[0].click()`)
     await wait(
       `document.querySelector('[role=radiogroup][aria-label="Download method for Choice anime"]')?.textContent.includes('Usenet')`,
     )
@@ -4354,7 +4308,7 @@ try {
     await wait(
       `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '3'`,
     )
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(
       `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '2'`,
     )
@@ -4372,7 +4326,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
+        `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
       ),
       'Manual bulk refresh keeps choices and cached Usenet presets available',
     )
@@ -4390,7 +4344,7 @@ try {
     assert.equal(availabilityRequests.length, failedBulkAvailabilityRequests, 'A failed bulk refresh stops observation')
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
+        `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
       ),
       'A failed bulk refresh preserves cached availability and the selected alternative',
     )
@@ -4444,7 +4398,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `(() => { const methods = document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"]'); return methods.querySelector('[role=radio]:last-child').disabled && methods.querySelector('[role=radio]:last-child').getAttribute('aria-checked') === 'true' && methods.querySelector('[role=radio]:first-child').getAttribute('aria-checked') === 'false' })()`,
+        `(() => { const methods = document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"]'); const [torrent, usenet] = methods.querySelectorAll('input'); return usenet.disabled && usenet.checked && !torrent.checked })()`,
       ),
       'A selected Usenet source stays selected and unavailable instead of silently switching to Torrent',
     )
@@ -4455,12 +4409,12 @@ try {
       'An unavailable Usenet choice blocks submission until the user resolves it',
     )
     await evaluate(
-      `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] [role=radio]:first-child').click()`,
+      `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] input').click()`,
     )
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Resolve 1 unavailable Usenet choice')`)
     assert.ok(
       await evaluate(
-        `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] [role=radio]:first-child').getAttribute('aria-checked') === 'true'`,
+        `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] input').checked`,
       ),
       'The user can explicitly select Torrent for the same release',
     )
@@ -4626,7 +4580,7 @@ try {
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Checking Usenet sources')`)
     assert.ok(
       await evaluate(
-        `!document.querySelector('.upgrade-plan [role=radio]') && !document.querySelector('.upgrade-plan time') && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
+        `!document.querySelector('.upgrade-plan .release-method') && !document.querySelector('.upgrade-plan time') && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
       ),
       'A new provider generation cannot inherit old availability or its timestamp, and a private-only unknown source remains retryable',
     )
@@ -4650,7 +4604,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `!document.querySelector('.upgrade-plan [role=radio]') && !document.querySelector('.upgrade-plan')?.textContent.includes('Usenet source found')`,
+        `!document.querySelector('.upgrade-plan .release-method') && !document.querySelector('.upgrade-plan')?.textContent.includes('Usenet source found')`,
       ),
       'The provider generation replacement discards the held prior response',
     )
@@ -4699,9 +4653,9 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
-    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
+    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1]?.checked`)
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Low space')`)
     assert.ok(
       await evaluate(`document.querySelector('.upgrade-plan')?.textContent.includes('only 100 B free')`),
@@ -4730,8 +4684,8 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Download whole Usenet sources')`)
     assert.ok(
       await evaluate(
@@ -4764,8 +4718,8 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     preflightMode = 'existing'
     await click('Refresh review')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Nothing new to send')`)
@@ -4805,7 +4759,7 @@ try {
     for (let attempt = 0; attempt < 100 && resultRequests === initialRequests; attempt++) await pause(20)
     assert.equal(resultRequests, initialRequests + 1, 'A new results revision reloads the results once')
     assert.ok(
-      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked`),
       'Review choice survives new results',
     )
     await evaluate(`document.querySelector('.library-view-toggle button').focus()`)
@@ -4839,7 +4793,7 @@ try {
     await pollStatusNow()
     assert.equal(scannedDataReads(), scannedDataReadsBefore + 1, 'New results read the scanned-data info once')
     await click('Save configuration')
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
     assert.equal(last(saved).sonarr_url, 'http://draft.local')
     console.log('PASS settings draft survives navigation and saves')
 
@@ -4850,45 +4804,18 @@ try {
       await evaluate(`document.querySelector('input[name=sonarr_url]').matches(':disabled')`),
       'Settings cannot be edited during a pending save',
     )
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
     saveDelay = 0
     console.log('PASS pending settings save protects newer edits')
 
-    const settingsPanelsRendered = (renders: string[]) =>
-      [...new Set(renders.filter(where => where.startsWith('settings-panel ')))].sort()
     assert.equal(
       await evaluate(`document.querySelectorAll('[data-settings-tab]').length`),
       7,
       'Every settings panel stays mounted',
     )
     assert.ok(!(await evaluate<boolean>(`document.body.textContent.includes('Unsaved changes')`)))
-    const typingRenders = await recordRenders(async () => {
-      await fill('input[name=sonarr_url]', 'http://typing.local')
-      await wait(`document.body.textContent.includes('Unsaved changes')`)
-      await fill('input[name=sonarr_url]', 'http://typing.local/library')
-      await pause(100)
-    })
-    assert.deepEqual(
-      settingsPanelsRendered(typingRenders),
-      ['settings-panel library'],
-      'Typing in a library field, from the first keystroke on, re-renders the library panel alone',
-    )
-    assert.ok(typingRenders.includes('draft-state'), 'The status-tag removal follows the unsaved draft')
-    await openSettingsTab('Notifications')
-    const discordSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Discord notifications')`
-    const toggleRenders = await recordRenders(async () => {
-      await evaluate(`${discordSwitch}.click()`)
-      await wait(`${discordSwitch}.getAttribute('aria-checked') === 'true'`)
-      await pause(100)
-    })
-    assert.deepEqual(
-      settingsPanelsRendered(toggleRenders),
-      ['settings-panel notifications'],
-      'Toggling a notification setting re-renders the notifications panel alone',
-    )
-    await evaluate(`${discordSwitch}.click()`)
     await fill('input[name=sonarr_url]', 'http://next.local')
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
 
     await openSettingsTab('Automation')
     const scheduleSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Automatic scans')`
@@ -4916,7 +4843,7 @@ try {
       `(() => { const select = ${scheduleMode}; select.value = 'interval'; select.dispatchEvent(new Event('change', { bubbles: true })) })()`,
     )
     await evaluate(`${scheduleSwitch}.click()`)
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
 
     await openSettingsTab('General')
     const savedBeforeEnter = saved.length
@@ -5134,16 +5061,20 @@ try {
     await openSettingsTab('Automation')
     await evaluate(`document.querySelector('[aria-labelledby="arr-status-tags-label"]').click()`)
     assert.ok(
-      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('next scan')`),
+      await evaluate(
+        `document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('After each scan')`,
+      ),
       'Unmonitoring says when it takes effect',
     )
     assert.ok(
-      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('Radarr movie')`),
-      'Unmonitoring says it covers Radarr movies',
+      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('movies')`),
+      'Unmonitoring says it covers movies',
     )
     assert.ok(
-      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('in part')`),
-      'Unmonitoring says a season with an ignored part stays monitored',
+      await evaluate(
+        `document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('ignore a title to keep it monitored')`,
+      ),
+      'Unmonitoring says how to keep a title monitored',
     )
     await evaluate(`document.querySelector('[aria-labelledby="arr-unmonitor-best-label"]').click()`)
     await wait(`document.querySelector('input[name=arr_tag_best]')`)
@@ -5166,7 +5097,7 @@ try {
     )
     await fill('input[name=arr_tag_best]', 'top-release')
     await click('Save configuration')
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
     assert.ok(
       await evaluate(`document.body.textContent.includes('Scan the library to apply the new scope and preferences')`),
       'Saving scan settings says that a scan applies them',
@@ -5259,7 +5190,7 @@ try {
         await fill(`#${card} input[type=password]`, `${kind} key`)
       }
       await click('Save configuration')
-      await wait(`document.body.textContent.includes('All configuration changes saved')`)
+      await wait(configSaved)
       assert.equal(saved.length, savedBeforeAdding + 1)
       const added = last(saved).arr_instances ?? []
       assert.deepEqual(
@@ -5287,19 +5218,18 @@ try {
 
   if (runsPart(3)) {
     const configBeforeSaves = config
-    const allSaved = `document.body.textContent.includes('All configuration changes saved')`
     const unsaved = `document.body.textContent.includes('Unsaved changes')`
     const saving = `document.body.textContent.includes('Saving…')`
     const openSavedConfig = async (settings: ConfigUpdate = {}) => {
       config = configBeforeSaves
       saveFixtureConfig(settings)
       await reload(`location.hash='config'`)
-      await wait(`document.querySelector('input[name=sonarr_url]') && ${allSaved}`)
+      await wait(`document.querySelector('input[name=sonarr_url]') && ${configSaved}`)
     }
     const saveChanges = async () => {
       await wait(unsaved)
       await click('Save configuration')
-      await wait(allSaved)
+      await wait(configSaved)
     }
     const shown = (selector: string) =>
       evaluate<{ value: string; placeholder: string }>(
@@ -5337,7 +5267,9 @@ try {
     const instanceCard = async () => {
       const key = await shown('#instance-aaaa1111 input[type=password]')
       return {
-        badge: await evaluate<string>(`document.querySelector('#instance-aaaa1111 header > span[title]').textContent`),
+        badge: await evaluate<string>(
+          `document.querySelector('#instance-aaaa1111 header > span:last-child').textContent`,
+        ),
         key: key.placeholder,
       }
     }
@@ -5362,7 +5294,7 @@ try {
     }
     await removeTestedInstance()
     await click('Undo')
-    await wait(`document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    await wait(`document.querySelector('#instance-aaaa1111') && ${configSaved}`)
     assert.deepEqual(
       await instanceCard(),
       { badge: 'Connected', key: storedKeyShown.placeholder },
@@ -5413,7 +5345,7 @@ try {
     }
     await reload(`location.hash='config'`)
     const notice = `document.body.textContent.includes('Your saved credentials cannot be read')`
-    await wait(`${notice} && document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    await wait(`${notice} && document.querySelector('#instance-aaaa1111') && ${configSaved}`)
     assert.equal(
       await evaluate(`document.querySelector('section[aria-label="Connection checklist"]') === null`),
       true,
@@ -5438,7 +5370,7 @@ try {
     const lostNotice = `[...document.querySelectorAll('[role=alert]')].find(alert => alert.textContent.includes('credentials were lost'))`
     const lostNames = () =>
       evaluate(`[...(${lostNotice}?.querySelectorAll('li > span') ?? [])].map(name => name.textContent)`)
-    await wait(`${lostNotice} && document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    await wait(`${lostNotice} && document.querySelector('#instance-aaaa1111') && ${configSaved}`)
     assert.deepEqual(await lostNames(), ['Sonarr API key', 'qBittorrent password', 'Sonarr 4K API key'])
     assert.equal(await evaluate(`document.querySelector('section[aria-label="Connection checklist"]') === null`), true)
     await fill('input[name=sonarr_key]', 'entered again')
@@ -5478,7 +5410,7 @@ try {
     await wait(`document.querySelector('${tagField}')`)
     assert.equal((await shown(tagField)).value, 'top-release', 'The saved tag names are back in the form')
     await evaluate(`${tagSwitch}.click()`)
-    await wait(allSaved)
+    await wait(configSaved)
     config = configBeforeSaves
     await reload(`location.hash='config'`)
     await wait(`document.querySelector('input[name=sonarr_url]')`)
@@ -6232,7 +6164,7 @@ try {
     assert.equal(singleRequests.length, beforeUnknownSpace, 'A client that reports no free space pauses a single send')
     assert.ok(
       await evaluate(
-        `document.querySelector('dialog[open] .release-alert').textContent.includes('did not report free space')`,
+        `/^qBittorrent.*free space unknown/.test(document.querySelector('dialog[open] .release-alert li').textContent)`,
       ),
       'The pause names the client that did not report free space',
     )
@@ -6440,7 +6372,7 @@ try {
     await press('.plan-row input[type=checkbox]')
     await wait(movieSelected)
     await press('.upgrade-plan button[aria-expanded]')
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
     assert.ok(await evaluate(movieSelected), 'Opening the release picker keeps the row selected')
     assert.ok(
       await evaluate(
@@ -6448,19 +6380,19 @@ try {
       ),
       'Choices expose release tags and notes',
     )
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(
       `[...document.querySelectorAll('.plan-change .release-tag')].map(tag => tag.textContent).join() === 'Dual Audio,BD,HEVC'`,
     )
     await wait(
-      `document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
+      `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
     await click('Compare')
     await wait(`document.querySelector('.season-comparison')`)
     await click('Browse')
     await click('Upgrade plan')
     await wait(
-      `document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
+      `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
     assert.ok(
       await evaluate(
@@ -6471,7 +6403,7 @@ try {
     await wait(`document.querySelector('[aria-label="Upgrade plan scope"]')?.value === 'saved'`)
     await press('.upgrade-plan button[aria-expanded]')
     await wait(
-      `document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
+      `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
     assert.equal(bulkRequests.length, 0, 'Restoring the plan does not send downloads')
     await capture('priorities-scoped-review')
@@ -6492,7 +6424,7 @@ try {
     assert.ok(bulkRequests[0].selections[0].identity, 'Submission retains release identity validation')
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('.upgrade-plan input[type=checkbox], .upgrade-plan input[type=radio]')].every(input => input.disabled) && document.querySelector('[aria-label="Upgrade plan scope"]').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan input[type=checkbox], .upgrade-plan input[type=radio]:not(.release-method *)')].every(input => input.disabled) && document.querySelector('[aria-label="Upgrade plan scope"]').disabled`,
       ),
       'Submitted selections and scope are immutable',
     )
@@ -6542,7 +6474,7 @@ try {
     await click('Review batch')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Radarr movie')`)
     assert.ok(
-      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked`),
       'Reopened background review retains the submitted choice',
     )
     await click('Browse')
@@ -6557,7 +6489,7 @@ try {
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Sent to qBittorrent')`)
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked && document.querySelectorAll('.upgrade-plan input[type=radio]')[1].disabled`,
+        `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked && document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].disabled`,
       ),
       'Completed batch keeps an immutable record',
     )
@@ -6567,8 +6499,8 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(
       `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
@@ -6580,14 +6512,14 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(
       `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
     await click('Download selected')
     await wait(
-      `document.querySelector('.upgrade-plan')?.textContent.includes('Could not be added — review the operation error details')`,
+      `document.querySelector('.upgrade-plan')?.textContent.includes('Could not be added. The reason is under Error details in the download status.')`,
     )
     assert.ok(
       await evaluate(
@@ -6612,17 +6544,10 @@ try {
     await refreshDownloadProgress()
     await wait(cancelButtonShown)
     holdNextCancelable = true
-    await evaluate(
-      `window.cancelSpinnerShown = false; window.cancelSpinnerWatch = new MutationObserver(records => { if (records.some(record => [...record.addedNodes].some(node => node.textContent?.includes('Loading active downloads')))) window.cancelSpinnerShown = true }); window.cancelSpinnerWatch.observe(document.body, { childList: true, subtree: true })`,
-    )
     const cancelDialog = `document.getElementById('bulk-cancel-title')?.closest('dialog')`
     await click('Cancel downloads')
     await wait(`${cancelDialog}?.textContent.includes('Radarr movie')`)
     assert.ok(releaseCancelable, 'The dialog lists the downloads while the server is still reading them')
-    assert.ok(
-      !(await evaluate(`(window.cancelSpinnerWatch.disconnect(), window.cancelSpinnerShown)`)),
-      'A dialog opened on known downloads never shows the loading spinner',
-    )
     const movieCheckbox = `[...${cancelDialog}.querySelectorAll('label')].find(label => label.textContent.includes('Radarr movie')).querySelector('input')`
     await evaluate(`${movieCheckbox}.click()`)
     assert.ok(!(await evaluate(`${movieCheckbox}.checked`)), 'A download can be unchecked before the list refreshes')
@@ -6998,7 +6923,9 @@ try {
       preflightPlans.clear()
       const batches = bulkRequests.length
       await click('Download selected')
-      await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Submission complete')`)
+      await wait(
+        `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Back to library')`,
+      )
       assert.equal(bulkRequests.length, batches + 1, 'An expired review is checked again and sent without asking')
       await click('Back to library')
       console.log(
@@ -7391,7 +7318,7 @@ try {
     revision++
     await reload(`location.hash = 'log'`)
     await wait(`document.querySelector('pre')?.textContent.includes('Log entry 99')`)
-    await evaluate(`document.querySelector('.log-scrollbar').scrollTop = 0`)
+    await evaluate(`document.querySelector('[aria-label="Server log output"]').scrollTop = 0`)
     await wait(
       `document.querySelector('button[aria-pressed]') && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest')?.getAttribute('aria-pressed') === 'false'`,
     )
@@ -7399,7 +7326,7 @@ try {
     await advanceClock(3100)
     await wait(`document.querySelector('pre')?.textContent.includes('New log entry')`)
     assert.equal(
-      await evaluate(`document.querySelector('.log-scrollbar').scrollTop`),
+      await evaluate(`document.querySelector('[aria-label="Server log output"]').scrollTop`),
       0,
       'New output preserves the reader position',
     )
@@ -7409,14 +7336,14 @@ try {
       'A paused reader is told how much output arrived',
     )
     await click('Follow latest')
-    await wait(`document.querySelector('.log-scrollbar').scrollTop > 0`)
+    await wait(`document.querySelector('[aria-label="Server log output"]').scrollTop > 0`)
     fixtureLogs.shift()
     fixtureLogs.push('2026-10-02 12:00:02 [INFO] Rolling log entry')
     await advanceClock(3100)
     await wait(`document.querySelector('pre')?.textContent.includes('Rolling log entry')`)
     assert.ok(
       await evaluate(
-        `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 })()`,
+        `(() => { const box = document.querySelector('[aria-label="Server log output"]'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 })()`,
       ),
       'Following works when the capped line count stays unchanged',
     )
@@ -7441,7 +7368,7 @@ try {
     await evaluate(nextFrames)
     assert.ok(
       await evaluate(
-        `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest').getAttribute('aria-pressed') === 'true' })()`,
+        `(() => { const box = document.querySelector('[aria-label="Server log output"]'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest').getAttribute('aria-pressed') === 'true' })()`,
       ),
       'Following a long log stays pinned to the newest line',
     )
@@ -7449,7 +7376,7 @@ try {
     await pause(250)
     assert.ok(
       await evaluate(
-        `(() => { const box=document.querySelector('.log-scrollbar').getBoundingClientRect(); const nav=document.querySelector('[aria-label="Mobile navigation"]').getBoundingClientRect(); return box.height > 60 && box.bottom < nav.top })()`,
+        `(() => { const box=document.querySelector('[aria-label="Server log output"]').getBoundingClientRect(); const nav=document.querySelector('[aria-label="Mobile navigation"]').getBoundingClientRect(); return box.height > 60 && box.bottom < nav.top })()`,
       ),
       'Landscape log has a usable scroll region above navigation',
     )
@@ -7511,7 +7438,7 @@ try {
     await wait(`document.querySelectorAll('.log-entry').length === 3`)
     assert.ok(
       await evaluate(
-        `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollWidth <= box.clientWidth + 1 })()`,
+        `(() => { const box = document.querySelector('[aria-label="Server log output"]'); return box.scrollWidth <= box.clientWidth + 1 })()`,
       ),
       'Log rows fit the narrow viewport',
     )
@@ -7950,10 +7877,10 @@ try {
       await wait(`!document.querySelector('.upgrade-plan')?.textContent.includes('Checking…')`)
       await capture(`review-${width}-bulk`)
       await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-      await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+      await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
       await capture(`review-${width}-bulk-expanded`)
       await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded=true]').click()`)
-      await wait(`!document.querySelector('.upgrade-plan input[type=radio]')`)
+      await wait(`!document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
       await click('Browse')
     }
     console.log(
@@ -8238,8 +8165,6 @@ try {
         {
           unit_id: 'recovered-unit',
           protocol: 'torrent',
-          record_id: 'record-recovered',
-          native_id: 'a'.repeat(40),
           source_hash: 'a'.repeat(40),
           label: 'Example anime',
           selections: [{ key: example.key, release: 1 }],

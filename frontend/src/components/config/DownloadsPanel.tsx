@@ -1,44 +1,17 @@
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import type { SecretConfigKey } from '../../../../shared/contracts'
-import { DEFAULT_TRACKER_MODE } from '../../../../shared/settings'
 import Icon from '../Icons'
-import type { ConfigDraft, DraftSetter, IntegrationService, Service } from '../../config-services'
+import type { DraftSetter, IntegrationService, Service } from '../../config-services'
+import type { Config } from '../../types'
 import { connectionOf, type ConnectionStates } from '../../useConnectionTests'
 import { PROWLARR_FETCH_LIMIT, PROWLARR_SEARCH_LIMIT } from '../../usenet-review'
 import { downloadModes, Field, IntegrationCard, LimitField, subheading, ToggleRow } from './parts'
 import { SettingsPanel } from './SettingsTabs'
 
-export const DOWNLOADS_FIELDS = [
-  'download_mode',
-  'qbittorrent_url',
-  'qbittorrent_user',
-  'qbittorrent_pass',
-  'qbittorrent_pass_configured',
-  'sabnzbd_url',
-  'sabnzbd_key',
-  'sabnzbd_key_configured',
-  'sabnzbd_sonarr_category',
-  'sabnzbd_radarr_category',
-  'animetosho_enabled',
-  'animetosho_url',
-  'amenzb_enabled',
-  'amenzb_url',
-  'amenzb_key',
-  'amenzb_key_configured',
-  'prowlarr_enabled',
-  'prowlarr_url',
-  'prowlarr_key',
-  'prowlarr_key_configured',
-  'prowlarr_background_search',
-  'prowlarr_search_limit',
-  'prowlarr_fetch_limit',
-  'tracker_mode',
-] as const satisfies readonly (keyof ConfigDraft)[]
-
 interface Props {
   base: string
   active: boolean
-  draft: Pick<ConfigDraft, (typeof DOWNLOADS_FIELDS)[number]>
+  draft: Config
   configured: Record<Service, boolean>
   connections: ConnectionStates
   set: DraftSetter
@@ -46,9 +19,18 @@ interface Props {
   onTest: (service: IntegrationService) => Promise<boolean>
 }
 
-function DownloadsPanel({ base, active, draft, configured, connections, set, onClearSecret, onTest }: Props) {
+export default function DownloadsPanel({
+  base,
+  active,
+  draft,
+  configured,
+  connections,
+  set,
+  onClearSecret,
+  onTest,
+}: Props) {
   const methodId = useId()
-  const downloadMode = draft.download_mode ?? 'torrent_only'
+  const downloadMode = draft.download_mode
   const torrentShown = downloadMode !== 'usenet_only'
   const usenetShown = downloadMode !== 'torrent_only'
   const usenetIndexerReady = configured.animetosho || configured.amenzb
@@ -79,7 +61,7 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
         {downloadMode === 'usenet_only' && (!configured.sabnzbd || !usenetIndexerReady) && (
           <p
             role="status"
-            className="mt-3 mb-0 flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/8 p-3 text-xs text-warn"
+            className="mt-3 flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/8 p-3 text-xs text-warn"
           >
             <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
             <span>
@@ -125,7 +107,7 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
               type="password"
               label="Password"
               placeholder="qBittorrent password"
-              configured={!!draft.qbittorrent_pass_configured}
+              configured={draft.qbittorrent_pass_configured}
               onClear={() => onClearSecret('qbittorrent_pass')}
               form={draft}
               set={set}
@@ -154,7 +136,7 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
               type="password"
               label="API key"
               placeholder="Enter the SABnzbd API key"
-              configured={!!draft.sabnzbd_key_configured}
+              configured={draft.sabnzbd_key_configured}
               onClear={() => onClearSecret('sabnzbd_key')}
               form={draft}
               set={set}
@@ -198,7 +180,7 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
             >
               <ToggleRow
                 label="Search AnimeTosho for NZBs"
-                checked={!!draft.animetosho_enabled}
+                checked={draft.animetosho_enabled}
                 onChange={checked => set('animetosho_enabled', checked)}
               />
               <details className="text-xs">
@@ -229,7 +211,7 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
             >
               <ToggleRow
                 label="Search AmeNZB for NZBs"
-                checked={!!draft.amenzb_enabled}
+                checked={draft.amenzb_enabled}
                 onChange={checked => set('amenzb_enabled', checked)}
               />
               <Field
@@ -246,7 +228,7 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
                 label="API key"
                 hint="Required; find your key on amenzb.moe"
                 placeholder="Enter the AmeNZB API key"
-                configured={!!draft.amenzb_key_configured}
+                configured={draft.amenzb_key_configured}
                 onClear={() => onClearSecret('amenzb_key')}
                 form={draft}
                 set={set}
@@ -274,7 +256,7 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
           >
             <ToggleRow
               label="Find private-tracker releases through Prowlarr"
-              checked={!!draft.prowlarr_enabled}
+              checked={draft.prowlarr_enabled}
               onChange={checked => set('prowlarr_enabled', checked)}
             />
             <Field
@@ -292,13 +274,13 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
               label="API key"
               hint="Prowlarr → Settings → General → API Key"
               placeholder="Enter the Prowlarr API key"
-              configured={!!draft.prowlarr_key_configured}
+              configured={draft.prowlarr_key_configured}
               onClear={() => onClearSecret('prowlarr_key')}
               form={draft}
               set={set}
             />
-            {draft.prowlarr_enabled && (draft.tracker_mode || DEFAULT_TRACKER_MODE) === 'public' && (
-              <p className="m-0 flex items-start gap-1.5 text-xs text-warn" role="note">
+            {draft.prowlarr_enabled && draft.tracker_mode === 'public' && (
+              <p className="flex items-start gap-1.5 text-xs text-warn">
                 <Icon name="info" size={14} className="mt-0.5 shrink-0" />
                 <span>
                   Release preferences use public trackers only, so Prowlarr is not used until you include private
@@ -311,7 +293,7 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
                 <ToggleRow
                   label="Search Usenet indexers in the background"
                   hint="After each scan, Prowlarr's Usenet indexers are searched for private-tracker releases and for releases AnimeTosho and AmeNZB do not have, so results are ready when you download. No NZB is fetched."
-                  checked={!!draft.prowlarr_background_search}
+                  checked={draft.prowlarr_background_search}
                   onChange={checked => set('prowlarr_background_search', checked)}
                 />
                 <div className="grid grid-cols-2 items-start gap-4 max-[600px]:grid-cols-1">
@@ -319,16 +301,16 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
                     name="prowlarr_search_limit"
                     label="Daily searches per indexer"
                     hint="Background searches only, up to 10,000. 0 means no limit from SeaDex Companion; Prowlarr's own limits still apply."
-                    max={PROWLARR_SEARCH_LIMIT.max}
-                    value={draft.prowlarr_search_limit ?? PROWLARR_SEARCH_LIMIT.fallback}
+                    max={PROWLARR_SEARCH_LIMIT}
+                    value={draft.prowlarr_search_limit}
                     onChange={value => set('prowlarr_search_limit', value)}
                   />
                   <LimitField
                     name="prowlarr_fetch_limit"
                     label="Daily NZB checks per indexer"
                     hint="Up to 1,000. Each check fetches one NZB, which the indexer counts as a download. 0 means no limit from SeaDex Companion."
-                    max={PROWLARR_FETCH_LIMIT.max}
-                    value={draft.prowlarr_fetch_limit ?? PROWLARR_FETCH_LIMIT.fallback}
+                    max={PROWLARR_FETCH_LIMIT}
+                    value={draft.prowlarr_fetch_limit}
                     onChange={value => set('prowlarr_fetch_limit', value)}
                   />
                 </div>
@@ -340,5 +322,3 @@ function DownloadsPanel({ base, active, draft, configured, connections, set, onC
     </SettingsPanel>
   )
 }
-
-export default memo(DownloadsPanel)

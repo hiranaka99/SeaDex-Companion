@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import type { LocalSeason, ReleaseCandidate, ResultItem } from '../server/types.js'
 import type { Release } from '../shared/contracts.js'
-import { assessTitle, assessedSeason } from './support/assessment.js'
+import { assessTitle, assessedSeason, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 const GB = 1024 ** 3
@@ -30,7 +29,7 @@ function assessMovie(titles: string[], releases: ReleaseCandidate[], local: Part
   return assessedSeason(
     assessTitle({
       item: { arr: 'Radarr', id: 1, title: titles[0], seasons: { 0: { groups: [], size: 0, ...local } } },
-      chain: [{ season: 1, id: 100, ids: [100], parts: [{ id: 100, episodeCount: 1, title: titles[0], titles }] }],
+      chain: [{ season: 1, id: 100, ids: [100], parts: [{ id: 100, episodeCount: 1, titles }] }],
       catalog: new Map([[100, seadexEntry(releases)]]),
       libraryKey: 'Radarr:item1',
       arrUrl: null,

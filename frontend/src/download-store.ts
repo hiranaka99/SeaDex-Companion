@@ -56,20 +56,10 @@ export function indexDownloadsBySeason(records: Record<string, DownloadProgress>
   return index
 }
 
-interface PendingControl {
-  expected: DownloadProgress | undefined
-}
-interface Controls {
-  pending: PendingControl[]
-  confirmed: DownloadProgress | undefined
-}
-
 export interface DownloadStore {
   getDownloadSnapshot(this: void): Record<string, DownloadProgress>
   getDownloadsBySeason(this: void): DownloadsBySeason
   hasCancelableDownload(this: void): boolean
-  getUnavailableClients(this: void): api.AllDownloadProgress['unavailable_clients']
-  downloadsLoaded(this: void): boolean
   refreshDownloads(this: void): Promise<void>
   subscribeDownloads(this: void, listener: () => void): () => void
   reloadDownloads(this: void): Promise<void>
@@ -94,8 +84,6 @@ export function createDownloadStore({
   let snapshot: Record<string, DownloadProgress> = {}
   let bySeason: DownloadsBySeason = new Map()
   let cancelable = false
-  let unavailableClients: api.AllDownloadProgress['unavailable_clients']
-  let loaded = false
   let serialized = ''
   let serializedRecords = new Map<string, string>()
   let readRevision: string | undefined
@@ -104,12 +92,10 @@ export function createDownloadStore({
   let generation = 0
   let pending: Promise<void> | undefined
   /**
-   * The downloads with a control still unanswered. A read answered meanwhile may have seen the client before the
-   * control reached it, so these downloads keep showing what their newest control is expected to leave.
+   * What each unanswered control is expected to leave of its download. A read answered meanwhile may have seen the
+   * client before the control reached it, so the download keeps showing this.
    */
-  const controlling = new Map<string, Controls>()
-  const newestControl = (controls: Controls): PendingControl | undefined =>
-    controls.pending[controls.pending.length - 1]
+  const controlling = new Map<string, DownloadProgress | undefined>()
   const emit = () => {
     for (const listener of listeners) listener()
   }
@@ -117,14 +103,11 @@ export function createDownloadStore({
   const getDownloadSnapshot = () => snapshot
   const getDownloadsBySeason = () => bySeason
   const hasCancelableDownload = () => cancelable
-  const getUnavailableClients = () => unavailableClients
-  const downloadsLoaded = () => loaded
 
   function takeProgress(all: api.AllDownloadProgress): void {
     if (all.revision && readRevision && revisionBefore(all.revision, readRevision)) return
-    loaded = true
     if (all.revision) readRevision = all.revision
-    const next = JSON.stringify([all.downloads, all.unavailable_clients])
+    const next = JSON.stringify(all.downloads)
     if (next === serialized) return
     serialized = next
     const records: Record<string, DownloadProgress> = {}
@@ -134,9 +117,8 @@ export function createDownloadStore({
       answered.set(id, text)
       records[id] = serializedRecords.get(id) === text && snapshot[id] ? snapshot[id] : item
     }
-    for (const [id, controls] of controlling) {
+    for (const [id, expected] of controlling) {
       if (!(id in records)) continue
-      const expected = newestControl(controls)?.expected
       if (expected) records[id] = expected
       else delete records[id]
       answered.delete(id)
@@ -145,7 +127,6 @@ export function createDownloadStore({
     snapshot = records
     bySeason = indexDownloadsBySeason(records)
     cancelable = Object.values(records).some(isCancelable)
-    unavailableClients = all.unavailable_clients
     emit()
   }
 
@@ -226,7 +207,7 @@ export function createDownloadStore({
     pending = undefined
   }
 
-  function patchDownload(recordId: string, view: DownloadProgress | undefined, answered: boolean): void {
+  function patchDownload(recordId: string, view: DownloadProgress | undefined): void {
     const records = { ...snapshot }
     if (view) records[recordId] = view
     else delete records[recordId]
@@ -234,7 +215,7 @@ export function createDownloadStore({
     bySeason = indexDownloadsBySeason(records)
     cancelable = Object.values(records).some(isCancelable)
     serialized = ''
-    if (view && answered) serializedRecords.set(recordId, JSON.stringify(view))
+    if (view) serializedRecords.set(recordId, JSON.stringify(view))
     else serializedRecords.delete(recordId)
     emit()
   }
@@ -253,54 +234,30 @@ export function createDownloadStore({
   async function controlDownload(recordId: string, action: api.DownloadAction, deleteFiles = false): Promise<void> {
     const previous = snapshot[recordId]
     discardReads()
-    let control: PendingControl | undefined
     if (previous) {
-      control = { expected: expectedAfter(previous, action) }
-      const controls = controlling.get(recordId) ?? { pending: [], confirmed: previous }
-      controls.pending.push(control)
-      controlling.set(recordId, controls)
-      patchDownload(recordId, control.expected, false)
+      const expected = expectedAfter(previous, action)
+      controlling.set(recordId, expected)
+      patchDownload(recordId, expected)
     }
     let result: api.DownloadControlResult
     try {
       result = await sendControl(recordId, action, deleteFiles)
     } catch (error) {
-      settleControl(recordId, control, undefined)
+      discardReads()
+      controlling.delete(recordId)
+      if (previous) patchDownload(recordId, previous)
       follower?.readNow()
       throw error
     }
-    settleControl(recordId, control, { download: result.download ?? undefined })
-  }
-
-  function settleControl(
-    recordId: string,
-    control: PendingControl | undefined,
-    answer: { download: DownloadProgress | undefined } | undefined,
-  ): void {
     discardReads()
-    const controls = control && controlling.get(recordId)
-    if (!control || !controls) {
-      if (answer) patchDownload(recordId, answer.download, true)
-      return
-    }
-    const newest = newestControl(controls) === control
-    controls.pending.splice(controls.pending.indexOf(control), 1)
-    if (answer) controls.confirmed = answer.download
-    const next = newestControl(controls)
-    if (next) {
-      if (newest) patchDownload(recordId, next.expected, false)
-      return
-    }
     controlling.delete(recordId)
-    patchDownload(recordId, controls.confirmed, answer !== undefined)
+    patchDownload(recordId, result.download ?? undefined)
   }
 
   return {
     getDownloadSnapshot,
     getDownloadsBySeason,
     hasCancelableDownload,
-    getUnavailableClients,
-    downloadsLoaded,
     refreshDownloads,
     subscribeDownloads,
     reloadDownloads,
@@ -312,12 +269,8 @@ export function createDownloadStore({
 export const downloadStore = createDownloadStore()
 
 export const {
-  getDownloadSnapshot,
   getDownloadsBySeason,
   hasCancelableDownload,
-  getUnavailableClients,
-  downloadsLoaded,
-  refreshDownloads,
   subscribeDownloads,
   reloadDownloads,
   invalidateDownloadProgress,

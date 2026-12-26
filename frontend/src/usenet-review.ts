@@ -6,10 +6,9 @@ import type {
   UsenetCandidate,
   UsenetProof,
 } from '../../shared/usenet-contracts.js'
+import { plural } from '../../shared/plural.js'
 import { displayDateTimeMinutes } from './datetime.js'
 import { formatBytes, providerNames } from './utils.js'
-
-const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`
 
 function aboutWait(seconds: number): string {
   if (seconds < 90) return `${Math.max(1, Math.round(seconds))}s`
@@ -17,7 +16,7 @@ function aboutWait(seconds: number): string {
   return `${Math.round(seconds / 3600)} h`
 }
 
-export function candidateCount(row: UsenetAvailabilityResult): number {
+function candidateCount(row: UsenetAvailabilityResult): number {
   return row.hashes.reduce((total, hash) => total + (hash.candidate_count ?? hash.candidates?.length ?? 0), 0)
 }
 
@@ -35,7 +34,7 @@ export function usenetTotals(row: UsenetAvailabilityResult | undefined): {
   }
 }
 
-export function rowProof(row: UsenetAvailabilityResult | undefined): UsenetProof | undefined {
+function rowProof(row: UsenetAvailabilityResult | undefined): UsenetProof | undefined {
   const proofs = (row?.hashes || []).filter(hash => hash.provider === 'prowlarr').map(hash => hash.proof)
   if (proofs.includes('near_exact')) return 'near_exact'
   return proofs.length && proofs.every(proof => proof === 'exact') ? 'exact' : undefined
@@ -52,9 +51,9 @@ export function proofLabel(proof: UsenetProof | undefined): string {
   return 'Usenet copy found through Prowlarr'
 }
 
-export function unverifiedLabel(results: number): string {
+function unverifiedLabel(results: number): string {
   return results > 0
-    ? `Possible copy on Usenet: ${count(results, 'result')}, not checked yet`
+    ? `Possible copy on Usenet: ${plural(results, 'result')}, not checked yet`
     : 'Possible copy on Usenet, not checked yet'
 }
 
@@ -69,7 +68,7 @@ const WHOLE_UPLOAD = 'It is the whole upload; files beyond the selected episodes
 
 export function describeUsenet(
   row: UsenetAvailabilityResult | undefined,
-  sabnzbdConfigured: boolean | undefined,
+  sabnzbdConfigured: boolean,
   privateRelease = false,
   prowlarr = false,
 ): UsenetInfo | null {
@@ -82,7 +81,7 @@ export function describeUsenet(
     return {
       usable: false,
       label: 'Usenet needs SABnzbd',
-      detail: 'Set up SABnzbd in Settings to download over Usenet.',
+      detail: 'Set up SABnzbd in Configuration to download over Usenet.',
     }
   if (row.aggregate === 'unverified')
     return {
@@ -102,7 +101,7 @@ export function describeUsenet(
         label: `${proofLabel(proof)}${size}`,
         detail:
           proof === 'near_exact'
-            ? `The NZB names every file of this release, and each size fits the listed one once the overhead of a Usenet post is allowed for. ${WHOLE_UPLOAD}`
+            ? `The NZB names every file of this release and the sizes fit. ${WHOLE_UPLOAD}`
             : `The NZB names every file of this release with its exact size. ${WHOLE_UPLOAD}`,
       }
     }
@@ -132,9 +131,10 @@ export function describeUsenet(
         detail: reason || 'Add a Usenet indexer to Prowlarr to search for private-tracker releases.',
       }
   }
+  const fallback = row.fallback === 'prowlarr'
   if (row.aggregate === 'available') {
     const foundOn = providerNames(row.hashes.map(item => item.provider))
-    const extras = files ? ` · ${count(files, 'file')}` : ''
+    const extras = files ? ` · ${plural(files, 'file')}` : ''
     return {
       usable: true,
       label: `Usenet source found${foundOn.length ? ` on ${foundOn.join(' and ')}` : ''}${size}${extras}`,
@@ -152,16 +152,19 @@ export function describeUsenet(
     return {
       usable: false,
       label: 'Usenet source uncertain',
-      detail: 'Providers returned partial results for this release.',
+      detail: 'The indexers returned incomplete results for this release.',
     }
   if (row.aggregate === 'no_match') {
     const checked = providerNames(row.hashes.flatMap(item => item.providers_checked || []))
-    const who = checked.length ? checked.join(' and ') : 'The enabled hash indexers'
+    const who = checked.length ? checked.join(' and ') : 'Your Usenet indexers'
     return {
       usable: false,
-      label: checked.length ? `Not found on ${checked.join(' or ')}` : 'Not found on Usenet indexers',
+      label:
+        fallback && row.refreshing
+          ? 'Searching Prowlarr…'
+          : `Not found on ${checked.join(' or ') || 'Usenet indexers'}${fallback ? '; Prowlarr not searched yet' : ''}`,
       detail: `${who} ${checked.length === 1 ? 'has' : 'have'} no NZB for this release's torrent hash.${
-        row.fallback === 'prowlarr'
+        fallback
           ? ' Search Prowlarr to look on your other Usenet indexers.'
           : prowlarr
             ? ' SeaDex lists no file sizes for it, so a copy found through Prowlarr could not be checked.'
@@ -188,42 +191,13 @@ export function describeUsenet(
   if (row.aggregate === 'not_checked')
     return {
       usable: false,
-      label: row.refreshing ? 'Checking Usenet sources…' : 'Usenet: not checked',
-      detail: 'No provider result is available yet. Re-check the sources to try again.',
+      label: !row.refreshing ? 'Usenet: not checked' : fallback ? 'Searching Prowlarr…' : 'Checking Usenet sources…',
+      detail: 'Not checked yet. Use Re-check.',
     }
   return {
     usable: false,
     label: 'Usenet not set up',
-    detail: 'Enable a Usenet source (AnimeTosho or AmeNZB) in Settings.',
-  }
-}
-
-export function reviewStatusLabel(row: UsenetAvailabilityResult, planned?: UsenetProof): string {
-  switch (row.aggregate) {
-    case 'available': {
-      const proof = planned ?? rowProof(row)
-      return proof ? proofLabel(proof) : 'Usenet source found'
-    }
-    case 'unverified':
-      return row.refreshing ? 'Checking Usenet results…' : unverifiedLabel(candidateCount(row))
-    case 'not_checked':
-      if (row.search === 'prowlarr' || row.fallback === 'prowlarr')
-        return row.refreshing ? 'Searching Prowlarr…' : 'Usenet: not searched yet'
-      return row.refreshing ? 'Checking Usenet sources…' : 'Usenet: not checked'
-    case 'no_match':
-      if (row.fallback === 'prowlarr')
-        return row.refreshing ? 'Searching Prowlarr…' : 'Not on the hash indexers; Prowlarr not searched yet'
-      return 'No Usenet match'
-    case 'processing':
-      return 'Usenet source processing'
-    case 'incomplete':
-      return 'Usenet source uncertain'
-    case 'unsupported_hash':
-      return 'Usenet unavailable'
-    case 'not_configured':
-      return 'Usenet not set up'
-    case 'lookup_failed':
-      return 'Usenet lookup failed'
+    detail: 'Enable a Usenet source (AnimeTosho or AmeNZB) in Configuration.',
   }
 }
 
@@ -238,7 +212,7 @@ export interface CandidateFinding {
 
 function namesMatched(candidate: UsenetCandidate): string {
   return candidate.files_expected > 0
-    ? `${candidate.names_matched} of ${count(candidate.files_expected, 'episode file name')} match`
+    ? `${candidate.names_matched} of ${plural(candidate.files_expected, 'episode file name')} match`
     : ''
 }
 
@@ -265,7 +239,7 @@ export function candidateFinding(candidate: UsenetCandidate): CandidateFinding {
   }
   return {
     text: candidate.sizes_known
-      ? `${candidate.files_matched} of ${count(candidate.files_expected, 'episode file')} match by name and size`
+      ? `${candidate.files_matched} of ${plural(candidate.files_expected, 'episode file')} match by name and size`
       : `${namesMatched(candidate) || 'No file name could be compared'}; the post lists no file sizes to compare`,
     tone: 'plain',
   }
@@ -275,7 +249,7 @@ export function candidateFacts(candidate: UsenetCandidate): string {
   return [
     candidate.indexer,
     candidate.size ? `~${formatBytes(candidate.size)}` : null,
-    candidate.files ? count(candidate.files, 'file') : null,
+    candidate.files ? plural(candidate.files, 'file') : null,
     candidate.posted_at ? `posted ${displayDateTimeMinutes(candidate.posted_at)}` : null,
     candidate.info_url ? null : 'no indexer page available',
   ]
@@ -377,7 +351,7 @@ export function candidateConfirmText(candidate: UsenetCandidate, group: string):
 }
 
 export function verifyProgressText(checks: number): string {
-  return `Checking ${count(checks, 'release')} on Usenet. One NZB is fetched for each, and the review continues when ${checks === 1 ? 'the check is' : 'the checks are'} done.`
+  return `Checking ${plural(checks, 'release')} on Usenet. One NZB is fetched for each, and the review continues when ${checks === 1 ? 'the check is' : 'the checks are'} done.`
 }
 
 export function fetchesLeftText(usage: ProwlarrIndexerUsage): string {
@@ -411,18 +385,18 @@ export function sweepProgress(usenet: UsenetPrefetchProgress): SweepProgress {
       label: 'Searching Usenet indexers',
       checked: search.checked,
       total: search.total,
-      detail: `Searching Prowlarr for ${count(search.total, 'release')}. No NZB is fetched.`,
+      detail: `Searching Prowlarr for ${plural(search.total, 'release')}. No NZB is fetched.`,
     }
   return {
     label: 'Matching Usenet sources',
     checked: usenet.checked,
     total: usenet.total,
-    detail: `Checking ${usenet.total} releases against the Usenet indexers.${search ? ` A Prowlarr search of ${count(search.total, 'release')} follows.` : ''}`,
+    detail: `Checking ${usenet.total} releases against the Usenet indexers.${search ? ` A Prowlarr search of ${plural(search.total, 'release')} follows.` : ''}`,
   }
 }
 
-export const PROWLARR_SEARCH_LIMIT = { max: 10_000, fallback: 100 }
-export const PROWLARR_FETCH_LIMIT = { max: 1_000, fallback: 20 }
+export const PROWLARR_SEARCH_LIMIT = 10_000
+export const PROWLARR_FETCH_LIMIT = 1_000
 
 export function limitValue(text: string, max: number): number {
   const value = Math.floor(Number(text))

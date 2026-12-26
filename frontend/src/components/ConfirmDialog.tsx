@@ -4,7 +4,6 @@ import { buttonBase, cx } from '../styles'
 import Modal from './Modal'
 
 interface Props {
-  open: boolean
   title: string
   description: string
   confirmLabel?: string
@@ -15,7 +14,6 @@ interface Props {
 }
 
 export default function ConfirmDialog({
-  open,
   title,
   description,
   confirmLabel = 'Confirm',
@@ -28,36 +26,28 @@ export default function ConfirmDialog({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const id = useId()
-  const generation = useRef(0)
+  const closed = useRef(false)
   useEffect(() => {
-    generation.current += 1
-    setError('')
-    if (!open) return
+    closed.current = false
     cancelRef.current?.focus()
     return () => {
-      generation.current += 1
+      closed.current = true
     }
-  }, [open])
-  useEffect(() => {
-    if (!open) setSubmitting(false)
-  }, [open])
+  }, [])
   const confirm = async () => {
-    const current = generation.current
     setError('')
     setSubmitting(true)
     try {
       await onConfirm()
-      if (current === generation.current) onClose()
+      if (!closed.current) onClose()
     } catch (caught) {
-      if (current === generation.current)
-        setError(caught instanceof Error ? caught.message : 'Could not complete this action. Please retry.')
+      setError(caught instanceof Error ? caught.message : 'Could not complete this action. Please retry.')
     } finally {
-      if (current === generation.current) setSubmitting(false)
+      setSubmitting(false)
     }
   }
-  if (!open) return null
   return (
-    <Modal open={open} labelledBy={`${id}-title`} describedBy={`${id}-description`} busy={submitting} onClose={onClose}>
+    <Modal open labelledBy={`${id}-title`} describedBy={`${id}-description`} busy={submitting} onClose={onClose}>
       <section
         className="w-full max-w-md animate-rise rounded-card border border-line-strong bg-panel-raised p-5 shadow-card"
         aria-busy={submitting}
@@ -72,10 +62,10 @@ export default function ConfirmDialog({
             <Icon name={dangerous ? 'alert' : 'sparkles'} />
           </span>
           <div>
-            <h2 id={`${id}-title`} className="m-0 text-lg font-bold">
+            <h2 id={`${id}-title`} className="text-lg font-bold">
               {title}
             </h2>
-            <p id={`${id}-description`} className="mt-1 mb-0 text-sm text-muted">
+            <p id={`${id}-description`} className="mt-1 text-sm text-muted">
               {description}
             </p>
           </div>

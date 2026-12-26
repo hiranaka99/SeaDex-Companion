@@ -2,7 +2,8 @@ import type { Config, ResultItem } from './types.js'
 import { log } from './logging.js'
 import { releaseForbidden, torrentHashes } from '../shared/download-plan.js'
 import { releaseIdentity } from '../shared/releases.js'
-import type { NzbChoice } from '../shared/download-contracts.js'
+import type { DownloadSelectionRef, NzbChoice } from '../shared/download-contracts.js'
+import { rowKey } from '../shared/ids.js'
 import type { PrivateSource, Release } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { knownProwlarrIndexers, prowlarrSettings } from './prowlarr.js'
@@ -12,6 +13,7 @@ import {
   aggregateHashStates,
   availabilityMetadata,
   FILE_NAME_LIMIT,
+  isoTime,
   observeUsenetHash,
   resolveUsenetHash,
   UsenetSelectionError,
@@ -167,8 +169,6 @@ interface CallState {
   started: Set<string>
   lookups: SourceLookups
 }
-
-const isoTime = (time: number): string => (time ? new Date(time).toISOString() : '')
 
 function storedCopy(config: Config, sourceId: string): UsenetHashAvailability {
   const snapshot = searchSnapshot(config, sourceId)
@@ -344,13 +344,6 @@ export function searchInBackground(
   return resolveSource(config, item.source, searchContext(item.result, item.release), { background: true })
 }
 
-interface RowRef {
-  key: string
-  release: number
-}
-
-const rowId = (row: RowRef) => `${row.key}\u0000${row.release}`
-
 export async function usenetAvailability(
   config: Config,
   selections: { key: string; release: number; identity?: string }[],
@@ -360,13 +353,16 @@ export async function usenetAvailability(
     search = [],
     verify = [],
     cancelVerify = [],
-  }: { refresh?: boolean; search?: RowRef[]; verify?: RowRef[]; cancelVerify?: RowRef[] } = {},
+  }: {
+    refresh?: boolean
+    search?: DownloadSelectionRef[]
+    verify?: DownloadSelectionRef[]
+    cancelVerify?: DownloadSelectionRef[]
+  } = {},
 ): Promise<UsenetAvailabilityResult[]> {
   const resultsByKey = new Map(results.map(result => [result.key, result]))
-  const releaseAt = (row: RowRef) =>
-    Number.isSafeInteger(row.release) && row.release >= 0
-      ? resultsByKey.get(row.key)?.releases?.[row.release]
-      : undefined
+  const releaseAt = (row: DownloadSelectionRef) =>
+    Number.isSafeInteger(row.release) && row.release >= 0 ? resultsByKey.get(row.key)?.releases[row.release] : undefined
   const listed = selections.map(selection => {
     const release = releaseAt(selection)
     if (!release)
@@ -388,14 +384,14 @@ export async function usenetAvailability(
     const release = releaseAt(row)
     if (release) cancelCopyChecks(config, release)
   }
-  const searched = new Set(search.map(rowId))
-  const verified = new Set(verify.map(rowId))
+  const searched = new Set(search.map(rowKey))
+  const verified = new Set(verify.map(rowKey))
   const copies = await resolveUsenetCopies(
     config,
     selected.map(({ selection, release }) => ({
       release,
       result: resultsByKey.get(selection.key),
-      intent: searched.has(rowId(selection)) ? 'search' : verified.has(rowId(selection)) ? 'check' : 'look',
+      intent: searched.has(rowKey(selection)) ? 'search' : verified.has(rowKey(selection)) ? 'check' : 'look',
       refresh,
     })),
   )

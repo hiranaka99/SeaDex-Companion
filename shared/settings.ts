@@ -47,8 +47,7 @@ const MAX_LIST_ITEMS = 100
 const MAX_ITEM_LENGTH = 200
 
 export function textList(value: unknown, label = 'list'): string[] {
-  const raw =
-    typeof value === 'string' ? value.split(/[,\n]/) : Array.isArray(value) ? value : value == null ? [] : null
+  const raw = Array.isArray(value) ? value : value == null ? [] : null
   if (!raw) throw new Error(`${label} must be a list of text values`)
   const seen = new Set<string>()
   const items: string[] = []

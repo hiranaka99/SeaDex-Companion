@@ -15,21 +15,7 @@ import type {
   DownloadUnitFailure,
 } from '../shared/download-contracts.js'
 
-export class DownloadJobConflict extends HttpError {
-  constructor(message: string) {
-    super(409, message, { ok: false })
-  }
-}
-
 const RESTART_MESSAGE = 'The server restarted before this download settled. Check the download client before retrying.'
-
-interface UnitSeed {
-  unit_id: string
-  protocol: DownloadProtocol
-  source_hash: string
-  label: string
-  selections: DownloadUnitEntry['selections']
-}
 
 const object = (value: unknown): Record<string, unknown> | null => (isRecord(value) ? value : null)
 const validProtocol = (value: unknown): value is DownloadProtocol => value === 'torrent' || value === 'usenet'
@@ -101,15 +87,10 @@ export function createDownloadJobStore(
   {
     flushDelayMs = UNIT_FLUSH_DELAY_MS,
     retryDelayMs = SAVE_RETRY_DELAY_MS,
-    changed: notify = () => undefined,
+    changed = () => undefined,
   }: { flushDelayMs?: number; retryDelayMs?: number; changed?: () => void } = {},
 ) {
   let jobs: DownloadJob[] = []
-  let revision = 0
-  const changed = () => {
-    revision++
-    notify()
-  }
   let restored = false
   let pending: NodeJS.Timeout | null = null
   let saveFailing = false
@@ -178,9 +159,7 @@ export function createDownloadJobStore(
         }
       if (interrupted) save(next)
       else jobs = next
-      revision++
     },
-    revision: () => revision,
     get(id?: string): DownloadJob | null {
       const job = id ? jobs.find(job => job.id === id) : jobs.at(-1)
       return job ? structuredClone(job) : null
@@ -193,12 +172,11 @@ export function createDownloadJobStore(
     },
     begin(
       targets: DownloadSelection[],
-      units: UnitSeed[],
+      units: DownloadUnitEntry[],
       initial?: { existing?: DownloadUnitEntry[]; failures?: DownloadUnitFailure[] },
     ): DownloadJob {
       restored = true
-      if (jobs.some(job => !job.finished))
-        throw new DownloadJobConflict('Another download operation is already running')
+      if (jobs.some(job => !job.finished)) throw new HttpError(409, 'Another download operation is already running')
       const job: DownloadJob = structuredClone({
         id: randomUUID(),
         finished: false,
@@ -213,8 +191,8 @@ export function createDownloadJobStore(
       changed()
       return structuredClone(job)
     },
-    added(id: string, unitId: string, extra?: { record_id?: string; native_id?: string }): void {
-      settle(id, unitId, (job, unit) => ({ ...job, added: [...job.added, { ...unit, ...extra }] }))
+    added(id: string, unitId: string): void {
+      settle(id, unitId, (job, unit) => ({ ...job, added: [...job.added, unit] }))
     },
     failure(id: string, failure: DownloadUnitFailure): void {
       const change = (job: DownloadJob): DownloadJob => ({

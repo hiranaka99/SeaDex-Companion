@@ -21,7 +21,7 @@ export function cachedJson(capacity = 1): CachedJson {
   return {
     send(response, revision, read) {
       const headers = { 'Cache-Control': 'private, no-cache', Vary: 'Accept-Encoding', ETag: weakTag(revision) }
-      if (tagMatches(response.req?.headers['if-none-match'], headers.ETag)) return sendNotModified(response, headers)
+      if (tagMatches(response.req.headers['if-none-match'], headers.ETag)) return sendNotModified(response, headers)
       let latest = recent.get(revision)
       if (!latest) {
         latest = { body: Buffer.from(JSON.stringify(read()), 'utf8'), encoded: new Map() }

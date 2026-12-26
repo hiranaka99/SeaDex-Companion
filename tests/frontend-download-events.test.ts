@@ -21,7 +21,6 @@ const row = (record_id: string, changes: Partial<DownloadProgress> = {}): Downlo
   season: 1,
   part: '',
   release_group: 'Group',
-  tracker: 'Nyaa',
   size: 100,
   associations: [{ key: `${record_id}-1`, release: 0 }],
   progress: 0.5,
@@ -29,7 +28,6 @@ const row = (record_id: string, changes: Partial<DownloadProgress> = {}): Downlo
   total_size: 100,
   speed: 10,
   capabilities: { pause: true, resume: false, remove: true, remove_files: true },
-  updated_at: '2026-12-01T00:00:00.000Z',
   ...changes,
 })
 

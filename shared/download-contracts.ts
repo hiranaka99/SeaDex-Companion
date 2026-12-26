@@ -37,7 +37,6 @@ export interface DownloadImport {
   state: ImportState
   app: string
   message?: string
-  completed_at?: string
 }
 
 /** The entry ID for the only upload without a copy, or one for each upload by its source ID. */
@@ -67,20 +66,14 @@ export interface PlannedUnit {
   category: string
   status: 'new' | 'existing'
   existing_record_id?: string
-  existing_native_id?: string
   existing_protocol?: DownloadProtocol
-  existing_unbound?: boolean
   widens?: boolean
   whole_source: boolean
-  scope_expanded: boolean
   size_bytes: number | null
   approximate: boolean
   provider?: UsenetSource
   proof?: UsenetProof
   nzb_name?: string
-  known_extra_files?: string[]
-  extra_file_count?: number
-  scope_unknown?: boolean
   labels: string[]
   selections: DownloadSelectionRef[]
 }
@@ -134,9 +127,6 @@ export interface DiskSpaceCheck {
 export interface DownloadPreflight {
   ok: true
   plan_id: string
-  expires_in: number
-  mode: DownloadMode
-  selection_count: number
   units: PlannedUnit[]
   new_torrents: number
   new_nzbs: number
@@ -157,12 +147,7 @@ export interface DownloadSubmission {
 
 export interface DownloadReceipt {
   ok: boolean
-  record_id: string
-  native_id: string
-  protocol: DownloadProtocol
   client: DownloadClient
-  source_hash: string
-  category: string
   covered?: boolean
   acceptance_unknown?: boolean
   error?: string
@@ -172,8 +157,6 @@ export interface DownloadReceipt {
 export interface DownloadUnitEntry {
   unit_id: string
   protocol: DownloadProtocol
-  record_id?: string
-  native_id?: string
   source_hash: string
   label: string
   selections: DownloadSelectionRef[]
@@ -182,8 +165,6 @@ export interface DownloadUnitEntry {
 export interface DownloadUnitFailure {
   unit_id?: string
   protocol: DownloadProtocol
-  record_id?: string
-  source_hash?: string
   label: string
   code: string
   error: string
@@ -210,7 +191,6 @@ export interface BulkSubmissionResult {
   count: number
   rows: SubmissionRow[]
   failures: DownloadUnitFailure[]
-  error?: string
 }
 
 export function jobResult(job: Omit<DownloadJob, 'id'>): BulkSubmissionResult {
@@ -283,7 +263,6 @@ export interface DownloadProgress {
   season: number | null
   part: string
   release_group: string
-  tracker: string
   size: number
   associations: DownloadSelectionRef[]
   scope?: string[]
@@ -294,13 +273,11 @@ export interface DownloadProgress {
   error?: string
   import?: DownloadImport
   capabilities: DownloadCapabilities
-  updated_at: string
 }
 
 export interface AllDownloadProgress {
   ok: boolean
   downloads: Record<string, DownloadProgress>
-  unavailable_clients?: DownloadClient[]
   revision?: string
 }
 
@@ -343,18 +320,22 @@ export const isCancelable = (view: Pick<DownloadProgress, 'phase' | 'capabilitie
 
 export interface CancelableDownload {
   record_id: string
-  protocol: DownloadProtocol
   client: DownloadClient
-  native_id: string
   phase: DownloadPhase
   title: string
   season: number | null
   part: string
   release_group: string
-  category: string
   associations: string[]
   size: number
   capabilities: DownloadCapabilities
+}
+
+export interface DownloadSpaceLocation {
+  client: DownloadClient
+  label: string
+  free_bytes: number | null
+  reason?: string
 }
 
 export interface CancelableDownloads {

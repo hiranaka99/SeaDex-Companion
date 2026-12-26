@@ -38,7 +38,7 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
       if (!parts.length) continue
       wantedPartCount += parts.length
       growth = addGrowth(growth, seasonGrowth(season))
-      for (const part of parts) if (part.options[0]) selections.push({ release: part.options[0].release, category: '' })
+      for (const part of parts) selections.push({ release: part.options[0].release, category: '' })
     }
     const title = {
       group,
@@ -48,7 +48,7 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
       wantedPartCount,
       growth,
       torrents: new Map(
-        estimateDownloads(selections, [], normalizePath).torrents.map(torrent => [torrent.hash, torrent.bytes]),
+        estimateDownloads(selections, normalizePath).torrents.map(torrent => [torrent.hash, torrent.bytes]),
       ),
       selections,
       normalizePath,
@@ -155,7 +155,7 @@ export function libraryUpgradeSummary(titles: readonly LibraryTitle[]): {
   if (shared.size) {
     const titlesSharing = [...shared]
     const selections = titlesSharing.flatMap(title => title.selections)
-    for (const torrent of estimateDownloads(selections, [], titlesSharing[0].normalizePath).torrents)
+    for (const torrent of estimateDownloads(selections, titlesSharing[0].normalizePath).torrents)
       if (owners.get(torrent.hash)!.length > 1) sizes.set(torrent.hash, torrent.bytes)
   }
   let bytes = 0

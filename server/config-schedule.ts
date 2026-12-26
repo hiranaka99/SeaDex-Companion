@@ -8,7 +8,6 @@ export const DEFAULT_SCAN_SCHEDULE: Config['scan_schedule'] = {
   times: ['03:00'],
   weekdays: [0],
   timezone: 'UTC',
-  missed_run: 'run_once',
 }
 
 export function normalizeScanSchedule(value: unknown): Config['scan_schedule'] {
@@ -53,6 +52,5 @@ export function normalizeScanSchedule(value: unknown): Config['scan_schedule'] {
     times,
     weekdays,
     timezone,
-    missed_run: source.missed_run === 'skip' ? 'skip' : 'run_once',
   }
 }

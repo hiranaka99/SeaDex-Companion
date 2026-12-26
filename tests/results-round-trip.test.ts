@@ -11,10 +11,9 @@ import type {
   SeaDexRelease,
 } from '../shared/contracts.js'
 import { beginScanResults, clearResults, currentResults } from '../server/current-results.js'
-import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { RESULTS_FILE } from '../server/paths.js'
 import { filesSourceId } from '../server/source-files.js'
-import { assessTitle } from './support/assessment.js'
+import { assessTitle, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seasonParts } from '../shared/season-parts.js'
 import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
 import { replayFixtureCase, seadexCases } from './support/seadex-replay.js'
@@ -74,7 +73,7 @@ const PART_FIELDS: Record<OptionalKeys<PartRecord>, 'scan' | 'read'> = {
   sonarr_episodes: 'scan',
   seadex_listing: 'scan',
 }
-const SEADEX_RELEASE_FIELDS: Record<OptionalKeys<SeaDexRelease>, 'scan'> = { copies: 'scan' }
+const SEADEX_RELEASE_FIELDS: Record<OptionalKeys<SeaDexRelease>, 'scan'> = {}
 const PRIVATE_SOURCE_FIELDS: Record<OptionalKeys<PrivateSource>, 'scan'> = { page: 'scan', episodes: 'scan' }
 const BUNDLED_SPECIAL_FIELDS: Record<OptionalKeys<BundledSpecial>, 'scan'> = { title: 'scan' }
 const EPISODE_MISFIT_FIELDS: Record<OptionalKeys<EpisodeMisfit>, 'scan'> = { episode_order: 'scan' }

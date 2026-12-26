@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { DATA_DIR } from '../server/paths.js'
+import { DATA_DIR, NOTIFIED_FILE } from '../server/paths.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { loadReleaseChanges, recordReleaseChanges } from '../server/release-changes.js'
 import { autoNotifyNew, discordMessageBody } from '../server/notifications.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { compareScans } from '../server/scan-comparison.js'
-import { changeTypeLabel, historyDetails, historyStatusText, summarizeChanges } from '../frontend/src/history.js'
+import { changeTypeLabel, historyDetails, historyStatus, summarizeChanges } from '../frontend/src/history.js'
 import { presentReleaseChange } from '../frontend/src/release-changes.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import type { JsonObject } from '../server/types.js'
@@ -176,7 +176,8 @@ test('scan history tells a regression apart from a new upgrade', () => {
     { type: 'upgrade', count: 1, label: 'upgrade available' },
   ])
   assert.equal(changeTypeLabel.regression, 'No longer best')
-  assert.equal(historyStatusText(shown[0]), 'Best owned → Upgrade available')
+  const status = historyStatus(shown[0])
+  assert.deepEqual([status?.fromLabel, status?.toLabel], ['Best owned', 'Upgrade available'])
   assert.deepEqual(historyDetails(shown[0]), [
     { summary: 'No longer on the best release', release: 'Your files changed: Best → Weekly', part: undefined },
   ])
@@ -323,20 +324,18 @@ test('the notification for a regression says what happened instead of announcing
   )
 
   const sent: JsonObject[] = []
-  const notify = (previous: ResultItem[], current: ResultItem[], options: { settingsChanged?: boolean } = {}) =>
-    autoNotifyNew(
+  const notify = (previous: ResultItem[], current: ResultItem[], options: { settingsChanged?: boolean } = {}) => {
+    rmSync(NOTIFIED_FILE, { force: true })
+    return autoNotifyNew(
       { ...DEFAULT_CONFIG, webhook: 'https://discord.test/hook' },
       current,
       compareScans(previous, current, options),
-      {
-        load: () => new Set(),
-        save: () => {},
-        send: async (_webhook, results) => {
-          sent.push(...results)
-          return results.length
-        },
+      async (_webhook, results) => {
+        sent.push(...results)
+        return results.length
       },
     )
+  }
   assert.equal(await notify([season()], [replaced()]), 1)
   assert.equal(sent[0].regression, 'Your files changed: Best → Weekly')
   assert.equal(sent[0].change_details, undefined, 'The regression replaces the change details')

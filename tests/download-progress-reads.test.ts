@@ -129,17 +129,6 @@ test('a progress read names the ledger revision it leaves, so the phases it save
   })
 })
 
-test('clients that cannot be read are named torrent first, whichever answers first', async () => {
-  await withLedger(async () => {
-    const config = baseConfig()
-    const { memory } = twoDownloads()
-    memory.torrent.readComplete = false
-    memory.usenet.readComplete = false
-    const progress = await collectDownloadProgress(config, heldReads(memory.clients, 2).clients)
-    assert.deepEqual(progress.unavailable_clients, ['qbittorrent', 'sabnzbd'])
-  })
-})
-
 test('progress requests that arrive while a read runs share that read', async () => {
   await withLedger(async () => {
     const config = baseConfig()

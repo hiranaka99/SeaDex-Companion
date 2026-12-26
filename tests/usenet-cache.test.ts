@@ -2,21 +2,18 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { spawnSync } from 'node:child_process'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { bumpGeneration } from '../server/config-generation.js'
 import {
   PersistentUsenetCache,
   USENET_CACHE_LIMIT,
   providerFingerprint,
-  usenetCacheJournalFile,
   usenetCacheKey,
   type UsenetCacheRecord,
 } from '../server/usenet-cache.js'
-import { fetchUsenetNzb, resolveUsenetHash, resolveUsenetRelease } from '../server/usenet.js'
+import { fetchUsenetNzb, resolveUsenetHash } from '../server/usenet.js'
 import { usenetAvailability } from '../server/usenet-copies.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
 import type { UsenetAvailabilityResult } from '../shared/usenet-contracts.js'
@@ -147,6 +144,7 @@ test('restored manifest paths remain exact so cached scope checks cannot hide ex
         }),
       )
       await resolveUsenetHash(config(), HASH)
+      assert.equal(state.usenet.runtime.flush(), true)
       state.usenet.restart()
       state.respond(() => assert.fail('Fresh restored provider facts do not need another lookup'))
       t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
@@ -176,46 +174,11 @@ test('restored manifest paths remain exact so cached scope checks cannot hide ex
         clients: downloadClients(cacheConfig),
       })
       assert.equal(built.review.requires_whole_ack, true)
-      assert.deepEqual(built.review.units[0].known_extra_files, [extraName])
-      assert.equal(built.review.units[0].extra_file_count, 1)
     } finally {
       if (savedLedger) fs.writeFileSync(ledgerFile, savedLedger)
       else fs.rmSync(ledgerFile, { force: true })
       resetOwnedRuntime()
     }
-  })
-})
-
-test('a provider observation visible before abrupt process exit restores without a shutdown flush', async t => {
-  await fixture(t, async state => {
-    const usenetModule = new URL('../server/usenet.js', import.meta.url).href
-    const runtimeModule = new URL('../server/usenet-runtime.js', import.meta.url).href
-    const child = spawnSync(
-      process.execPath,
-      [
-        '--input-type=module',
-        '--eval',
-        `
-      import { resolveUsenetHash } from ${JSON.stringify(usenetModule)};
-      import { createUsenetRuntime } from ${JSON.stringify(runtimeModule)};
-      createUsenetRuntime({
-        now: () => 1800000000000,
-        paths: { cache: ${JSON.stringify(state.usenet.paths.cache)} },
-        fetch: async () => new Response(JSON.stringify({ id: 123, info_hash: ${JSON.stringify(HASH)}, nzb_url: '/nzb/123', num_files: 1, files: [{ name: 'Show.mkv', size: 100 }] })),
-      });
-      const observation = await resolveUsenetHash(${JSON.stringify(config())}, ${JSON.stringify(HASH)});
-      if (observation.state !== 'available') process.exit(2);
-      process.exit(0);
-    `,
-      ],
-      { encoding: 'utf8' },
-    )
-    assert.equal(child.status, 0, child.stderr)
-    state.usenet.restart()
-    const restored = await state.snapshot()
-    assert.equal(restored.aggregate, 'available')
-    assert.equal(restored.refreshing, false)
-    assert.equal(state.calls.length, 0)
   })
 })
 
@@ -439,7 +402,7 @@ test('authoritative stale checks wait for refreshed facts rather than accepting 
     const pending = Promise.withResolvers<Response>()
     state.respond(() => pending.promise)
     let finished = false
-    const work = resolveUsenetRelease(config(), release()).then(result => {
+    const work = resolveUsenetHash(config(), HASH).then(result => {
       finished = true
       return result
     })
@@ -447,7 +410,7 @@ test('authoritative stale checks wait for refreshed facts rather than accepting 
     assert.equal(finished, false)
     assert.equal((await state.snapshot()).aggregate, 'available')
     pending.resolve(new Response('gone', { status: 404 }))
-    assert.equal((await work).aggregate, 'no_match')
+    assert.equal((await work).state, 'no_match')
     assert.equal((await state.snapshot()).aggregate, 'no_match')
   })
 })
@@ -483,24 +446,43 @@ test('corrupted persistence is ignored and later validated observations replace 
   })
 })
 
-test('observations checkpoint before exposure, failure metadata batches, and persistence strips secrets without losing full manifests or prior snapshots', () => {
+function cacheFile(t: TestContext) {
   const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-'))
   const file = join(directory, 'cache.json')
-  const cache = new PersistentUsenetCache(file)
-  const write = fs.writeFileSync
+  const opened: PersistentUsenetCache[] = []
+  const open = () => {
+    const cache = new PersistentUsenetCache(file)
+    opened.push(cache)
+    return cache
+  }
+  t.after(() => {
+    for (const cache of opened) cache.reset()
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  return { directory, file, open }
+}
+
+const cacheKey = (hash: string) => usenetCacheKey('animetosho', fingerprint, hash)
+
+const absence = (hash: string, at: number): UsenetCacheRecord => ({
+  provider: 'animetosho',
+  fingerprint,
+  hash,
+  checkedAt: at,
+  lastAttemptAt: at,
+  retryAt: 0,
+  lookup: { kind: 'no_match' },
+})
+
+test('saved observations hold no secrets, keep full manifests and are not rewritten by a read', t => {
+  const { file, open } = cacheFile(t)
+  const cache = open()
   const record: UsenetCacheRecord = {
-    provider: 'animetosho',
-    fingerprint,
-    hash: HASH,
-    checkedAt: 100,
-    lastAttemptAt: 100,
-    retryAt: 0,
+    ...absence(HASH, 100),
     lookup: {
       kind: 'match',
       match: {
-        provider: 'animetosho',
         entry_id: '123',
-        source_hash: HASH,
         title: 'Title private-key https://host.test/path?apikey=private-key',
         files_complete: true,
         file_count: 205,
@@ -508,285 +490,111 @@ test('observations checkpoint before exposure, failure metadata batches, and per
       },
     },
   }
-  const journal = usenetCacheJournalFile(file)
-  try {
-    cache.set(record, settings)
-    assert.equal(fs.existsSync(file), false, 'an observation does not rewrite the snapshot')
-    const journaled = fs.readFileSync(journal, 'utf8')
-    assert.equal(journaled.split('\n').filter(Boolean).length, 1, 'the observation is journaled before exposure')
-    assert.equal(journaled.includes('private-key'), false)
-    assert.equal(journaled.includes('https://'), false)
-    const key = usenetCacheKey('animetosho', fingerprint, HASH)
-    cache.reset(true)
-    assert.equal(cache.get(key)?.lookup?.kind, 'match', 'a journaled observation restores without a snapshot')
-    assert.equal(cache.flush(), true)
-    assert.equal(fs.existsSync(journal), false, 'compaction truncates the journal')
-    const saved = fs.readFileSync(file, 'utf8')
-    assert.equal(saved.includes('private-key'), false)
-    assert.equal(saved.includes('https://'), false)
-    assert.equal(saved.includes('nzb_url'), false)
-    assert.equal(saved.includes('segments'), false)
-    cache.reset(true)
-    const restored = cache.get(key)!
-    assert.equal(restored.lookup?.kind, 'match')
-    if (restored.lookup?.kind === 'match') assert.equal(restored.lookup.match.files?.length, 205)
-    const beforeRead = fs.statSync(file).mtimeMs
-    for (let index = 0; index < 10; index++) cache.get(key)
-    assert.equal(fs.statSync(file).mtimeMs, beforeRead)
-    cache.set(
-      {
-        ...record,
-        lastAttemptAt: 150,
-        retryAt: 250,
-        failure: { kind: 'failed', code: 'server', message: 'private-key' },
-      },
-      settings,
-    )
-    assert.equal(fs.readFileSync(file, 'utf8'), saved)
-    assert.equal(fs.existsSync(journal), false, 'failure metadata is batched rather than journaled')
-    fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
-      if (String(path) === `${file}.tmp`) throw new Error('cache write refused')
-      return Reflect.apply(write, fs, [path, ...args])
-    }) as typeof fs.writeFileSync
-    syncBuiltinESMExports()
-    cache.set({ ...record, checkedAt: 200, lastAttemptAt: 200 }, settings)
-    assert.equal(cache.flush(), false)
-    assert.equal(fs.readFileSync(file, 'utf8'), saved)
-    fs.writeFileSync = write
-    syncBuiltinESMExports()
-    assert.equal(cache.flush(), true)
-    cache.reset(true)
-    assert.equal(cache.get(key)!.checkedAt, 200)
-  } finally {
-    fs.writeFileSync = write
-    syncBuiltinESMExports()
-    cache.reset()
-    fs.rmSync(directory, { recursive: true, force: true })
-  }
+  cache.set(record, settings)
+  const kept = cache.get(cacheKey(HASH))!
+  assert.equal(JSON.stringify(kept).includes('private-key'), false, 'the first answer is clean too')
+  assert.equal(cache.flush(), true)
+  const saved = fs.readFileSync(file, 'utf8')
+  assert.equal(saved.includes('private-key'), false)
+  assert.equal(saved.includes('https://'), false)
+
+  const restored = open()
+  const lookup = restored.get(cacheKey(HASH))?.lookup
+  assert.ok(lookup?.kind === 'match')
+  assert.equal(lookup.match.files?.length, 205)
+  assert.equal(restored.flush(), true)
+  assert.equal(fs.readFileSync(file, 'utf8'), saved)
 })
 
-test('periodic compaction writes the snapshot asynchronously, keeps observations journaled meanwhile, and yields to a shutdown flush', async t => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-compact-'))
-  const file = join(directory, 'cache.json')
-  const journal = usenetCacheJournalFile(file)
-  const cache = new PersistentUsenetCache(file)
-  const record = (hash: string, at: number): UsenetCacheRecord => ({
+test('a failed lookup is not saved, and does not take the last answer with it', t => {
+  const { open } = cacheFile(t)
+  const cache = open()
+  const failure = { kind: 'failed', code: 'server', message: 'unavailable' } as const
+  cache.set({ ...absence(HASH, 100), lastAttemptAt: 150, retryAt: 250, failure }, settings)
+  cache.set({ ...absence(OTHER, 0), lastAttemptAt: 150, retryAt: 250, lookup: undefined, failure }, settings)
+  assert.equal(cache.get(cacheKey(OTHER))?.failure?.code, 'server')
+  assert.equal(cache.flush(), true)
+  const restored = open()
+  assert.deepEqual(restored.get(cacheKey(HASH)), { ...absence(HASH, 100), lastAttemptAt: 150 })
+  assert.equal(restored.get(cacheKey(OTHER)), undefined)
+})
+
+test('a cache saved by 3.7.0 loads without its journals', t => {
+  const { directory, file, open } = cacheFile(t)
+  const stored = (hash: string, fields: object) => ({ ...absence(hash, 100), lookup: undefined, ...fields })
+  const deleted = 'a'.repeat(40)
+  const match = {
     provider: 'animetosho',
-    fingerprint,
-    hash,
-    checkedAt: at,
-    lastAttemptAt: at,
-    retryAt: 0,
-    lookup: { kind: 'no_match' },
-  })
-  const key = (hash: string) => usenetCacheKey('animetosho', fingerprint, hash)
-  const snapshotHashes = () =>
-    (JSON.parse(fs.readFileSync(file, 'utf8')) as { records: UsenetCacheRecord[] }).records.map(entry => entry.hash)
-  const writeFileSync = fs.writeFileSync
-  t.after(() => {
-    fs.writeFileSync = writeFileSync
-    syncBuiltinESMExports()
-    cache.reset()
-    fs.rmSync(directory, { recursive: true, force: true })
-  })
-  try {
-    cache.set(record(HASH, 100), settings)
-    fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
-      if (String(path).startsWith(file)) throw new Error('synchronous snapshot write')
-      return Reflect.apply(writeFileSync, fs, [path, ...args])
-    }) as typeof fs.writeFileSync
-    syncBuiltinESMExports()
-    const compaction = cache.compact()
-    assert.ok(compaction instanceof Promise)
-    cache.set(record(OTHER, 200), settings)
-    assert.equal(await compaction, true)
-    fs.writeFileSync = writeFileSync
-    syncBuiltinESMExports()
-    assert.deepEqual(snapshotHashes(), [HASH])
-    assert.deepEqual(
-      fs.readdirSync(directory).sort(),
-      ['cache.journal.jsonl', 'cache.json'],
-      'the absorbed journal is removed and no temporary file is left',
-    )
-    cache.reset(true)
-    assert.equal(cache.get(key(HASH))?.lookup?.kind, 'no_match')
-    assert.equal(cache.get(key(OTHER))?.lookup?.kind, 'no_match', 'replayed from the journal after a crash')
-
-    cache.set(record(THIRD, 300), settings)
-    const stale = cache.compact()
-    cache.set({ ...record(HASH, 400), retryAt: 500 }, settings)
-    assert.equal(cache.flush(), true)
-    assert.equal(fs.existsSync(journal), false)
-    assert.equal(await stale, true)
-    assert.deepEqual(snapshotHashes().sort(), [HASH, OTHER, THIRD].sort())
-    cache.reset(true)
-    assert.equal(cache.get(key(HASH))?.checkedAt, 400, 'the newer synchronous snapshot stands')
-    assert.deepEqual(fs.readdirSync(directory), ['cache.json'])
-  } finally {
-    fs.writeFileSync = writeFileSync
-    syncBuiltinESMExports()
+    entry_id: '123',
+    source_hash: HASH,
+    title: 'Show',
+    nzb_name: 'Show.nzb',
+    total_bytes: 100,
+    file_count: 1,
+    files: [{ name: 'Show.mkv', size: 100 }],
+    files_complete: true,
   }
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      records: [
+        stored(HASH, { lookup: { kind: 'match', match } }),
+        stored(OTHER, {
+          lookup: { kind: 'processing', provider: 'animetosho', entry_id: '5', source_hash: OTHER, title: 'Show' },
+        }),
+        stored(deleted, { lookup: { kind: 'deleted', provider: 'animetosho', entry_id: '6' }, negativeStreak: 2 }),
+        stored(THIRD, {
+          checkedAt: 0,
+          retryAt: 500,
+          failure: { kind: 'failed', code: 'timeout', message: 'lookup timed out' },
+        }),
+      ],
+    }),
+  )
+  for (const leftover of ['cache.journal.jsonl', 'cache.journal.absorbed.jsonl', 'cache.json.compact.tmp'])
+    fs.writeFileSync(join(directory, leftover), '{"provider":"animetosho","finger')
+  const warnings = t.mock.method(console, 'warn', () => undefined)
+  const cache = open()
+  const { provider: _provider, source_hash: _hash, nzb_name: _name, ...kept } = match
+  assert.deepEqual(cache.get(cacheKey(HASH))?.lookup, { kind: 'match', match: kept })
+  assert.deepEqual(cache.get(cacheKey(OTHER))?.lookup, { kind: 'processing' })
+  assert.deepEqual(cache.get(cacheKey(deleted))?.lookup, { kind: 'no_match' })
+  assert.equal(cache.get(cacheKey(deleted))?.negativeStreak, 2)
+  assert.equal(cache.get(cacheKey(THIRD)), undefined, 'a lookup that only failed is asked again')
+  assert.equal(warnings.mock.callCount(), 0)
+  assert.deepEqual(fs.readdirSync(directory), ['cache.json'])
 })
 
-test('a compaction interrupted after the journal was set aside loses nothing on restart', async () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-absorbed-'))
-  const file = join(directory, 'cache.json')
-  const journal = usenetCacheJournalFile(file)
-  const cache = new PersistentUsenetCache(file)
-  const record = (hash: string, at: number): UsenetCacheRecord => ({
-    provider: 'animetosho',
-    fingerprint,
-    hash,
-    checkedAt: at,
-    lastAttemptAt: at,
-    retryAt: 0,
-    lookup: { kind: 'no_match' },
-  })
-  try {
-    cache.set(record(HASH, 100), settings)
-    const interrupted = cache.compact()
-    cache.reset()
-    await interrupted
-    assert.equal(fs.existsSync(file), false, 'a snapshot the dead process started never lands')
-    cache.set(record(OTHER, 200), settings)
-    cache.reset(true)
-    assert.equal(cache.size, 2, 'both the set-aside and the current journal replay')
-    assert.equal(cache.flush(), true)
-    assert.deepEqual(fs.readdirSync(directory), ['cache.json'])
-    assert.equal(fs.existsSync(journal), false)
-    cache.reset(true)
-    assert.equal(cache.size, 2)
-  } finally {
-    cache.reset()
-    fs.rmSync(directory, { recursive: true, force: true })
-  }
+test('a full cache drops the oldest observations first', t => {
+  const { file, open } = cacheFile(t)
+  const hash = (index: number) => index.toString(16).padStart(40, '0')
+  const records = Array.from({ length: USENET_CACHE_LIMIT + 1 }, (_, index) => absence(hash(index), index + 1))
+  fs.writeFileSync(file, JSON.stringify({ version: 1, records }))
+  const cache = open()
+  assert.equal(cache.get(cacheKey(hash(0))), undefined)
+  assert.ok(cache.get(cacheKey(hash(USENET_CACHE_LIMIT))))
+  const oldest = records.findIndex(record => cache.get(cacheKey(record.hash)))
+  cache.set(absence(hash(oldest), 40_000), settings)
+  const kept = records.filter(record => cache.get(cacheKey(record.hash))).length
+  for (let index = kept; index <= USENET_CACHE_LIMIT; index++)
+    cache.set(absence(hash(50_000 + index), 50_000), settings)
+  assert.ok(cache.get(cacheKey(hash(oldest))), 'a refreshed observation is no longer the oldest')
+  assert.equal(cache.get(cacheKey(hash(oldest + 1))), undefined)
+  assert.equal(cache.flush(), true)
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).records.length <= USENET_CACHE_LIMIT)
 })
 
-test('capacity remains a bounded safety limit without age eviction', () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-bound-'))
-  const file = join(directory, 'cache.json')
-  const cache = new PersistentUsenetCache(file)
-  try {
-    const records = Array.from({ length: USENET_CACHE_LIMIT + 1 }, (_, index) => ({
-      provider: 'animetosho',
-      fingerprint,
-      hash: index.toString(16).padStart(40, '0'),
-      checkedAt: index + 1,
-      lastAttemptAt: index + 1,
-      retryAt: 0,
-      lookup: { kind: 'no_match' },
-    }))
-    fs.writeFileSync(file, JSON.stringify({ version: 1, records }))
-    assert.equal(cache.get(usenetCacheKey('animetosho', fingerprint, '0'.repeat(40))), undefined)
-    assert.equal(cache.get(usenetCacheKey('animetosho', fingerprint, '1'.padStart(40, '0')))?.lookup?.kind, 'no_match')
-    const key = (n: number) => usenetCacheKey('animetosho', fingerprint, records[n].hash)
-    const refresh = (hash: string, lastAttemptAt: number) =>
-      cache.set({ ...cache.get(key(1))!, hash, lastAttemptAt }, settings)
-    refresh(records[1].hash, 40_000)
-    refresh(OTHER, 40_001)
-    assert.equal(cache.get(key(1))?.lastAttemptAt, 40_000)
-    assert.equal(cache.get(key(2)), undefined, 'a refreshed entry is skipped when its old turn comes')
-    refresh(THIRD, 4)
-    assert.equal(cache.get(key(3)), undefined, 'on a tie the earlier insertion goes first')
-    assert.ok(cache.get(usenetCacheKey('animetosho', fingerprint, THIRD)))
-    cache.set(
-      {
-        provider: 'animetosho',
-        fingerprint,
-        hash: HASH,
-        checkedAt: 50_000,
-        lastAttemptAt: 50_000,
-        retryAt: 0,
-        lookup: { kind: 'no_match' },
-      },
-      settings,
-    )
-    assert.equal(cache.flush(), true)
-    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).records.length, USENET_CACHE_LIMIT)
-    cache.reset(true)
-    assert.equal(cache.get(usenetCacheKey('animetosho', fingerprint, HASH))?.lookup?.kind, 'no_match')
-  } finally {
-    cache.reset()
-    fs.rmSync(directory, { recursive: true, force: true })
-  }
-})
-
-test('pruning by referenced hashes and a torn journal tail keep only valid, current observations', () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-prune-'))
-  const file = join(directory, 'cache.json')
-  const cache = new PersistentUsenetCache(file)
-  const record = (hash: string, at: number): UsenetCacheRecord => ({
-    provider: 'animetosho',
-    fingerprint,
-    hash,
-    checkedAt: at,
-    lastAttemptAt: at,
-    retryAt: 0,
-    lookup: { kind: 'no_match' },
-    negativeStreak: 2,
-  })
-  try {
-    cache.set(record(HASH, 100), settings)
-    cache.set(record(OTHER, 100), settings)
-    fs.appendFileSync(usenetCacheJournalFile(file), '{"provider":"animetosho","finger')
-    cache.reset(true)
-    assert.equal(cache.size, 2, 'a torn final journal line is skipped')
-    assert.equal(cache.get(usenetCacheKey('animetosho', fingerprint, HASH))?.negativeStreak, 2)
-    assert.equal(cache.retainHashes(new Set([HASH])), 1)
-    assert.equal(cache.flush(), true)
-    cache.reset(true)
-    assert.equal(cache.get(usenetCacheKey('animetosho', fingerprint, OTHER)), undefined)
-    assert.equal(cache.get(usenetCacheKey('animetosho', fingerprint, HASH))?.lookup?.kind, 'no_match')
-  } finally {
-    cache.reset()
-    fs.rmSync(directory, { recursive: true, force: true })
-  }
-})
-
-test('a journal line torn by a killed process does not take the next observation with it', async () => {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'usenet-cache-torn-'))
-  const file = join(directory, 'cache.json')
-  const cache = new PersistentUsenetCache(file)
-  const journal = usenetCacheJournalFile(file)
-  const observe = (hash: string, at: number) =>
-    cache.set(
-      {
-        provider: 'animetosho',
-        fingerprint,
-        hash,
-        checkedAt: at,
-        lastAttemptAt: at,
-        retryAt: 0,
-        lookup: { kind: 'no_match' },
-      },
-      settings,
-    )
-  const killedWhileAppending = () => {
-    fs.appendFileSync(journal, '{"provider":"animetosho","finger')
-    cache.reset(true)
-  }
-  const kept = () =>
-    [HASH, OTHER, THIRD].filter(hash => cache.get(usenetCacheKey('animetosho', fingerprint, hash))?.lookup)
-  try {
-    observe(HASH, 100)
-    killedWhileAppending()
-    observe(OTHER, 200)
-    killedWhileAppending()
-    assert.deepEqual(kept(), [HASH, OTHER])
-
-    const interrupted = cache.compact()
-    cache.reset(true)
-    await interrupted
-    observe(THIRD, 300)
-    const again = cache.compact()
-    cache.reset(true)
-    await again
-    assert.equal(fs.existsSync(journal), false, 'The journal was joined to the torn one set aside before')
-    assert.deepEqual(kept(), [HASH, OTHER, THIRD])
-  } finally {
-    cache.reset()
-    fs.rmSync(directory, { recursive: true, force: true })
-  }
+test('pruning keeps only observations of referenced hashes', t => {
+  const { open } = cacheFile(t)
+  const cache = open()
+  cache.set({ ...absence(HASH, 100), negativeStreak: 2 }, settings)
+  cache.set(absence(OTHER, 100), settings)
+  assert.equal(cache.retainHashes(new Set([HASH])), 1)
+  assert.equal(cache.flush(), true)
+  const restored = open()
+  assert.equal(restored.get(cacheKey(OTHER)), undefined)
+  assert.deepEqual(restored.get(cacheKey(HASH)), { ...absence(HASH, 100), negativeStreak: 2 })
 })
 
 test('repeated absences lengthen the refresh interval and a match resets it', async t => {

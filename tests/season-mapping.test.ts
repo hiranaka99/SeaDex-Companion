@@ -16,7 +16,8 @@ import { assessTitle, assessedSeason, listedScope } from './support/assessment.j
 import { seadexEntry } from './support/seadex-entry.js'
 import { createScanService } from '../server/scan.js'
 import { wantedParts } from '../shared/download-plan.js'
-import type { ChainEntry, JsonObject, LocalItem, ReleaseCandidate, ResultItem, SeaDexEntry } from '../server/types.js'
+import type { ChainEntry, JsonObject, ReleaseCandidate, ResultItem, SeaDexEntry } from '../server/types.js'
+import { withEpisodes, type CountedItem } from './support/library-items.js'
 
 function node(
   id: number,
@@ -395,13 +396,13 @@ describe('release selection and combined cours', () => {
     await createScanService({
       seadexBest: async () => new Map(),
       localItems: async (_config, scope) => {
-        assert.deepEqual(scope?.sonarrIds, [2])
+        assert.deepEqual(scope?.sonarr, [2])
         return [{ arr: 'Sonarr', id: 2, title: 'New', seasons: { 1: { groups: [], size: 0 } } }]
       },
       anilist: stubAniList({ chain: [] }),
       recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
-    }).run(DEFAULT_CONFIG, 'sonarr', { sonarrIds: [2] })
+    }).run(DEFAULT_CONFIG, 'sonarr', { sonarr: [2] })
     assert.deepEqual(
       currentResults().results.map(item => item.title),
       ['Existing', 'New'],
@@ -707,10 +708,10 @@ describe('release selection and combined cours', () => {
   })
 })
 
-async function scanWith(best: Map<number, SeaDexEntry>, chain: ChainEntry[], items: LocalItem[]): Promise<void> {
+async function scanWith(best: Map<number, SeaDexEntry>, chain: ChainEntry[], items: CountedItem[]): Promise<void> {
   await createScanService({
     seadexBest: async () => best,
-    localItems: async () => items,
+    localItems: async () => items.map(withEpisodes),
     anilist: stubAniList({ chain }),
     recordReleaseChanges: async () => {},
     autoNotifyNew: async () => 0,
@@ -794,7 +795,7 @@ describe('split seasons', () => {
       torrent_files: [{ hash, files }],
     }
   }
-  const bleach = (seasons: LocalItem['seasons']): LocalItem => ({
+  const bleach = (seasons: CountedItem['seasons']): CountedItem => ({
     arr: 'Sonarr',
     id: 30,
     title: 'Bleach',

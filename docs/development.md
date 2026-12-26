@@ -34,8 +34,6 @@ Open the Vite URL printed in the terminal, normally [http://localhost:5173](http
 
 To run either server separately, use `npm run dev:server` or `npm run dev:frontend`.
 
-To try Browse and Compare without connecting any services, run `npm run dev:sample` and open [the sample library](http://127.0.0.1:5173/#anime?sort=title). The local preview uses illustrative release notes, groups, sizes and episode files. Scans, downloads and changes to the library are disabled.
-
 ## Formatting
 
 Source code is formatted with [Prettier](https://prettier.io) using the repository's `.prettierrc.json`. Run `npm run format` before committing, or `npm run format:check` to verify without writing. Documentation, JSON, and YAML files are not formatted.
@@ -67,7 +65,7 @@ Tests that check how often the acquisition ledger is written wrap the work in `c
 
 Tests that look up hashes, search Prowlarr or sweep build their own Usenet runtime with `testUsenetRuntime` from `tests/support/usenet-runtime.ts`, and hand it their fake hash indexers and Prowlarr as its `fetch`. The global `fetch` fakes only the download clients and other services. `restart()` simulates a new process on the same data paths, and `fresh()` one on empty data paths. A test that reading search records must not copy them counts the copies with `countRecordCopies` from `tests/support/record-copies.ts`, which counts the records cloned with `structuredClone` until the test ends; status, availability and send reads should make none.
 
-The runtime's schedulers run unpaced in tests. A test of request pacing passes the shipped pacing (`HASH_LOOKUP_PACING` from `server/usenet.ts`, `SEARCH_PACING` from `server/usenet-search.ts`) as the runtime's `pacing`, mocks `Date` and `setTimeout` with `t.mock.timers`, and waits for its lookups with `settleOnFakeClock` from `tests/support/fake-clock.ts`, which moves the fake clock a step per turn of the event loop until they settle; request start times then read in fake milliseconds. When the work also does real I/O that spans many turns, such as an NZB gzipped and stored by the search store, pass `busy`, a function that says such work is in flight: the clock then waits for it instead of moving on, so paced requests are not pushed apart by turns spent waiting for the disk.
+The runtime's schedulers run unpaced in tests. A test of request pacing passes the shipped pacing (`DEFAULT_PACING` from `server/usenet-scheduler.ts`, `SEARCH_PACING` from `server/usenet-search.ts`) as the runtime's `pacing`, mocks `Date` and `setTimeout` with `t.mock.timers`, and waits for its lookups with `settleOnFakeClock` from `tests/support/fake-clock.ts`, which moves the fake clock a step per turn of the event loop until they settle; request start times then read in fake milliseconds. When the work also does real I/O that spans many turns, such as an NZB gzipped and stored by the search store, pass `busy`, a function that says such work is in flight: the clock then waits for it instead of moving on, so paced requests are not pushed apart by turns spent waiting for the disk.
 
 Tests that send real requests to the composed server start the built `dist/server/index.js` with `startServer` from `tests/support/server-process.ts`, giving it its own `DATA_DIR` (and `STATIC_DIR` when they serve files), and the path of another copy of the app to start that one instead; it resolves with the server's `baseUrl` once it listens, and `stop()` ends it. To read a response as it arrives on the wire, still compressed, use `rawGet` from `tests/support/http-client.ts`. To read the event stream, `openEventStream` from `tests/support/event-stream.ts` opens it and parses its events as they arrive: `next()` waits for the next one other than a heartbeat, with its `id` when it has one (and rejects after a timeout), `heartbeats()` lists the data of the `heartbeat` events received so far, `received()` gives every byte so far, `ended` resolves once the server ends it, and `close()` drops it. `tests/event-stream.test.ts` runs the composed server in its own process (`makeServer`), so a test can drive the scan coordinator (`createScanCoordinator`), change the results or the download jobs (`downloadJobs`) directly, or write log lines with `log`, and watch the events that follow.
 
@@ -75,7 +73,7 @@ Tests of the live event stream make an event hub with `createEventHub` (`server/
 
 Tests of the browser's live-update code (the event client, `followLiveTopic`, the status, download and bulk-job stores, the free-space cache and the log poll) build it without React or a browser, from the stand-ins in `tests/support/live-stream.ts`. `fakeLiveEvents()` gives a tab: its page (`fakePage`), whose timers wait until the test runs them (`run(delay)`, `runAll()`), which the test hides, shows, closes and reopens; its event client over `FakeEventSource` streams the test opens, feeds and drops (`stream()`); pass `eventSource: false` for a tab that never connects and polls. Build each store with `{ events, page: page.page, read }` (and `statuses` for the stores that take the status), with a reader the test answers; `fakeStatusFeed()` stands in for the status store where the test reports the status by hand, and `idleStatus(changes)` gives a status. Give each tab of a test a page and event client of its own. Never patch `window`, `document`, `fetch` or the global timers.
 
-Tests that need scan results in place await `seedResults` from `tests/support/results.ts`, which commits them as a finished scan would (`commitResults`, written to the test's `DATA_DIR`), or clears them when given none. Readers then see them through `currentResults()` and `committedResults()`, with the ignore rules and unseen release changes applied; there is no other way to put results in, and a scan in a test commits its results the same way. `resetRuntimeForTests` drops a running scan's snapshot as a restart would and keeps the saved results.
+Tests that need scan results in place await `seedResults` from `tests/support/results.ts`, which commits them as a finished scan would (`beginScanResults`, written to the test's `DATA_DIR`), or clears them when given none. Readers then see them through `currentResults()` and `committedResults()`, with the ignore rules and unseen release changes applied; there is no other way to put results in, and a scan in a test commits its results the same way. `resetRuntimeForTests` drops a running scan's snapshot as a restart would and keeps the saved results.
 
 Tests of what one scan changes against the one before it (ended ignores, release changes, history, notifications) build a `scannedLibrary` from `tests/support/scanned-library.ts`: a real scan service over faked Sonarr titles, or Radarr movies with `movie: true`, and their SeaDex entries. Its last argument is the indexers Prowlarr has. Between two scans (`scan()`, `failedScan()` for one that fails while saving, or `scanWithRadarrDown()` for a partial one, which reads the Sonarr titles through a faked API and cannot reach Radarr) the test changes what SeaDex lists (`list`), what the library holds (`hold`), which episodes Sonarr has (`addEpisodes`), whether AniList finds the title (`unmatch`, and `match` to find it again) or how many episodes it counts in each part of a title given `cours` (`countCours`), then reads the season, its recorded release changes, the history entry's changes and what was announced. `splitCandidate` gives a release spread over several torrents. Call `isolateScans({ beforeEach, afterEach })` with the hooks of such a suite: each of its tests then starts with no results, user rules or unseen changes, and the files that were there are put back.
 
@@ -88,21 +86,6 @@ Tests that need a SeaDex entry build it with `seadexEntry` from `tests/support/s
 Tests that assess a title import `assessTitle` from `tests/support/assessment.ts`, the scan's one call per library item, and `assessedSeason` to pick one season's result from it. It fails any season's result that breaks a listing rule from `tests/support/listing-invariants.ts`: a source file selected for two parts (explicitly or by taking the whole source), one release listed twice for the same covered episodes in a part, a release excluded for its episode order that is the target or selects files, a release whose selected files name one episode twice (unless they are the pieces of an episode split over several files), or a release listed at size 0 with no files selected. How a title's seasons divide into parts is tested in `tests/season-layout.test.ts`, with season layouts built from AniList entries and Sonarr's episodes alone, without releases.
 
 For tests that answer AniList requests, `parseGraphQL(init)` in `tests/support/anilist.ts` returns the query, variables and ID pages. It checks the metadata page aliases and 50-ID limit. Pass those pages to `metadataPages(pages, read)` to build the response's `data`. The helper reverses the records on each page so the test exercises matching by ID. In `tests/scan-performance.test.ts`, `hundredTitleScan()` provides a Sonarr library, a controllable clock and the page sizes for each AniList request. Passing a cache file seeds the title matches on disk.
-
-### Measuring runtime performance
-
-Run `npm run build` and then `node scripts/benchmark-runtime.mjs` from the repository root.
-The benchmark uses a temporary data directory, offline metadata and a simulated Sonarr. The last line
-reports median milliseconds from five runs after a warm-up, the number of whole releases and reused
-cards, and a digest of the scan, library, cards, upgrade totals and release hashes. Compare that digest
-across builds. To time compression on identical input, pass the same built static directory as the
-first argument to both runs. The fixture is 1,000 one-season
-titles, 600 of them listed on SeaDex. The time that services take to answer is not included.
-
-For alternating rescans, run `node scripts/benchmark-runtime.mjs --compare-scans <baseline-dist>`
-with a separate compiled `dist` directory from the build being compared. Each build has its own
-temporary data directory. After two warm-up pairs the script reports 14 pairs and their medians
-and checks that both builds returned identical results.
 
 ### Replaying SeaDex entries
 
@@ -212,7 +195,7 @@ See the [maintainability notes](maintainability/) for how each subsystem is buil
 
 The [CI workflow](../.github/workflows/ci.yml) runs on every pull request, and on every push to `main` unless only Markdown files, `docs/` or `LICENSE` change. Its jobs run side by side:
 
-- **Format, lint, typecheck and test** runs `zizmor` (configured in `.github/zizmor.yml`) whenever `.github/` changes, builds and typechecks in parallel with `lint`, and runs `npm test` across parallel workers with `format:check` overlapping in the background.
+- **Format, lint, typecheck and test** runs `zizmor` (configured in `.github/zizmor.yml`), builds and typechecks in parallel with `lint`, runs `npm test` across parallel workers, and then `format:check`, also when a test failed.
 - **Browser smoke test** runs `npm run test:browser` in the runner's Google Chrome as two parallel jobs, each running two parts side by side (`BROWSER_WORKERS=2`).
 
 A last job, **check**, passes only when all of them did. The "Require CI" ruleset requires it before a pull request merges into `main`, so renaming the job means changing the ruleset too. Repository admins can bypass the ruleset, which lets a release commit be pushed straight to `main`.
@@ -223,7 +206,7 @@ The browser smoke test is one sequence of checks, cut into four parts of about e
 
 The browser smoke test waits for app state, not for wall-clock time. `browserClock` wraps `Date`, `setTimeout`, and `setInterval` on every loaded document while keeping normal real-time scheduling; checks that verify polling intervals, grace periods, or idle silence call `advanceClock(ms)` to jump the browser's clock and fire due timers in order instead of sleeping. When a check needs the app's next status poll, it calls `pollStatusNow()`, which hides the tab and shows it again, as the app then polls at once instead of after the 10-second idle interval, also while an earlier poll is on its way. To check what the app does in a background tab, `setPageHidden(true)` makes `document.hidden` and `visibilityState` report a hidden page and tells the app, as the browser does; `setPageHidden(false)` puts the browser's own answer back and tells the app again. To check that the page has dealt with an answer, or that it sent no request, `countReads(path)` counts in every page loaded from then on the reads of that path: wait for its `allAnswered`, then for `nextFrames` when what follows depends on React having rendered the answer, compare its `sent`, and call `stop()` at the end. To check what a page shows while a read is on its way, set the fixture's `historyHeld` to a promise: `/api/history` answers only once it resolves (set it back to `null` afterwards). Saving the configuration goes through the server's own `applyConfigUpdate` and `publicConfig`, so the fixture tidies, refuses and leaves out what the server does; `storedConfig` is what the last save left there, keys included. The fixture serves no event stream unless `eventStreamServed` is set, so the app polls and `pollStatusNow()` works; a check of the event stream sets it, reloads, pushes the fixture's status with `sendStatusEvent()` and its bulk job (`bulkState`) with `sendDownloadJobEvent()` and its download progress with `sendDownloadsEvent()`, and drops the open streams with `endEventStreams()` (clear `eventStreamServed` first, or the browser reconnects). Like the server, the fixture opens each stream with a heartbeat, the status and the bulk job. A stream the Log page opens asks for log lines (`logEventStreams` holds those); `writeLogLine(line)` adds a line to the fixture log and sends it to them as a `log` event. To stand in for a proxy that buffers the stream, set `eventStreamBuffered` before the stream opens: the stream's headers arrive but everything it is sent is held back until `releaseBufferedEvents()` delivers it.
 
-To check what re-renders, a smoke check wraps the interaction in `recordRenders(during)`. It returns the components React rendered meanwhile, each named by where it sits on the page: `card <key>` for a library card, `scan <id>` for a Scan history scan, `settings-panel <tab>` for a Configuration panel, `draft-state` for a part of a panel that follows the draft's unsaved changes (marked `data-follows-draft`), `timestamp` for the mobile "Updated …" line, otherwise the element it renders, such as `div.progress-fill`. It reads React's DevTools hook, which `renderRecorder` installs before the app loads and which production builds report to as well.
+To check what re-renders, a smoke check wraps the interaction in `recordRenders(during)`. It returns the components React rendered meanwhile, each named by where it sits on the page: `card <key>` for a library card, `scan <id>` for a Scan history scan, `timestamp` for the mobile "Updated …" line, otherwise the element it renders, such as `div.progress-fill`. It reads React's DevTools hook, which `renderRecorder` installs before the app loads and which production builds report to as well.
 
 ## Dependency updates
 
@@ -249,14 +232,13 @@ The development server (`npm run dev`, `npm run dev:server`) sends no report: it
 
 ### Changing the report
 
-The Worker's SeaDex Companion entry (`apps.ts` in usage-stats) restates the checks of `shared/usage-report.ts`. It refuses a report with a field it does not know or without one it expects, and installs keep sending the fields of the version they run. To add a field:
+The Worker's SeaDex Companion entry (`apps.ts` in usage-stats) checks every report. It refuses a report with a field it does not know or without one it expects, and installs keep sending the fields of the version they run. To add a field:
 
 1. Change `shared/usage-report.ts` and the server here.
 2. In usage-stats, make the entry accept reports with and without the field, and deploy the Worker.
 3. Only then release a version that sends it.
 
-Never add a field that holds an address, a name, a key, a title or an exact count, and add each new field to the README's list. `tests/usage-report.test.ts` checks the report the server builds against `parseUsageReport`.
-
+Never add a field that holds an address, a name, a key, a title or an exact count, and add each new field to the README's list.
 ## Publishing a release
 
 The [Publish Docker image workflow](../.github/workflows/docker-release.yml) builds and pushes Linux amd64 and arm64 images when a GitHub release is published.
@@ -285,7 +267,7 @@ After the images are pushed, the workflow attaches two assets to the GitHub rele
 - `seadex-companion-app-<version>.tar.gz`: the compiled server and frontend.
 - `seadex-companion-update.json`: the package's size and SHA-256, and the container runtime it needs.
 
-Running installations read the manifest from the latest release. They offer **Install and restart** only when the runtime matches the image they run. Otherwise they warn that a new Docker image is required and list what changed. The runtime covers:
+Running installations read the manifest from the latest release. They offer **Install and restart** only when the runtime matches the image they run. Otherwise they warn that a new Docker image is required. The runtime covers:
 
 - the `Dockerfile` and `docker-entrypoint.sh`, including the Node.js version and system packages;
 - `server/launcher.ts`;

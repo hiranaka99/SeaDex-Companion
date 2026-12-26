@@ -29,15 +29,13 @@ import {
   UPDATE_MANIFEST_ASSET,
   bundleAssetName,
   isRuntimeIdentity,
-  runtimeDifferences,
+  sameRuntime,
   type RuntimeIdentity,
 } from './runtime-identity.js'
 import { unpackTarGz } from './tar.js'
 import type { JsonObject } from './types.js'
 import { errorMessage } from '../shared/errors.js'
 import type { UpdateInfo, UpdateInstallMode, UpdateStatus } from '../shared/update-contracts.js'
-
-export { compareVersions }
 
 export const APP_VERSION = packageVersion(BASE_DIR)
 
@@ -48,14 +46,12 @@ const UPDATE_CHECK_RETRY_TTL = 5 * 60 * 1000
 const MAX_MANIFEST_BYTES = 256 * 1024
 const MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
-export interface UpdateManifest {
+interface UpdateManifest {
   format: 1
   version: string
   bundle: { name: string; size: number; sha256: string }
   runtime: RuntimeIdentity
 }
-
-type InstallMode = UpdateInstallMode
 
 interface ReleaseAsset {
   name: string
@@ -86,7 +82,7 @@ function imageRuntime(): RuntimeIdentity | null {
   return isRuntimeIdentity(value) ? value : null
 }
 
-export function isUpdateManifest(value: unknown): value is UpdateManifest {
+function isUpdateManifest(value: unknown): value is UpdateManifest {
   const record = value as Partial<UpdateManifest> | null
   return Boolean(
     record?.format === 1 &&
@@ -102,13 +98,23 @@ export function isUpdateManifest(value: unknown): value is UpdateManifest {
   )
 }
 
+interface InstallPlan {
+  mode: UpdateInstallMode
+  reasons: string[]
+}
+
+const IMAGE_REQUIRED: InstallPlan = {
+  mode: 'image_required',
+  reasons: ['This release needs a new Docker image.'],
+}
+
 export function installPlan(input: {
   latest: string
   managed: boolean
   manifest: unknown
   manifestError?: string | null
   runtime: RuntimeIdentity | null
-}): { mode: InstallMode; reasons: string[] } {
+}): InstallPlan {
   if (!input.managed)
     return {
       mode: 'unavailable',
@@ -118,14 +124,11 @@ export function installPlan(input: {
     }
   if (input.manifestError)
     return { mode: 'unavailable', reasons: [`Could not read the update package: ${input.manifestError}`] }
-  if (input.manifest === null)
-    return { mode: 'image_required', reasons: ['This release does not include an in-app update package.'] }
+  if (input.manifest === null) return IMAGE_REQUIRED
   if (!isUpdateManifest(input.manifest) || input.manifest.version !== input.latest)
     return { mode: 'unavailable', reasons: ['The update package description for this release is invalid.'] }
-  if (!input.runtime)
-    return { mode: 'image_required', reasons: ['The running Docker image does not describe its runtime.'] }
-  const reasons = runtimeDifferences(input.runtime, input.manifest.runtime)
-  return reasons.length ? { mode: 'image_required', reasons } : { mode: 'in_app', reasons: [] }
+  if (!input.runtime || !sameRuntime(input.runtime, input.manifest.runtime)) return IMAGE_REQUIRED
+  return { mode: 'in_app', reasons: [] }
 }
 
 async function download(url: string, maxBytes: number, timeout: number): Promise<Buffer> {

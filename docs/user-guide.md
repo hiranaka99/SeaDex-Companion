@@ -133,7 +133,7 @@ Either kind of ignore:
 
 A season whose upgrade you ignored reads **Ignored**, and its badge on the card shows the ignored mark in place of the upgrade arrow. A season with an ignore but no upgrade, such as one you already hold the best release of, reads as it otherwise would. A season whose only upgrades are in ignored cours reads as its other cours do, and **Ignored** when it has none. A title reads as its other seasons do: with Season 1 ignored and Seasons 2–4 **Best owned**, it reads **Best owned**. A title whose every season is ignored reads **Ignored** and sits in the **Ignored** section, which has its own entry in the status filter.
 
-When an ignore until SeaDex changes ends, the season or cour comes back as an upgrade. Discord announces it again, with what SeaDex changed if anything, even if it was announced before you ignored it, and [scan history](#scan-history) records why, for example **S01 no longer ignored: SeaDex's target changed**, **S01 no longer ignored: your preferences now pick another release** or **S01 no longer ignored: its episodes in Sonarr changed**. When the scan cannot tell the cause, the line says only that its target changed. When Sonarr or Radarr could not be reached during that scan, the next complete scan announces it, without what changed. When SeaDex leaves it with no upgrade at all, nothing is announced.
+When an ignore until SeaDex changes ends, the season or cour comes back as an upgrade. Discord announces it again, with what SeaDex changed if anything, even if it was announced before you ignored it, and [scan history](#scan-history) records it, for example **S01 no longer ignored: its target changed** or **S01 no longer ignored: your preferences now pick another release**. What SeaDex changed is listed beside that line. When Sonarr or Radarr could not be reached during that scan, the next complete scan announces it, without what changed. When SeaDex leaves it with no upgrade at all, nothing is announced.
 
 ### Releases that don't fit your episode order
 
@@ -262,7 +262,7 @@ In **Let me choose per release** mode, pick **Torrent** or **Usenet** per releas
 
 Use **Re-check** in release details or **Refresh review** in **Upgrade plan** to force a new check. A failed refresh keeps the previous result with a warning rather than clearing it. Downloads still require a valid review and a validated NZB before anything is sent to SABnzbd.
 
-Usenet sources cannot be split per episode: the whole upload is downloaded, including files beyond the selected episodes. **Upgrade plan** lists the known extra files and requires your acknowledgement before sending; **Download** in release details sends the whole source without asking.
+Usenet sources cannot be split per episode: the whole upload is downloaded, including files beyond the selected episodes. **Upgrade plan** requires your acknowledgement before sending; **Download** in release details sends the whole source without asking.
 
 ## Private-tracker releases through Prowlarr
 
@@ -324,7 +324,7 @@ Sonarr's alternate titles are read during scans, so run a scan to include them. 
 
 On a new install, automatic scans are on and run every 24 hours, counted from when you connect Sonarr or Radarr. No automatic scan runs while neither is connected; your schedule is kept and starts again when you reconnect one.
 
-Set an interval, daily times, or weekdays, or turn automatic scans off, under **Configuration → Automation**. Choose the timezone and what should happen if a scan was missed while SeaDex Companion was offline.
+Set an interval, daily times, or weekdays, or turn automatic scans off, under **Configuration → Automation**. Choose the timezone there too. If a scan was missed while SeaDex Companion was offline, one scan runs when it starts again.
 
 Scans reuse recent AniList information and refresh known titles together to reduce waiting while respecting API limits. Titles with manual matches skip unnecessary automatic searches. New Sonarr series are matched by their TVDB ID where possible, using the community-kept [anime-lists](https://github.com/Fribb/anime-lists), which SeaDex Companion downloads from GitHub at most once a week. The rest, and all movies, are searched on AniList one at a time, about two seconds each, so your first scan and scans with many new titles can take longer. A title AniList does not know is searched again after three days. When AniList removes or merges the entry a title was matched to, the next scan that finds out looks the title up again; a match you chose yourself stays. Season information refreshes after 24 hours, on the next scan; newly added seasons are checked sooner. You can cancel a scan at any time.
 
@@ -400,7 +400,7 @@ Reviewed changes stay reviewed across reloads and devices. A first scan or newly
 
 **Scan history** lists your scans under Today, Yesterday, and earlier dates. Only the latest scan with changes starts open; each scan shows its trigger, duration, and any failed, partial, or cancelled outcome, with the actionable changes summarized first.
 
-A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. That includes a season with no other release to offer, such as one whose only release is private with **Public trackers only**. An ignore until SeaDex changes that a scan ended is listed with its reason, such as **S01 no longer ignored: SeaDex's target changed**. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group. Each scan lists up to 250 changes. When a scan finds more, titles that were only added or removed are left out before upgrades and other changes, the counts still include every change, and the list says how many the scan found.
+A season that loses its best release because its files changed is listed as **No longer best**, apart from seasons that became upgradable because SeaDex changed its recommendation. That includes a season with no other release to offer, such as one whose only release is private with **Public trackers only**. An ignore until SeaDex changes that a scan ended is listed with its reason, such as **S01 no longer ignored: its target changed**. Scans started to check a finished download are labeled **Import check**. Long runs of titles that were only added or removed fold into one group. Each scan lists up to 250 changes. When a scan finds more, titles that were only added or removed are left out before upgrades and other changes, the counts still include every change, and the list says how many the scan found.
 
 Filter by library app, by scans with changes or failed scans, or search a title, release group, or season such as **S02**. Older scans and long change lists load in steps.
 
@@ -422,8 +422,8 @@ The interface is password-protected and works on desktop and mobile. Integration
 
 When a new version is available, the version label at the bottom of the sidebar says so; on phones, a button with the new version number appears in the header. Select it to see how that release installs:
 
-- **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute, also when a reverse proxy drops the connection while the update downloads. Settings and library data stay where they are. Wait for a running scan to finish and for current downloads to be sent first. While an update installs, you cannot start a scan, send downloads or cancel them. Scans that Sonarr or Radarr ask for wait and run after the restart, and so does a scheduled scan unless missed scans are set to be skipped. If the install fails, waiting scans run right away.
-- **Needs a new Docker image**: some releases change the container itself, for example the Node.js version or server components. The label turns amber, and the details list what changed and the commands to run on the host. These releases cannot be installed from the app; update the image as described in the [README](../README.md#updating-and-backups).
+- **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute, also when a reverse proxy drops the connection while the update downloads. Settings and library data stay where they are. Wait for a running scan to finish and for current downloads to be sent first. While an update installs, you cannot start a scan, send downloads or cancel them. A scheduled scan that comes due meanwhile runs after the restart. Titles that Sonarr or Radarr report just before the restart are picked up by the next full scan. If the install fails, waiting scans run right away.
+- **Needs a new Docker image**: some releases change the container itself, for example the Node.js version or server components. The label turns amber, and the details list the commands to run on the host. These releases cannot be installed from the app; update the image as described in the [README](../README.md#updating-and-backups).
 
 If an update installed from the app fails to start, SeaDex Companion returns to the version you had and explains what happened the next time you open the update details. The Server log has the details.
 
@@ -433,9 +433,9 @@ If your data folder is on a network share or a FAT or exFAT drive that does not 
 
 ## Your data
 
-The `seadex-data` volume stores your settings, account, integration credentials and their encryption key, matching corrections, scan history, cached Usenet availability, and Prowlarr search results with the NZBs SeaDex Companion checked (`usenet_search.json`, its journal `usenet_search.journal.jsonl`, and the `nzb_store/` folder).
+The `seadex-data` volume stores your settings, account, integration credentials and their encryption key, matching corrections, scan history, cached Usenet availability, and Prowlarr search results with the NZBs SeaDex Companion checked (`usenet_search.json` and the `nzb_store/` folder).
 
-Back up the complete volume before upgrading or moving to another host. Keep the encryption key (the hidden file `.seadex-key`) and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json`, its journal and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
+Back up the complete volume before upgrading or moving to another host. Keep the encryption key (the hidden file `.seadex-key`) and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json` and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
 
 If the key file is missing or does not match, the app still starts, and **Configuration** says that your saved credentials cannot be read. Scans wait until they can, and a scheduled scan that came due in the meantime then runs. You have two ways out:
 
@@ -444,4 +444,4 @@ If the key file is missing or does not match, the app still starts, and **Config
 
 If the settings file (`config.json`) is there but cannot be read, the app also starts, and **Configuration** shows the reason instead of your settings. No settings can be saved until the file can be read, so your settings and credentials are not replaced, and scans wait. If the reason is temporary, such as a network share that was unavailable, the app reads the file again by itself; select **Retry** to see your settings. If the file is damaged, repair it or restore it from a backup. The app then reads it without a restart. To start over with new settings, move it out of the volume.
 
-Keep the volume and its backups private. Besides credentials, `usenet_search.json`, its journal and `nzb_store/` hold download references for your Usenet indexers and the NZBs fetched from them.
+Keep the volume and its backups private. Besides credentials, `usenet_search.json` and `nzb_store/` hold download references for your Usenet indexers and the NZBs fetched from them.

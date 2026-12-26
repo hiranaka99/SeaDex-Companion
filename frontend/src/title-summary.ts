@@ -1,3 +1,4 @@
+import { plural } from '../../shared/plural.js'
 import { seasonStatus, upgradeWanted, type PreciseKind } from '../../shared/season-status.js'
 import { onlyUpgradeIgnored, releaseOverview } from './release-status.js'
 import type { GroupedCard, ResultItem } from './types.js'
@@ -23,7 +24,7 @@ export interface TitleSummary {
 export const missingEpisodeCount = (seasons: readonly Pick<ResultItem, 'missing_episode_count'>[]): number =>
   seasons.reduce((sum, season) => sum + (season.missing_episode_count || 0), 0)
 
-export const missingEpisodesText = (count: number): string => `${count} episode${count === 1 ? '' : 's'} missing`
+export const missingEpisodesText = (count: number): string => `${plural(count, 'episode')} missing`
 
 export function titleSummary(group: GroupedCard): TitleSummary {
   const { seasons, arr } = group

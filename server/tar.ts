@@ -17,7 +17,7 @@ const BLOCK = 512
 const MAX_UNPACKED_BYTES = 256 * 1024 * 1024
 const MAX_ENTRIES = 20_000
 
-export function isSafeArchivePath(path: string): boolean {
+function isSafeArchivePath(path: string): boolean {
   if (!path || path.length > 255 || path.includes('\\') || path.includes('\0')) return false
   if (path.startsWith('/') || /^[A-Za-z]:/.test(path)) return false
   return path.split('/').every(part => part !== '' && part !== '.' && part !== '..')

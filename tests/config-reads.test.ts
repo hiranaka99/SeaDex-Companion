@@ -124,7 +124,6 @@ const DAILY = {
   times: ['03:00'],
   weekdays: [0],
   timezone: 'UTC',
-  missed_run: 'run_once',
 }
 
 test('a new install loads with one automatic scan a day', t => {

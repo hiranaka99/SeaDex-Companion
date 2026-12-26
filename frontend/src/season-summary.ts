@@ -14,7 +14,7 @@ import type { IgnoreKind } from '../../shared/contracts.js'
 import { ignoreTargets } from '../../shared/ignore-targets.js'
 import { detailsSeasonName, seasonLabel } from './utils.js'
 
-export interface BadgeSummary {
+interface BadgeSummary {
   label: string
   segments: Reading<PartKind>[]
   title: string
@@ -35,13 +35,13 @@ export interface SummaryLink {
   label: string
 }
 
-export interface MatchSummary {
+interface MatchSummary {
   season: boolean
   review: { text: string; label: string } | null
   correct: { text: string; label: string } | null
 }
 
-export interface PartSummary {
+interface PartSummary {
   key: string
   name: string
   reading: Reading<PreciseKind>

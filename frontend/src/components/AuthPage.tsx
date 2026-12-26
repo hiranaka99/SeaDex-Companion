@@ -17,7 +17,6 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  const [showConfirmation, setShowConfirmation] = useState(false)
   const id = useId()
   const mismatch = error === 'Passwords do not match'
   const wide = useMediaQuery(AUTH_GALLERY_MEDIA)
@@ -96,9 +95,7 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
                 <button
                   type="button"
                   className="auth-reveal"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  aria-controls={`${id}-password`}
-                  aria-pressed={showPassword}
+                  aria-label={`${showPassword ? 'Hide' : 'Show'} ${setupRequired ? 'passwords' : 'password'}`}
                   onClick={() => setShowPassword(value => !value)}
                 >
                   <Icon name={showPassword ? 'eye-off' : 'eye'} size={19} />
@@ -113,32 +110,20 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
             {setupRequired && (
               <div className="auth-field">
                 <label htmlFor={`${id}-confirmation`}>Confirm password</label>
-                <div className="auth-password">
-                  <input
-                    id={`${id}-confirmation`}
-                    className={control}
-                    name="password_confirmation"
-                    type={showConfirmation ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    minLength={10}
-                    required
-                    disabled={busy}
-                    value={confirmation}
-                    aria-invalid={mismatch || undefined}
-                    aria-describedby={mismatch ? `${id}-error` : undefined}
-                    onChange={event => setConfirmation(event.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="auth-reveal"
-                    aria-label={showConfirmation ? 'Hide confirmation password' : 'Show confirmation password'}
-                    aria-controls={`${id}-confirmation`}
-                    aria-pressed={showConfirmation}
-                    onClick={() => setShowConfirmation(value => !value)}
-                  >
-                    <Icon name={showConfirmation ? 'eye-off' : 'eye'} size={19} />
-                  </button>
-                </div>
+                <input
+                  id={`${id}-confirmation`}
+                  className={control}
+                  name="password_confirmation"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={10}
+                  required
+                  disabled={busy}
+                  value={confirmation}
+                  aria-invalid={mismatch || undefined}
+                  aria-describedby={mismatch ? `${id}-error` : undefined}
+                  onChange={event => setConfirmation(event.target.value)}
+                />
               </div>
             )}
             {error && (

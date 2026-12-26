@@ -1,20 +1,21 @@
 import { boundedMemo } from './bounded-memo.js'
+import type { ListedFile } from './file-summaries.js'
 import { INFO_HASH_PATTERN } from './ids.js'
 import { sameGroup } from './season-parts.js'
 import { getOrCreate } from './maps.js'
 
 export function releaseIdentity(release: {
   part?: string
-  releaseGroup?: string
-  tracker?: string
-  info_hashes?: string[]
+  releaseGroup: string
+  tracker: string
+  info_hashes: string[]
   selected_files?: string[]
 }): string {
   return JSON.stringify([
     release.part || '',
-    release.releaseGroup || '',
-    release.tracker || '',
-    [...(release.info_hashes || [])].map(hash => hash.toLowerCase()).sort(),
+    release.releaseGroup,
+    release.tracker,
+    release.info_hashes.map(hash => hash.toLowerCase()).sort(),
     [...(release.selected_files || [])].sort(),
   ])
 }
@@ -414,10 +415,9 @@ export function episodeNumbersLabel(numbers: readonly number[], limit = Infinity
   return `${numbers.length === 1 ? 'Ep' : 'Eps'} ${ranges.join(', ')}`
 }
 
-type ListedFile = { name: string; length: number }
 interface Listing {
   releaseGroup: string
-  info_hashes?: string[]
+  info_hashes: string[]
   source_files?: ListedFile[]
   torrent_files?: { files: ListedFile[] }[]
   selected_files?: string[]
@@ -449,10 +449,6 @@ function containsAll(outer: number[], inner: number[]): boolean {
  * A group often has several listed releases, so its name alone never decides: one listing's video files must all
  * appear, byte for byte, in the other. `lenient` lets the name decide only for a listing without a torrent.
  */
-export function sameRelease(left: Listing, right: Listing, lenient = false): boolean {
-  return sameReading(listingReading(left), listingReading(right), lenient)
-}
-
 export function releaseComparison(): (left: Listing, right: Listing, lenient?: boolean) => boolean {
   const readings = new Map<Listing, ListingReading>()
   const read = (listing: Listing): ListingReading => getOrCreate(readings, listing, () => listingReading(listing))
@@ -472,7 +468,7 @@ function listingReading(listing: Listing): ListingReading {
     releaseGroup: listing.releaseGroup,
     torrents: () =>
       (torrents ??= new Set(
-        (listing.info_hashes || []).map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash)),
+        listing.info_hashes.map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash)),
       )),
     sizes: () => (sizes ??= videoSizes(listing)),
   }

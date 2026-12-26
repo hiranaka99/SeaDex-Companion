@@ -49,7 +49,6 @@ type ScanView = 'all' | 'changes' | 'attention'
 const SCAN_VIEWS: ScanView[] = ['all', 'changes', 'attention']
 
 const SCAN_PAGE = 10
-const OPEN_HINT_ID = 'history-open-hint'
 const summaryTone: Record<string, string> = {
   regression: 'text-bad',
   upgrade: 'text-accent-bright',
@@ -67,10 +66,8 @@ const totalFilters: Record<string, LibraryFilterRequest> = {
 }
 const outcomeLabel: Record<string, string> = { failed: 'Failed', partial: 'Partial', cancelled: 'Cancelled' }
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
-const needsAttention = (scan: ScanHistoryEntry) =>
-  Boolean(scan.error) ||
-  (scan.outcome !== undefined && scan.outcome !== 'success') ||
-  Object.keys(scan.source_errors || {}).length > 0
+const needsAttention = (scan: ScanHistoryEntry) => scan.outcome !== undefined && scan.outcome !== 'success'
+const interrupted = (scan: ScanHistoryEntry) => scan.outcome === 'failed' || scan.outcome === 'cancelled'
 const isQuiet = (scan: ScanHistoryEntry) => !needsAttention(scan) && onlyUpdates(scan)
 const triggerLabel = (scan: ScanHistoryEntry) =>
   scan.trigger === 'scheduled'
@@ -85,26 +82,36 @@ const triggerLabel = (scan: ScanHistoryEntry) =>
 const durationText = (scan: ScanHistoryEntry) =>
   scan.duration_seconds !== undefined && scan.duration_seconds >= 0.1 ? scan.duration_seconds.toFixed(1) + 's' : null
 
-function readHashFilters(): URLSearchParams {
-  const [page, query = ''] = window.location.hash.slice(1).split('?')
-  return new URLSearchParams(page === 'history' ? query : '')
-}
-interface HashFilters {
+interface HistoryFilters {
   query: string
   changeType: string
   source: string
   scanView: ScanView
 }
-function writeHashFilters({ query, changeType, source, scanView }: HashFilters): void {
+const DEFAULT_HISTORY_FILTERS: HistoryFilters = { query: '', changeType: '', source: '', scanView: 'all' }
+
+function parseHistoryFilters(hash: string): HistoryFilters {
+  const [page, search = ''] = hash.slice(1).split('?')
+  if (page !== 'history') return DEFAULT_HISTORY_FILTERS
+  const params = new URLSearchParams(search)
+  const type = params.get('type') || ''
+  const scans = params.get('scans') as ScanView
+  return {
+    query: params.get('q') || '',
+    changeType: type in changeTypeLabel ? type : '',
+    source: params.get('source') || '',
+    scanView: SCAN_VIEWS.includes(scans) ? scans : 'all',
+  }
+}
+
+function historyFiltersHash({ query, changeType, source, scanView }: HistoryFilters): string {
   const params = new URLSearchParams()
   if (query.trim()) params.set('q', query.trim())
   if (changeType) params.set('type', changeType)
   if (source) params.set('source', source)
   if (scanView !== 'all') params.set('scans', scanView)
   const search = params.toString()
-  const next = '#history' + (search ? '?' + search : '')
-  // replaceState keeps filtering out of the back-button history and fires no hashchange.
-  if (window.location.hash !== next) window.history.replaceState(window.history.state, '', next)
+  return '#history' + (search ? '?' + search : '')
 }
 
 interface ScanEntry {
@@ -160,7 +167,6 @@ function TitleLink({
         className,
       )}
       title={'Open ' + change.title + ' in the library'}
-      aria-describedby={OPEN_HINT_ID}
       onClick={() => onOpenResult(result.key)}
     >
       {change.title}
@@ -192,7 +198,7 @@ function StatusLine({ change }: { change: ScanHistoryChange }) {
     )
   return (
     <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-[13px]">
-      {status.from && status.fromLabel && (
+      {status.fromLabel && (
         <>
           <span className="text-muted">{status.fromLabel}</span>
           <span className="text-muted-dim" aria-hidden="true">
@@ -227,7 +233,7 @@ const ChangeRow = memo(function ChangeRow({ change, library }: { change: ScanHis
           onOpenResult={library.onOpenResult}
           className="block py-0.5 text-sm font-semibold"
         />
-        <p className="m-0 flex flex-wrap gap-x-1.5 text-[13px] text-muted">
+        <p className="flex flex-wrap gap-x-1.5 text-[13px] text-muted">
           <SeasonTag change={change} />
           <span aria-hidden="true">·</span>
           <span>{sourceName(change, current)}</span>
@@ -242,7 +248,7 @@ const ChangeRow = memo(function ChangeRow({ change, library }: { change: ScanHis
       <div className="min-w-0 space-y-1 lg:pt-0.5">
         <StatusLine change={change} />
         {details.length > 0 && (
-          <ul className="m-0 min-w-0 list-none space-y-0.5 p-0">
+          <ul className="m-0 min-w-0 space-y-0.5">
             {details.map((detail, index) => (
               <li key={index}>
                 <ReleaseChangeLine detail={detail} quiet />
@@ -275,7 +281,7 @@ const ChangeGroupRow = memo(function ChangeGroupRow({
           </summary>
         }
       >
-        <ul className="m-0 mb-3 grid list-none gap-x-5 gap-y-0.5 p-0 pl-5 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mb-3 grid gap-x-5 gap-y-0.5 pl-5 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
           {row.changes.map((change, index) => (
             <li key={change.key + ':' + index} className="flex min-w-0 flex-wrap items-center gap-x-1.5">
               <TitleLink
@@ -319,7 +325,7 @@ function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: Chang
   return (
     <div id={id} className="border-t border-line">
       {narrowed && (
-        <p className="m-0 border-b border-line px-4 py-2 text-xs text-muted">
+        <p className="border-b border-line px-4 py-2 text-xs text-muted">
           Showing {entry.changes.length.toLocaleString()} of {total.toLocaleString()} changes that match your filters.
         </p>
       )}
@@ -328,12 +334,12 @@ function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: Chang
           <h4
             id={`${id}-${section.type}`}
             tabIndex={-1}
-            className="m-0 flex scroll-mt-24 items-center gap-2.5 px-4 pt-3 pb-1 text-xs font-bold text-muted outline-none after:h-px after:flex-1 after:bg-line focus-visible:text-ink"
+            className="flex scroll-mt-24 items-center gap-2.5 px-4 pt-3 pb-1 text-xs font-bold text-muted outline-none after:h-px after:flex-1 after:bg-line focus-visible:text-ink"
           >
             {changeTypeLabel[section.type] || section.type}
             <span className="font-semibold tabular-nums text-muted-dim">{counts.get(section.type) ?? 0}</span>
           </h4>
-          <ul className="m-0 list-none p-0">
+          <ul>
             {section.rows.map((row, index) =>
               row.kind === 'group' ? (
                 <ChangeGroupRow key={'group:' + row.type} row={row} library={library} />
@@ -358,7 +364,7 @@ function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: Chang
         </div>
       )}
       {total > entry.scan.changes.length && (
-        <p className="m-0 border-t border-line px-4 py-2 text-xs text-muted">
+        <p className="border-t border-line px-4 py-2 text-xs text-muted">
           Scan history lists only the {entry.scan.changes.length.toLocaleString()} most important of the{' '}
           {total.toLocaleString()} changes this scan found.
         </p>
@@ -379,7 +385,7 @@ interface ScanProblemProps {
 function ScanProblem({ scan, outcome, latest, scanDisabled, onScan, onOpenLog }: ScanProblemProps) {
   const sourceErrors = Object.entries(scan.source_errors || {})
   const cancelled = outcome === 'cancelled'
-  if (!scan.error && !sourceErrors.length && !outcome) return null
+  if (!outcome) return null
   const reported = (message: string) => (
     <p className="m-0 text-xs text-pretty text-muted wrap-anywhere">Reported error: {message}</p>
   )
@@ -398,10 +404,8 @@ function ScanProblem({ scan, outcome, latest, scanDisabled, onScan, onOpenLog }:
           <p className="m-0 text-[13px] text-pretty text-muted">
             This scan was cancelled before it finished. Your library results are unchanged.
           </p>
-          {scan.error && scan.error !== 'Cancelled by user' && reported(scan.error)}
         </div>
       )}
-      {!outcome && scan.error && reported(scan.error)}
       {sourceErrors.map(([source, message]) => (
         <div key={source} className="space-y-0.5">
           <p className="m-0 text-[13px] text-pretty text-ink">
@@ -411,7 +415,7 @@ function ScanProblem({ scan, outcome, latest, scanDisabled, onScan, onOpenLog }:
           {reported(message)}
         </div>
       ))}
-      {((latest && outcome !== null) || !cancelled) && (
+      {(latest || !cancelled) && (
         <div className="flex flex-wrap gap-2 pt-1">
           {latest && (
             <button
@@ -476,8 +480,7 @@ const ScanCard = memo(function ScanCard({
   const { scan, changes } = entry
   const id = 'scan-' + useId().replace(/:/g, '')
   const outcome = scan.outcome && scan.outcome !== 'success' ? scan.outcome : null
-  const interrupted = outcome === 'failed' || outcome === 'cancelled'
-  const expandable = !interrupted && changes.length > 0
+  const expandable = !interrupted(scan) && changes.length > 0
   const tone =
     outcome === 'failed'
       ? 'text-bad'
@@ -490,6 +493,15 @@ const ScanCard = memo(function ScanCard({
   const listedTypes = useMemo(() => new Set<string>(changes.map(change => change.type)), [changes])
   const meta = [age, triggerLabel(scan), durationText(scan)].filter(Boolean).join(' · ')
   const rows = useMemo(() => (open && expandable ? groupChanges(changes) : []), [open, expandable, changes])
+  const title = (
+    <>
+      <time className="font-extrabold tabular-nums text-ink" title={stamp} dateTime={scan.run_at.replace(' ', 'T')}>
+        {time}
+      </time>
+      {latest && <span className="text-xs font-bold text-accent-bright">Latest scan</span>}
+      {outcome && <span className={cx('text-xs font-bold', tone)}>{outcomeLabel[outcome]}</span>}
+    </>
+  )
   const [jumpTo, setJumpTo] = useState<string | null>(null)
   useEffect(() => {
     if (!jumpTo || !open) return
@@ -517,7 +529,7 @@ const ScanCard = memo(function ScanCard({
       <header className={cx('relative flex items-start gap-3 px-4 py-3.5', expandable && 'hover:bg-panel-raised')}>
         {outcome && <Icon name={outcome === 'cancelled' ? 'ban' : 'alert'} className={cx('mt-0.5 shrink-0', tone)} />}
         <div className="min-w-0 flex-1">
-          <h3 className="m-0 text-sm">
+          <h3 className="text-sm">
             {expandable ? (
               <button
                 type="button"
@@ -528,19 +540,19 @@ const ScanCard = memo(function ScanCard({
                 className="flex cursor-pointer flex-wrap items-baseline gap-x-2 text-left after:absolute after:inset-0 after:content-['']"
                 onClick={() => onToggle(scan.id, !open)}
               >
-                <ScanTitle scan={scan} time={time} stamp={stamp} latest={latest} outcome={outcome} tone={tone} />
+                {title}
               </button>
             ) : (
               <span id={`${id}-title`} className="flex flex-wrap items-baseline gap-x-2">
-                <ScanTitle scan={scan} time={time} stamp={stamp} latest={latest} outcome={outcome} tone={tone} />
+                {title}
               </span>
             )}
           </h3>
-          <p id={`${id}-meta`} className="m-0 mt-0.5 text-[13px] text-muted">
+          <p id={`${id}-meta`} className="mt-0.5 text-[13px] text-muted">
             {meta}
           </p>
           {summary.length > 0 ? (
-            <p className="relative z-10 m-0 mt-1 flex w-fit flex-wrap items-center gap-x-5 text-[13px] max-[600px]:gap-x-3">
+            <p className="relative z-10 mt-1 flex w-fit flex-wrap items-center gap-x-5 text-[13px] max-[600px]:gap-x-3">
               {summary.map(item =>
                 expandable && listedTypes.has(item.type) ? (
                   <button
@@ -565,7 +577,7 @@ const ScanCard = memo(function ScanCard({
               )}
             </p>
           ) : (
-            !interrupted && <p className="m-0 mt-1 text-[13px] text-muted">No changes from the previous scan.</p>
+            !interrupted(scan) && <p className="mt-1 text-[13px] text-muted">No changes from the previous scan.</p>
           )}
         </div>
         {expandable && (
@@ -602,32 +614,6 @@ const ScanCard = memo(function ScanCard({
   )
 })
 
-function ScanTitle({
-  scan,
-  time,
-  stamp,
-  latest,
-  outcome,
-  tone,
-}: {
-  scan: ScanHistoryEntry
-  time: string
-  stamp: string
-  latest: boolean
-  outcome: string | null
-  tone: string
-}) {
-  return (
-    <>
-      <time className="font-extrabold tabular-nums text-ink" title={stamp} dateTime={scan.run_at.replace(' ', 'T')}>
-        {time}
-      </time>
-      {latest && <span className="text-xs font-bold text-accent-bright">Latest scan</span>}
-      {outcome && <span className={cx('text-xs font-bold', tone)}>{outcomeLabel[outcome]}</span>}
-    </>
-  )
-}
-
 const QuietScan = memo(function QuietScan({
   entry,
   time,
@@ -662,7 +648,7 @@ const QuietScan = memo(function QuietScan({
   return (
     <li>
       <article aria-labelledby={`${id}-title`} data-history-scan={scan.id}>
-        <h3 className="m-0 text-[13px] font-normal">
+        <h3 className="text-[13px] font-normal">
           {expandable ? (
             <button
               type="button"
@@ -704,7 +690,7 @@ const QuietScan = memo(function QuietScan({
 
 type Block = ({ kind: 'card' } & TimedEntry) | { kind: 'quiet'; entries: TimedEntry[] }
 
-function HistoryTab({
+export default function HistoryTab({
   active,
   results,
   resultsLoading,
@@ -717,22 +703,13 @@ function HistoryTab({
   onOpenLibrary,
   onOpenLog,
 }: Props) {
-  const initialFilters = useMemo(readHashFilters, [])
   const [scans, setScans] = useState<ScanHistoryEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [announcement, setAnnouncement] = useState('')
-  const [query, setQuery] = useState(() => initialFilters.get('q') || '')
-  const [changeType, setChangeType] = useState(() => {
-    const type = initialFilters.get('type') || ''
-    return type in changeTypeLabel ? type : ''
-  })
-  const [source, setSource] = useState(() => initialFilters.get('source') || '')
-  const [scanView, setScanView] = useState<ScanView>(() => {
-    const view = initialFilters.get('scans') as ScanView
-    return SCAN_VIEWS.includes(view) ? view : 'all'
-  })
+  const [filters, setFilters] = useState(() => parseHistoryFilters(window.location.hash))
+  const { query, changeType, source, scanView } = filters
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [opened, setOpened] = useState<Record<string, boolean>>({})
   const [rowLimits, setRowLimits] = useState<Record<string, number>>({})
@@ -755,7 +732,7 @@ function HistoryTab({
     try {
       const response = await api.getScanHistory()
       if (current === request.current) {
-        setScans(response.scans || [])
+        setScans(response.scans)
         setError('')
         if (readAfterRun.current !== undefined) setAnnouncement('Scan history updated')
         readAfterRun.current = scan.lastRun
@@ -783,8 +760,7 @@ function HistoryTab({
     [],
   )
   useEffect(() => setScanLimit(SCAN_PAGE), [query, changeType, source, scanView])
-  const hashFilters = useMemo(() => ({ query, changeType, source, scanView }), [query, changeType, source, scanView])
-  useAddressFilters(active, hashFilters, 'query', writeHashFilters)
+  useAddressFilters(active, filters, 'query', historyFiltersHash)
 
   const libraryKnown = !resultsLoading && (results.length > 0 || !resultsError)
   const currentResult = useMemo(() => currentResultLookup(results), [results])
@@ -850,27 +826,16 @@ function HistoryTab({
     return groups
   }, [visible, changeFilterActive, latestId, minute])
   const totals = useMemo(() => {
-    const last = scans.find(
-      scan =>
-        scan.outcome !== 'failed' &&
-        scan.outcome !== 'cancelled' &&
-        Object.values(scan.counts || {}).some(count => count > 0),
-    )
+    const last = scans.find(scan => !interrupted(scan) && Object.values(scan.counts || {}).some(count => count > 0))
     if (!last) return []
     return scanStatusTotals(last.counts).map(total => ({ ...total, label: lowerFirst(total.label) }))
   }, [scans])
-  const resetFilters = useCallback(() => {
-    setQuery('')
-    setChangeType('')
-    setSource('')
-    setScanView('all')
-  }, [])
-  const defaultOpenId = scans.find(
-    scan => scan.changes.length > 0 && scan.outcome !== 'failed' && scan.outcome !== 'cancelled',
-  )?.id
+  const updateFilters = (changes: Partial<HistoryFilters>) => setFilters(current => ({ ...current, ...changes }))
+  const resetFilters = () => setFilters(DEFAULT_HISTORY_FILTERS)
+  const defaultOpenId = scans.find(scan => scan.changes.length > 0 && !interrupted(scan))?.id
   const isOpen = (id: string) => opened[id] ?? (changeFilterActive || id === defaultOpenId)
   const expandableIds = visible
-    .filter(entry => entry.changes.length > 0 && entry.scan.outcome !== 'failed' && entry.scan.outcome !== 'cancelled')
+    .filter(entry => entry.changes.length > 0 && !interrupted(entry.scan))
     .map(entry => entry.scan.id)
   const allOpen = expandableIds.length > 0 && expandableIds.every(isOpen)
   const setAllOpen = (open: boolean) =>
@@ -891,12 +856,9 @@ function HistoryTab({
     <section>
       <header className="app-page-header mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Scan history</h1>
-          <p className="mt-2 mb-0 text-sm text-pretty text-muted">
-            See what changed and open a title to review its current releases.
-          </p>
+          <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Scan history</h1>
           {totals.length > 0 && (
-            <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
               <span>As of the last completed scan:</span>
               {totals.map((total, index) => (
                 <span key={total.kind} className="inline-flex items-center gap-x-1.5">
@@ -933,9 +895,6 @@ function HistoryTab({
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
       </p>
-      <span id={OPEN_HINT_ID} hidden>
-        Opens in the library
-      </span>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <label className="relative min-w-0 basis-48 flex-1">
           <span className="sr-only">Search history by title, release group or season</span>
@@ -944,7 +903,7 @@ function HistoryTab({
             type="search"
             placeholder="Search titles, release groups or S02"
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            onChange={event => updateFilters({ query: event.target.value })}
           />
         </label>
         <button
@@ -973,7 +932,7 @@ function HistoryTab({
             aria-label="Change type"
             className={cx(control, 'max-w-full cursor-pointer')}
             value={changeType}
-            onChange={event => setChangeType(event.target.value)}
+            onChange={event => updateFilters({ changeType: event.target.value })}
           >
             <option value="">All changes</option>
             {Object.entries(changeTypeLabel).map(([value, label]) => (
@@ -987,7 +946,7 @@ function HistoryTab({
               aria-label="Source"
               className={cx(control, 'max-w-full cursor-pointer')}
               value={source}
-              onChange={event => setSource(event.target.value)}
+              onChange={event => updateFilters({ source: event.target.value })}
             >
               <option value="">All sources</option>
               {sources.map(name => (
@@ -1001,7 +960,7 @@ function HistoryTab({
             aria-label="Scans shown"
             className={cx(control, 'max-w-full cursor-pointer')}
             value={scanView}
-            onChange={event => setScanView(event.target.value as ScanView)}
+            onChange={event => updateFilters({ scanView: event.target.value as ScanView })}
           >
             <option value="all">All scans</option>
             <option value="changes">Scans with changes</option>
@@ -1069,9 +1028,7 @@ function HistoryTab({
             </>
           ) : (
             <div className="flex flex-col items-center gap-3">
-              <p className="m-0 text-pretty">
-                No scans yet. Each scan records what changed in your library and on SeaDex.
-              </p>
+              <p className="text-pretty">No scans yet. Each scan records what changed in your library and on SeaDex.</p>
               <button
                 type="button"
                 className={cx(buttonBase, 'border-line bg-panel text-ink')}
@@ -1088,7 +1045,7 @@ function HistoryTab({
       <div className="space-y-6">
         {days.map(day => (
           <section key={day.key} aria-label={day.label}>
-            <h2 className="mt-0 mb-2 px-1 text-[13px] font-bold text-muted">{day.label}</h2>
+            <h2 className="mb-2 px-1 text-[13px] font-bold text-muted">{day.label}</h2>
             <div className="space-y-3">
               {day.blocks.map(block =>
                 block.kind === 'card' ? (
@@ -1112,7 +1069,7 @@ function HistoryTab({
                 ) : (
                   <ul
                     key={'quiet:' + block.entries[0].entry.scan.id}
-                    className="m-0 list-none divide-y divide-line/70 overflow-hidden rounded-2xl border border-line bg-panel/60 p-0"
+                    className="m-0 divide-y divide-line/70 overflow-hidden rounded-2xl border border-line bg-panel/60"
                   >
                     {block.entries.map(({ entry, time, age, stamp }) => (
                       <QuietScan
@@ -1152,5 +1109,3 @@ function HistoryTab({
     </section>
   )
 }
-
-export default memo(HistoryTab)

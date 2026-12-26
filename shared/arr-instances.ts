@@ -1,6 +1,5 @@
 import type { ArrInstanceConfig, ArrKind, Config, LibraryScope } from './contracts.js'
 import type { DownloadProtocol } from './download-contracts.js'
-import { EMPTY_LIBRARY_SCOPE } from './settings.js'
 
 export interface ArrInstance {
   id: string
@@ -20,24 +19,22 @@ export const ARR_NAMES: Record<ArrKind, 'Sonarr' | 'Radarr'> = { sonarr: 'Sonarr
 export const PRIMARY_INSTANCE_IDS: readonly string[] = ['sonarr', 'radarr']
 type AdditionalInstanceSettings = ArrInstanceConfig & { key_configured?: boolean }
 
-export type InstanceSettings = Partial<
-  Pick<
-    Config,
-    | 'sonarr_url'
-    | 'sonarr_key'
-    | 'sonarr_category'
-    | 'sabnzbd_sonarr_category'
-    | 'sonarr_scope'
-    | 'radarr_url'
-    | 'radarr_key'
-    | 'radarr_category'
-    | 'sabnzbd_radarr_category'
-    | 'radarr_scope'
-  >
+export type InstanceSettings = Pick<
+  Config,
+  | 'sonarr_url'
+  | 'sonarr_key'
+  | 'sonarr_category'
+  | 'sabnzbd_sonarr_category'
+  | 'sonarr_scope'
+  | 'radarr_url'
+  | 'radarr_key'
+  | 'radarr_category'
+  | 'sabnzbd_radarr_category'
+  | 'radarr_scope'
 > & {
   sonarr_key_configured?: boolean
   radarr_key_configured?: boolean
-  arr_instances?: AdditionalInstanceSettings[]
+  arr_instances: AdditionalInstanceSettings[]
 }
 
 const isConfigured = (url: string, key: string, keyConfigured: boolean | undefined): boolean =>
@@ -55,7 +52,7 @@ function additionalInstance(instance: AdditionalInstanceSettings): ArrInstance {
     configured: isConfigured(instance.url, instance.key, instance.key_configured),
     category: instance.category,
     sabnzbd_category: instance.sabnzbd_category,
-    scope: instance.scope || EMPTY_LIBRARY_SCOPE,
+    scope: instance.scope,
   }
 }
 
@@ -67,12 +64,12 @@ export function arrInstances(config: InstanceSettings): ArrInstance[] {
       arr: 'Sonarr',
       name: 'Sonarr',
       primary: true,
-      url: config.sonarr_url || '',
-      key: config.sonarr_key || '',
-      configured: isConfigured(config.sonarr_url || '', config.sonarr_key || '', config.sonarr_key_configured),
-      category: config.sonarr_category || '',
-      sabnzbd_category: config.sabnzbd_sonarr_category || '',
-      scope: config.sonarr_scope || EMPTY_LIBRARY_SCOPE,
+      url: config.sonarr_url,
+      key: config.sonarr_key,
+      configured: isConfigured(config.sonarr_url, config.sonarr_key, config.sonarr_key_configured),
+      category: config.sonarr_category,
+      sabnzbd_category: config.sabnzbd_sonarr_category,
+      scope: config.sonarr_scope,
     },
     {
       id: 'radarr',
@@ -80,14 +77,14 @@ export function arrInstances(config: InstanceSettings): ArrInstance[] {
       arr: 'Radarr',
       name: 'Radarr',
       primary: true,
-      url: config.radarr_url || '',
-      key: config.radarr_key || '',
-      configured: isConfigured(config.radarr_url || '', config.radarr_key || '', config.radarr_key_configured),
-      category: config.radarr_category || '',
-      sabnzbd_category: config.sabnzbd_radarr_category || '',
-      scope: config.radarr_scope || EMPTY_LIBRARY_SCOPE,
+      url: config.radarr_url,
+      key: config.radarr_key,
+      configured: isConfigured(config.radarr_url, config.radarr_key, config.radarr_key_configured),
+      category: config.radarr_category,
+      sabnzbd_category: config.sabnzbd_radarr_category,
+      scope: config.radarr_scope,
     },
-    ...(config.arr_instances || []).map(additionalInstance),
+    ...config.arr_instances.map(additionalInstance),
   ]
 }
 
@@ -108,28 +105,22 @@ export function instanceSourceKey(instance: Pick<ArrInstance, 'arr' | 'id' | 'pr
 }
 
 interface SourceRef {
-  arr?: unknown
-  instance?: unknown
-  instance_name?: unknown
+  arr?: string
+  instance?: string
+  instance_name?: string
 }
 
 export function sourceKeyOf(ref: SourceRef): string {
-  const arr = String(ref.arr || 'Unknown')
-  return typeof ref.instance === 'string' && ref.instance ? `${arr}@${ref.instance}` : arr
+  const arr = ref.arr || 'Unknown'
+  return ref.instance ? `${arr}@${ref.instance}` : arr
 }
 
 export function sourceNameOf(ref: SourceRef): string {
-  return typeof ref.instance_name === 'string' && ref.instance_name ? ref.instance_name : String(ref.arr || 'Unknown')
+  return ref.instance_name || ref.arr || 'Unknown'
 }
 
 export function instanceIdOf(ref: SourceRef): string {
-  return typeof ref.instance === 'string' && ref.instance
-    ? ref.instance
-    : ref.arr === 'Sonarr'
-      ? 'sonarr'
-      : ref.arr === 'Radarr'
-        ? 'radarr'
-        : ''
+  return ref.instance || (ref.arr === 'Sonarr' ? 'sonarr' : ref.arr === 'Radarr' ? 'radarr' : '')
 }
 
 export function instanceOf(config: InstanceSettings, ref: SourceRef): ArrInstance | undefined {
@@ -150,12 +141,8 @@ export function instanceCategory(
   return (protocol === 'usenet' ? instance.sabnzbd_category : instance.category).trim()
 }
 
-export function downloadCategory(
-  config: InstanceSettings,
-  source: string | SourceRef,
-  protocol: DownloadProtocol,
-): string {
-  return instanceCategoryOf(instanceOf(config, typeof source === 'string' ? { arr: source } : source), protocol)
+export function downloadCategory(config: InstanceSettings, source: SourceRef, protocol: DownloadProtocol): string {
+  return instanceCategoryOf(instanceOf(config, source), protocol)
 }
 
 export const instanceCategoryOf = (

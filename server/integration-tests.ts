@@ -4,7 +4,9 @@ import { arrApiUrl, arrBaseUrl } from './arr-urls.js'
 import { sabnzbdCategories } from './config.js'
 import { sabSettings } from './client-identity.js'
 import { USENET_PROVIDERS } from './usenet-providers.js'
-import { api, apiFollowed, fetchWithTimeout } from './http.js'
+import { api, apiFollowed } from './http.js'
+import { postToDiscord } from './notifications.js'
+import { errorMessage } from '../shared/errors.js'
 import { ARR_NAMES, findArrInstance, type ArrInstance } from '../shared/arr-instances.js'
 import { withArrApi } from './library.js'
 import { qbTestConnection } from './qbittorrent.js'
@@ -109,30 +111,25 @@ export async function testIntegration(config: Config, service: string): Promise<
   }
   if (service === 'prowlarr') {
     if (!config.prowlarr_url || !config.prowlarr_key) throw new Error('Prowlarr URL and API key are required')
-    return await testProwlarr({ baseUrl: config.prowlarr_url, apiKey: config.prowlarr_key }, usenetParts().fetch)
+    return await testProwlarr({ baseUrl: config.prowlarr_url, apiKey: config.prowlarr_key })
   }
   if (service === 'discord') {
     if (!config.webhook) throw new Error('Discord webhook URL is required')
-    const response = await fetchWithTimeout(
-      config.webhook,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          embeds: [
-            {
-              title: 'Connection test successful',
-              description: 'Your SeaDex Companion Discord webhook is configured correctly.',
-              color: 0x57f287,
-              footer: { text: 'SeaDex Companion' },
-              timestamp: new Date().toISOString(),
-            },
-          ],
-        }),
-      },
-      30_000,
-    )
-    if (!response.ok) throw new Error(`Discord rejected the test message (HTTP ${response.status})`)
+    try {
+      await postToDiscord(config.webhook, {
+        embeds: [
+          {
+            title: 'Connection test successful',
+            description: 'Your SeaDex Companion Discord webhook is configured correctly.',
+            color: 0x57f287,
+            footer: { text: 'SeaDex Companion' },
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      })
+    } catch (error) {
+      throw new Error(`Discord rejected the test message (${errorMessage(error)})`, { cause: error })
+    }
     return 'Test message sent to Discord'
   }
   throw new Error('Unknown integration')

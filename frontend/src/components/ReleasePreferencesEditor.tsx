@@ -51,12 +51,9 @@ export default function ReleasePreferencesEditor({
   return (
     <>
       <div>
-        <h3 id={trackersId} className={subheading}>
+        <h3 id={trackersId} className={cx(subheading, 'mb-3')}>
           Trackers
         </h3>
-        <p className="mt-1 mb-3 text-xs text-muted">
-          SeaDex lists releases from public and private trackers. Choose which ones the library is judged against.
-        </p>
         <div role="radiogroup" aria-labelledby={trackersId} className="grid gap-2 md:grid-cols-2">
           {TRACKER_MODES.map(([value, label, hint]) => (
             <label key={value} className={option}>
@@ -153,7 +150,7 @@ export default function ReleasePreferencesEditor({
       <div className="space-y-5 border-t border-line pt-6">
         <ToggleRow
           label="Alternatives are good enough"
-          hint="An alternative can count for the episodes you own. It becomes the target when your limit or ignored lists rule out every best release, or when it is complete and the best releases cover only some episodes. When you target the smallest release, it also does when it is smaller than the best one, holds as many episodes, and has a public torrent if the best one does. Being larger never makes it the target."
+          hint="Alternatives you own count as best. One becomes the target when no best release fits your limits, when it is complete and the best releases are not, or when you target the smallest release and it is smaller."
           checked={preferences.accept_alternatives}
           onChange={checked => set('accept_alternatives', checked)}
         />

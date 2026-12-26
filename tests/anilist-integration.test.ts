@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -17,18 +17,15 @@ import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService } from '../server/scan.js'
-import { commitResults, currentResults } from '../server/current-results.js'
-import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
-import { loadReleaseChanges } from '../server/release-changes.js'
+import { currentResults } from '../server/current-results.js'
 import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
-import { resetRuntimeForTests } from './support/runtime.js'
 import { planTorrents, wantedParts } from '../shared/download-plan.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
-import { normalizeReleasePreferences } from '../shared/settings.js'
 import { groupResults } from '../frontend/src/utils.js'
-import type { ChainEntry, JsonObject, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import type { ChainEntry, JsonObject, LocalItem, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 import { libraryResults } from '../server/results-view.js'
+import { withEpisodes, type CountedSeason } from './support/library-items.js'
 
 function chain(...counts: number[]): ChainEntry[] {
   return counts.map((count, index) => ({
@@ -40,7 +37,7 @@ function chain(...counts: number[]): ChainEntry[] {
   }))
 }
 
-function local(count: number): LocalSeason {
+function local(count: number): CountedSeason {
   return {
     groups: ['Old'],
     size: 1,
@@ -49,8 +46,8 @@ function local(count: number): LocalSeason {
   }
 }
 
-function show(seasons: Record<number, LocalSeason>): LocalItem {
-  return { arr: 'Sonarr', id: 1, title: 'Continuous anime', seasons }
+function show(seasons: Record<number, CountedSeason>): LocalItem {
+  return withEpisodes({ arr: 'Sonarr', id: 1, title: 'Continuous anime', seasons })
 }
 
 function release(episodes: number[], season?: number): ReleaseCandidate {
@@ -131,26 +128,6 @@ test('partial absolute batches use episode numbers rather than positions within 
   assert.equal(result.releases[0].selected_files?.[0], 'Anime - 021.mkv')
   assert.equal(result.releases[0].selected_files?.at(-1), 'Anime - 041.mkv')
   assert.equal(result.best_size, 210)
-})
-
-test('known Sonarr totals can align continuous seasons when explicit episode lists are unavailable', () => {
-  const item = show({
-    1: { groups: [], size: 0, episode_count: 20 },
-    2: { groups: [], size: 0, episode_count: 21 },
-    3: { groups: [], size: 0, episode_count: 22 },
-  })
-  const result = assessedSeason(
-    assessTitle({
-      item,
-      chain: chain(63),
-      catalog: catalog(release(numbers(63))),
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-    }),
-    2,
-  )
-  assert.equal(result.releases[0].selected_files?.[0], 'Anime - 021.mkv')
-  assert.equal(result.releases[0].selected_files?.length, 21)
 })
 
 test('continuous mappings do not offer unverified whole torrents based on file count alone', () => {
@@ -555,68 +532,4 @@ test('a movie and a series with the same title in one library each keep their ow
     assert.deepEqual(matches, { movie: 6922, series: 19603 })
     assert.equal(searched.length, 2, 'Resolving the titles asks for nothing warming already found')
   }
-})
-
-test('the first scan after the update matches movies again, keeps every other match, and announces nothing', async t => {
-  const title = 'Fate/stay night: Unlimited Blade Works'
-  const dir = mkdtempSync(join(tmpdir(), 'seadex-movie-scan-'))
-  const saved = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
-    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
-  )
-  t.after(() => {
-    for (const [file, content] of saved) {
-      if (content) writeFileSync(file, content)
-      else rmSync(file, { force: true })
-    }
-    rmSync(dir, { recursive: true, force: true })
-    resetRuntimeForTests()
-  })
-  resetRuntimeForTests()
-  rmSync(RELEASE_CHANGES_FILE, { force: true })
-
-  const movie: LocalItem = { arr: 'Radarr', id: 7, title, seasons: { 0: { groups: [], size: 0 } } }
-  const series: LocalItem = { arr: 'Sonarr', id: 3, title, seasons: { 1: local(13) } }
-  const matchedByHand: LocalItem = { arr: 'Radarr', id: 8, title: 'X', seasons: { 0: { groups: [], size: 0 } } }
-  const listing = (id: number, episodes: number): [number, SeaDexEntry] => {
-    const hash = id.toString(16).padStart(40, '0')
-    const candidate = release(numbers(episodes))
-    const torrents = [{ hash, files: candidate.source_files! }]
-    return [id, seadexEntry([{ ...candidate, info_hashes: [hash], torrent_files: torrents }])]
-  }
-  const sources = new Map([listing(6922, 1), listing(19603, 13), listing(155, 1), listing(156, 24), listing(9613, 59)])
-  const matchedBefore = (item: LocalItem, id: number, episodeCount: number) =>
-    assessTitle({
-      item,
-      chain: [{ season: 1, id, ids: [id], episodeCount, parts: [{ id, episodeCount }] }],
-      catalog: sources,
-      libraryKey: `${item.arr}:item${item.id}`,
-      arrUrl: null,
-    })
-  const preferences = JSON.stringify(normalizeReleasePreferences(DEFAULT_CONFIG.release_preferences))
-  await commitResults(
-    [...matchedBefore(movie, 19603, 13), ...matchedBefore(series, 19603, 13), ...matchedBefore(matchedByHand, 156, 24)],
-    '2026-12-01T00:00:00.000Z',
-    { assessment: `[${preferences},true,{"season_scope":9}]` },
-  )
-  const cacheFile = join(dir, 'anilist_cache.json')
-  writeFileSync(cacheFile, JSON.stringify({ [`lookup:v3:${title}`]: { id: 19603, format: 'TV' } }))
-  const { anilist, searched } = recordedAniList({ cacheFile })
-
-  await createScanService({
-    localItems: async () => [movie, series, matchedByHand],
-    seadexBest: async () => sources,
-    loadUserRules: () => ({ mappings: { 'Radarr:item8': 156 }, exclusions: [] }),
-    anilist,
-    onScanFinished: () => {},
-    autoNotifyNew: async () => 0,
-    recordScanHistory: async (comparison, at) => buildScanHistoryEntry(comparison, at),
-  }).run(DEFAULT_CONFIG)
-
-  assert.equal(scanCoordinator().statusFields().error, null)
-  assert.deepEqual(
-    Object.fromEntries(currentResults().results.map(result => [result.library_key, result.anilist_id])),
-    { 'Radarr:item7': 6922, 'Sonarr:item3': 19603, 'Radarr:item8': 156 },
-  )
-  assert.deepEqual(searched, [title], 'Only the movie without a match set by hand is looked up')
-  assert.deepEqual(loadReleaseChanges(), {})
 })

@@ -1,6 +1,5 @@
 import {
   defaultOption,
-  identityOf,
   matchesPick,
   mayUseUsenet,
   outdatedPicks,
@@ -23,11 +22,17 @@ import {
 } from '../../shared/download-contracts.js'
 import { withCuts } from '../../shared/episode-cuts.js'
 import { cardKey, rowKey } from '../../shared/ids.js'
-import { seasonPart } from '../../shared/season-parts.js'
+import { localBytes, seasonPart } from '../../shared/season-parts.js'
 import type { UsenetAvailabilityResult, UsenetProof } from '../../shared/usenet-contracts.js'
 import { jobProgress } from './bulk-operation.js'
 import { cutsView, type CutsView } from './episode-cuts.js'
-import { awaitsCheck, torrentPrivate, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
+import {
+  awaitsCheck,
+  torrentPrivate,
+  type BrowserSendRoutes,
+  type MethodView,
+  type ReleaseSendRoute,
+} from './send-routes.js'
 import type { Release, ResultItem } from './types.js'
 import {
   availabilityKey as rowId,
@@ -36,7 +41,7 @@ import {
   type observeUsenetAvailability,
 } from './usenet-observation.js'
 import { checkBlockedReason, usageText, verifyProgressText } from './usenet-review.js'
-import { formatBytes, sameValues, seasonLabel } from './utils.js'
+import { formatBytes, identityOf, sameData, sameValues, seasonLabel } from './utils.js'
 import { byTitleSeasonPart } from '../../shared/library-order.js'
 import type { UsenetReason } from '../../shared/send-routes.js'
 
@@ -105,11 +110,6 @@ export interface UsenetLine {
   planned?: UsenetProof
 }
 
-export interface MethodView {
-  torrent: { checked: boolean; disabled: boolean; title: string }
-  usenet: { checked: boolean; disabled: boolean; title: string } | null
-}
-
 export interface OptionView {
   index: number
   release: Release
@@ -129,7 +129,7 @@ export interface ReadyRow {
   part: string
   included: boolean
   release: Release | null
-  sizes: { local: string | null; size: string; delta: string | null } | null
+  sizes: { local: string | null; size: string } | null
   method: MethodView | null
   cuts: CutsView | null
   usenet: UsenetLine | null
@@ -167,7 +167,6 @@ export interface SkippedRow {
 
 export interface BulkReviewView {
   outdated: { id: string; label: string }[]
-  open: boolean
   locked: boolean
   stage: 'review' | 'sending' | 'finished'
   progress: { settled: number; total: number } | null
@@ -176,7 +175,6 @@ export interface BulkReviewView {
   methodChoice: boolean
   presets: { torrent: boolean; usenet: boolean }
   notices: { refreshing: boolean; checks: string | null; usage: string | null; error: string | null }
-  refresh: boolean
   emptyText: string
   ready: ReadyRow[]
   blocked: BlockedRow[]
@@ -198,7 +196,7 @@ export interface BulkReviewView {
 
 export interface BulkReview {
   subscribe: (listener: () => void) => () => void
-  getSnapshot: () => BulkReviewView
+  getSnapshot: () => BulkReviewView | null
   dispatch: (command: BulkReviewCommand) => void
   renew: (this: void) => Promise<string | null>
   dispose: () => void
@@ -363,34 +361,16 @@ function plannedProofs(preflight: DownloadPreflight | null): ReadonlyMap<string,
   return proofs
 }
 
-function submissionRows(job: DownloadJobStatus | null): ReadonlyMap<string, SubmissionRow> | null {
-  if (!job) return null
-  const rows = new Map<string, SubmissionRow>()
-  for (const row of jobResult(job).rows) if (!rows.has(rowKey(row))) rows.set(rowKey(row), row)
-  return rows
-}
+const submissionRows = (job: DownloadJobStatus | null): ReadonlyMap<string, SubmissionRow> | null =>
+  job && new Map(jobResult(job).rows.map(row => [rowKey(row), row]))
 
-function resultsByKey(results: ResultItem[]): ReadonlyMap<string, ResultItem> {
-  const byKey = new Map<string, ResultItem>()
-  for (const result of results) if (!byKey.has(result.key)) byKey.set(result.key, result)
-  return byKey
-}
+const resultsByKey = (results: ResultItem[]): ReadonlyMap<string, ResultItem> =>
+  new Map(results.map(result => [result.key, result]))
 
 const without = (list: AvailabilityRow[], sent: readonly AvailabilityRow[]) => {
   if (!sent.length) return list
   const received = new Set(sent)
   return list.filter(row => !received.has(row))
-}
-
-function sameData(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
-  if (Array.isArray(a) || Array.isArray(b))
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, i) => sameData(value, b[i]))
-  const left = a as Record<string, unknown>
-  const right = b as Record<string, unknown>
-  const keys = Object.keys(left)
-  return keys.length === Object.keys(right).length && keys.every(key => key in right && sameData(left[key], right[key]))
 }
 
 function keepUnchanged<Row extends { id: string }>(last: readonly Row[], next: Row[]): Row[] {
@@ -408,36 +388,6 @@ const NO_SELECTIONS: DownloadSelection[] = []
 const NO_PROTOCOLS: Readonly<Record<string, DownloadProtocol>> = {}
 const IDLE_CHECKS = { plan: EMPTY_PLAN, count: 0 }
 
-const CLOSED: BulkReviewView = {
-  outdated: [],
-  open: false,
-  locked: false,
-  stage: 'review',
-  progress: null,
-  view: 'ready',
-  counts: { eligible: 0, unavailable: null },
-  methodChoice: false,
-  presets: { torrent: false, usenet: false },
-  notices: { refreshing: false, checks: null, usage: null, error: null },
-  refresh: false,
-  emptyText: '',
-  ready: [],
-  blocked: [],
-  skipped: [],
-  plan: {
-    growth: 0,
-    selectionCount: 0,
-    preflight: null,
-    error: null,
-    checking: false,
-    finished: false,
-    wholeSource: false,
-    diskSpace: false,
-  },
-  footer: null,
-  start: { disabled: true, title: '' },
-  confirmation: null,
-}
 const USENET_ONLY_BLOCKS: Record<UsenetReason, string> = {
   episode_selection: 'Torrent only',
   split_season: 'Torrent only',
@@ -460,7 +410,6 @@ function blockOf({ torrent, usenet }: ReleaseSendRoute): string {
 }
 
 function blockedLabel(routes: ReleaseSendRoute[], groups: string): string {
-  if (!routes.length) return 'No public magnet available'
   const [block, ...others] = new Set(routes.map(blockOf))
   if (others.length) return `Unavailable · ${groups}`
   return block === 'Private' ? `Private: ${groups}` : `${block} · ${groups}`
@@ -527,9 +476,9 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   let preflightRun: { key: unknown[]; stop: () => void } | null = null
 
   const listeners = new Set<() => void>()
-  let snapshot: BulkReviewView | null = null
-  let shownBefore: BulkReviewView = CLOSED
-  let previousRowInputs: unknown[] = []
+  /** null while closed, undefined while it has to be built again. */
+  let snapshot: BulkReviewView | null | undefined
+  let shownBefore: BulkReviewView | null = null
   let disposed = false
 
   const candidatesOf = memoized((results: ResultItem[], routes: BrowserSendRoutes, listed?: PlanPicks) =>
@@ -799,8 +748,8 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     } finally {
       updating = false
     }
-    if (!open && snapshot === CLOSED) return
-    snapshot = null
+    if (!open && snapshot === null) return
+    snapshot = undefined
     for (const listener of [...listeners]) listener()
   }
 
@@ -987,25 +936,13 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         ? withCuts(option.release, cuts[group.id])
         : option.release
 
-    const rowInputs = [current, selected, enabled, protocols, cuts, expanded, pre, isLocked, loading, known, routes]
-    const reuseRows = sameValues(rowInputs, previousRowInputs)
-    previousRowInputs = rowInputs
     const cutsFor = (group: ReviewGroup, option: PlanOption) =>
       cutsView(option.release, cuts[group.id] ?? [], protocolOf(routes, known, protocols, group, option))
-    const readyRow = (group: ReviewGroup, index: number): ReadyRow => {
+    const readyRow = (group: ReviewGroup): ReadyRow => {
       const outcome = outcomeFor(group)
-      const previous = shownBefore.ready[index]
-      if (
-        reuseRows &&
-        previous?.id === group.id &&
-        previous.outcome.status === outcome.status &&
-        sameValues(previous.outcome.protocols, outcome.protocols)
-      )
-        return previous
+      const { options } = group
       const part = seasonPart(group.result, group.part)
-      const scope = group.options[0].release.episode_selection
-      const localSize = scope ? scope.local_size : part?.localSize
-      const local = localSize === undefined ? 'Unknown' : formatBytes(localSize) || null
+      const localSize = localBytes(group.result, options[0].release)
       const option = picked(group)
       const reason = blockReasons.get(rowKey({ key: group.result.key, release: option.index }))
       const notes: string[] = []
@@ -1014,7 +951,9 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
           notes.push(reason)
         if (unavailable.has(group.id)) notes.push(UNAVAILABLE_USENET)
       }
-      const base = {
+      const several = options.length > 1
+      const shown = several ? options.find(({ index }) => index === selected[group.id]) : options[0]
+      return {
         id: group.id,
         notes,
         skipped: reason !== undefined,
@@ -1027,57 +966,35 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         part: group.label,
         included: included(group),
         outcome,
-      }
-      if (group.options.length > 1) {
-        const chosenOption = group.options.find(({ index }) => index === selected[group.id]) || null
-        return {
-          ...base,
-          cuts: chosenOption && cutsFor(group, chosenOption),
-          release: chosenOption?.release ?? null,
-          sizes: chosenOption
-            ? {
-                local,
-                size: formatBytes(sentRelease(group, chosenOption).size) || 'Unknown',
-                delta: null,
-              }
-            : null,
-          method: chosenOption ? methodFor(group, chosenOption) : null,
-          usenet: usenetShown && chosenOption ? usenetLine(group, chosenOption, true) : null,
-          choice: {
-            count: group.options.length,
-            chosen: chosenOption !== null,
-            pending: included(group) && chosenOption === null,
-            expanded: expanded[group.id] === true,
-            options: group.options.map(option => ({
-              index: option.index,
-              release: option.release,
-              checked: selected[group.id] === option.index,
-              size: formatBytes(sentRelease(group, option).size) || 'Unknown size',
-              usenet: usenetShown ? usenetLine(group, option) : null,
-            })),
-            note:
-              part?.notes ||
-              (!group.part && group.result.notes && group.result.notes !== '-' ? group.result.notes : undefined) ||
-              'No release note provided.',
-          },
-        }
-      }
-      const { release } = option
-      const { size } = sentRelease(group, option)
-      const delta = size && localSize ? size - localSize : 0
-      const usenet = usenetShown ? usenetLine(group, option, true) : null
-      return {
-        ...base,
-        release,
-        cuts: cutsFor(group, option),
-        sizes: {
-          local,
-          size: formatBytes(size) || 'Unknown',
-          delta: delta ? `${delta > 0 ? '+' : '−'}${formatBytes(Math.abs(delta))}` : null,
-        },
-        method: methodFor(group, option),
-        usenet,
-        choice: null,
+        release: shown?.release ?? null,
+        cuts: shown ? cutsFor(group, shown) : null,
+        sizes: shown
+          ? {
+              local: localSize === undefined ? 'Unknown' : formatBytes(localSize) || null,
+              size: formatBytes(sentRelease(group, shown).size) || 'Unknown',
+            }
+          : null,
+        method: shown ? methodFor(group, shown) : null,
+        usenet: usenetShown && shown ? usenetLine(group, shown, true) : null,
+        choice: several
+          ? {
+              count: options.length,
+              chosen: shown !== undefined,
+              pending: included(group) && !shown,
+              expanded: expanded[group.id] === true,
+              options: options.map(option => ({
+                index: option.index,
+                release: option.release,
+                checked: selected[group.id] === option.index,
+                size: formatBytes(sentRelease(group, option).size) || 'Unknown size',
+                usenet: usenetShown ? usenetLine(group, option) : null,
+              })),
+              note:
+                part?.notes ||
+                (!group.part && group.result.notes && group.result.notes !== '-' ? group.result.notes : undefined) ||
+                'No release note provided.',
+            }
+          : null,
       }
     }
 
@@ -1121,14 +1038,12 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         return [{ titleKey: cardKey(item), id, title: item.title, season, reason: row.reason }]
       })
     }
-    const skipped = reuseRows ? shownBefore.skipped : keepUnchanged(shownBefore.skipped, skippedRows())
+    const skipped = keepUnchanged(shownBefore?.skipped ?? [], skippedRows())
     const growth = chosen.reduce<number | null>((sum, selection) => {
       if (sum === null || blockReasons.has(rowKey(selection))) return sum
       const result = resultsOf(inputs.results).get(selection.key)!
       const release = result.releases[selection.release]
-      const local = release.episode_selection
-        ? release.episode_selection.local_size
-        : seasonPart(result, release.part)?.localSize
+      const local = localBytes(result, release)
       return local === undefined || !release.size ? null : sum + withCuts(release, selection.cuts).size - local
     }, 0)
     const pendingChoices = current.ready.filter(
@@ -1148,7 +1063,6 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       (pre.requires_space_ack === true && !diskSpace)
 
     return {
-      open,
       outdated: isLocked ? [] : outdatedOf(inputs.picks, inputs.library),
       locked: isLocked,
       stage: job && !job.finished ? 'sending' : finished ? 'finished' : 'review',
@@ -1169,16 +1083,13 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         usage,
         error: shown?.error ?? null,
       },
-      refresh: !finished,
       emptyText: usenetChecking
         ? 'Checking whether these upgrades are available on Usenet…'
         : inputs.listed
           ? 'None of your picks can be downloaded right now. Show other results to add upgrades.'
           : 'No upgrades here. Show the entire library to see every upgrade.',
-      ready: keepUnchanged(shownBefore.ready, current.shown.ready.map(readyRow)),
-      blocked: reuseRows
-        ? shownBefore.blocked
-        : keepUnchanged(shownBefore.blocked, current.shown.blocked.map(blockedRow)),
+      ready: keepUnchanged(shownBefore?.ready ?? [], current.shown.ready.map(readyRow)),
+      blocked: keepUnchanged(shownBefore?.blocked ?? [], current.shown.blocked.map(blockedRow)),
       skipped,
       plan: {
         selectionCount: chosen.length,
@@ -1235,9 +1146,8 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       return () => listeners.delete(listener)
     },
     getSnapshot: () => {
-      if (!snapshot) {
-        if (!open) previousRowInputs = []
-        snapshot = open ? build() : CLOSED
+      if (snapshot === undefined) {
+        snapshot = open ? build() : null
         shownBefore = snapshot
       }
       return snapshot

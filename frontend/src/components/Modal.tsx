@@ -41,7 +41,7 @@ export default function Modal({
     <dialog
       ref={ref}
       className={cx(
-        'modal-shell fixed inset-0 m-0 grid h-dvh w-screen max-h-none max-w-none place-items-center border-0 px-4 py-6 text-ink',
+        'modal-shell fixed inset-0 grid h-dvh w-screen max-h-none max-w-none place-items-center border-0 px-4 py-6 text-ink',
         ownBackdrop ? 'bg-transparent' : 'bg-black/65 backdrop-blur-sm',
         className,
       )}

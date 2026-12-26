@@ -3,8 +3,6 @@ import type { DownloadClients, DownloadSpaceLocation } from './download-client-t
 import { modeAllowsProtocol } from '../shared/download-contracts.js'
 import type { Config } from './types.js'
 
-export type { DownloadSpaceLocation }
-
 export async function downloadSpace(config: Config, clients: DownloadClients): Promise<DownloadSpaceLocation[]> {
   const instances = configuredArrInstances(config)
   const locations = await Promise.all(

@@ -5,7 +5,7 @@ import { createHmac, randomBytes } from 'node:crypto'
 import argon2, { Algorithm } from '@node-rs/argon2'
 import type { IncomingMessage } from 'node:http'
 import { join } from 'node:path'
-import { fileVersion, fileVersionAsync } from './file-version.js'
+import { fileVersion } from './file-version.js'
 import { DATA_DIR } from './paths.js'
 import { log } from './logging.js'
 import { HttpError } from './http-error.js'
@@ -80,7 +80,6 @@ function saveSessions(): void {
 
 const sessions = loadSessions()
 const loginLimits = new Map<string, LoginLimit>()
-const loginsVerifying = new Map<string, Set<Promise<void>>>()
 let accountQueue: Promise<void> = Promise.resolve()
 
 interface AuthFileView {
@@ -89,16 +88,12 @@ interface AuthFileView {
 }
 
 let authFile: AuthFileView | undefined
-let authFileChange = 0
-let authFileChecking = false
 
 /** Keys the fingerprints of verified Basic credentials; made anew by each process, so a restart trusts none. */
 const basicKey = randomBytes(32)
 const basicVerified = new Map<string, number>()
-const basicVerifying = new Map<string, Promise<boolean>>()
 
 function noteAuthFile(version: string, record?: AuthRecord): AuthFileView {
-  authFileChange += 1
   basicVerified.clear()
   return (authFile = { version, record })
 }
@@ -112,19 +107,6 @@ function checkAuthFile(): AuthFileView {
   return authFile?.version === version ? authFile : noteAuthFile(version)
 }
 
-function authFileSeen(): boolean {
-  if (!authFile) return accountExists()
-  if (!authFileChecking) {
-    authFileChecking = true
-    const change = authFileChange
-    void fileVersionAsync(AUTH_FILE).then(version => {
-      authFileChecking = false
-      if (change === authFileChange && authFile?.version !== version) noteAuthFile(version)
-    })
-  }
-  return holdsAccount(authFile)
-}
-
 function storedAuthRecord(): AuthRecord | null {
   const file = checkAuthFile()
   if (!holdsAccount(file)) return null
@@ -135,10 +117,6 @@ function accountRecord(): AuthRecord {
   const record = storedAuthRecord()
   if (!record) throw new AuthError(409, 'Create the administrator account first')
   return record
-}
-
-function sameRecord(left: AuthRecord | null, right: AuthRecord): boolean {
-  return left?.username === right.username && left.password_hash === right.password_hash
 }
 
 async function withAccountLock<T>(operation: () => Promise<T>): Promise<T> {
@@ -247,27 +225,6 @@ function checkLoginLimit(address: string): void {
   throw new AuthError(429, `Too many login attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`)
 }
 
-/**
- * Sign-ins still being verified count against the limit as failures, so a burst of wrong passwords cannot run past it.
- */
-async function admitLogin(address: string): Promise<() => void> {
-  for (;;) {
-    checkLoginLimit(address)
-    const verifying = loginsVerifying.get(address) ?? new Set<Promise<void>>()
-    if (failedLogins(address) + verifying.size < LOGIN_ATTEMPTS_PER_WINDOW) {
-      const turn = Promise.withResolvers<void>()
-      verifying.add(turn.promise)
-      loginsVerifying.set(address, verifying)
-      return () => {
-        verifying.delete(turn.promise)
-        if (loginsVerifying.get(address) === verifying && !verifying.size) loginsVerifying.delete(address)
-        turn.resolve()
-      }
-    }
-    await Promise.race(verifying)
-  }
-}
-
 function recordFailedLogin(address: string): void {
   const now = Date.now()
   const current = loginLimits.get(address)
@@ -285,28 +242,23 @@ export function authState(request: IncomingMessage): AuthState {
 }
 
 export function isAuthenticated(request: IncomingMessage): boolean {
-  return authFileSeen() && sessionUsername(request) !== null
+  return accountExists() && sessionUsername(request) !== null
 }
 
 export async function setupAccount(
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<{ token: string; username: string }> {
-  return withAccountLock(() => setupAccountLocked(usernameValue, passwordValue))
-}
-
-async function setupAccountLocked(
-  usernameValue: unknown,
-  passwordValue: unknown,
-): Promise<{ token: string; username: string }> {
-  if (accountExists()) throw new AuthError(409, 'An administrator account already exists')
-  const { username, password } = validateCredentials(usernameValue, passwordValue)
-  const record = await createAuthRecord(username, password)
-  if (!createFileOnce(AUTH_FILE, JSON.stringify(record, null, 2), 0o600))
-    throw new AuthError(409, 'An administrator account already exists')
-  noteAuthFile(fileVersion(AUTH_FILE), record)
-  sessions.clear()
-  return { token: createSession(username), username }
+  return withAccountLock(async () => {
+    if (accountExists()) throw new AuthError(409, 'An administrator account already exists')
+    const { username, password } = validateCredentials(usernameValue, passwordValue)
+    const record = await createAuthRecord(username, password)
+    if (!createFileOnce(AUTH_FILE, JSON.stringify(record, null, 2), 0o600))
+      throw new AuthError(409, 'An administrator account already exists')
+    noteAuthFile(fileVersion(AUTH_FILE), record)
+    sessions.clear()
+    return { token: createSession(username), username }
+  })
 }
 
 function basicFingerprint(username: string, password: string, record: AuthRecord): string {
@@ -326,64 +278,39 @@ function splitBasicCredentials(credentials: string, accountUsername: string): { 
  * every time.
  */
 export async function verifyBasicCredentials(request: IncomingMessage, credentials: string): Promise<string> {
-  const record = accountRecord()
-  const { username, password } = splitBasicCredentials(credentials, record.username)
-  const fingerprint = basicFingerprint(username, password, record)
-  const trustedUntil = basicVerified.get(fingerprint)
-  if (trustedUntil !== undefined && trustedUntil > Date.now()) {
-    const address = clientAddress(request)
-    checkLoginLimit(address)
-    loginLimits.delete(address)
+  return withAccountLock(async () => {
+    const record = accountRecord()
+    const { username, password } = splitBasicCredentials(credentials, record.username)
+    const fingerprint = basicFingerprint(username, password, record)
+    const trustedUntil = basicVerified.get(fingerprint)
+    if (trustedUntil !== undefined && trustedUntil > Date.now()) {
+      const address = clientAddress(request)
+      checkLoginLimit(address)
+      loginLimits.delete(address)
+      return record.username
+    }
+    basicVerified.delete(fingerprint)
+    await verifyAccount(request, record, username, password)
+    basicVerified.set(fingerprint, Date.now() + BASIC_TRUST_MS)
     return record.username
-  }
-  basicVerified.delete(fingerprint)
-  const verifying = basicVerifying.get(fingerprint)
-  if (verifying) {
-    if (await verifying) return verifyBasicCredentials(request, credentials)
-    return (await verifyAccount(request, username, password)).username
-  }
-  const accepted = Promise.withResolvers<boolean>()
-  basicVerifying.set(fingerprint, accepted.promise)
-  try {
-    const verified = await verifyAccount(request, username, password)
-    basicVerified.set(basicFingerprint(username, password, verified), Date.now() + BASIC_TRUST_MS)
-    accepted.resolve(true)
-    return verified.username
-  } catch (error: unknown) {
-    accepted.resolve(false)
-    throw error
-  } finally {
-    basicVerifying.delete(fingerprint)
-  }
+  })
 }
 
-/** The account is checked again once verification ends, so credentials changed meanwhile are refused. */
+/** Runs under the account lock, so the limit counts every earlier attempt and the account cannot change meanwhile. */
 async function verifyAccount(
   request: IncomingMessage,
-  usernameValue: unknown,
-  passwordValue: unknown,
-): Promise<AuthRecord> {
-  accountRecord()
+  record: AuthRecord,
+  username: string,
+  password: string,
+): Promise<void> {
   const address = clientAddress(request)
-  const endTurn = await admitLogin(address)
-  try {
-    const { username, password } = credentialsOf(usernameValue, passwordValue)
-    if (username.length > 64 || password.length > 1024) {
-      recordFailedLogin(address)
-      throw new AuthError(401, 'Invalid username or password')
-    }
-    const record = accountRecord()
-    const validHash = await argon2.verify(record.password_hash, password)
-    if (username !== record.username || !validHash) {
-      recordFailedLogin(address)
-      throw new AuthError(401, 'Invalid username or password')
-    }
-    loginLimits.delete(address)
-    if (!sameRecord(storedAuthRecord(), record)) throw new AuthError(401, 'Invalid username or password')
-    return record
-  } finally {
-    endTurn()
+  checkLoginLimit(address)
+  const tooLong = username.length > 64 || password.length > 1024
+  if (tooLong || !(await argon2.verify(record.password_hash, password)) || username !== record.username) {
+    recordFailedLogin(address)
+    throw new AuthError(401, 'Invalid username or password')
   }
+  loginLimits.delete(address)
 }
 
 export async function login(
@@ -391,8 +318,12 @@ export async function login(
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<{ token: string; username: string }> {
-  const { username } = await verifyAccount(request, usernameValue, passwordValue)
-  return { token: createSession(username), username }
+  return withAccountLock(async () => {
+    const record = accountRecord()
+    const { username, password } = credentialsOf(usernameValue, passwordValue)
+    await verifyAccount(request, record, username, password)
+    return { token: createSession(username), username }
+  })
 }
 
 export async function updateAccount(
@@ -401,30 +332,23 @@ export async function updateAccount(
   usernameValue: unknown,
   newPasswordValue: unknown,
 ): Promise<{ token: string; username: string }> {
-  return withAccountLock(() => updateAccountLocked(request, currentPasswordValue, usernameValue, newPasswordValue))
-}
-
-async function updateAccountLocked(
-  request: IncomingMessage,
-  currentPasswordValue: unknown,
-  usernameValue: unknown,
-  newPasswordValue: unknown,
-): Promise<{ token: string; username: string }> {
-  if (!isAuthenticated(request)) throw new AuthError(401, 'Authentication required')
-  const currentPassword = String(currentPasswordValue ?? '')
-  if (!currentPassword) throw new AuthError(400, 'Current password is required')
-  const current = storedAuthRecord()
-  if (!current) throw new AuthError(401, 'Authentication required')
-  if (!(await argon2.verify(current.password_hash, currentPassword))) {
-    throw new AuthError(401, 'Current password is incorrect')
-  }
-  const requestedPassword = String(newPasswordValue ?? '')
-  const { username, password } = validateCredentials(usernameValue, requestedPassword || currentPassword)
-  const record = await createAuthRecord(username, password)
-  saveAuthRecord(record)
-  sessions.clear()
-  const token = createSession(username)
-  return { token, username }
+  return withAccountLock(async () => {
+    if (!isAuthenticated(request)) throw new AuthError(401, 'Authentication required')
+    const currentPassword = String(currentPasswordValue ?? '')
+    if (!currentPassword) throw new AuthError(400, 'Current password is required')
+    const current = storedAuthRecord()
+    if (!current) throw new AuthError(401, 'Authentication required')
+    if (!(await argon2.verify(current.password_hash, currentPassword))) {
+      throw new AuthError(401, 'Current password is incorrect')
+    }
+    const requestedPassword = String(newPasswordValue ?? '')
+    const { username, password } = validateCredentials(usernameValue, requestedPassword || currentPassword)
+    const record = await createAuthRecord(username, password)
+    saveAuthRecord(record)
+    sessions.clear()
+    const token = createSession(username)
+    return { token, username }
+  })
 }
 
 export function logout(request: IncomingMessage): void {

@@ -2,9 +2,7 @@
 // and NZB retrieval. The NZB URL is always derived from the entry id on the
 // configured base URL, never taken from the provider response.
 
-import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
-import type { UsenetProvider } from '../shared/usenet-contracts.js'
 import { NewznabXmlError, parseNewznabXml, safeByteSize, text } from './newznab-xml.js'
 import {
   LOOKUP_MAX_BYTES,
@@ -23,7 +21,6 @@ import type { ProviderLookup, ProviderSettings, UsenetMatch, UsenetSourceFile } 
 export const ANIMETOSHO_LOOKUP_MAX_BYTES = 16 * 1024 * 1024
 export const ANIMETOSHO_ENTRY_PATTERN = /^[0-9]+$/
 
-const PROVIDER: UsenetProvider = 'animetosho'
 export const ANIMETOSHO_PROCESSING_WINDOW_MS = 48 * 60 * 60_000
 
 function isStillProcessing(entry: Record<string, unknown>): boolean {
@@ -71,14 +68,10 @@ export async function lookupAnimeTosho(
   hash: string,
   fetchImpl: typeof fetch,
 ): Promise<ProviderLookup> {
-  const requested = hash.toLowerCase()
-  if (!INFO_HASH_PATTERN.test(requested))
-    return failedLookup('invalid_response', 'source hash was not a normalized SHA-1 digest')
-
   let response: Response
   try {
     response = await originRequest(
-      lookupRequest(settings, `/json?show=torrent&hash=${requested}`, 'application/json'),
+      lookupRequest(settings, `/json?show=torrent&hash=${hash}`, 'application/json'),
       fetchImpl,
     )
   } catch (error) {
@@ -109,33 +102,24 @@ export async function lookupAnimeTosho(
   }
 
   const returned = text(entry.info_hash)?.toLowerCase()
-  if (returned !== undefined && returned !== requested)
+  if (returned !== undefined && returned !== hash)
     return failedLookup('invalid_response', 'AnimeTosho reported a different source hash')
 
-  if (entry.deleted === true) return { kind: 'deleted', provider: PROVIDER, entry_id: entryId(entry) }
-  if (entry.status === 'skipped') return { kind: 'no_match' }
+  if (entry.deleted === true || entry.status === 'skipped') return { kind: 'no_match' }
 
-  const id = entryId(entry)
-  const title = text(entry.title)
   // NZBs appear some hours after the entry itself, so a recent entry without one
   // is still processing. An older one was never mirrored (AnimeTosho reports
   // status "unknown" for those) and is absent rather than pending.
-  if (!entry.nzb_url) {
-    return isStillProcessing(entry)
-      ? { kind: 'processing', provider: PROVIDER, entry_id: id, source_hash: requested, title }
-      : { kind: 'no_match' }
-  }
+  if (!entry.nzb_url) return { kind: isStillProcessing(entry) ? 'processing' : 'no_match' }
+  const id = entryId(entry)
   if (!ANIMETOSHO_ENTRY_PATTERN.test(id)) return failedLookup('invalid_response', 'AnimeTosho entry id was not usable')
 
   const files = Array.isArray(entry.files) ? entry.files.map(sourceFile) : undefined
   const fileCount = safeByteSize(entry.num_files)
   const filesComplete = files !== undefined && fileCount === files.length && files.length > 0 && files.every(usableFile)
   const match: UsenetMatch = {
-    provider: PROVIDER,
     entry_id: id,
-    source_hash: requested,
-    title,
-    nzb_name: text(entry.torrent_name) ?? title,
+    title: text(entry.title),
     total_bytes: safeByteSize(entry.total_size),
     ...(fileCount !== undefined ? { file_count: fileCount } : {}),
     files: filesComplete ? files : undefined,

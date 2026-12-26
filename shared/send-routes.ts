@@ -67,26 +67,7 @@ export function trackerCoverage(covered: readonly string[]): (tracker: string | 
   }
 }
 
-export const SEND_ROUTE_REASONS = [
-  'episode_order',
-  'usenet_only_mode',
-  'private_tracker',
-  'tracker_uncovered',
-  'chosen_nzb',
-  'torrent_only_mode',
-  'sabnzbd_missing',
-  'hash_indexer_missing',
-  'private_trackers_off',
-  'prowlarr_usenet_missing',
-  'no_usenet_source',
-  'usenet_unchecked',
-  'no_usenet_copy',
-  'split_season',
-  'episode_selection',
-  'inseparable',
-  'inseparable_no_whole_release',
-] as const
-export type SendRouteReason = (typeof SEND_ROUTE_REASONS)[number]
+export type SendRouteReason = keyof typeof SEND_ROUTE_WORDING
 
 export type TorrentReason = Extract<
   SendRouteReason,
@@ -105,7 +86,7 @@ export type UsenetReason = Exclude<
 
 export type InseparableReason = Extract<SendRouteReason, 'inseparable' | 'inseparable_no_whole_release'>
 
-export const SEND_ROUTE_WORDING: Record<SendRouteReason, string> = {
+const SEND_ROUTE_WORDING = {
   episode_selection: 'Only a torrent can fetch the selected episodes. An NZB downloads the whole release',
   inseparable: 'The files cannot be separated safely. Use Download whole release to include all episodes',
   inseparable_no_whole_release:
@@ -131,8 +112,7 @@ export function sendRouteWording(reason: SendRouteReason, tracker?: string | nul
   return SEND_ROUTE_WORDING[reason].replace('{tracker}', String(tracker || '').trim() || 'its tracker')
 }
 
-export const sendRouteSentence = (reason: SendRouteReason, tracker?: string | null): string =>
-  `${sendRouteWording(reason, tracker)}.`
+export const sendRouteSentence = (reason: SendRouteReason): string => `${sendRouteWording(reason)}.`
 
 export type UsenetAvailability = 'proven' | 'pending' | 'ruled_out' | 'unchecked'
 
@@ -186,9 +166,6 @@ export interface SendRoutes {
   sendWhole(season: SendSeason, release: SendRelease, options?: SendOptions): SendRoute | null
 }
 
-export const chosenNzbBlocked = (protocol: DownloadProtocol): 'chosen_nzb' | null =>
-  protocol === 'usenet' ? null : 'chosen_nzb'
-
 export function inseparableReason(season: SendSeason, release: SendRelease): InseparableReason | null {
   if (!requiresWholeRelease(release)) return null
   return wholeReleaseOf(season, release) ? 'inseparable' : 'inseparable_no_whole_release'
@@ -238,7 +215,7 @@ export function sendRoutes(
   }
 
   const sourcesBlocked = (release: SendRelease): UsenetReason | null =>
-    release.info_hashes?.length
+    release.info_hashes.length
       ? lookupBlocked.hash
       : release.private_sources?.length
         ? lookupBlocked.file_list

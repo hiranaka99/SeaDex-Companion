@@ -24,11 +24,9 @@ export const httpStatus = (response: Response): string => `HTTP ${response.statu
 
 export class ApiStatusError extends Error {
   readonly serverError: boolean
-  readonly notFound: boolean
   constructor(response: Response, message = httpStatus(response)) {
     super(message)
     this.serverError = response.status === 500
-    this.notFound = response.status === 404
   }
 }
 

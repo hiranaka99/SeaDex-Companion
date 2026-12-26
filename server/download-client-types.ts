@@ -12,6 +12,7 @@ import type {
   DownloadPhase,
   DownloadProtocol,
   DownloadSelectionRef,
+  DownloadSpaceLocation,
   NzbChoice,
   PlannedUnit,
   PreflightBlocked,
@@ -22,12 +23,7 @@ export const CLIENT_FOR_PROTOCOL: Record<DownloadProtocol, DownloadClient> = {
   usenet: 'sabnzbd',
 }
 
-export interface DownloadSpaceLocation {
-  client: DownloadClient
-  label: string
-  free_bytes: number | null
-  reason?: string
-}
+export type { DownloadSpaceLocation }
 
 export class OwnershipError extends HttpError {
   constructor(message: string, status = 409) {
@@ -49,21 +45,12 @@ export interface SubmissionUnit<Send = unknown> extends PlannedUnit {
   send: Send
 }
 
-const EXTRA_FILE_LIMIT = 10
-
-export function extraFileFields(
+export const extraFileFields = (
   extraFiles: readonly string[] | null,
-): Pick<SubmissionUnit, 'extraFiles' | 'scope_expanded' | 'known_extra_files' | 'extra_file_count' | 'requiresAck'> {
-  const expanded = !extraFiles || extraFiles.length > 0
-  return {
-    extraFiles,
-    scope_expanded: expanded,
-    ...(extraFiles?.length
-      ? { known_extra_files: extraFiles.slice(0, EXTRA_FILE_LIMIT), extra_file_count: extraFiles.length }
-      : {}),
-    requiresAck: expanded,
-  }
-}
+): Pick<SubmissionUnit, 'extraFiles' | 'requiresAck'> => ({
+  extraFiles,
+  requiresAck: !extraFiles || extraFiles.length > 0,
+})
 
 export interface TorrentSend {
   requestedPaths: string[]
@@ -121,15 +108,9 @@ export type CoveringDownload = Pick<
 
 export function existingFields(
   download: CoveringDownload | undefined,
-  client: Pick<DownloadClientAdapter, 'protocol' | 'endpointId'>,
-): Pick<PlannedUnit, 'existing_record_id' | 'existing_native_id' | 'existing_protocol' | 'existing_unbound'> {
+): Pick<PlannedUnit, 'existing_record_id' | 'existing_protocol'> {
   if (!download) return {}
-  return {
-    ...(download.id ? { existing_record_id: download.id } : {}),
-    existing_native_id: download.native_id,
-    existing_protocol: download.protocol,
-    existing_unbound: download.protocol !== client.protocol || download.endpoint !== client.endpointId,
-  }
+  return { ...(download.id ? { existing_record_id: download.id } : {}), existing_protocol: download.protocol }
 }
 
 export interface LiveJob {
@@ -174,7 +155,7 @@ export interface SelectableFile {
 }
 
 export interface SubmissionOwnership {
-  accepted(nativeIds: string[]): void
+  accepted(nativeId: string): void
   forgotten(): void
 }
 
@@ -196,8 +177,7 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   submit(unit: U, ownership: SubmissionOwnership): Promise<string>
   ambiguity(error: unknown): string | null
   control(nativeId: string, action: 'pause' | 'resume'): Promise<LiveJob | void>
-  remove(nativeId: string, removeFiles: boolean, job: LiveJob | undefined): Promise<void>
-  removeMany?(removals: JobRemoval[]): Promise<RemovalOutcome[]>
+  removeMany(removals: JobRemoval[]): Promise<RemovalOutcome[]>
   diskChecks(units: U[], presence: ClientPresence): Promise<DiskSpaceCheck[]>
   freeSpace(categories: string[]): Promise<DownloadSpaceLocation[]>
   unknownCategories?(categories: string[]): Promise<string[] | null>

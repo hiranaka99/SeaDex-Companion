@@ -1,6 +1,4 @@
 export function boundedMemo<Key, Value>(limit: number, compute: (key: Key) => Value): (key: Key) => Value {
-  if (limit < 1) return key => compute(key)
-
   // On V8, starting a fresh Map iterator for every eviction can repeatedly scan thousands of deleted entries.
   interface Entry {
     key: Key

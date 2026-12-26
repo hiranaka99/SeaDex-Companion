@@ -193,7 +193,7 @@ async function seasonsToReplay() {
     entry.parts.map(part => ({
       alid: part.id,
       episodes: part.episodeCount,
-      ...(part.title ? { title: part.title } : {}),
+      ...(part.titles?.length ? { title: part.titles[0] } : {}),
     }))
   const counted = entry => entry.parts.every(part => part.episodeCount)
   return chosen.flatMap(entry => {
@@ -263,7 +263,7 @@ async function replaySeries() {
   const items = await loadEntries(ids)
   for (const entry of chain)
     console.log(
-      `AniList season ${entry.season}: ${entry.parts.map(part => `${part.id} "${part.title || '?'}" · ${part.episodeCount ?? '?'} episodes`).join(', ')}`,
+      `AniList season ${entry.season}: ${entry.parts.map(part => `${part.id} "${part.titles?.[0] || '?'}" · ${part.episodeCount ?? '?'} episodes`).join(', ')}`,
     )
   const replay = await replayTitle(items, {
     chain: chain.map(entry =>
@@ -271,7 +271,6 @@ async function replaySeries() {
         alid: part.id,
         episodes: part.episodeCount,
         year: part.year,
-        title: part.title,
         titles: part.titles,
       })),
     ),
@@ -364,7 +363,7 @@ async function replayOptions() {
     for (const { season: number, parts, otherSeasons: others } of seasons) {
       if (seriesMode)
         console.log(
-          `\nSeason ${number} on AniList: ${parts.map(part => `${part.alid} "${part.title || '?'}" · ${part.episodes} episodes`).join(', ')}`,
+          `\nSeason ${number} on AniList: ${parts.map(part => `${part.alid} "${part.titles?.[0] || '?'}" · ${part.episodes} episodes`).join(', ')}`,
         )
       const described = [{ season: number, parts }, ...others]
       const {

@@ -6,7 +6,7 @@ export function useAddressFilters<F extends object>(
   active: boolean,
   filters: F,
   search: keyof F,
-  write: (filters: F) => void,
+  toHash: (filters: F) => string,
 ): void {
   const written = useRef<F | null>(null)
   useEffect(() => {
@@ -17,7 +17,9 @@ export function useAddressFilters<F extends object>(
     const previous = written.current
     const commit = () => {
       written.current = filters
-      write(filters)
+      const next = toHash(filters)
+      // replaceState keeps filtering out of the back-button history and fires no hashchange.
+      if (window.location.hash !== next) window.history.replaceState(window.history.state, '', next)
     }
     const onlySearchChanged =
       previous !== null &&
@@ -32,5 +34,5 @@ export function useAddressFilters<F extends object>(
       window.clearTimeout(timer)
       window.removeEventListener('pagehide', commit)
     }
-  }, [active, filters, search, write])
+  }, [active, filters, search, toHash])
 }

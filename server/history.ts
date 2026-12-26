@@ -17,7 +17,6 @@ const CHANGES_KEPT = 250
 
 export interface ScanRunMetadata {
   durationSeconds?: number
-  scannedTitles?: number
   sourceErrors?: Record<string, string>
   outcome?: ScanHistoryEntry['outcome']
   error?: string
@@ -94,7 +93,6 @@ export function buildScanHistoryEntry(
     trigger,
     duration_seconds: metadata.durationSeconds || 0,
     outcome: metadata.outcome || (Object.keys(sourceErrors).length ? 'partial' : 'success'),
-    scanned_titles: metadata.scannedTitles ?? comparison.seasons.length,
     source_errors: sourceErrors,
     ...(metadata.error ? { error: metadata.error } : {}),
     counts,
@@ -110,8 +108,8 @@ const isStoredScan = (scan: unknown): scan is ScanHistoryEntry =>
 
 let writes = 0
 
-export function scanHistoryRevision(file = HISTORY_FILE): string {
-  return `${writes}|${fileVersion(file)}`
+export function scanHistoryRevision(): string {
+  return `${writes}|${fileVersion(HISTORY_FILE)}`
 }
 
 export function loadScanHistory(file = HISTORY_FILE): ScanHistoryEntry[] {

@@ -38,7 +38,7 @@ export function downloadSpaceCache({
     invalidate,
     read() {
       if (last && now() - last.at < DOWNLOAD_SPACE_TTL_MS) return last.answer
-      const answer = readSpace().then(response => response.locations || [])
+      const answer = readSpace().then(response => response.locations)
       const entry = { at: now(), answer }
       last = entry
       answer.catch(() => {

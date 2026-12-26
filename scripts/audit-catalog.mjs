@@ -62,7 +62,7 @@ const { seadexBest } = await import('../dist/server/catalog.js')
 const { createAniList, firstSeasonMedia, pickAniListSearchResult } = await import('../dist/server/anilist.js')
 const { firstSeasonIds } = await import('../dist/server/anime-ids.js')
 const { firstSeasonYear, seriesEpisodes } = await import('../dist/server/library.js')
-const { numberedEpisodes } = await import('../dist/server/episode-map.js')
+const { listedFiles, numberedEpisodes } = await import('../dist/server/episode-map.js')
 const { episodeRangeLabel, CREDITLESS, VIDEO_FILE } = await import('../dist/shared/releases.js')
 
 const progress = message => process.stderr.write(`\r${message.padEnd(60)}`)
@@ -156,8 +156,6 @@ const catalog = await seadexBest({ loadPage: async () => ({ items, totalPages: 1
 const now = Date.now()
 const anilistOffline = createAniList({ offlineMedia: media, now: () => now })
 const titleOf = id => media[id]?.title?.romaji || media[id]?.title?.english || `#${id}`
-const listedFiles = release =>
-  release.source_files?.length ? release.source_files : release.torrent_files?.flatMap(torrent => torrent.files) || []
 const EXTRAS_FOLDER = /^(?:extras?|specials?|bonus(?:es)?|nc(?:op|ed)?s?|menus?)$/i
 const regularVideos = release =>
   listedFiles(release).filter(
@@ -201,7 +199,6 @@ for (const tvdbId of series) {
       alid: part.id,
       episodes: part.episodeCount,
       year: part.year,
-      title: part.title,
       titles: part.titles,
     })),
   )

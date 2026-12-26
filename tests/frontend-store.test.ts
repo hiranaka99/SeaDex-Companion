@@ -88,14 +88,14 @@ test('one job observer retries connectivity failures and follows the accepted ID
     },
   })
   const updates: boolean[] = []
-  const result = store.waitForDownloadJob(accepted, job => updates.push(job.finished))
+  const result = store.followDownloadJob('accepted-job', job => updates.push(job.finished))
   await settle()
-  assert.deepEqual(updates, [false], 'A lost status request must not mark the job failed')
+  assert.deepEqual(updates, [], 'A lost status request must not mark the job failed')
   assert.deepEqual(page.delays(), [700])
   page.run(700)
   assert.deepEqual((await result).added, accepted.pending)
   assert.deepEqual(asked, ['accepted-job', 'accepted-job'])
-  assert.deepEqual(updates, [false, true])
+  assert.deepEqual(updates, [true])
 })
 
 test('record-keyed snapshot follows control commands even without subscribers', async () => {
@@ -114,7 +114,6 @@ test('record-keyed snapshot follows control commands even without subscribers', 
     season: 1,
     part: '',
     release_group: 'Group',
-    tracker: 'Nyaa',
     size: 100,
     associations: [{ key: 'show-1', release: 0 }],
     progress: 0.5,
@@ -122,7 +121,6 @@ test('record-keyed snapshot follows control commands even without subscribers', 
     total_size: 100,
     speed: 10,
     capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-    updated_at: new Date().toISOString(),
   }
   let acceptControl!: (value: DownloadControlResult) => void
   let removed = false
@@ -160,7 +158,6 @@ test('a progress update changes only its own download; the others keep their obj
     season: 1,
     part: '',
     release_group: 'Group',
-    tracker: 'Nyaa',
     size: 100,
     associations: [{ key, release: 0 }],
     progress: 0.5,
@@ -168,7 +165,6 @@ test('a progress update changes only its own download; the others keep their obj
     total_size: 100,
     speed: 10,
     capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-    updated_at: '2026-12-01T00:00:00.000Z',
     ...changes,
   })
   let answer: DownloadProgress[] = []
@@ -202,8 +198,9 @@ test('download-store subscribers share polling and unsubscribe independently', a
   let reads = 0
   const { store, page } = downloadTab(async () => ({
     ok: true,
-    downloads: {},
-    unavailable_clients: [++reads % 2 ? 'qbittorrent' : 'sabnzbd'],
+    downloads: {
+      't:record': { record_id: 't:record', speed: ++reads, associations: [] } as unknown as DownloadProgress,
+    },
   }))
   let firstCalls = 0
   let secondCalls = 0
@@ -267,7 +264,6 @@ const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}):
   season: 1,
   part: '',
   release_group: 'Group',
-  tracker: 'Nyaa',
   size: 100,
   associations: [{ key: 'show-1', release: 0 }],
   progress: 0.5,
@@ -275,7 +271,6 @@ const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}):
   total_size: 100,
   speed: 10,
   capabilities: { pause: true, resume: false, remove: true, remove_files: true },
-  updated_at: '2026-12-01T00:00:00.000Z',
   ...changes,
 })
 
@@ -403,65 +398,6 @@ test('progress reads answered while a control is pending do not undo what the ca
     assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'paused')
     await store.reloadDownloads()
     assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'downloading', 'Once answered, reads apply again')
-  })
-})
-
-test('a second control on the same download keeps showing until it is answered, whatever the first one answers', async () => {
-  const live = controlled('usenet:live')
-  const rows = [live]
-  await withControlledStore(rows, async (port, store) => {
-    const pause = store.controlDownload(live.record_id, 'pause')
-    const resume = store.controlDownload(live.record_id, 'resume')
-    assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'downloading', 'The newest control shows')
-    await settle()
-    assert.equal(port.controls(), 2)
-    const paused = controlled(live.record_id, { phase: 'paused', state: 'Paused', speed: 0, downloaded: 51 })
-    port.answer({ ok: true, download: paused })
-    await pause
-    assert.equal(store.getDownloadSnapshot()[live.record_id].phase, 'downloading', 'The pending Resume still shows')
-    rows[0] = paused
-    await store.refreshDownloads()
-    assert.equal(
-      store.getDownloadSnapshot()[live.record_id].phase,
-      'downloading',
-      'A read that saw the client paused does not undo the pending Resume',
-    )
-    const resumed = controlled(live.record_id, { downloaded: 60 })
-    port.answer({ ok: true, download: resumed })
-    await resume
-    assert.deepEqual(store.getDownloadSnapshot()[live.record_id], resumed, 'The newest answer is adopted')
-  })
-})
-
-test('a refused second control returns the download to what the first control answered', async () => {
-  const live = controlled('usenet:live')
-  const rows = [live]
-  await withControlledStore(rows, async (port, store) => {
-    const pause = store.controlDownload(live.record_id, 'pause')
-    const resume = store.controlDownload(live.record_id, 'resume')
-    await settle()
-    const paused = controlled(live.record_id, { phase: 'paused', state: 'Paused', speed: 0, downloaded: 51 })
-    rows[0] = paused
-    port.answer({ ok: true, download: paused })
-    await pause
-    port.refuse('This job is not in the SABnzbd queue anymore.')
-    await assert.rejects(resume, /not in the SABnzbd queue/)
-    assert.deepEqual(store.getDownloadSnapshot()[live.record_id], paused, 'The download shows as the Pause left it')
-  })
-})
-
-test('a refused first control leaves the newer pending control showing', async () => {
-  const live = controlled('usenet:live')
-  await withControlledStore([live], async (port, store) => {
-    const pause = store.controlDownload(live.record_id, 'pause')
-    const remove = store.controlDownload(live.record_id, 'remove', false)
-    await settle()
-    port.refuse('SABnzbd pause failed')
-    await assert.rejects(pause, /pause failed/)
-    assert.equal(store.getDownloadSnapshot()[live.record_id], undefined, 'The pending Remove still hides the download')
-    port.answer({ ok: true, download: null })
-    await remove
-    assert.equal(store.getDownloadSnapshot()[live.record_id], undefined)
   })
 })
 
@@ -634,8 +570,6 @@ const availabilityReply = (rows: UsenetAvailabilityResult[], generation = 1) =>
   Response.json({
     ok: true,
     config_generation: generation,
-    sabnzbd_configured: true,
-    providers_enabled: { animetosho: true, amenzb: false },
     results: rows,
   })
 
@@ -881,8 +815,6 @@ test('search, verify and cancel go out with the first request only and are confi
         return Response.json({
           ok: true,
           config_generation: 1,
-          sabnzbd_configured: true,
-          providers_enabled: { animetosho: true, amenzb: false },
           prowlarr_usage: usage,
           results: [unverified('checked', true), unverified('dropped', false), unverified('searched', true)],
         })
@@ -942,7 +874,6 @@ test('a changed config generation discards unverified rows and what the indexers
     const initial: AvailabilitySnapshot = {
       rows: { [availabilityKey(selections[0])]: row },
       configGeneration: 4,
-      sabnzbdConfigured: true,
       loading: false,
       error: null,
       usage: [{ indexer: 'Geek', fetches_left: 3 }],
@@ -1062,11 +993,10 @@ const polledStatus = (): Status => ({
   message: 'Scanning Show',
   error: null,
   cancelled: false,
-  trigger: 'manual',
   source_errors: { sonarr: 'Timed out' },
   last_run: '2026-12-01T10:00:00.000Z',
   next_check: 1_800_000_000,
-  webhook_scan: { queued: false, due_at: null, sources: ['sonarr'] },
+  webhook_scan: { queued: false, sources: ['sonarr'] },
   usenet_prefetch: { running: true, checked: 1, total: 4, search: { checked: 0, total: 2 } },
 })
 
@@ -1082,8 +1012,8 @@ test('a status poll that reports any change replaces the status shown', () => {
     { message: 'Scanning Other' },
     { source_errors: {} },
     { source_errors: { sonarr: 'Refused' } },
-    { webhook_scan: { queued: true, due_at: null, sources: ['sonarr'] } },
-    { webhook_scan: { queued: false, due_at: null, sources: ['sonarr', 'radarr'] } },
+    { webhook_scan: { queued: true, sources: ['sonarr'] } },
+    { webhook_scan: { queued: false, sources: ['sonarr', 'radarr'] } },
     { usenet_prefetch: undefined },
     { usenet_prefetch: { running: true, checked: 1, total: 4, search: { checked: 1, total: 2 } } },
     { settings_changed: true },
@@ -1108,7 +1038,6 @@ const cancelRow = (record_id: string, changes: Partial<DownloadProgress> = {}): 
   season: 1,
   part: '',
   release_group: 'Group',
-  tracker: 'Nyaa',
   size: 100,
   associations: [],
   progress: 0.5,
@@ -1116,7 +1045,6 @@ const cancelRow = (record_id: string, changes: Partial<DownloadProgress> = {}): 
   total_size: 100,
   speed: 10,
   capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-  updated_at: '2026-12-01T00:00:00.000Z',
   ...changes,
 })
 
@@ -1130,11 +1058,7 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
     { key: 'movie', title: 'Alpha movie', season: null },
   ] as ResultItem[]
   await store.reloadDownloads()
-  assert.deepEqual(
-    seedCancelList(results, store),
-    { items: [], enabled: {}, known: true },
-    'A loaded store with nothing to cancel is known: the dialog shows it is empty, not loading',
-  )
+  assert.deepEqual(seedCancelList(results, store), { items: [], enabled: {} })
 
   rows = [
     cancelRow('zeta', { title: 'Zeta', associations: [{ key: 'zeta-1', release: 0 }] }),
@@ -1156,7 +1080,6 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
   ]
   await store.reloadDownloads()
   const seeded = seedCancelList(results, store)
-  assert.equal(seeded.known, true, 'A loaded store is enough to show its downloads')
   assert.deepEqual(
     seeded.items.map(item => [item.record_id, item.associations, item.phase]),
     [
@@ -1175,7 +1098,7 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
 })
 
 test('a background refresh updates the bulk-cancel list in place and keeps the selection of rows still listed', async () => {
-  let rows = [cancelRow('a', { title: 'A' }), cancelRow('b', { title: 'B' }), cancelRow('c', { title: 'C' })]
+  const rows = [cancelRow('a', { title: 'A' }), cancelRow('b', { title: 'B' }), cancelRow('c', { title: 'C' })]
   const { store } = downloadTab(async () => progressOf(rows))
   await store.reloadDownloads()
   const seeded = seedCancelList([], store)
@@ -1192,19 +1115,6 @@ test('a background refresh updates the bulk-cancel list in place and keeps the s
     refreshed.enabled,
     { a: false, c: false, d: true },
     'Rows still listed keep their check; a new row arrives checked',
-  )
-  assert.equal(refreshed.known, true)
-  assert.deepEqual(
-    refreshedCancelList(seedCancelList([], store), []),
-    { items: [], enabled: {}, known: true },
-    'An answer with nothing to cancel is still an answer',
-  )
-  rows = []
-  await store.reloadDownloads()
-  assert.deepEqual(
-    seedCancelList([], store),
-    { items: [], enabled: {}, known: true },
-    'An emptied store shows the dialog empty, not loading',
   )
 })
 
@@ -1589,12 +1499,12 @@ test('a first status from before the phases the starting read saved asks for no 
 test('download progress that failed to load is read again although the event stream connected meanwhile', async t => {
   const tab = liveDownloadTab(t, pausedJob, false)
   await settle()
-  assert.equal(tab.store.downloadsLoaded(), false)
+  assert.deepEqual(tab.store.getDownloadSnapshot(), {})
   tab.server.reachable = true
   tab.stream().open(60_000)
   tab.page.run(30_000)
   await settle()
-  assert.equal(tab.store.downloadsLoaded(), true)
+  assert.deepEqual(Object.keys(tab.store.getDownloadSnapshot()), ['job'])
 })
 
 const batchJob = (id: string, finished: boolean): DownloadJobStatus => ({

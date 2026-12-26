@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { bulkOperation } from './bulk-operation'
 
-const { subscribe, getSnapshot, isRunning, reviewRequest, dismiss, requestReview, resetReview } = bulkOperation
+const { subscribe, getSnapshot, isRunning, reviewRequest, dismiss, requestReview } = bulkOperation
 
 export function useBulkOperation() {
   const { operation, reviewAvailable } = useSyncExternalStore(subscribe, getSnapshot)
@@ -11,7 +11,6 @@ export function useBulkOperation() {
     reviewAvailable,
     dismiss,
     requestReview,
-    resetReview,
   }
 }
 

@@ -13,7 +13,7 @@ export default function EpisodeCuts({ view, name, disabled, onChoose }: Props) {
   const id = useId()
   if (view.usenet)
     return (
-      <p className="episode-cuts m-0 text-xs text-muted" role="note">
+      <p className="episode-cuts m-0 text-xs text-muted">
         {view.choices.map(({ episodes, cuts }) => `${episodes}: ${cuts.map(cut => cut.label).join(', ')}`).join(' · ')}.
         An NZB downloads every cut, and Sonarr decides which one to keep. Use a torrent to choose.
       </p>

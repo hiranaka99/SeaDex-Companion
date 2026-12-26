@@ -37,13 +37,6 @@ export function parseTimestamp(value: string | null | undefined): Date | null {
 }
 
 const CACHE_LIMIT = 64
-
-function remember<T>(cache: Map<string, T>, key: string, value: T): T {
-  if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value as string)
-  cache.set(key, value)
-  return value
-}
-
 const formatters = new Map<string, Intl.DateTimeFormat>()
 
 /**
@@ -52,7 +45,13 @@ const formatters = new Map<string, Intl.DateTimeFormat>()
  */
 export function cachedDateTimeFormat(options: Intl.DateTimeFormatOptions = {}, locale?: string): Intl.DateTimeFormat {
   const key = `${locale ?? ''}|${JSON.stringify(options)}`
-  return formatters.get(key) ?? remember(formatters, key, new Intl.DateTimeFormat(locale, options))
+  let formatter = formatters.get(key)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options)
+    if (formatters.size >= CACHE_LIMIT) formatters.delete(formatters.keys().next().value as string)
+    formatters.set(key, formatter)
+  }
+  return formatter
 }
 
 const LOCALE_DATE_TIME: Intl.DateTimeFormatOptions = {
@@ -77,16 +76,11 @@ export function formatLocaleTime(date: Date | number): string {
   return formatLocaleDateTime(date, LOCALE_TIME)
 }
 
-const timeZones = new Map<string, boolean>()
-
 export function isValidTimeZone(zone: string): boolean {
-  const known = timeZones.get(zone)
-  if (known !== undefined) return known
-  let valid = true
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: zone })
+    return true
   } catch {
-    valid = false
+    return false
   }
-  return remember(timeZones, zone, valid)
 }

@@ -9,13 +9,13 @@ import { prefetchPlan } from '../server/usenet-prefetch.js'
 import { usenetAvailability } from '../server/usenet-copies.js'
 import { episodeRangeLabel, releaseIdentity } from '../shared/releases.js'
 import type { DownloadProtocol, ReviewKind } from '../shared/download-contracts.js'
-import { assessTitle, assessedSeason } from './support/assessment.js'
+import { assessTitle, assessedSeason, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
-import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { normalizeResults } from '../server/result-model.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
-import type { ChainEntry, Config, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import type { ChainEntry, Config, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import type { CountedItem, CountedSeason } from './support/library-items.js'
 
 let created = 0
 const nextHash = () => '0123456789abcdef'[created++ % 16].repeat(40)
@@ -45,18 +45,18 @@ function release(group: string, episodes: number[], season?: number, extra: Part
 
 const numbers = (count: number, offset = 0) => Array.from({ length: count }, (_, index) => offset + index + 1)
 
-function local(count: number): LocalSeason {
+function local(count: number): CountedSeason {
   return { groups: [], size: 0, episode_count: count, episode_numbers: numbers(count) }
 }
 
 function assess(options: {
-  seasons: Record<number, LocalSeason>
+  seasons: Record<number, CountedSeason>
   season: number
   chain: ChainEntry[]
   best: Map<number, SeaDexEntry>
   preferences?: typeof DEFAULT_RELEASE_PREFERENCES
 }): ResultItem {
-  const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Anime', seasons: options.seasons }
+  const item: CountedItem = { arr: 'Sonarr', id: 1, title: 'Anime', seasons: options.seasons }
   return assessedSeason(
     assessTitle({
       item,
@@ -295,7 +295,7 @@ test('a release the preferences exclude keeps its preference reason and is not t
 test('a movie is never judged by episode order', () => {
   const files = numbers(30).map(part => ({ name: `Movie.S01E${String(part).padStart(2, '0')}.mkv`, length: 10 }))
   const movie = release('Film', [], undefined, { source_files: files, file_count: 30 })
-  const item: LocalItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
+  const item: CountedItem = { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } }
   const result = assessedSeason(
     assessTitle({
       item,

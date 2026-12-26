@@ -19,11 +19,10 @@ import {
 import { encryptSecretValues, type SecretValues } from '../server/config-secrets.js'
 import { requireReadableCredentials, saveSettings } from '../server/config-service.js'
 import { DEFAULT_SCAN_SCHEDULE } from '../server/config-schedule.js'
-import { commitResults } from '../server/current-results.js'
 import { addDownloadRecord, setDownloadPhase } from '../server/download-store.js'
 import { CONFIG_FILE, DATA_DIR, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
-import { qbGetTorrents } from '../server/qbittorrent.js'
+import { qbReadTorrents } from '../server/qbittorrent.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
 import { currentStatus } from '../server/scan-routes.js'
 import { assessmentSignature, librarySignature } from '../server/scan.js'
@@ -36,6 +35,7 @@ import { seasonResult, seedResults } from './support/results.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { startServer } from './support/server-process.js'
 import { cachedHashState, testUsenetRuntime } from './support/usenet-runtime.js'
+import { usenetParts } from '../server/usenet-runtime.js'
 
 const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 const HASH = 'c'.repeat(40)
@@ -341,7 +341,7 @@ test('cached Usenet answers outlast credentials that cannot be read', async t =>
   const answered = cachedHashState(readable, HASH)
   assert.notEqual(answered, 'not_checked')
   const fingerprint = prowlarrFingerprint({ baseUrl: PROWLARR, apiKey: CREDENTIALS.prowlarr_key! })
-  usenet.searchStore.put({
+  usenetParts().search.store.put({
     source_id: HASH,
     fingerprint,
     searched_at: Date.now(),
@@ -357,7 +357,7 @@ test('cached Usenet answers outlast credentials that cannot be read', async t =>
   restoreKey()
   usenet.configChanged(undefined, readOnlyConfig())
   assert.equal(cachedHashState(readOnlyConfig(), HASH), answered)
-  assert.ok(usenet.searchStore.get(fingerprint, HASH))
+  assert.ok(usenetParts().search.store.get(fingerprint, HASH))
 
   rmSync(SECRETS_KEY_FILE)
   saveSettings({ sonarr_key: 'entered' })
@@ -365,22 +365,22 @@ test('cached Usenet answers outlast credentials that cannot be read', async t =>
   usenet.configChanged(undefined, readOnlyConfig())
   saveSettings({ amenzb_key: CREDENTIALS.amenzb_key, prowlarr_key: CREDENTIALS.prowlarr_key })
   assert.equal(cachedHashState(readOnlyConfig(), HASH), answered)
-  assert.ok(usenet.searchStore.get(fingerprint, HASH))
+  assert.ok(usenetParts().search.store.get(fingerprint, HASH))
   saveSettings({ prowlarr_key: 'another' })
-  assert.equal(usenet.searchStore.get(fingerprint, HASH), undefined)
+  assert.equal(usenetParts().search.store.get(fingerprint, HASH), undefined)
 })
 
 test('qBittorrent is not asked to sign in without the password that cannot be read', async t => {
   loseKey(t)
   const asked = t.mock.method(globalThis, 'fetch', async () => new Response('Fails.'))
-  await assert.rejects(qbGetTorrents(loadConfig()), /password cannot be read/)
+  await assert.rejects(qbReadTorrents(loadConfig(), [HASH]), /password cannot be read/)
   assert.equal(asked.mock.callCount(), 0)
 
   saveSettings({ sonarr_key: 'entered' })
   rereadConfig()
-  await assert.rejects(qbGetTorrents(loadConfig()), /password cannot be read/)
+  await assert.rejects(qbReadTorrents(loadConfig(), [HASH]), /password cannot be read/)
   saveSettings({ notify_enabled: false, qbittorrent_pass: '' })
-  await assert.rejects(qbGetTorrents(loadConfig()), /password cannot be read/)
+  await assert.rejects(qbReadTorrents(loadConfig(), [HASH]), /password cannot be read/)
   assert.equal(asked.mock.callCount(), 0)
 })
 
@@ -399,7 +399,7 @@ for (const { state, stored, changes, password } of [
       signIns.push((init!.body as URLSearchParams).get('password'))
       return new Response('Ok.')
     })
-    assert.deepEqual(await qbGetTorrents(loadConfig()), [])
+    assert.deepEqual(await qbReadTorrents(loadConfig(), [HASH]), [])
     assert.deepEqual(signIns, [password])
   })
 
@@ -407,7 +407,7 @@ test('scans and imports wait until every Sonarr and Radarr key lost is entered a
   const { restoreKey } = loseKey(t)
   restoreKey()
   const config = loadConfig()
-  await commitResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', {
+  await seedResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', {
     assessment: assessmentSignature(config),
     library: librarySignature(config),
   })
@@ -481,15 +481,14 @@ test('import follow-through asks neither Sonarr, Radarr nor a client while the c
 
 const DUE = Date.now() / 1000 - 3600
 
-/** An app that was stopped during a scheduled scan, with another one due since. */
-function leaveScheduleDue(t: TestContext, missed_run: 'run_once' | 'skip' = 'run_once') {
-  const { restoreKey } = loseKey(t, { stored: { scan_schedule: { ...DEFAULT_SCAN_SCHEDULE, missed_run } } })
+function leaveScheduleDue(t: TestContext) {
+  const { restoreKey } = loseKey(t, { stored: { scan_schedule: DEFAULT_SCAN_SCHEDULE } })
   t.after(() => {
     rmSync(SCHEDULE_FILE, { force: true })
     resetRuntimeForTests()
   })
-  const signature = JSON.stringify(readOnlyConfig().scan_schedule)
-  const state = { signature, next: DUE, pending: false, running: true }
+  const signature = JSON.stringify({ ...readOnlyConfig().scan_schedule, missed_run: 'run_once' })
+  const state = { signature, next: DUE }
   writeFileSync(SCHEDULE_FILE, JSON.stringify(state))
   return {
     restoreKey,
@@ -503,7 +502,7 @@ function leaveScheduleDue(t: TestContext, missed_run: 'run_once' | 'skip' = 'run
   }
 }
 
-test('a scheduled scan due or interrupted at a start without the key runs once the key is back', async t => {
+test('a scheduled scan due at a start without the key runs once the key is back', async t => {
   const { restoreKey, state, savedState, started } = leaveScheduleDue(t)
   clearInterval(startScheduler())
   assert.deepEqual(savedState(), state)
@@ -513,38 +512,20 @@ test('a scheduled scan due or interrupted at a start without the key runs once t
   assert.deepEqual(await started(), ['scheduled'])
 })
 
-test('a start without the key skips a missed scheduled scan when the schedule says so', async t => {
-  const { restoreKey, savedState, started } = leaveScheduleDue(t, 'skip')
-  clearInterval(startScheduler())
-  assert.ok(savedState().next > DUE + 3600)
+test('a start without readable settings keeps a missed scan, which runs once they can be read', async t => {
+  const { restoreKey, state, savedState, started } = leaveScheduleDue(t)
   restoreKey()
-  assert.deepEqual(await started(), [])
+  const stored = readFileSync(CONFIG_FILE, 'utf8')
+  writeFileSync(CONFIG_FILE, 'broken')
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const scheduler = startScheduler()
+  t.after(() => clearInterval(scheduler))
+  t.mock.timers.tick(5_000)
+  assert.deepEqual(savedState(), state)
+  assert.equal(scanCoordinator().statusFields().next_check, DUE)
+  writeFileSync(CONFIG_FILE, stored)
+  assert.deepEqual(await started(), ['scheduled'])
 })
-
-for (const { missed_run, runs } of [
-  { missed_run: 'run_once', runs: ['scheduled'] },
-  { missed_run: 'skip', runs: [] },
-] as const)
-  test(`a start without readable settings keeps a missed scan, which "${missed_run}" settles once they can be read`, async t => {
-    const { restoreKey, state, savedState, started } = leaveScheduleDue(t, missed_run)
-    restoreKey()
-    const stored = readFileSync(CONFIG_FILE, 'utf8')
-    writeFileSync(CONFIG_FILE, 'broken')
-    t.mock.timers.enable({ apis: ['setInterval'] })
-    const scheduler = startScheduler()
-    t.after(() => clearInterval(scheduler))
-    t.mock.timers.tick(5_000)
-    assert.deepEqual(savedState(), state)
-    assert.equal(scanCoordinator().statusFields().next_check, DUE)
-    writeFileSync(CONFIG_FILE, stored)
-    if (missed_run === 'skip') {
-      t.mock.timers.tick(5_000)
-      const { running, next_check } = scanCoordinator().statusFields()
-      assert.equal(running, false)
-      assert.notEqual(next_check, DUE)
-    }
-    assert.deepEqual(await started(), runs)
-  })
 
 test('settings saved after the key went missing keep a due scheduled scan, but may turn it off', async t => {
   const { restoreKey, started } = leaveScheduleDue(t)
@@ -585,7 +566,7 @@ test('the library is not called outdated because its credentials cannot be read'
   const { restoreKey } = loseKey(t)
   restoreKey()
   const config = loadConfig()
-  await commitResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', {
+  await seedResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', {
     assessment: assessmentSignature(config),
     library: librarySignature(config),
   })
@@ -597,9 +578,9 @@ test('the library is not called outdated because its credentials cannot be read'
 test('no usage report is sent about services whose credentials cannot be read', async t => {
   loseKey(t)
   const sent = t.mock.fn(async () => new Response(null, { status: 204 }))
-  assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
+  assert.equal(await reportUsage({ env: {}, fetch: sent }), 'not_due')
   saveSettings({ sonarr_key: 'entered' })
-  assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
+  assert.equal(await reportUsage({ env: {}, fetch: sent }), 'not_due')
   assert.equal(sent.mock.callCount(), 0)
 })
 
@@ -607,6 +588,6 @@ test('no usage report is sent about settings that cannot be read', async t => {
   loseKey(t)
   writeFileSync(CONFIG_FILE, 'broken')
   const sent = t.mock.fn(async () => new Response(null, { status: 204 }))
-  assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
+  assert.equal(await reportUsage({ env: {}, fetch: sent }), 'not_due')
   assert.equal(sent.mock.callCount(), 0)
 })

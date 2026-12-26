@@ -8,9 +8,6 @@ export default function BulkScopeSelector({
   savedCount,
   allCount,
   description,
-  allDescription,
-  allLabel,
-  showDescription = true,
   disabled = false,
   onClearFilters,
 }: {
@@ -20,9 +17,6 @@ export default function BulkScopeSelector({
   savedCount: number
   allCount: number
   description: string
-  allDescription?: string
-  allLabel?: string
-  showDescription?: boolean
   disabled?: boolean
   onClearFilters?: () => void
 }) {
@@ -42,28 +36,26 @@ export default function BulkScopeSelector({
             Current results ({filteredCount} {filteredCount === 1 ? 'title' : 'titles'})
           </option>
           <option value="all">
-            {allLabel || `Entire library (${allCount} ${allCount === 1 ? 'title' : 'titles'})`}
+            Entire library ({allCount} {allCount === 1 ? 'title' : 'titles'})
           </option>
         </select>
       </label>
-      {showDescription && (
-        <p className="m-0 text-xs text-muted">
-          {value === 'saved'
-            ? 'Your picks are saved automatically in this browser.'
-            : value === 'filtered'
-              ? `${description}. Includes every matching page.`
-              : allDescription || 'All library titles, regardless of your search, source, or status filters.'}
-          {value === 'filtered' && onClearFilters && !disabled && (
-            <button
-              type="button"
-              className="touch-target ml-2 cursor-pointer font-semibold text-accent-bright hover:underline"
-              onClick={onClearFilters}
-            >
-              Clear filters
-            </button>
-          )}
-        </p>
-      )}
+      <p className="m-0 text-xs text-muted">
+        {value === 'saved'
+          ? 'Your picks are saved automatically in this browser.'
+          : value === 'filtered'
+            ? `${description}. Includes every matching page.`
+            : 'All library titles, regardless of your search, source, or status filters.'}
+        {value === 'filtered' && onClearFilters && !disabled && (
+          <button
+            type="button"
+            className="touch-target ml-2 cursor-pointer font-semibold text-accent-bright hover:underline"
+            onClick={onClearFilters}
+          >
+            Clear filters
+          </button>
+        )}
+      </p>
     </div>
   )
 }

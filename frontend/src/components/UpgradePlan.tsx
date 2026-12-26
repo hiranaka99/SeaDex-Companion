@@ -1,16 +1,18 @@
+import { plural } from '../../../shared/plural'
 import { addToList } from '../../../shared/maps'
 import { formatBytes } from '../utils'
-import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { BrowserSendRoutes } from '../send-routes'
 import { buttonBase, control, cx } from '../styles'
 import ArtBackdrop from './ArtBackdrop'
 import { chooseCut } from '../episode-cuts'
 import EpisodeCuts from './EpisodeCuts'
 import Icon from './Icons'
+import MethodPicker from './MethodPicker'
 import { bulkDialog } from './bulk-dialog-styles'
 import BulkPlanSummary from './BulkPlanSummary'
 import { OutcomeLabel, PlanTags, ReleaseSummary, UsenetStatus } from './BulkReviewParts'
-import type { BlockedRow, BulkReviewCommand, MethodView, ReadyRow, RowOutcome, UsenetLine } from '../bulk-review'
+import type { BlockedRow, BulkReviewCommand, ReadyRow, RowOutcome, UsenetLine } from '../bulk-review'
 import { useBulkReview } from '../useBulkReview'
 import type { BulkSession } from '../bulk-session'
 import BulkScopeSelector from './BulkScopeSelector'
@@ -48,7 +50,7 @@ function TitleButton({
     <button
       type="button"
       className={cx(
-        'plan-title-link touch-target min-w-0 cursor-pointer text-left wrap-anywhere hover:text-accent-bright hover:underline',
+        'touch-target min-w-0 cursor-pointer text-left wrap-anywhere hover:text-accent-bright hover:underline',
         className,
       )}
       aria-label={`Details for ${title}`}
@@ -90,65 +92,7 @@ function SeasonBadge({ season, part, className }: { season: string; part: string
 }
 
 function Usenet({ line }: { line: UsenetLine | null }) {
-  return line ? <UsenetStatus row={line.row} loading={line.loading} planned={line.planned} /> : null
-}
-
-function MethodButtons({ row, method, dispatch }: { row: ReadyRow; method: MethodView | null; dispatch: Dispatch }) {
-  if (!method) return null
-  const { torrent, usenet } = method
-  const tabStop = usenet && !usenet.disabled && (usenet.checked || torrent.disabled) ? 'usenet' : 'torrent'
-  const pickOther = (event: KeyboardEvent<HTMLElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
-    event.preventDefault()
-    const [torrentRadio, usenetRadio] = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')
-    const other = torrent.checked ? usenetRadio : torrentRadio
-    if (!other || other.disabled) return
-    dispatch({ type: 'pick', row: row.id, protocol: torrent.checked ? 'usenet' : 'torrent' })
-    other.focus()
-  }
-  return (
-    <span
-      className="flex shrink-0 items-center gap-1"
-      role="radiogroup"
-      aria-label={`Download method for ${row.title}`}
-      onKeyDown={pickOther}
-    >
-      <button
-        type="button"
-        role="radio"
-        aria-checked={torrent.checked}
-        tabIndex={tabStop === 'torrent' ? 0 : -1}
-        disabled={torrent.disabled}
-        title={torrent.title}
-        onClick={() => dispatch({ type: 'pick', row: row.id, protocol: 'torrent' })}
-        className={cx(
-          'cursor-pointer rounded-md border px-2 py-1 text-[0.6875rem] font-bold',
-          torrent.checked ? 'border-accent bg-accent/15 text-accent-bright' : 'border-line text-muted hover:text-ink',
-          torrent.disabled && 'cursor-not-allowed opacity-50',
-        )}
-      >
-        Torrent
-      </button>
-      {usenet && (
-        <button
-          type="button"
-          role="radio"
-          aria-checked={usenet.checked}
-          tabIndex={tabStop === 'usenet' ? 0 : -1}
-          disabled={usenet.disabled}
-          title={usenet.title}
-          onClick={() => dispatch({ type: 'pick', row: row.id, protocol: 'usenet' })}
-          className={cx(
-            'cursor-pointer rounded-md border px-2 py-1 text-[0.6875rem] font-bold',
-            usenet.checked ? 'border-sky bg-sky/15 text-sky' : 'border-line text-muted hover:text-ink',
-            usenet.disabled && 'cursor-not-allowed opacity-50',
-          )}
-        >
-          Usenet
-        </button>
-      )}
-    </span>
-  )
+  return line ? <UsenetStatus {...line} /> : null
 }
 
 function Notes({ notes }: { notes: string[] }) {
@@ -224,9 +168,15 @@ const UpgradeRow = memo(function UpgradeRow({
                 />
               </button>
             )}
-            <span className="ml-auto">
-              <MethodButtons row={row} method={row.method} dispatch={dispatch} />
-            </span>
+            {row.method && (
+              <div className="ml-auto">
+                <MethodPicker
+                  method={row.method}
+                  label={`Download method for ${row.title}`}
+                  onPick={protocol => dispatch({ type: 'pick', row: row.id, protocol })}
+                />
+              </div>
+            )}
           </div>
           <label htmlFor={includeId} className={cx('plan-change relative', !row.included && 'text-muted')}>
             <span className="min-w-0">
@@ -265,7 +215,7 @@ const UpgradeRow = memo(function UpgradeRow({
           )}
           <Usenet line={row.usenet} />
           <Notes notes={row.notes} />
-          <OutcomeLabel status={status} protocols={row.outcome.protocols} />
+          <OutcomeLabel {...row.outcome} />
         </div>
       </div>
       {choice?.expanded && (
@@ -335,7 +285,7 @@ function UpgradeTitle({ rows, locked, dispatch, onOpenTitle }: UpgradeListProps)
     <section className="plan-title relative mt-3 min-w-0 rounded-card border border-line p-3">
       <ArtBackdrop image={image} />
       <header className="plan-heading">
-        <h3 className="m-0 min-w-0 text-base font-extrabold">
+        <h3 className="min-w-0 text-base font-extrabold">
           <TitleButton titleKey={titleKey} title={title} className="min-h-9" onOpenTitle={onOpenTitle} />
         </h3>
         {rows.length === 1 ? (
@@ -347,7 +297,7 @@ function UpgradeTitle({ rows, locked, dispatch, onOpenTitle }: UpgradeListProps)
         ) : (
           <button
             type="button"
-            className="plan-toggle touch-target min-h-9 text-xs font-semibold whitespace-nowrap text-muted tabular-nums enabled:cursor-pointer enabled:hover:text-ink"
+            className="touch-target min-h-9 text-xs font-semibold whitespace-nowrap text-muted tabular-nums enabled:cursor-pointer enabled:hover:text-ink"
             disabled={locked}
             aria-label={`${all ? 'Deselect' : 'Select'} all shown upgrades for ${title}, ${count} of ${rows.length} selected`}
             onClick={() => dispatch({ type: 'include-rows', rows: rows.map(row => row.id), included: !all })}
@@ -431,8 +381,6 @@ const UnavailableRow = memo(function UnavailableRow({
   )
 })
 
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-
 const search = <Row,>(rows: Row[], query: string, words: (row: Row) => (string | undefined)[]) =>
   query ? rows.filter(row => words(row).filter(Boolean).join(' ').toLowerCase().includes(query)) : rows
 
@@ -462,7 +410,7 @@ export default function UpgradePlan({
   const toast = useToast()
   const [searchText, setSearchText] = useState('')
   const query = useDeferredValue(searchText.trim().toLowerCase())
-  if (!open || !view.open) return null
+  if (!open || !view) return null
   const { locked, stage, footer, start, confirmation } = view
 
   const ready = search(view.ready, query, readyWords)
@@ -480,9 +428,7 @@ export default function UpgradePlan({
     : bulk.locked && !busy
       ? 'Another download operation is running. You can download once it finishes.'
       : null
-  const removable = [...ready, ...blocked.filter(row => row.exclusion?.included)].filter(
-    row => !('included' in row) || row.included,
-  )
+  const removable = [...ready.filter(row => row.included), ...blocked.filter(row => row.exclusion?.included)]
   const clear = () => {
     const before = bulk.saved
     session.clear()
@@ -575,7 +521,7 @@ export default function UpgradePlan({
               )}
             </>
           )}
-          {view.refresh && (
+          {stage !== 'finished' && (
             <button
               type="button"
               className="ml-auto inline-flex items-center gap-1"
@@ -587,13 +533,6 @@ export default function UpgradePlan({
             </button>
           )}
         </div>
-        {stage !== 'review' && (
-          <p className="mb-3 text-sm text-muted">
-            {stage === 'sending'
-              ? 'Downloads continue in the background if you close this plan.'
-              : 'Submission complete. Review each outcome below.'}
-          </p>
-        )}
         {query && (
           <p className="mb-3 text-xs text-muted" role="status">
             {onIssues
@@ -603,18 +542,18 @@ export default function UpgradePlan({
           </p>
         )}
         {view.notices.refreshing && (
-          <p className="m-0 text-xs text-muted" role="status">
+          <p className="text-xs text-muted" role="status">
             Refreshing Usenet availability. Known cached sources remain available; unchecked sources are still checking.
           </p>
         )}
         {view.notices.checks && (
-          <p className="m-0 text-xs text-muted" role="status">
+          <p className="text-xs text-muted" role="status">
             {view.notices.checks}
           </p>
         )}
-        {view.notices.usage && <p className="m-0 text-xs text-muted wrap-anywhere">{view.notices.usage}</p>}
+        {view.notices.usage && <p className="text-xs text-muted wrap-anywhere">{view.notices.usage}</p>}
         {view.notices.error && (
-          <p className="m-0 text-xs text-warn wrap-anywhere" role="status">
+          <p className="text-xs text-warn wrap-anywhere" role="status">
             Usenet refresh failed: {view.notices.error}. Last-known availability remains visible. Refresh the review to
             try again.
           </p>
@@ -640,7 +579,7 @@ export default function UpgradePlan({
             {outdated.length > 0 && (
               <section aria-label="Outdated picks">
                 <div className="my-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                  <h3 className="m-0 text-sm font-bold text-warn">Changed or no longer an upgrade</h3>
+                  <h3 className="text-sm font-bold text-warn">Changed or no longer an upgrade</h3>
                   {outdated.length > 1 && (
                     <button
                       type="button"
@@ -654,7 +593,7 @@ export default function UpgradePlan({
                 <p className="mb-2 text-xs text-muted">
                   These picks are not downloaded. Remove them, or pick the title&apos;s current release instead.
                 </p>
-                <ul className="m-0 list-none space-y-1.5 p-0">
+                <ul className="space-y-1.5">
                   {outdated.map(row => (
                     <li
                       key={row.id}
@@ -704,7 +643,7 @@ export default function UpgradePlan({
       </div>
       <div className="plan-side app-scrollbar">
         <aside className="plan-summary" aria-label="Plan summary" tabIndex={-1} ref={summaryRef}>
-          <h3 className="m-0 text-base font-extrabold">Plan summary</h3>
+          <h3 className="text-base font-extrabold">Plan summary</h3>
           <BulkPlanSummary
             {...view.plan}
             onWholeSource={value => dispatch({ type: 'acknowledge', what: 'whole_source', value })}
@@ -765,7 +704,7 @@ export default function UpgradePlan({
           <div className={bulkDialog.footerActions}>
             {view.progress ? (
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-                <span className="text-xs text-muted" role="status">
+                <span className="text-xs text-muted">
                   Sending… {view.progress.settled}/{view.progress.total}
                 </span>
                 <button

@@ -1,9 +1,10 @@
 import { sourceNameOf } from '../../shared/arr-instances.js'
 import { addToList } from '../../shared/maps.js'
 import { baseGroupKey, resultGroupKey, seasonTag } from '../../shared/ids.js'
-
+import type { AnyRelease } from '../../shared/contracts.js'
 import { wantedParts } from '../../shared/download-plan.js'
-import { seasonPart, seasonParts } from '../../shared/season-parts.js'
+import { releaseIdentity } from '../../shared/releases.js'
+import { localBytes, seasonParts } from '../../shared/season-parts.js'
 import { seasonStatus, titleStatus, upgradeWanted } from '../../shared/season-status.js'
 import type { CardTitle, GroupedCard, Release, ResultItem } from './types.js'
 
@@ -20,7 +21,7 @@ export function usenetPauseText(
   return `${names} ${paused.length > 1 ? 'are' : 'is'} ${cause}. Resuming in about ${wait}.`
 }
 
-export const PROVIDER_LABEL: Record<string, string> = {
+const PROVIDER_LABEL: Record<string, string> = {
   animetosho: 'AnimeTosho',
   amenzb: 'AmeNZB',
   prowlarr: 'Prowlarr',
@@ -42,9 +43,7 @@ export function seasonGrowth(season: ResultItem): number | null {
   let growth = 0
   for (const part of wantedParts(season)) {
     const { release } = part.options[0]
-    const local = release.episode_selection
-      ? release.episode_selection.local_size
-      : seasonPart(season, part.part)?.localSize
+    const local = localBytes(season, release)
     if (!release.size || local === undefined) return null
     growth += release.size - local
   }
@@ -55,6 +54,29 @@ export function cardSizeDelta(group: GroupedCard): number | null {
   return group.seasons.reduce<number | null>(
     (total, season) => (upgradeWanted(seasonStatus(season)) ? addGrowth(total, seasonGrowth(season)) : total),
     0,
+  )
+}
+
+export function perRelease<T>(derive: (release: AnyRelease) => T): (release: AnyRelease) => T {
+  const kept = new WeakMap<AnyRelease, { value: T }>()
+  return release => {
+    let found = kept.get(release)
+    if (!found) kept.set(release, (found = { value: derive(release) }))
+    return found.value
+  }
+}
+
+export const identityOf = perRelease(releaseIdentity)
+
+/** Compares two values read from JSON. A field left undefined counts as absent. */
+export function sameData(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (typeof left !== 'object' || typeof right !== 'object' || !left || !right) return false
+  if (Array.isArray(left) !== Array.isArray(right)) return false
+  const [a, b] = [left, right] as Record<string, unknown>[]
+  return (
+    Object.keys(a).every(key => sameData(a[key], b[key])) &&
+    Object.keys(b).every(key => key in a || b[key] === undefined)
   )
 }
 
@@ -105,11 +127,9 @@ export function detailsSeasonName(season: ResultItem): string {
       : 'Release'
 }
 
-export { resultGroupKey }
-
 /** The tags to show beside a release, without the "Best" one its SeaDex rank already says. */
 export const releaseTags = (release: Release): string[] =>
-  [...new Set([...(release.dual_audio ? ['Dual Audio'] : []), ...(release.tags || [])])].filter(
+  [...new Set([...(release.dual_audio ? ['Dual Audio'] : []), ...release.tags])].filter(
     tag => !(release.kind === 'best' && tag.trim().toLowerCase() === 'best'),
   )
 
@@ -141,8 +161,6 @@ export function groupResults(results: ResultItem[]): GroupedCard[] {
       source: sourceNameOf(first),
       image: seasons.find(s => s.image)?.image ?? first.image,
       banner: seasons.find(s => s.banner)?.banner ?? first.banner,
-      url: first.url,
-      notes: first.notes,
       anilist_id: baseGroupKey(first),
       arr_url: first.arr_url,
       seasons,

@@ -2,6 +2,7 @@ import { errorMessage } from '../shared/errors.js'
 import { api, apiResource } from './http.js'
 import { arrBaseUrl, arrApiUrl, withSonarrApi } from './arr-urls.js'
 import { log } from './logging.js'
+import { mapLimited } from './concurrency.js'
 import {
   configuredArrInstances,
   findArrInstance,
@@ -24,7 +25,6 @@ export interface OutOfScopeItem {
 interface InstanceLibrary {
   items: LocalItem[]
   outOfScope: OutOfScopeItem[]
-  tags?: InstanceTags
 }
 
 export async function withArrApi<T>(
@@ -34,24 +34,13 @@ export async function withArrApi<T>(
   return instance.kind === 'sonarr' ? withSonarrApi(instance.url, instance.key, read) : read(arrApiUrl(instance.url))
 }
 
-export function scopeIds(scope: ScanScope, instance: Pick<ArrInstance, 'id'>): number[] | undefined {
-  if (instance.id === 'sonarr') return scope.sonarrIds
-  if (instance.id === 'radarr') return scope.radarrIds
-  return scope.instances?.[instance.id]
-}
-
 export function libraryKeyScope(config: InstanceSettings, libraryKey: string): ScanScope | null {
   const parsed = parseLibraryKey(libraryKey)
   const instance = parsed && findArrInstance(config, parsed.instanceId)
-  if (!parsed || instance?.arr !== parsed.arr) return null
-  if (instance.id === 'sonarr') return { sonarrIds: [parsed.itemId] }
-  if (instance.id === 'radarr') return { radarrIds: [parsed.itemId] }
-  return { instances: { [instance.id]: [parsed.itemId] } }
+  return parsed && instance?.arr === parsed.arr ? { [instance.id]: [parsed.itemId] } : null
 }
 
-export function isScopedScan(scope: ScanScope): boolean {
-  return Boolean(scope.sonarrIds || scope.radarrIds || scope.instances)
-}
+export const isScopedScan = (scope: ScanScope): boolean => Object.keys(scope).length > 0
 
 const normalizeFolder = (value: unknown): string =>
   String(value || '')
@@ -67,7 +56,7 @@ const leftOut = (instance: ArrInstance, title: JsonObject): OutOfScopeItem => ({
   tags: tagIds(title),
 })
 
-export type InstanceTags = Map<string, number>
+type InstanceTags = Map<string, number>
 
 export async function readTags(instance: Pick<ArrInstance, 'kind' | 'key'>, base: string): Promise<InstanceTags> {
   const tags = (await api(`${base}/tag`, instance.key, {}, instance.kind === 'sonarr')) as JsonObject[]
@@ -147,29 +136,6 @@ async function readTitles(instance: ArrInstance, base: string, ids?: number[]): 
   return { titles: (await api(path, instance.key, {}, followRedirects)) as JsonObject[], whole: true }
 }
 
-async function mapLimited<Item, Result>(
-  items: Item[],
-  limit: number,
-  work: (item: Item) => Promise<Result>,
-): Promise<Result[]> {
-  const results = Array.from<Result>({ length: items.length })
-  let next = 0
-  let failed = false
-  const worker = async () => {
-    while (!failed && next < items.length) {
-      const index = next++
-      try {
-        results[index] = await work(items[index])
-      } catch (error) {
-        failed = true
-        throw error
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return results
-}
-
 async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]): Promise<InstanceLibrary> {
   const items: LocalItem[] = [],
     outOfScope: OutOfScopeItem[] = [],
@@ -209,7 +175,6 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       if (file.id) fileSizes.set(Number(file.id), Number(file.size || 0))
     }
     const groupsBySeasonEpisode = new Map<number, Map<string, Set<number>>>()
-    const episodeNumbersBySeason = new Map<number, Set<number>>()
     const fileEpisodes = new Map<number, { season: number; episode: number }[]>()
     // A season is shown when any episode has aired or any episode file exists;
     // announced seasons with neither signal (TVDB usually leaves air dates
@@ -228,7 +193,6 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       }
       const number = Number(episode.episodeNumber || 0)
       if (!Number.isInteger(season) || season <= 0 || !Number.isInteger(number) || number <= 0) continue
-      getOrCreate(episodeNumbersBySeason, season, () => new Set()).add(number)
       if (fileId > 0) seasonHasFile.add(season)
       const group = String(episode.episodeFile?.releaseGroup || fileGroups.get(fileId) || '').trim()
       if (fileId && group && !fileGroups.has(fileId)) fileGroups.set(fileId, group)
@@ -268,12 +232,9 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       const groups = stats.releaseGroups || []
       const episodeGroups = groupsBySeasonEpisode.get(Number(number))
       const episodeSizes = sizesBySeasonEpisode.get(Number(number))
-      const episodeNumbers = [...(episodeNumbersBySeason.get(Number(number)) || [])].sort((left, right) => left - right)
       seasons[number] = {
         groups,
         size: stats.sizeOnDisk || 0,
-        episode_numbers: episodeNumbers,
-        episode_count: episodeNumbers.length || Number(stats.episodeCount || stats.totalEpisodeCount || 0) || null,
         missing_episode_count: missingBySeason.get(Number(number)) ?? 0,
         groups_by_episode: episodeGroups
           ? Object.fromEntries(
@@ -316,7 +277,7 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
     else outOfScope.push(leftOut(instance, wanted[index]))
   })
   if (whole) logScope(instance, series.length, kept)
-  return { items, outOfScope, tags }
+  return { items, outOfScope }
 }
 
 const count = (value: unknown): number => {
@@ -461,19 +422,13 @@ async function radarrItems(instance: ArrInstance, base: string, ids?: number[]):
     })
   }
   if (whole) logScope(instance, movies.length, kept)
-  return { items, outOfScope, tags }
+  return { items, outOfScope }
 }
 
 const loadInstance = (instance: ArrInstance, ids?: number[]) =>
   withArrApi(instance, base =>
     instance.kind === 'sonarr' ? sonarrItems(instance, base, ids) : radarrItems(instance, base, ids),
   )
-
-export async function localItems(config: Config, scope: ScanScope = {}): Promise<LocalItem[]> {
-  return (
-    await Promise.all(configuredArrInstances(config).map(instance => loadInstance(instance, scopeIds(scope, instance))))
-  ).flatMap(library => library.items)
-}
 
 export function arrItemUrl(
   config: InstanceSettings,
@@ -489,22 +444,19 @@ export interface LibraryLoad {
   items: LocalItem[]
   sourceErrors: Record<string, string>
   outOfScope: OutOfScopeItem[]
-  tags: Record<string, InstanceTags>
 }
 
 export async function loadLocalLibrary(config: Config, scope: ScanScope = {}): Promise<LibraryLoad> {
   const scoped = isScopedScan(scope)
-  const sources = configuredArrInstances(config).filter(instance => !scoped || scopeIds(scope, instance)?.length)
-  const outcomes = await Promise.allSettled(sources.map(instance => loadInstance(instance, scopeIds(scope, instance))))
+  const sources = configuredArrInstances(config).filter(instance => !scoped || scope[instance.id]?.length)
+  const outcomes = await Promise.allSettled(sources.map(instance => loadInstance(instance, scope[instance.id])))
   const items: LocalItem[] = [],
     outOfScope: OutOfScopeItem[] = [],
-    sourceErrors: Record<string, string> = {},
-    tags: Record<string, InstanceTags> = {}
+    sourceErrors: Record<string, string> = {}
   outcomes.forEach((outcome, index) => {
     if (outcome.status === 'fulfilled') {
       items.push(...outcome.value.items)
       outOfScope.push(...outcome.value.outOfScope)
-      if (outcome.value.tags) tags[sources[index].id] = outcome.value.tags
     } else {
       if (outcome.reason instanceof DOMException && outcome.reason.name === 'AbortError') throw outcome.reason
       sourceErrors[sources[index].name] = errorMessage(outcome.reason)
@@ -516,5 +468,5 @@ export async function loadLocalLibrary(config: Config, scope: ScanScope = {}): P
         .map(([source, message]) => `${source}: ${message}`)
         .join('; '),
     )
-  return { items, sourceErrors, outOfScope, tags }
+  return { items, sourceErrors, outOfScope }
 }

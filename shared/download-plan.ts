@@ -2,12 +2,11 @@ import { INFO_HASH_PATTERN } from './ids.js'
 import type { EstimatableRelease } from './download-estimate.js'
 import type { EpisodeSelection, ExclusionKind, Ownership, PartRecord } from './contracts.js'
 import { fileSummary, namedFiles } from './file-summaries.js'
+import { addToList, getOrCreate } from './maps.js'
 import { sameEpisodes } from './releases.js'
 import { releaseOwned } from './release-ownership.js'
 import { seasonIgnoreKind, seasonPart, seasonParts, unavailableParts, type SeasonPart } from './season-parts.js'
 import { upgradeAvailable } from './season-status.js'
-
-export type { Ownership }
 
 /** Trimmed by index: an expression anchored at the end reads a long run of slashes again from each of them. */
 function trimSlashes(path: string): string {
@@ -25,25 +24,18 @@ export const sameTrailingPath = (left: string, right: string): boolean =>
   left.endsWith(`/${right}`) || right.endsWith(`/${left}`)
 export function torrentPathNormalizer(): (path: string) => string {
   const normalized = new Map<string, string>()
-  return path => {
-    let value = normalized.get(path)
-    if (value === undefined) {
-      value = normalizeTorrentPath(path)
-      normalized.set(path, value)
-    }
-    return value
-  }
+  return path => getOrCreate(normalized, path, () => normalizeTorrentPath(path))
 }
 export const torrentHashes = (release: EstimatableRelease): string[] => [
   ...new Set(release.info_hashes.map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash))),
 ]
 /** `info_hashes` leaves out the torrents that hold none of the release's selected files. */
 export const listedHashes = (release: {
-  info_hashes?: string[]
+  info_hashes: string[]
   torrent_files?: readonly { hash: string }[]
 }): string[] =>
   torrentHashes({
-    info_hashes: [...(release.info_hashes || []), ...(release.torrent_files || []).map(torrent => torrent.hash)],
+    info_hashes: [...release.info_hashes, ...(release.torrent_files || []).map(torrent => torrent.hash)],
   })
 export const isDownloadable = (release: Pick<EstimatableRelease, 'info_hashes'>): boolean =>
   torrentHashes(release).length > 0
@@ -130,9 +122,10 @@ export function unwantedReason(season: RecommendationSeason, index: number): Unw
   if (seasonIgnored(season)) return 'ignored'
   if (!release || !releaseOffered(release)) return 'not_offered'
   const part = seasonPart(season, release.part)
-  if (part?.ignored) return 'ignored_part'
+  if (!part) return 'not_offered'
+  if (part.ignored) return 'ignored_part'
   if (releaseOwned(release)) return 'owned'
-  if (part?.settled) return 'settled'
+  if (part.settled) return 'settled'
   return undefined
 }
 
@@ -143,15 +136,9 @@ export function unwantedReason(season: RecommendationSeason, index: number): Unw
 export function wantedParts<R extends RecommendationRelease>(
   season: RecommendationSeason<R>,
 ): { part: string; options: { index: number; release: R }[]; torrent_available: boolean }[] {
-  if (!upgradeAvailable(season) || seasonIgnored(season)) return []
-  const byKey = new Map(seasonParts(season).map(part => [part.key, part]))
   const parts = new Map<string, { index: number; release: R }[]>()
   season.releases.forEach((release, index) => {
-    const part = byKey.get(release.part || '')
-    if (!part || part.settled || releaseOwned(release)) return
-    if (!releaseOffered(release) || part.ignored) return
-    const key = targetKey(release)
-    parts.set(key, [...(parts.get(key) || []), { index, release }])
+    if (!unwantedReason(season, index)) addToList(parts, targetKey(release), { index, release })
   })
   return [...parts.values()]
     .map(offered => {

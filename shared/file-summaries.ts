@@ -28,7 +28,8 @@ export interface TorrentSummary extends SummarizedFiles {
 
 export type AnyTorrent = TorrentFiles | TorrentSummary
 
-const validBytes = (length: number): boolean => Number.isSafeInteger(length) && length >= 0
+export const validBytes = (size: unknown): size is number =>
+  typeof size === 'number' && Number.isSafeInteger(size) && size >= 0
 
 export function summarizeFiles(files: readonly ListedFile[]): FileSummary {
   return {

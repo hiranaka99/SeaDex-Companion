@@ -48,13 +48,13 @@ The Log page stays mounted once visited, hidden while another page is shown, so 
 
 ## Configuration page
 
-The Configuration page's seven panels are memoized components under `frontend/src/components/config/`. Each is given only its own slice of the draft (`useDraftSlice(form, <PANEL>_FIELDS)` in `ConfigTab.tsx`, the same object while none of those settings change) and handlers that keep their identity (`useStableCallback` and `useShallowStable` in `frontend/src/useStable.ts`), so typing in one panel re-renders that panel alone; hidden panels stay mounted for the browser's form validation. A new setting must be added to the `*_FIELDS` list of the panel that shows it, or that panel will not see its changes, and a new prop given to a panel must keep its identity too, or every keystroke re-renders the panels again. Whether the draft has unsaved changes reaches the parts that show it through the `UnsavedChanges` context (`config/unsaved-changes.ts`), so the first keystroke re-renders those parts and not the panels around them.
+The Configuration page's seven panels are components under `frontend/src/components/config/`. `ConfigTab.tsx` holds the draft and gives all of it to each panel, so every keystroke renders all seven; that costs well under a millisecond. Hidden panels stay mounted for the browser's form validation. The list of trackers the library knows is memoized, because it reads the whole library.
 
 A save puts the configuration the server answered with in place of the draft, also when it equals the one before the save, while a configuration read again unchanged leaves an unsaved draft alone. The stored keys a draft clears are worked out from the draft and the saved configuration (`clearedSecrets` in `frontend/src/config-services.ts`) and not kept beside them.
 
 ## Dates, layout and the address
 
-Dates and times are formatted through cached `Intl.DateTimeFormat` instances (`cachedDateTimeFormat`, `formatLocaleDateTime` and `formatLocaleTime` in `shared/datetime-format.ts`, each cache bounded at 64 entries), so a page listing many times builds no formatter per row; `isValidTimeZone` checks a schedule's time zone the same way. In a date format of the user's own, a single `Y` prints the full year rather than being refused, so a format saved with it stays valid.
+Dates and times are formatted through cached `Intl.DateTimeFormat` instances (`cachedDateTimeFormat`, `formatLocaleDateTime` and `formatLocaleTime` in `shared/datetime-format.ts`), so a page listing many times builds no formatter per row. In a date format of the user's own, a single `Y` prints the full year rather than being refused, so a format saved with it stays valid.
 
 The app mounts only the chrome of the current viewport (`useMobileLayout` in `frontend/src/useMediaQuery.ts`): below 900 px wide the mobile header, bottom navigation and operation banner, otherwise the sidebar, its resizer and the desktop navigation, so the hidden chrome keeps no observers or timers running. `MOBILE_LAYOUT_MEDIA` must stay in step with the `max-[900px]` breakpoints in the styles.
 

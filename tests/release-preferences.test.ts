@@ -38,13 +38,13 @@ import type { TrackerMode } from '../shared/contracts.js'
 import type {
   ChainEntry,
   Config,
-  LocalItem,
   LocalSeason,
   ReleaseCandidate,
   ReleasePreferences,
   ScanScope,
   SeaDexEntry,
 } from '../server/types.js'
+import { withEpisodes, type CountedItem, type CountedSeason } from './support/library-items.js'
 
 const GB = 1024 ** 3
 let created = 0
@@ -78,7 +78,7 @@ const encode = candidate('Encode', 1.5)
 const dualAlt = candidate('Dub', 2, { is_best: false, dual_audio: true })
 const privateBest = candidate('Vault', 7, { tracker: 'AB', info_hashes: ['<redacted>'] })
 
-function season(groups: string[] = ['Old']): LocalSeason {
+function season(groups: string[] = ['Old']): CountedSeason {
   const episodes = Array.from({ length: 12 }, (_, index) => index + 1)
   return {
     groups,
@@ -95,12 +95,12 @@ const chain: ChainEntry[] = [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, e
 function assess(
   candidates: ReleaseCandidate[],
   preferences: ReleasePreferences,
-  groups?: string[] | LocalSeason,
+  groups?: string[] | CountedSeason,
   trackers: TrackerMode = 'public',
   coveredTrackers?: string[],
 ) {
   const local = !groups || Array.isArray(groups) ? season(groups) : groups
-  const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
+  const item: CountedItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   const catalog = new Map<number, SeaDexEntry>([
     [42, seadexEntry(candidates, { url: 'https://seadex.moe/42/', notes: '' })],
   ])
@@ -242,7 +242,7 @@ function assessTwoParts(
 ) {
   const episodes = Array.from({ length: 24 }, (_, index) => index + 1)
   const groups = owned || { Old: episodes }
-  const local: LocalSeason = {
+  const local: CountedSeason = {
     groups: Object.keys(groups),
     size: 24 * GB,
     episode_numbers: episodes,
@@ -853,8 +853,6 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     protocol: 'torrent',
     privacy: 'private',
     aliases: ['animebytes'],
-    tvSearchParams: [],
-    movieSearchParams: [],
   }
   let indexers: ProwlarrIndexer[] | null = [animeBytes]
   const reads: unknown[] = []
@@ -864,13 +862,13 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   const listing = [privateCandidate('Vault', 7), ...publicAlternatives()]
   const service = createScanService({
     seadexBest: async () => new Map([[42, seadexEntry(listing, { url: 'https://seadex.moe/42/', notes: '' })]]),
-    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
+    localItems: async () => [withEpisodes({ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } })],
     anilist: stubAniList({ chain }),
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
     autoNotifyNew: async () => 0,
     onScanFinished: () => {},
     recordScanHistory: async () => ({}) as never,
-    prowlarrIndexers: async (_settings, _fetch, fresh) => {
+    prowlarrIndexers: async (_settings, fresh) => {
       reads.push(fresh)
       if (!indexers) throw new Error('Prowlarr is not answering')
       return indexers
@@ -911,7 +909,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
     assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
     assert.deepEqual(reads, [true, true, true, true], 'Every scan of the library reads a fresh indexer list, once')
-    assert.deepEqual(await scan({}, { sonarrIds: [1] }), { baseline: false, assessment: uncovered, target: 'Bigger' })
+    assert.deepEqual(await scan({}, { sonarr: [1] }), { baseline: false, assessment: uncovered, target: 'Bigger' })
     assert.equal(reads.pop(), false)
 
     indexers = null
@@ -1033,7 +1031,7 @@ test('preferences are validated and normalized', () => {
     normalizeReleasePreferences({
       size: 'smallest',
       max_episode_gb: '2.456',
-      ignored_groups: ' A, a ,B\nC ',
+      ignored_groups: [' A', 'a ', 'B', 'C '],
       ignored_trackers: ['AB', 'ab', ''],
     }),
     {

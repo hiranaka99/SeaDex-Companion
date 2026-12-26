@@ -1,3 +1,4 @@
+import { missingEpisodesText } from '../title-summary'
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import type { IgnoreKind } from '../../../shared/contracts'
 import { IGNORE_KIND_LABELS, ignoreKindOf } from '../../../shared/ignore-kinds'
@@ -8,7 +9,8 @@ import type { IgnoreRule, PartReleases, SummaryLink } from '../season-summary'
 import { cardKey } from '../../../shared/ids'
 import { useResultsEdits } from '../useResultsEdits'
 import Icon from './Icons'
-import DetailsReading, { PRECISE_ICONS, PRECISE_TONES } from './DetailsReading'
+import { STATUS_PRESENTATION } from '../status-presentation'
+import DetailsReading from './DetailsReading'
 import ReleaseDetails from './ReleaseDetails'
 import SeasonComparison from './SeasonComparison'
 import LazyDetails from './LazyDetails'
@@ -219,10 +221,8 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
       )}
       {match.review && (
         <div className="details-review-prompt">
-          <p className="m-0 text-sm text-ink">{match.review.text}</p>
-          <p className="mt-1 mb-0 text-xs text-muted">
-            Choose the right AniList entry and the library rescans with it.
-          </p>
+          <p className="text-sm text-ink">{match.review.text}</p>
+          <p className="mt-1 text-xs text-muted">Choose the right AniList entry and the library rescans with it.</p>
           <button
             type="button"
             className={cx(
@@ -248,7 +248,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
       {summary.unavailable && <p className="mb-3 text-sm text-muted">{summary.unavailable}</p>}
       <ReleaseNotes notes={summary.notes} />
       {summary.unscopedFiles && (
-        <p className="details-season-note mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+        <p className="mb-3 flex items-start gap-1.5 text-xs text-muted">
           <Icon name="info" size={14} className="mt-0.5 shrink-0" />
           <span className="min-w-0">
             Your season files could not be matched to single cours, so no cour below is confirmed as owned. Check which
@@ -318,11 +318,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
           </LazyDetails>
         )
       })}
-      <div
-        className="details-secondary-actions details-season-actions"
-        role="group"
-        aria-label={`${seasonName} options`}
-      >
+      <div className="details-secondary-actions" role="group" aria-label={`${seasonName} options`}>
         {summary.links.map(link => (
           <SummaryLinkAnchor key={link.href} link={link} />
         ))}
@@ -347,13 +343,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
   )
 
   return (
-    <section
-      id={sectionId}
-      tabIndex={-1}
-      className="details-season min-w-0"
-      aria-label={seasonName}
-      data-needs-review={precise.kind === 'review' || undefined}
-    >
+    <section id={sectionId} tabIndex={-1} className="details-season min-w-0" aria-label={seasonName}>
       {inline ? (
         <>
           <SeasonComparison season={r} summary={summary} />
@@ -390,9 +380,9 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
                         return (
                           <span key={part.key} className="details-owned-cour" title={`${part.name}: ${owned}`}>
                             <Icon
-                              name={PRECISE_ICONS[status.kind]}
+                              name={STATUS_PRESENTATION[status.kind].icon}
                               size={13}
-                              className={cx('details-owned-cour-glyph', PRECISE_TONES[status.kind])}
+                              className={cx('details-owned-cour-glyph', STATUS_PRESENTATION[status.kind].tone)}
                             />
                             <span className="sr-only">{status.label}, </span>
                             <span className="details-owned-cour-text">
@@ -408,7 +398,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
                 )}
                 {(r.missing_episode_count || 0) > 0 && (
                   <span className="details-summary-note text-warn">
-                    {r.missing_episode_count} episode{r.missing_episode_count === 1 ? '' : 's'} missing
+                    {missingEpisodesText(r.missing_episode_count || 0)}
                   </span>
                 )}
                 {summary.mismatched.length > 0 && (

@@ -67,11 +67,10 @@ const status = (message: string): Status => ({
   message,
   error: null,
   cancelled: false,
-  trigger: null,
   source_errors: {},
   last_run: null,
   next_check: null,
-  webhook_scan: { queued: false, due_at: null, sources: [] },
+  webhook_scan: { queued: false, sources: [] },
 })
 
 function statusTopic(reads: ReturnType<typeof fakeReads<string>>, pace: number | null = 10_000) {
@@ -303,6 +302,11 @@ test('a whole-state event outdates a read asked before it, and is the answer a f
   stream.send('status', status('newer'))
   await reads.answer('asked before the event')
   assert.deepEqual(taken, ['event:newer'])
+
+  follower.readNow()
+  stream.send('status', status('newer still'))
+  await reads.fail()
+  assert.deepEqual(page.delays(), [], 'nor is a read that failed after an event tried again')
 
   follower.readNow()
   await reads.fail()

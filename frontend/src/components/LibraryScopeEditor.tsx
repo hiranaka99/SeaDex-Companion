@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { ArrKind, ArrScopeOptions, LibraryScope } from '../../../shared/contracts'
 import { scopeIsEmpty } from '../../../shared/settings'
 import Icon from './Icons'
@@ -30,22 +30,18 @@ export default function LibraryScopeEditor({ kind, appName, scope, onChange, can
   const [options, setOptions] = useState<ArrScopeOptions | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const request = useRef(0)
   const titles = kind === 'sonarr' ? 'series' : 'movies'
 
   const load = async () => {
     if (!canLoad) return
-    const current = ++request.current
     setLoading(true)
     setError('')
     try {
-      const loaded = await loadOptions()
-      if (current === request.current) setOptions(loaded)
+      setOptions(await loadOptions())
     } catch (caught) {
-      if (current === request.current)
-        setError(caught instanceof Error ? caught.message : `Could not read tags and folders from ${appName}`)
+      setError(caught instanceof Error ? caught.message : `Could not read tags and folders from ${appName}`)
     } finally {
-      if (current === request.current) setLoading(false)
+      setLoading(false)
     }
   }
 
@@ -60,13 +56,13 @@ export default function LibraryScopeEditor({ kind, appName, scope, onChange, can
         <Icon
           name="chevron-right"
           size={14}
-          className="shrink-0 transition-transform duration-150 group-open/scope:rotate-90 motion-reduce:transition-none"
+          className="shrink-0 transition-transform duration-150 group-open/scope:rotate-90"
         />
         <span className="text-ink">Library scope</span>
         <span className="min-w-0 font-normal wrap-anywhere">{describeScope(scope, kind)}</span>
       </summary>
       <div className="flex flex-col gap-4 pt-3">
-        <p className="m-0 leading-relaxed text-muted">
+        <p className="leading-relaxed text-muted">
           Only {titles} matching every rule below are scanned. Leave everything empty to scan all {titles} in {appName}.
         </p>
         {kind === 'sonarr' && (
@@ -112,7 +108,7 @@ export default function LibraryScopeEditor({ kind, appName, scope, onChange, can
           )}
           {canLoad && loading && (
             <span className="inline-flex items-center gap-2 text-muted">
-              <span className="size-3.5 animate-spin rounded-full border-2 border-muted/30 border-t-accent motion-reduce:animate-none" />
+              <span className="size-3.5 animate-spin rounded-full border-2 border-muted/30 border-t-accent" />
               Reading tags and root folders from {appName}…
             </span>
           )}

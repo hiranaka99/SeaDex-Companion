@@ -164,13 +164,6 @@ const cases: Case[] = [
     settled: false,
   },
   {
-    name: 'a group holding only some episodes holds the release partially',
-    holdings: { named: [], partial: ['Best'] },
-    target: bd,
-    ownership: ['partial'],
-    settled: false,
-  },
-  {
     name: 'with the file check off, names decide whatever the sizes are',
     holdings: { files: filesOf('Best', [gb(3), gb(2.9)]), named: ['Best'], partial: ['Best'] },
     target: bd,
@@ -442,21 +435,6 @@ test('each part is held by the release groups holding its own episodes, and size
     ],
   )
   assert.ok(holdings.every(part => !part.wholeSeason))
-})
-
-test("without groups or sizes per episode, every part is held by the season's groups and given its share of the size", () => {
-  const { holdings, precise } = seasonHoldings({ groups: ['Group'], size: 2500 }, [
-    { episodeCount: 12 },
-    { episodeCount: 13 },
-  ])
-  assert.equal(precise, false)
-  assert.deepEqual(
-    holdings.map(({ named, partial, size }) => [named, partial, size]),
-    [
-      [['Group'], ['Group'], 1200],
-      [['Group'], ['Group'], 1300],
-    ],
-  )
 })
 
 test('without groups per episode, every part is still sized by its own files', () => {

@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import {
   DEFAULT_DATETIME_FORMAT,
   formatDateTime,
@@ -6,29 +5,25 @@ import {
   parseTimestamp,
 } from '../../../../shared/datetime-format'
 import { control, cx } from '../../styles'
-import type { ConfigDraft, DraftSetter } from '../../config-services'
+import type { DraftSetter } from '../../config-services'
+import type { Config } from '../../types'
 import ChangePasswordForm from './ChangePasswordForm'
 import { subheading, ToggleRow } from './parts'
 import { SettingsPanel } from './SettingsTabs'
 
-export const GENERAL_FIELDS = ['datetime_format', 'send_usage_data'] as const satisfies readonly (keyof ConfigDraft)[]
-
 interface Props {
   base: string
   active: boolean
-  draft: Pick<ConfigDraft, (typeof GENERAL_FIELDS)[number]>
-  savedFormat: string | undefined
+  draft: Config
   lastRun: string | null | undefined
   username: string
   set: DraftSetter
-  onAccountUpdated: (username: string) => void
 }
 
-function GeneralPanel({ base, active, draft, savedFormat, lastRun, username, set, onAccountUpdated }: Props) {
-  const formatCandidate = draft.datetime_format ?? savedFormat ?? DEFAULT_DATETIME_FORMAT
+export default function GeneralPanel({ base, active, draft, lastRun, username, set }: Props) {
   const previewDateTime = formatDateTime(
     parseTimestamp(lastRun) ?? new Date(),
-    isValidDateTimeFormat(formatCandidate) ? formatCandidate : DEFAULT_DATETIME_FORMAT,
+    isValidDateTimeFormat(draft.datetime_format) ? draft.datetime_format : DEFAULT_DATETIME_FORMAT,
   )
   return (
     <SettingsPanel base={base} tab="general" active={active}>
@@ -48,7 +43,7 @@ function GeneralPanel({ base, active, draft, savedFormat, lastRun, username, set
             type="text"
             name="datetime_format"
             placeholder={DEFAULT_DATETIME_FORMAT}
-            value={draft.datetime_format ?? ''}
+            value={draft.datetime_format}
             onChange={event => set('datetime_format', event.target.value)}
             aria-describedby="datetime-format-preview"
           />
@@ -57,7 +52,7 @@ function GeneralPanel({ base, active, draft, savedFormat, lastRun, username, set
           </span>
         </div>
         {draft.datetime_format && !isValidDateTimeFormat(draft.datetime_format) && (
-          <p className="mt-2 mb-0 text-xs text-bad">
+          <p className="mt-2 text-xs text-bad">
             Use only the tokens above with punctuation such as <code className="text-ink">. - / : , space</code> between
             them.
           </p>
@@ -69,13 +64,11 @@ function GeneralPanel({ base, active, draft, savedFormat, lastRun, username, set
           className="mt-1"
           label="Send anonymous usage data"
           hint="Once a day, sends the app version, platform, library size range, and which integrations are set up, under a random ID. Never addresses, names, API keys, or titles."
-          checked={draft.send_usage_data !== false}
+          checked={draft.send_usage_data}
           onChange={checked => set('send_usage_data', checked)}
         />
       </div>
-      <ChangePasswordForm username={username} onAccountUpdated={onAccountUpdated} />
+      <ChangePasswordForm username={username} />
     </SettingsPanel>
   )
 }
-
-export default memo(GeneralPanel)

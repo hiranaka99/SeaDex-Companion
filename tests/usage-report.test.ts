@@ -11,11 +11,10 @@ import {
   USAGE_REPORT_FILE,
   type RunningFacts,
 } from '../server/usage-report.js'
-import { librarySizeBand, parseUsageReport, type UsageReport } from '../shared/usage-report.js'
+import { librarySizeBand, type UsageReport } from '../shared/usage-report.js'
 import { committedTitleCount } from '../server/current-results.js'
 import { seasonResult, seedResults } from './support/results.js'
 
-const ENDPOINT = 'https://usage.test/v1/reports'
 const INSTALL_ID = '0b5f8e8a-3c1d-4e2f-9a6b-7c8d9e0f1a2b'
 const facts: RunningFacts = {
   version: '3.5.0',
@@ -69,7 +68,6 @@ const storedState = () => JSON.parse(readFileSync(USAGE_REPORT_FILE, 'utf8')) as
 describe('the usage report', () => {
   test('names the features in use and nothing that identifies the install', () => {
     const report = buildUsageReport(busyConfig, INSTALL_ID, facts)
-    assert.deepEqual(parseUsageReport(report), report, 'The Worker accepts what the server builds')
     assert.equal(report.sonarr_instances, 2)
     assert.equal(report.radarr_instances, 0, 'An instance without an API key cannot be scanned')
     assert.equal(report.library_size, '50-199')
@@ -139,37 +137,17 @@ describe('the usage report', () => {
     assert.equal(committedTitleCount(), 0)
   })
 
-  test('is refused with a missing, extra or invalid field', () => {
-    const report = buildUsageReport(config(), INSTALL_ID, facts)
-    const { tracker_mode: _dropped, ...missing } = report
-    for (const value of [
-      missing,
-      { ...report, hostname: 'nas' },
-      { ...report, install_id: 'not-a-uuid' },
-      { ...report, version: '3.4' },
-      { ...report, sonarr_instances: 12 },
-      { ...report, sonarr_instances: 1.5 },
-      { ...report, library_size: '120' },
-      { ...report, docker: 'yes' },
-      { ...report, schema: 2 },
-      [report],
-      null,
-    ])
-      assert.equal(parseUsageReport(value), null, JSON.stringify(value))
-  })
-
   test('is on by default and the setting takes only a boolean', () => {
     assert.equal(DEFAULT_CONFIG.send_usage_data, true)
     assert.equal(applyConfigUpdate(config(), { send_usage_data: false }).send_usage_data, false)
     assert.throws(() => applyConfigUpdate(config(), { send_usage_data: 'no' }), /send_usage_data must be a boolean/)
   })
 
-  test('is off when the setting, DO_NOT_TRACK or the missing endpoint says so', () => {
-    assert.equal(usageReportsOff({ send_usage_data: true }, {}, ENDPOINT), null)
-    assert.match(String(usageReportsOff({ send_usage_data: false }, {}, ENDPOINT)), /turned off/)
-    assert.match(String(usageReportsOff({ send_usage_data: true }, { DO_NOT_TRACK: '1' }, ENDPOINT)), /DO_NOT_TRACK/)
-    assert.equal(usageReportsOff({ send_usage_data: true }, { DO_NOT_TRACK: '0' }, ENDPOINT), null)
-    assert.match(String(usageReportsOff({ send_usage_data: true }, {}, '')), /no endpoint/)
+  test('is off when the setting or DO_NOT_TRACK says so', () => {
+    assert.equal(usageReportsOff({ send_usage_data: true }, {}), null)
+    assert.match(String(usageReportsOff({ send_usage_data: false }, {})), /turned off/)
+    assert.match(String(usageReportsOff({ send_usage_data: true }, { DO_NOT_TRACK: '1' })), /DO_NOT_TRACK/)
+    assert.equal(usageReportsOff({ send_usage_data: true }, { DO_NOT_TRACK: '0' }), null)
   })
 })
 
@@ -177,8 +155,7 @@ describe('sending usage reports', () => {
   beforeEach(() => rmSync(USAGE_REPORT_FILE, { force: true }))
   const now = Date.UTC(2026, 11, 14, 12)
   const hours = (count: number) => count * 60 * 60 * 1000
-  const send = (options: Parameters<typeof reportUsage>[0]) =>
-    reportUsage({ config: config(), endpoint: ENDPOINT, env: {}, facts, now, ...options })
+  const send = (options: Parameters<typeof reportUsage>[0]) => reportUsage({ env: {}, facts, now, ...options })
 
   test('sends once a day under one random ID', async () => {
     const { fetch, reports } = recordingFetch()
@@ -206,10 +183,8 @@ describe('sending usage reports', () => {
     const { fetch, reports } = recordingFetch()
     await send({ fetch })
     const first = storedState().install_id
-    assert.equal(await send({ fetch, config: config({ send_usage_data: false }), now: now + hours(48) }), 'off')
-    assert.equal(existsSync(USAGE_REPORT_FILE), false)
     assert.equal(await send({ fetch, env: { DO_NOT_TRACK: '1' }, now: now + hours(48) }), 'off')
-    assert.equal(existsSync(USAGE_REPORT_FILE), false, 'DO_NOT_TRACK makes no ID either')
+    assert.equal(existsSync(USAGE_REPORT_FILE), false)
     assert.equal(reports.length, 1)
     assert.equal(await send({ fetch, now: now + hours(48) }), 'sent')
     assert.notEqual(storedState().install_id, first)
@@ -219,6 +194,8 @@ describe('sending usage reports', () => {
     const { fetch, reports } = recordingFetch()
     assert.equal(await send({ fetch }), 'sent')
     saveSettings({ send_usage_data: false })
+    assert.equal(existsSync(USAGE_REPORT_FILE), false)
+    assert.equal(await send({ fetch, now: now + hours(48) }), 'off')
     assert.equal(existsSync(USAGE_REPORT_FILE), false)
     saveSettings({ send_usage_data: true })
     assert.equal(await send({ fetch, now: now + hours(1) }), 'sent')

@@ -6,8 +6,9 @@ import { DEFAULT_CONFIG } from '../server/config.js'
 import { DATA_DIR } from '../server/paths.js'
 import {
   qbAddTorrent,
-  qbControlTorrents,
+  qbControlUntil,
   qbEnableTorrentFiles,
+  qbRemoveTorrents,
   QbittorrentAmbiguousError,
 } from '../server/qbittorrent.js'
 import { resetRuntimeForTests } from './support/runtime.js'
@@ -94,18 +95,21 @@ describe('qBittorrent torrent controls', () => {
       qbittorrent_pass: 'secret',
     }
     try {
-      await qbControlTorrents(config, ['a'.repeat(40)], 'pause')
-      await qbControlTorrents(config, ['a'.repeat(40)], 'remove', true)
-      await qbControlTorrents(config, ['a'.repeat(40)], 'remove', false)
+      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
+      await qbRemoveTorrents(config, ['a'.repeat(40)], true)
+      await qbRemoveTorrents(config, ['a'.repeat(40)], false)
+      await assert.rejects(qbRemoveTorrents(config, ['all'], true), /No valid torrent hashes/)
     } finally {
       globalThis.fetch = originalFetch
     }
 
     assert.equal(requests[1].url, 'http://qb.example/api/v2/torrents/stop')
     assert.equal(new URLSearchParams(requests[1].body).get('hashes'), 'a'.repeat(40))
-    assert.equal(requests[2].url, 'http://qb.example/api/v2/torrents/delete')
-    assert.equal(new URLSearchParams(requests[2].body).get('deleteFiles'), 'true')
-    assert.equal(new URLSearchParams(requests[3].body).get('deleteFiles'), 'false')
+    const removals = requests.filter(({ url }) => url === 'http://qb.example/api/v2/torrents/delete')
+    assert.deepEqual(
+      removals.map(({ body }) => new URLSearchParams(body).get('deleteFiles')),
+      ['true', 'false'],
+    )
   })
 
   test('falls back to the legacy pause endpoint', async () => {
@@ -119,20 +123,21 @@ describe('qBittorrent torrent controls', () => {
       return new Response('', { status: 200 })
     }
     try {
-      await qbControlTorrents(
+      await qbControlUntil(
         {
           ...DEFAULT_CONFIG,
           qbittorrent_url: 'http://qb.example',
           qbittorrent_user: 'admin',
           qbittorrent_pass: 'secret',
         },
-        ['b'.repeat(40)],
+        'b'.repeat(40),
         'pause',
+        () => true,
       )
     } finally {
       globalThis.fetch = originalFetch
     }
-    assert.equal(paths.at(-1), 'http://qb.example/api/v2/torrents/pause')
+    assert.ok(paths.includes('http://qb.example/api/v2/torrents/pause'))
   })
 
   test('remembers the legacy control endpoints of a qBittorrent v4 server', async () => {
@@ -158,16 +163,16 @@ describe('qBittorrent torrent controls', () => {
       qbittorrent_pass: 'secret',
     }
     try {
-      await qbControlTorrents(config, ['a'.repeat(40)], 'pause')
+      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
       assert.deepEqual(
         posts.map(post => post.path),
         ['stop', 'pause'],
         'the first control discovers the legacy endpoint',
       )
       posts.length = 0
-      await qbControlTorrents(config, ['a'.repeat(40)], 'resume')
-      await qbControlTorrents(config, ['a'.repeat(40)], 'pause')
-      await qbAddTorrent(config, `magnet:?xt=urn:btih:${'b'.repeat(40)}`, 'sonarr-anime', ['Show.S01E02.mkv'])
+      await qbControlUntil(config, 'a'.repeat(40), 'resume', () => true)
+      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
+      await qbAddTorrent(config, { hash: 'b'.repeat(40) }, 'sonarr-anime', ['Show.S01E02.mkv'])
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -202,11 +207,11 @@ describe('qBittorrent torrent controls', () => {
       qbittorrent_pass: 'secret',
     }
     try {
-      await qbControlTorrents(config, ['a'.repeat(40)], 'pause')
+      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
       upgraded = true
       posts.length = 0
-      await qbControlTorrents(config, ['a'.repeat(40)], 'resume')
-      await qbControlTorrents(config, ['a'.repeat(40)], 'pause')
+      await qbControlUntil(config, 'a'.repeat(40), 'resume', () => true)
+      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -240,7 +245,7 @@ describe('qBittorrent torrent controls', () => {
           qbittorrent_user: 'admin',
           qbittorrent_pass: 'secret',
         },
-        `magnet:?xt=urn:btih:${'a'.repeat(40)}`,
+        { hash: 'a'.repeat(40) },
         'sonarr-anime',
         ['Show.S01E01.mkv'],
       ).finally(() => {
@@ -290,7 +295,7 @@ describe('qBittorrent torrent controls', () => {
           qbittorrent_user: 'admin',
           qbittorrent_pass: 'secret',
         },
-        `magnet:?xt=urn:btih:${'a'.repeat(40)}`,
+        { hash: 'a'.repeat(40) },
         'sonarr-anime',
         ['Show.S01E02.mkv'],
       )
@@ -338,7 +343,7 @@ describe('qBittorrent torrent controls', () => {
     }
     try {
       await assert.rejects(
-        () => qbAddTorrent(config, `magnet:?xt=urn:btih:${'a'.repeat(40)}`, 'sonarr-anime', ['Show.S01E01.mkv'], 400),
+        () => qbAddTorrent(config, { hash: 'a'.repeat(40) }, 'sonarr-anime', ['Show.S01E01.mkv'], 400),
         /metadata fetching failed/i,
       )
     } finally {
@@ -383,17 +388,10 @@ describe('qBittorrent torrent controls', () => {
         },
       }
       await assert.rejects(
-        qbAddTorrent(config, `magnet:?xt=urn:btih:${'a'.repeat(40)}`, undefined, ['Show.S01E01.mkv'], 400, ownership),
+        qbAddTorrent(config, { hash: 'a'.repeat(40) }, undefined, ['Show.S01E01.mkv'], 400, ownership),
         /metadata fetching failed/i,
       )
-      await qbAddTorrent(
-        config,
-        `magnet:?xt=urn:btih:${'b'.repeat(40)}`,
-        undefined,
-        ['Show.S01E01.mkv'],
-        4_000,
-        ownership,
-      )
+      await qbAddTorrent(config, { hash: 'b'.repeat(40) }, undefined, ['Show.S01E01.mkv'], 4_000, ownership)
       assert.deepEqual([...owned], ['b'.repeat(40)], 'only the successfully configured torrent remains app-owned')
     } finally {
       globalThis.fetch = originalFetch
@@ -433,7 +431,7 @@ describe('qBittorrent torrent controls', () => {
               qbittorrent_user: 'admin',
               qbittorrent_pass: 'secret',
             },
-            `magnet:?xt=urn:btih:${hash}`,
+            { hash },
             '',
             [],
             undefined,
@@ -474,7 +472,7 @@ describe('qBittorrent torrent controls', () => {
               qbittorrent_user: 'admin',
               qbittorrent_pass: 'secret',
             },
-            `magnet:?xt=urn:btih:${hash}`,
+            { hash },
             '',
             [],
             undefined,
@@ -507,11 +505,12 @@ describe('qBittorrent torrent controls', () => {
         let owned = false
         let forgotten = 0
         const deletions: URLSearchParams[] = []
+        // The read before the add finds nothing; what `read` names answers the one after the removal.
         globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
           const url = String(input)
           if (url.endsWith('/api/v2/auth/login')) return new Response('Ok.')
-          if (url.includes('/api/v2/torrents/info?')) return Response.json([])
-          if (url.endsWith('/api/v2/torrents/info')) {
+          if (url.includes('/api/v2/torrents/info?')) {
+            if (!deletions.length) return Response.json([])
             if (read === 'offline') throw new TypeError('cleanup read offline')
             if (read === 'malformed') return Response.json({ invalid: true })
             return Response.json(read === 'present' ? [{ hash }] : [])
@@ -521,7 +520,7 @@ describe('qBittorrent torrent controls', () => {
         }
         await assert.rejects(
           () =>
-            qbAddTorrent(config, `magnet:?xt=urn:btih:${hash}`, '', ['01.mkv'], 0, {
+            qbAddTorrent(config, { hash }, '', ['01.mkv'], 0, {
               record: () => {
                 owned = true
               },
@@ -566,7 +565,7 @@ describe('qBittorrent torrent controls', () => {
               qbittorrent_user: 'admin',
               qbittorrent_pass: 'secret',
             },
-            `magnet:?xt=urn:btih:${'c'.repeat(40)}`,
+            { hash: 'c'.repeat(40) },
             '',
             ['01.mkv'],
             0,
@@ -625,7 +624,7 @@ describe('qBittorrent torrent controls', () => {
                 qbittorrent_user: 'admin',
                 qbittorrent_pass: 'secret',
               },
-              `magnet:?xt=urn:btih:${hash}`,
+              { hash },
               '',
               [],
               undefined,

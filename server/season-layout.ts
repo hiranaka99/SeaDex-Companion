@@ -1,6 +1,5 @@
-import type { ChainEntry, ChainPart, LocalItem, LocalSeason, SonarrEpisode } from './types.js'
+import type { ChainEntry, ChainPart, LocalItem, SonarrEpisode } from './types.js'
 import { regularEpisodes, type EpisodeAnchor, type EpisodeRef } from './episode-map.js'
-import { seriesEpisodes } from './library.js'
 import { addToList, getOrCreate } from '../shared/maps.js'
 import { partLabel } from '../shared/season-parts.js'
 
@@ -58,29 +57,6 @@ interface ResolvedSeason {
   laterPartAwaited?: ChainPart
 }
 
-export function entryParts(entry: ChainEntry): ChainPart[] {
-  return entry.parts || [{ id: entry.id, episodeCount: entry.episodeCount ?? null }]
-}
-
-const episodeCountOf = (local: LocalSeason): number => {
-  const count = local.episode_count
-  if (Number.isSafeInteger(count) && Number(count) > 0) return Number(count)
-  return new Set((local.episode_numbers || []).filter(number => Number.isSafeInteger(number) && number > 0)).size
-}
-
-function sonarrEpisodes(item: LocalItem): SonarrEpisode[] {
-  if (item.episodes) return item.episodes
-  return seriesEpisodes(
-    Object.entries(item.seasons || {}).flatMap(([season, local]) => {
-      if (!(Number(season) > 0)) return []
-      const numbers = local.episode_numbers?.length
-        ? new Set(local.episode_numbers)
-        : Array.from({ length: episodeCountOf(local) }, (_, index) => index + 1)
-      return [...numbers].map(episodeNumber => ({ seasonNumber: Number(season), episodeNumber }))
-    }),
-  )
-}
-
 interface ChainStep {
   part: ChainPart
   entry: ChainEntry
@@ -113,7 +89,7 @@ function alignSeasons(
   airingSeason: number | undefined,
 ): Map<number, AlignedSeason> {
   const steps: ChainStep[] = chain.flatMap(entry =>
-    entryParts(entry).map((part, index) => ({ part, entry, count: part.episodeCount ?? null, continues: index > 0 })),
+    entry.parts.map((part, index) => ({ part, entry, count: part.episodeCount, continues: index > 0 })),
   )
   interface Plan {
     score: number
@@ -264,7 +240,7 @@ function resolveSeason(
     }
   }
   const [first] = aligned.steps
-  const whole = entryParts(first.entry).length === aligned.steps.length && !first.continues
+  const whole = first.entry.parts.length === aligned.steps.length && !first.continues
   return {
     entry: whole ? first.entry : partsEntry(season, aligned.steps),
     laterPartAwaited: partAwaitedAfter(aligned.steps[aligned.steps.length - 1], alignedSeasons),
@@ -275,7 +251,7 @@ function partAwaitedAfter(
   { entry, part }: ChainStep,
   alignedSeasons: Map<number, AlignedSeason>,
 ): ChainPart | undefined {
-  const parts = entryParts(entry)
+  const parts = entry.parts
   const next = parts[parts.indexOf(part) + 1]
   const taken = [...alignedSeasons.values()].some(aligned =>
     'steps' in aligned ? aligned.steps.some(step => step.part === next) : aligned.split.part === next,
@@ -338,7 +314,7 @@ function shortAtItsStart(own: SonarrEpisode[], counts: number[], leading: number
  * numbers, else the only k without one that aired in the k weeks before it, as a preview does too (`shortAtItsStart`).
  */
 function leadingSpecials(specials: SonarrEpisode[], own: SonarrEpisode[], parts: ChainPart[]): EpisodeRef[] {
-  const counts = parts.map(part => Math.max(0, Number(part.episodeCount || 0)))
+  const counts = parts.map(part => part.episodeCount ?? 0)
   const leading = counts.reduce((sum, count) => sum + count, 0) - own.length
   if (!own.length || leading <= 0) return []
   const [first] = own
@@ -364,7 +340,7 @@ function partEpisodes(own: number[], parts: ChainPart[], leading: number): (numb
   if (parts.length === 1) return [own]
   let offset = 0
   return parts.map((part, index) => {
-    const count = Math.max(0, Number(part.episodeCount || 0) - (index === 0 ? leading : 0))
+    const count = Math.max(0, (part.episodeCount ?? 0) - (index === 0 ? leading : 0))
     const takesRest = index === parts.length - 1 || !part.episodeCount
     const numbers = takesRest ? own.slice(offset) : own.slice(offset, offset + count)
     offset += numbers.length
@@ -373,7 +349,7 @@ function partEpisodes(own: number[], parts: ChainPart[], leading: number): (numb
 }
 
 export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutInput): TitleLayout {
-  const episodes = sonarrEpisodes(item)
+  const episodes = item.episodes ?? []
   const regular = regularEpisodes(episodes)
   const bySeason = new Map<number, SonarrEpisode[]>()
   for (const episode of episodes) {
@@ -387,7 +363,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   const specialAbsolute = new Map(
     episodes.flatMap(episode => (episode.season === 0 ? [[episode.episode, episode.absolute]] : [])),
   )
-  const shownSeasons = Object.keys(item.seasons || {})
+  const shownSeasons = Object.keys(item.seasons)
     .map(Number)
     .sort((left, right) => left - right)
   const shown = shownSeasons.filter(season => Number.isInteger(season) && season > 0)
@@ -397,8 +373,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
   const lastListed = ownEpisodes(lastSeason).at(-1)
   const finished = lastListed?.finale || Date.parse(lastListed?.air_date ?? '') < Date.now() - BREAK_MS
   const airingSeason = finished ? undefined : lastSeason
-  const leadingOf = (season: number, parts: ChainPart[]) =>
-    item.arr === 'Sonarr' ? leadingSpecials(specials, ownEpisodes(season), parts).length : 0
+  const leadingOf = (season: number, parts: ChainPart[]) => leadingSpecials(specials, ownEpisodes(season), parts).length
   const airYears = new Map(
     [...bySeason].map(([season, own]) => {
       const years = own.flatMap(({ air_date: date }) => Number(date?.slice(0, 4)) || [])
@@ -427,7 +402,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
 
   const titlesOf = (season: number, parts: ChainPart[]): string[] => [
     ...new Set([
-      ...parts.flatMap(part => part.titles ?? (part.title ? [part.title] : [])),
+      ...parts.flatMap(part => part.titles ?? []),
       ...(item.alternate_titles || []).flatMap(alternate => (alternate.season === season ? [alternate.title] : [])),
     ]),
   ]
@@ -445,18 +420,17 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     const matched = match ? { match } : {}
     if (!entry) return { season, ...matched, entry: null, parts: [], otherSeasons: [] }
 
-    const seasonEpisodes = ownEpisodes(season)
-    const own = item.arr === 'Sonarr' && season > 0 ? seasonEpisodes : []
+    const own = ownEpisodes(season)
     const divide = (anilistParts: ChainPart[]) => {
       const leading = split ? [] : leadingSpecials(specials, own, anilistParts)
       const numbers = partEpisodes(
-        seasonEpisodes.map(episode => episode.episode),
+        own.map(episode => episode.episode),
         anilistParts,
         leading.length,
       )
       return { anilistParts, leading, numbers }
     }
-    const listedParts = entryParts(entry)
+    const listedParts = entry.parts
     let division = divide(listedParts)
     while (!match && own.length && division.anilistParts.length > 1 && !division.numbers.at(-1)?.length)
       division = divide(division.anilistParts.slice(0, -1))
@@ -464,10 +438,10 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
     const laterPartAnnounced = (awaited && !awaited.episodeCount) || anilistParts.length < listedParts.length
     const named = listedParts.length > 1 || (awaited !== undefined && season === lastSeason)
     const counted = anilistParts.map((part, index) => ({
-      episodeCount: numbers[index]?.length ?? Number(part.episodeCount || 0),
+      episodeCount: numbers[index]?.length ?? part.episodeCount ?? 0,
       ...(numbers[index] ? { episodeNumbers: numbers[index] } : {}),
     }))
-    const absoluteOf = new Map(seasonEpisodes.map(episode => [episode.episode, episode.absolute]))
+    const absoluteOf = new Map(own.map(episode => [episode.episode, episode.absolute]))
     const entryStart = split ? regular.findIndex(episode => episode.season === split.seasons[0]) + 1 : 0
     const parts = anilistParts.map((part, index): LayoutPart => {
       const partLeading = index === 0 ? leading : []
@@ -480,7 +454,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       return {
         label: named ? partLabel(index) : null,
         id: part.id,
-        anilistEpisodes: split ? split.spanEpisodes : Number(part.episodeCount || 0),
+        anilistEpisodes: split ? split.spanEpisodes : (part.episodeCount ?? 0),
         ...counted[index],
         ...(episodeNumbers?.length && known.length === absolutes.length
           ? { absoluteStretch: { first: Math.min(...known), last: Math.max(...known) } }
@@ -504,7 +478,7 @@ export function layoutSeasons({ item, chain, matches = new Map() }: TitleLayoutI
       ...(laterPartAnnounced ? { laterPartAnnounced } : {}),
       otherSeasons: otherSeasons.flatMap(other => {
         if (other.season === season) return []
-        const parts = entryParts(other.entry).filter(part => !ownIds.has(part.id))
+        const parts = other.entry.parts.filter(part => !ownIds.has(part.id))
         return [
           {
             season: other.season,
