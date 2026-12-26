@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { rmSync } from 'node:fs'
 import { describe, test } from 'node:test'
 import { unwantedReason, wantedParts, type UnwantedReason } from '../shared/download-plan.js'
 import { upgradeAvailable } from '../shared/season-status.js'
 import { autoNotifyNew, discordMessageBody, type NotifiedResult } from '../server/notifications.js'
+import { NOTIFIED_FILE } from '../server/paths.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { cardSizeDelta, groupResults } from '../frontend/src/utils.js'
@@ -197,22 +199,16 @@ describe('upgrade available and wanted parts', () => {
 describe('notifications announce wanted parts', () => {
   const config = { ...DEFAULT_CONFIG, notify_enabled: true, webhook: 'https://discord.example/webhook' }
   const deliveries = () => {
-    let saved = new Set<string>()
+    rmSync(NOTIFIED_FILE, { force: true })
     const sent: string[] = []
-    const dependencies = {
-      load: () => new Set(saved),
-      save: (keys: Set<string>) => {
-        saved = new Set(keys)
-      },
-      send: async (_webhook: string, results: NotifiedResult[], onSent?: (result: NotifiedResult) => void) => {
-        for (const result of results) {
-          sent.push(result.key)
-          onSent?.(result)
-        }
-        return results.length
-      },
+    const send = async (_webhook: string, results: NotifiedResult[], onSent?: (result: NotifiedResult) => void) => {
+      for (const result of results) {
+        sent.push(result.key)
+        onSent?.(result)
+      }
+      return results.length
     }
-    const notify = (results: ResultItem[]) => autoNotifyNew(config, results, compareScans([], results), dependencies)
+    const notify = (results: ResultItem[]) => autoNotifyNew(config, results, compareScans([], results), send)
     return { sent, notify }
   }
   const ignoredRemainder = () => cour1Held({ parts: cours({ settled: ['Cour 1'], ignored: ['Cour 2'] }) })

@@ -135,6 +135,17 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
   return { content: truncateText(content, 1900), embeds: [embed] }
 }
 
+export async function postToDiscord(webhook: string, body: JsonObject): Promise<void> {
+  const response = await fetchWithTimeout(
+    webhook,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    30_000,
+  )
+  if (response.ok) return
+  const detail = (await response.text()).slice(0, 160)
+  throw new Error(`${httpStatus(response)}${detail ? `: ${detail}` : ''}`)
+}
+
 export async function sendToDiscord(
   webhook: string,
   results: NotifiedResult[],
@@ -147,19 +158,7 @@ export async function sendToDiscord(
   for (const [index, result] of results.entries()) {
     try {
       if (index > 0) await pause(500)
-      const response = await fetchWithTimeout(
-        webhook,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(discordMessageBody(result)),
-        },
-        30_000,
-      )
-      if (!response.ok) {
-        const detail = (await response.text()).slice(0, 160)
-        throw new Error(`${httpStatus(response)}${detail ? `: ${detail}` : ''}`)
-      }
+      await postToDiscord(webhook, discordMessageBody(result))
       sent += 1
       onSent?.(result)
     } catch (error) {
@@ -172,12 +171,6 @@ export async function sendToDiscord(
     `Discord notification batch finished in ${((Date.now() - started) / 1000).toFixed(1)}s: sent ${sent}/${results.length}`,
   )
   return sent
-}
-
-export interface NotificationDependencies {
-  load?: typeof loadNotified
-  save?: typeof saveNotified
-  send?: typeof sendToDiscord
 }
 
 export async function sendImportProblem(config: Config, problem: ImportProblem): Promise<boolean> {
@@ -198,28 +191,19 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
     ...(problem.message ? [{ name: source, value: truncateText(problem.message, 1024) }] : []),
   ]
   try {
-    const response = await fetchWithTimeout(
-      config.webhook,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          content: truncateText(`${title} — ${headline}`, 1900),
-          embeds: [
-            {
-              title,
-              color: 0xe67e22,
-              author: { name: `SeaDex · ${problem.app}` },
-              fields,
-              footer: { text: 'SeaDex Companion' },
-              timestamp: new Date().toISOString(),
-            },
-          ],
-        }),
-      },
-      30_000,
-    )
-    if (!response.ok) throw new Error(httpStatus(response))
+    await postToDiscord(config.webhook, {
+      content: truncateText(`${title} — ${headline}`, 1900),
+      embeds: [
+        {
+          title,
+          color: 0xe67e22,
+          author: { name: `SeaDex · ${problem.app}` },
+          fields,
+          footer: { text: 'SeaDex Companion' },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    })
     return true
   } catch (error) {
     log('ERROR', `Discord webhook failed for the import problem of ${problem.title}: ${errorMessage(error)}`)
@@ -230,13 +214,10 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
 const sameEntries = (left: ReadonlySet<string>, right: ReadonlySet<string>): boolean =>
   left.size === right.size && [...left].every(entry => right.has(entry))
 
-export function forgetEndedIgnores(
-  comparison: ScanComparison,
-  dependencies: Pick<NotificationDependencies, 'load' | 'save'> = {},
-): void {
+export function forgetEndedIgnores(comparison: ScanComparison): void {
   const ended = comparison.seasons.filter(season => season.endedIgnores.length)
   if (!ended.length) return
-  const saved = (dependencies.load || loadNotified)()
+  const saved = loadNotified()
   const notified = stillOffered(
     saved,
     comparison.seasons.map(({ current }) => current),
@@ -244,21 +225,20 @@ export function forgetEndedIgnores(
   for (const { current, endedIgnores } of ended)
     for (const { key, part } of offeredUpgrades(current))
       if (endedIgnores.some(ignore => !ignore.part || samePart(ignore.part, part))) notified.delete(key)
-  if (!sameEntries(saved, notified)) (dependencies.save || saveNotified)(notified)
+  if (!sameEntries(saved, notified)) saveNotified(notified)
 }
 
 export async function autoNotifyNew(
   config: Config,
   results: ResultItem[],
   comparison: ScanComparison,
-  dependencies: NotificationDependencies = {},
+  send = sendToDiscord,
 ): Promise<number> {
-  const saved = (dependencies.load || loadNotified)()
-  const save = dependencies.save || saveNotified
+  const saved = loadNotified()
   const notified = stillOffered(saved, results)
   const notificationStateChanged = !sameEntries(saved, notified)
   const skip = (level: 'INFO' | 'WARNING', reason: string): number => {
-    if (notificationStateChanged) save(notified)
+    if (notificationStateChanged) saveNotified(notified)
     log(level, reason)
     return 0
   }
@@ -282,9 +262,9 @@ export async function autoNotifyNew(
   })
   const delivered: NotifiedResult[] = []
   try {
-    return await (dependencies.send || sendToDiscord)(config.webhook, payload, result => delivered.push(result))
+    return await send(config.webhook, payload, result => delivered.push(result))
   } finally {
     for (const { key } of delivered.flatMap(wantedUpgrades)) notified.add(key)
-    if (notificationStateChanged || delivered.length) save(notified)
+    if (notificationStateChanged || delivered.length) saveNotified(notified)
   }
 }

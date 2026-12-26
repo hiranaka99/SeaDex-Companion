@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { DATA_DIR } from '../server/paths.js'
+import { DATA_DIR, NOTIFIED_FILE } from '../server/paths.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { loadReleaseChanges, recordReleaseChanges } from '../server/release-changes.js'
 import { autoNotifyNew, discordMessageBody } from '../server/notifications.js'
@@ -323,20 +323,18 @@ test('the notification for a regression says what happened instead of announcing
   )
 
   const sent: JsonObject[] = []
-  const notify = (previous: ResultItem[], current: ResultItem[], options: { settingsChanged?: boolean } = {}) =>
-    autoNotifyNew(
+  const notify = (previous: ResultItem[], current: ResultItem[], options: { settingsChanged?: boolean } = {}) => {
+    rmSync(NOTIFIED_FILE, { force: true })
+    return autoNotifyNew(
       { ...DEFAULT_CONFIG, webhook: 'https://discord.test/hook' },
       current,
       compareScans(previous, current, options),
-      {
-        load: () => new Set(),
-        save: () => {},
-        send: async (_webhook, results) => {
-          sent.push(...results)
-          return results.length
-        },
+      async (_webhook, results) => {
+        sent.push(...results)
+        return results.length
       },
     )
+  }
   assert.equal(await notify([season()], [replaced()]), 1)
   assert.equal(sent[0].regression, 'Your files changed: Best → Weekly')
   assert.equal(sent[0].change_details, undefined, 'The regression replaces the change details')

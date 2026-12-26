@@ -256,7 +256,7 @@ export async function readArrQueue(instance: ArrInstance): Promise<ArrQueueItem[
     const data = (await withArrApi(instance, base =>
       api(`${base}/queue?page=1&pageSize=${pageSize}&${unknown}=true`, instance.key, {}, instance.kind === 'sonarr'),
     )) as JsonObject
-    const records: JsonObject[] = Array.isArray(data) ? data : Array.isArray(data?.records) ? data.records : []
+    const records: JsonObject[] = Array.isArray(data?.records) ? data.records : []
     return { records, total: Number(data?.totalRecords) || 0 }
   }
   let { records, total } = await read(QUEUE_PAGE)
