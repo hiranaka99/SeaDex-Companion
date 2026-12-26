@@ -34,8 +34,6 @@ Open the Vite URL printed in the terminal, normally [http://localhost:5173](http
 
 To run either server separately, use `npm run dev:server` or `npm run dev:frontend`.
 
-To try Browse and Compare without connecting any services, run `npm run dev:sample` and open [the sample library](http://127.0.0.1:5173/#anime?sort=title). The local preview uses illustrative release notes, groups, sizes and episode files. Scans, downloads and changes to the library are disabled.
-
 ## Formatting
 
 Source code is formatted with [Prettier](https://prettier.io) using the repository's `.prettierrc.json`. Run `npm run format` before committing, or `npm run format:check` to verify without writing. Documentation, JSON, and YAML files are not formatted.
@@ -88,21 +86,6 @@ Tests that need a SeaDex entry build it with `seadexEntry` from `tests/support/s
 Tests that assess a title import `assessTitle` from `tests/support/assessment.ts`, the scan's one call per library item, and `assessedSeason` to pick one season's result from it. It fails any season's result that breaks a listing rule from `tests/support/listing-invariants.ts`: a source file selected for two parts (explicitly or by taking the whole source), one release listed twice for the same covered episodes in a part, a release excluded for its episode order that is the target or selects files, a release whose selected files name one episode twice (unless they are the pieces of an episode split over several files), or a release listed at size 0 with no files selected. How a title's seasons divide into parts is tested in `tests/season-layout.test.ts`, with season layouts built from AniList entries and Sonarr's episodes alone, without releases.
 
 For tests that answer AniList requests, `parseGraphQL(init)` in `tests/support/anilist.ts` returns the query, variables and ID pages. It checks the metadata page aliases and 50-ID limit. Pass those pages to `metadataPages(pages, read)` to build the response's `data`. The helper reverses the records on each page so the test exercises matching by ID. In `tests/scan-performance.test.ts`, `hundredTitleScan()` provides a Sonarr library, a controllable clock and the page sizes for each AniList request. Passing a cache file seeds the title matches on disk.
-
-### Measuring runtime performance
-
-Run `npm run build` and then `node scripts/benchmark-runtime.mjs` from the repository root.
-The benchmark uses a temporary data directory, offline metadata and a simulated Sonarr. The last line
-reports median milliseconds from five runs after a warm-up, the number of whole releases and reused
-cards, and a digest of the scan, library, cards, upgrade totals and release hashes. Compare that digest
-across builds. To time compression on identical input, pass the same built static directory as the
-first argument to both runs. The fixture is 1,000 one-season
-titles, 600 of them listed on SeaDex. The time that services take to answer is not included.
-
-For alternating rescans, run `node scripts/benchmark-runtime.mjs --compare-scans <baseline-dist>`
-with a separate compiled `dist` directory from the build being compared. Each build has its own
-temporary data directory. After two warm-up pairs the script reports 14 pairs and their medians
-and checks that both builds returned identical results.
 
 ### Replaying SeaDex entries
 
