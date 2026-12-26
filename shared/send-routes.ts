@@ -131,8 +131,7 @@ export function sendRouteWording(reason: SendRouteReason, tracker?: string | nul
   return SEND_ROUTE_WORDING[reason].replace('{tracker}', String(tracker || '').trim() || 'its tracker')
 }
 
-export const sendRouteSentence = (reason: SendRouteReason, tracker?: string | null): string =>
-  `${sendRouteWording(reason, tracker)}.`
+export const sendRouteSentence = (reason: SendRouteReason): string => `${sendRouteWording(reason)}.`
 
 export type UsenetAvailability = 'proven' | 'pending' | 'ruled_out' | 'unchecked'
 
@@ -185,9 +184,6 @@ export interface SendRoutes {
   send(season: SendSeason, release: SendRelease, options?: SendOptions): SendRoute
   sendWhole(season: SendSeason, release: SendRelease, options?: SendOptions): SendRoute | null
 }
-
-export const chosenNzbBlocked = (protocol: DownloadProtocol): 'chosen_nzb' | null =>
-  protocol === 'usenet' ? null : 'chosen_nzb'
 
 export function inseparableReason(season: SendSeason, release: SendRelease): InseparableReason | null {
   if (!requiresWholeRelease(release)) return null

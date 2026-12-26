@@ -449,10 +449,6 @@ function containsAll(outer: number[], inner: number[]): boolean {
  * A group often has several listed releases, so its name alone never decides: one listing's video files must all
  * appear, byte for byte, in the other. `lenient` lets the name decide only for a listing without a torrent.
  */
-export function sameRelease(left: Listing, right: Listing, lenient = false): boolean {
-  return sameReading(listingReading(left), listingReading(right), lenient)
-}
-
 export function releaseComparison(): (left: Listing, right: Listing, lenient?: boolean) => boolean {
   const readings = new Map<Listing, ListingReading>()
   const read = (listing: Listing): ListingReading => getOrCreate(readings, listing, () => listingReading(listing))

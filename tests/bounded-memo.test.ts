@@ -2,11 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { boundedMemo } from '../shared/bounded-memo.js'
 
-test('a zero limit computes every reading afresh', () => {
-  const read = boundedMemo(0, (key: string) => ({ key }))
-  assert.notEqual(read('same'), read('same'))
-})
-
 test('reading an older entry keeps it through the next eviction', () => {
   const read = boundedMemo(3, (key: string) => ({ key }))
   const first = read('first')

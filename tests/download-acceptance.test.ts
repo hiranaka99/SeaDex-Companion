@@ -48,10 +48,10 @@ test('torrent and Usenet categories are separated for Sonarr and Radarr', async 
       sabnzbd_sonarr_category: 'nzb-tv',
       sabnzbd_radarr_category: 'nzb-movies',
     })
-    assert.equal(downloadCategory(config, 'Sonarr', 'torrent'), 'torrent-tv')
-    assert.equal(downloadCategory(config, 'Sonarr', 'usenet'), 'nzb-tv')
-    assert.equal(downloadCategory(config, 'Radarr', 'torrent'), 'torrent-movies')
-    assert.equal(downloadCategory(config, 'Radarr', 'usenet'), 'nzb-movies')
+    assert.equal(downloadCategory(config, { arr: 'Sonarr' }, 'torrent'), 'torrent-tv')
+    assert.equal(downloadCategory(config, { arr: 'Sonarr' }, 'usenet'), 'nzb-tv')
+    assert.equal(downloadCategory(config, { arr: 'Radarr' }, 'torrent'), 'torrent-movies')
+    assert.equal(downloadCategory(config, { arr: 'Radarr' }, 'usenet'), 'nzb-movies')
     for (const [arr, protocol, category] of [
       ['Sonarr', 'usenet', 'nzb-tv'],
       ['Radarr', 'usenet', 'nzb-movies'],

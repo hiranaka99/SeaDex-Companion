@@ -22,11 +22,11 @@ export type NotifiedResult = ResultItem & {
   regression?: string
 }
 
-export function loadNotified(file = NOTIFIED_FILE): Set<string> {
-  return loadStringSet(file, 'Could not read notification history')
+export function loadNotified(): Set<string> {
+  return loadStringSet(NOTIFIED_FILE, 'Could not read notification history')
 }
-export function saveNotified(keys: Set<string>, file = NOTIFIED_FILE): void {
-  writeJsonAtomic(file, [...keys].sort())
+export function saveNotified(keys: Set<string>): void {
+  writeJsonAtomic(NOTIFIED_FILE, [...keys].sort())
 }
 
 const DISCORD_EMBED_COLORS: Record<StatusKind, number> = {
