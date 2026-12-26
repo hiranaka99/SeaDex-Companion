@@ -174,7 +174,7 @@ export default defineConfig({
       // These read another object's `status`, never a season result's: an HTTP response's and the Prowlarr search
       // status (api), a download unit's (usenet-review), a bulk review row's or its outcome's (bulk-review,
       // UpgradePlan, BulkReviewParts, BulkPlanSummary), a release row's send status (ReleaseDetails), and the scan status the
-      // server reports (App, TopBar, SidebarStatus, OperationCenter, ConfigTab).
+      // server reports (App, TopBar, SidebarStatus, OperationCenter, OperationAnnouncer, ConfigTab).
       files: [
         'frontend/src/api.ts',
         'frontend/src/usenet-review.ts',
@@ -187,6 +187,7 @@ export default defineConfig({
         'frontend/src/components/TopBar.tsx',
         'frontend/src/components/SidebarStatus.tsx',
         'frontend/src/components/OperationCenter.tsx',
+        'frontend/src/components/OperationAnnouncer.tsx',
         'frontend/src/components/ConfigTab.tsx',
       ],
       rules: restrictedProperties('status'),

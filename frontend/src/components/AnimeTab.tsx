@@ -510,13 +510,8 @@ function AnimeTab({
               {lastScanLabel}
             </span>
             {autoCheckLabel !== null && (
-              <span title={scheduleDescription || undefined}>
+              <span>
                 {scheduleDescription} · next in ~{autoCheckLabel}
-              </span>
-            )}
-            {scanStatus.webhook_scan.queued && (
-              <span className="text-accent-bright">
-                {scanStatus.webhook_scan.sources.length ? 'Webhook scan queued' : 'Import check queued'}
               </span>
             )}
           </div>

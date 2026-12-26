@@ -2964,11 +2964,11 @@ try {
         await wait(`document.querySelector('${notices}')?.textContent.includes('queued')`)
         return evaluate(`[...document.querySelectorAll('${notices} .min-w-0 > div')].map(line => line.textContent)`)
       }
-      assert.deepEqual(await queuedNotice(['sonarr']), ['Scan queued', 'Starts after new sonarr entries settle'])
-      assert.deepEqual(await queuedNotice(['radarr']), ['Scan queued', 'Starts after new radarr entries settle'])
+      assert.deepEqual(await queuedNotice(['sonarr']), ['Scan queued', 'Starts shortly after changes in Sonarr'])
+      assert.deepEqual(await queuedNotice(['radarr']), ['Scan queued', 'Starts shortly after changes in Radarr'])
       assert.deepEqual(await queuedNotice(['sonarr', 'radarr']), [
         'Scan queued',
-        'Starts after new sonarr + radarr entries settle',
+        'Starts shortly after changes in Sonarr and Radarr',
       ])
       assert.deepEqual(
         await queuedNotice([]),

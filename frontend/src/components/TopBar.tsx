@@ -14,11 +14,11 @@ import pkg from '../../package.json'
 
 const APP_VERSION = `v${pkg.version.replace(/\.0$/, '')}`
 
-const NAV: { id: TabId; icon: IconName; label: string }[] = [
-  { id: 'anime', icon: 'library', label: 'Library' },
-  { id: 'history', icon: 'history', label: 'Scan history' },
-  { id: 'config', icon: 'settings', label: 'Configuration' },
-  { id: 'log', icon: 'logs', label: 'Server log' },
+const NAV: { id: TabId; icon: IconName; label: string; short: string }[] = [
+  { id: 'anime', icon: 'library', label: 'Library', short: 'Library' },
+  { id: 'history', icon: 'history', label: 'Scan history', short: 'History' },
+  { id: 'config', icon: 'settings', label: 'Configuration', short: 'Config' },
+  { id: 'log', icon: 'logs', label: 'Server log', short: 'Log' },
 ]
 
 interface Props {
@@ -225,7 +225,7 @@ function TopBar({
               <button
                 key={item.id}
                 type="button"
-                title={item.label}
+                title={collapsed ? item.label : undefined}
                 className={cx(
                   'sidebar-nav-button group relative flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold',
                   tab === item.id ? 'text-ink' : 'text-muted hover:bg-panel hover:text-ink',
@@ -239,7 +239,7 @@ function TopBar({
                   name={item.icon}
                   size={19}
                   className={cx(
-                    'sidebar-nav-icon shrink-0 transition-colors',
+                    'shrink-0 transition-colors',
                     tab === item.id ? 'text-accent-bright' : 'text-muted-dim group-hover:text-ink',
                   )}
                 />
@@ -269,102 +269,79 @@ function TopBar({
             />
           </div>
 
-          <div className={cx('shrink-0', collapsed && 'flex w-full flex-col items-center')}>
-            {collapsed ? (
-              <div className="flex w-full flex-col items-center gap-3 animate-fade">
-                {update ? (
-                  <button
-                    type="button"
-                    onClick={() => setUpdateOpen(true)}
-                    {...preloadOnIntent(UpdateDialog.preload)}
-                    className={cx(
-                      'touch-target flex cursor-pointer items-center gap-1.5 rounded-md px-1 text-[10px] font-semibold tracking-[0.14em] hover:underline',
-                      needsImage ? 'text-warn' : 'text-accent-bright',
-                    )}
-                    title={`SeaDex Companion ${APP_VERSION} installed — ${updateLabel}`}
-                    aria-label={`${updateLabel}. Open update details`}
-                  >
+          <div
+            key={collapsed ? 'collapsed' : 'expanded'}
+            className={cx('flex w-full shrink-0 animate-fade flex-col gap-3', collapsed && 'items-center')}
+          >
+            {update ? (
+              <button
+                type="button"
+                onClick={() => setUpdateOpen(true)}
+                {...preloadOnIntent(UpdateDialog.preload)}
+                className={cx(
+                  'flex cursor-pointer rounded-md px-1 text-[10px] font-semibold tracking-[0.14em] hover:underline',
+                  collapsed ? 'touch-target items-center gap-1.5' : 'flex-col items-start gap-0.5 text-left',
+                  needsImage ? 'text-warn' : 'text-accent-bright',
+                )}
+                title={`SeaDex Companion ${APP_VERSION} installed — ${updateLabel}`}
+                aria-label={collapsed ? `${updateLabel}. Open update details` : undefined}
+              >
+                {collapsed ? (
+                  <>
                     {APP_VERSION}
                     {needsImage ? (
-                      <Icon name="alert" size={11} />
+                      <Icon name="alert" size={12} />
                     ) : (
                       <span className="size-1.5 rounded-full bg-accent-bright" aria-hidden="true" />
                     )}
-                  </button>
+                  </>
                 ) : (
-                  <div
-                    className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] text-muted-dim"
-                    title={`SeaDex Companion ${APP_VERSION}`}
-                  >
-                    {APP_VERSION}
-                  </div>
-                )}
-                <div className="flex w-full flex-col items-center gap-2 border-t border-line pt-4">
-                  <span
-                    className="grid size-9 place-items-center rounded-full bg-panel-raised text-muted"
-                    title={username}
-                  >
-                    <Icon name="user" size={17} />
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onLogout}
-                    aria-label="Log out"
-                    title="Log out"
-                    className="touch-target grid size-9 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-bad/10 hover:text-bad"
-                  >
-                    <Icon name="log-out" size={18} />
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex w-full flex-col gap-3 animate-fade">
-                {update ? (
-                  <button
-                    type="button"
-                    onClick={() => setUpdateOpen(true)}
-                    {...preloadOnIntent(UpdateDialog.preload)}
-                    className={cx(
-                      'flex cursor-pointer flex-col items-start gap-0.5 rounded-md px-1 text-left text-[10px] font-semibold tracking-[0.14em] hover:underline',
-                      needsImage ? 'text-warn' : 'text-accent-bright',
-                    )}
-                    title={`SeaDex Companion ${APP_VERSION} installed — ${updateLabel}`}
-                  >
+                  <>
                     <span className="flex items-center gap-1.5">
                       {needsImage && <Icon name="alert" size={12} />}v{update.latest} available
                     </span>
                     {needsImage && <span className="tracking-normal text-muted">Needs a new Docker image</span>}
-                  </button>
-                ) : (
-                  <div
-                    className="px-1 text-[10px] font-semibold tracking-[0.14em] text-muted-dim"
-                    title={`SeaDex Companion ${APP_VERSION}`}
-                  >
-                    {APP_VERSION}
-                  </div>
+                  </>
                 )}
-                <div className="flex items-center gap-2.5 border-t border-line pt-4">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-panel-raised text-muted">
-                    <Icon name="user" size={17} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-ink" title={username}>
-                      {username}
-                    </div>
-                    <div className="text-[11px] text-muted-dim">Administrator</div>
-                  </div>
-                  <button
-                    type="button"
-                    className="touch-target grid size-9 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-bad/10 hover:text-bad"
-                    onClick={onLogout}
-                    aria-label="Log out"
-                    title="Log out"
-                  >
-                    <Icon name="log-out" size={18} />
-                  </button>
-                </div>
+              </button>
+            ) : (
+              <div
+                className="px-1 text-[10px] font-semibold tracking-[0.14em] text-muted-dim"
+                title={`SeaDex Companion ${APP_VERSION}`}
+              >
+                {APP_VERSION}
               </div>
             )}
+            <div
+              className={cx(
+                'flex items-center border-t border-line pt-4',
+                collapsed ? 'w-full flex-col gap-2' : 'gap-2.5',
+              )}
+            >
+              <span
+                className="grid size-9 shrink-0 place-items-center rounded-full bg-panel-raised text-muted"
+                title={collapsed ? username : undefined}
+              >
+                <Icon name="user" size={17} />
+              </span>
+              {!collapsed && (
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold text-ink" title={username}>
+                    {username}
+                  </div>
+                  <div className="text-[11px] text-muted-dim">Administrator</div>
+                </div>
+              )}
+              <button
+                type="button"
+                className="touch-target grid size-9 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-bad/10 hover:text-bad"
+                onClick={onLogout}
+                aria-label="Log out"
+                title="Log out"
+              >
+                <Icon name="log-out" size={18} />
+              </button>
+            </div>
           </div>
         </aside>
       )}
@@ -422,10 +399,7 @@ function TopBar({
                 {...preloadOnIntent(() => onTabIntent(item.id))}
               >
                 <Icon name={item.icon} size={18} />
-                {item.label
-                  .replace('Configuration', 'Config')
-                  .replace('Server log', 'Log')
-                  .replace('Scan history', 'History')}
+                {item.short}
               </button>
             ))}
           </nav>

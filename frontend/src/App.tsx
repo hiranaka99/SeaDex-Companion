@@ -4,7 +4,9 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExt
 import TopBar from './components/TopBar'
 import AnimeTab from './components/AnimeTab'
 import ConfirmDialog from './components/ConfirmDialog'
-import OperationCenter, { isScanNoticeVisible } from './components/OperationCenter'
+import OperationAnnouncer from './components/OperationAnnouncer'
+import OperationCenter from './components/OperationCenter'
+import { isScanNoticeVisible } from './components/OperationParts'
 import SidebarResizer from './components/SidebarResizer'
 import ErrorBoundary, { PageErrorFallback } from './components/ErrorBoundary'
 import { useToast } from './components/Toast'
@@ -251,6 +253,11 @@ function AuthenticatedApp({ username, onLogout }: AuthenticatedAppProps) {
           className="configuration-footer shrink-0 border-t border-line bg-canvas px-8 py-4 max-[1200px]:px-6 max-[900px]:px-4"
         />
       </main>
+      <OperationAnnouncer
+        status={status}
+        scanCompleted={scanCompleted}
+        scanCancelledDismissed={scanCancelledDismissed}
+      />
     </div>
   )
 }

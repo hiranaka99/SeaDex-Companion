@@ -1,18 +1,19 @@
 import { type Status } from '../types'
 import { buttonBase, cx } from '../styles'
-import { displayDateTime } from '../datetime'
-import { usenetPauseText } from '../utils'
-import { sweepProgress } from '../usenet-review'
 import Icon from './Icons'
 import ProgressFill from './ProgressFill'
 import {
-  bulkOperationSummary,
-  bulkOperationTitle,
+  bulkNotice,
   isScanNoticeVisible,
-  queuedScanNotice,
+  NOTICE_TEXT,
+  NoticeIcon,
+  OperationErrors,
   scanNotice,
-} from './OperationCenter'
+  SweepRow,
+  type OperationNotice,
+} from './OperationParts'
 import { useBulkOperation } from '../useBulkOperation'
+import { sweepProgress } from '../usenet-review'
 
 interface Props {
   status: Status
@@ -24,6 +25,39 @@ interface Props {
   onOpenConfig: () => void
   onDismissScan: () => void
   onExpand: () => void
+}
+
+function RailNotice({
+  notice,
+  title = notice.title,
+  problem,
+  onExpand,
+}: {
+  notice: OperationNotice
+  title?: string
+  problem: boolean
+  onExpand: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onExpand}
+      title={title}
+      aria-label={problem ? `${notice.title} — expand sidebar for details` : notice.title}
+      className="relative grid size-11 cursor-pointer place-items-center rounded-xl bg-panel text-accent-bright transition-colors hover:bg-panel-raised"
+    >
+      {notice.running ? (
+        <span className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
+      ) : (
+        <Icon name={notice.icon} size={18} className={NOTICE_TEXT[notice.tone]} />
+      )}
+      {problem && (
+        <span
+          className={cx('absolute right-1 top-1 size-2 rounded-full', notice.tone === 'warn' ? 'bg-warn' : 'bg-bad')}
+        />
+      )}
+    </button>
+  )
 }
 
 export default function SidebarStatus({
@@ -42,77 +76,31 @@ export default function SidebarStatus({
   const onDismissBulk = bulkOperation.dismiss
   const onReviewBulk = bulkOperation.reviewAvailable ? bulkOperation.requestReview : undefined
   const scanVisible = isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed)
-  const queuedScan = queuedScanNotice(status.webhook_scan)
   const usenet = status.usenet_prefetch
-  const usenetVisible = Boolean(usenet?.running)
-  const sweep = usenet ? sweepProgress(usenet) : null
-  if (!scanVisible && !bulk && !usenetVisible) return null
-  const progress = status.total ? Math.min(100, Math.round((status.progress / status.total) * 100)) : 0
-  const bulkProgress = bulk?.total ? Math.min(100, Math.round((bulk.settled / bulk.total) * 100)) : 0
-  const usenetProgress = sweep?.total ? Math.min(100, Math.round((sweep.checked / sweep.total) * 100)) : 0
-  const scan = scanNotice(status)
-  const bulkTitle = bulk ? bulkOperationTitle(bulk) : ''
-  const bulkSummary = bulk ? bulkOperationSummary(bulk) : ''
+  if (!scanVisible && !bulk && !usenet?.running) return null
+  const scan = scanNotice(status, scanCompleted)
+  const batch = bulk && bulkNotice(bulk)
 
   if (collapsed) {
+    const sweep = usenet?.running ? sweepProgress(usenet) : null
     return (
       <div className="mt-auto mb-3 flex animate-fade flex-col items-center gap-2.5" aria-label="Application operations">
         {scanVisible && (
-          <button
-            type="button"
-            onClick={onExpand}
-            title={scan.title}
-            aria-label={status.error && !status.running ? `${scan.title} — expand sidebar for details` : scan.title}
-            className="relative grid size-11 cursor-pointer place-items-center rounded-xl bg-panel text-accent-bright transition-colors hover:bg-panel-raised"
-          >
-            {status.running ? (
-              <span className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
-            ) : (
-              <Icon
-                name={scan.icon}
-                size={18}
-                className={scan.failed ? 'text-bad' : scan.done ? 'text-good' : 'text-accent-bright'}
-              />
-            )}
-            {status.error && <span className="absolute right-1 top-1 size-2 rounded-full bg-bad" />}
-          </button>
+          <RailNotice notice={scan} problem={Boolean(status.error) && !status.running} onExpand={onExpand} />
         )}
-        {bulk && (
-          <button
-            type="button"
-            onClick={onExpand}
-            title={bulk.total > 0 ? `${bulkTitle} (${bulk.settled}/${bulk.total})` : bulkTitle}
-            aria-label={
-              bulk.phase === 'error' || bulk.phase === 'warning'
-                ? `${bulkTitle} — expand sidebar for details`
-                : bulkTitle
-            }
-            className="relative grid size-11 cursor-pointer place-items-center rounded-xl bg-panel text-accent-bright transition-colors hover:bg-panel-raised"
-          >
-            {bulk.phase === 'running' ? (
-              <span className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
-            ) : (
-              <Icon
-                name={bulk.phase === 'success' ? 'check' : 'alert'}
-                size={18}
-                className={bulk.phase === 'error' ? 'text-bad' : bulk.phase === 'warning' ? 'text-warn' : 'text-good'}
-              />
-            )}
-            {(bulk.phase === 'error' || bulk.phase === 'warning') && (
-              <span
-                className={cx(
-                  'absolute right-1 top-1 size-2 rounded-full',
-                  bulk.phase === 'error' ? 'bg-bad' : 'bg-warn',
-                )}
-              />
-            )}
-          </button>
+        {bulk && batch && (
+          <RailNotice
+            notice={batch}
+            title={bulk.total > 0 ? `${batch.title} (${bulk.settled}/${bulk.total})` : undefined}
+            problem={bulk.phase === 'error' || bulk.phase === 'warning'}
+            onExpand={onExpand}
+          />
         )}
-        {usenetVisible && (
+        {sweep && (
           <span
             className="grid size-11 place-items-center rounded-xl bg-panel"
-            title={`${sweep!.label} · ${sweep!.checked}/${sweep!.total}`}
-            aria-label={`${sweep!.label} · ${sweep!.checked} of ${sweep!.total} releases`}
+            title={`${sweep.label} · ${sweep.checked}/${sweep.total}`}
+            aria-label={`${sweep.label} · ${sweep.checked} of ${sweep.total} releases`}
           >
             <span className="size-4 animate-spin rounded-full border-2 border-sky/30 border-t-sky" />
           </span>
@@ -127,44 +115,16 @@ export default function SidebarStatus({
       aria-label="Application operations"
     >
       {scanVisible && (
-        <div
-          className="rounded-xl border border-line bg-panel/70 px-3 py-3"
-          role={(status.error || status.cancelled) && !status.running ? 'alert' : 'status'}
-        >
+        <div className="rounded-xl border border-line bg-panel/70 px-3 py-3">
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2">
-            <span
-              className={cx(
-                'grid size-7 shrink-0 place-items-center rounded-lg',
-                scan.failed
-                  ? 'bg-bad/12 text-bad'
-                  : scan.done
-                    ? 'bg-good/12 text-good'
-                    : 'bg-accent/12 text-accent-bright',
-              )}
-            >
-              {status.running ? (
-                <span className="size-3.5 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
-              ) : (
-                <Icon name={scan.icon} size={15} />
-              )}
-            </span>
+            <NoticeIcon notice={scan} compact />
             <div className="min-w-0">
               <div className="text-[0.8125rem] font-extrabold leading-snug text-ink wrap-anywhere">{scan.title}</div>
               <div className="mt-0.5 whitespace-pre-wrap text-[0.6875rem] leading-snug text-muted wrap-anywhere">
-                {status.running
-                  ? status.total
-                    ? `${status.progress}/${status.total} titles · ${progress}%`
-                    : 'Preparing scan…'
-                  : queuedScan
-                    ? queuedScan.detail
-                    : status.cancelled
-                      ? 'Previous complete results were preserved'
-                      : status.error
-                        ? 'Review the error details or check your integrations.'
-                        : `Completed ${displayDateTime(scanCompleted)}`}
+                {scan.detail}
               </div>
             </div>
-            {!status.running && !queuedScan && (status.cancelled || scanCompleted) && (
+            {!status.running && !status.webhook_scan.queued && (status.cancelled || scanCompleted) && (
               <button
                 type="button"
                 className="touch-target -mr-1 -mt-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel-raised hover:text-ink"
@@ -177,7 +137,7 @@ export default function SidebarStatus({
           </div>
           {status.running && (
             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <ProgressFill percent={progress} sliver={Boolean(status.total)} className="bg-accent" />
+              <ProgressFill percent={scan.percent} sliver={Boolean(status.total)} className="bg-accent" />
             </div>
           )}
           {status.running && (
@@ -215,19 +175,7 @@ export default function SidebarStatus({
                   Configuration
                 </button>
               </div>
-              <details className="mt-2 text-xs">
-                <summary className="touch-target w-fit cursor-pointer rounded-md py-0.5 font-semibold text-ink">
-                  Error details
-                </summary>
-                <div
-                  className="operation-diagnostics app-scrollbar mt-1 overflow-y-auto whitespace-pre-wrap text-[0.6875rem] text-muted wrap-anywhere"
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Scan error details"
-                >
-                  {status.error}
-                </div>
-              </details>
+              <OperationErrors label="Scan error details" message={status.error} compact />
             </>
           )}
           {!status.running && Object.keys(status.source_errors).length > 0 && (
@@ -241,33 +189,12 @@ export default function SidebarStatus({
           )}
         </div>
       )}
-      {bulk && (
-        <div
-          className="rounded-xl border border-line bg-panel/70 px-3 py-3"
-          role={bulk.phase === 'error' ? 'alert' : 'status'}
-          aria-live="polite"
-        >
+      {bulk && batch && (
+        <div className="rounded-xl border border-line bg-panel/70 px-3 py-3">
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2">
-            <span
-              className={cx(
-                'grid size-7 shrink-0 place-items-center rounded-lg',
-                bulk.phase === 'error'
-                  ? 'bg-bad/12 text-bad'
-                  : bulk.phase === 'warning'
-                    ? 'bg-warn/12 text-warn'
-                    : bulk.phase === 'success'
-                      ? 'bg-good/12 text-good'
-                      : 'bg-accent/12 text-accent-bright',
-              )}
-            >
-              {bulk.phase === 'running' ? (
-                <span className="size-3.5 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
-              ) : (
-                <Icon name={bulk.phase === 'success' ? 'check' : 'alert'} size={15} />
-              )}
-            </span>
+            <NoticeIcon notice={batch} compact />
             <div className="min-w-0">
-              <div className="text-[0.8125rem] font-extrabold leading-snug text-ink wrap-anywhere">{bulkTitle}</div>
+              <div className="text-[0.8125rem] font-extrabold leading-snug text-ink wrap-anywhere">{batch.title}</div>
               <div className="mt-0.5 whitespace-pre-wrap text-[0.6875rem] leading-snug text-muted wrap-anywhere">
                 {bulk.total > 0 && (
                   <span className="font-bold tabular-nums text-ink/80">
@@ -275,7 +202,7 @@ export default function SidebarStatus({
                     {' · '}
                   </span>
                 )}
-                {bulkSummary}
+                {batch.detail}
               </div>
             </div>
             {bulk.phase !== 'running' && (
@@ -291,7 +218,7 @@ export default function SidebarStatus({
           </div>
           {bulk.phase === 'running' && bulk.total > 0 && (
             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-panel-raised">
-              <ProgressFill percent={bulkProgress} className="bg-linear-to-r from-accent to-good" />
+              <ProgressFill percent={batch.percent} className="bg-linear-to-r from-accent to-good" />
             </div>
           )}
           {onReviewBulk && (
@@ -307,50 +234,11 @@ export default function SidebarStatus({
             </button>
           )}
           {(bulk.phase === 'error' || Boolean(bulk.failures?.length)) && (
-            <details className="mt-2 text-xs">
-              <summary className="touch-target w-fit cursor-pointer rounded-md py-0.5 font-semibold text-ink">
-                Error details
-              </summary>
-              <div
-                className="operation-diagnostics app-scrollbar mt-1 overflow-y-auto whitespace-pre-wrap text-[0.6875rem] text-muted wrap-anywhere"
-                tabIndex={0}
-                role="region"
-                aria-label="Download error details"
-              >
-                {bulk.failures?.length ? (
-                  <ul className="m-0 space-y-1.5 pl-4">
-                    {bulk.failures.map((failure, index) => (
-                      <li key={index}>
-                        <strong className="text-ink">{failure.label}</strong>: {failure.error}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  bulk.message
-                )}
-              </div>
-            </details>
+            <OperationErrors label="Download error details" message={bulk.message} failures={bulk.failures} compact />
           )}
         </div>
       )}
-      {usenetVisible && (
-        <div className="px-1 pt-0.5" role="status">
-          <div className="flex items-center gap-2">
-            <span
-              className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-sky/30 border-t-sky"
-              aria-hidden="true"
-            />
-            <span className="min-w-0 flex-1 text-xs font-semibold text-muted">{sweep!.label}</span>
-            <span className="shrink-0 text-[0.6875rem] font-bold tabular-nums text-muted-dim">
-              {sweep!.checked}/{sweep!.total}
-            </span>
-          </div>
-          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-panel-raised">
-            <ProgressFill percent={usenetProgress} className="bg-sky" />
-          </div>
-          <div className="mt-1 text-[0.6875rem] text-muted-dim">{usenetPauseText(usenet!.paused) ?? sweep!.detail}</div>
-        </div>
-      )}
+      {usenet?.running && <SweepRow usenet={usenet} className="px-1 pt-0.5" />}
     </div>
   )
 }
