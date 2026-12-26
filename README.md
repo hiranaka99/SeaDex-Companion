@@ -99,6 +99,11 @@ Use **Browse** to look through title cards, **Compare** to work through releases
 
 ## Updating and backups
 
+> [!WARNING]
+> **Updating from a version older than 3.5.1?** Back up your data and encryption key first. Run [3.7.0](https://github.com/hiranaka99/SeaDex-Companion/releases/tag/v3.7.0) with your existing volume, sign in once and let a full scan finish. If you skip this step, you may lose settings, credentials and download history.
+>
+> In Compose, set `image: hiranaka/seadex-companion:3.7.0` before running the commands below. After the scan, switch back to `latest` and run them again. With `docker run`, use the same two image tags in that order.
+
 Back up the whole `seadex-data` volume before upgrading or moving hosts. The encryption key defaults to `.seadex-key` in that volume. If you store it separately with [`SECRETS_KEY_FILE`](docs/user-guide.md#your-data), back it up separately too. Without the key the app still starts, but **Configuration** reports that it cannot read saved credentials. Restore the original key or enter all your passwords and API keys again.
 
 When a new version is out, the sidebar's version label says so. Most releases can be installed from the app with **Install and restart**. Releases that change the container itself are marked **Needs a new Docker image** and must be updated on the host:
