@@ -87,15 +87,10 @@ export function createDownloadJobStore(
   {
     flushDelayMs = UNIT_FLUSH_DELAY_MS,
     retryDelayMs = SAVE_RETRY_DELAY_MS,
-    changed: notify = () => undefined,
+    changed = () => undefined,
   }: { flushDelayMs?: number; retryDelayMs?: number; changed?: () => void } = {},
 ) {
   let jobs: DownloadJob[] = []
-  let revision = 0
-  const changed = () => {
-    revision++
-    notify()
-  }
   let restored = false
   let pending: NodeJS.Timeout | null = null
   let saveFailing = false
@@ -164,9 +159,7 @@ export function createDownloadJobStore(
         }
       if (interrupted) save(next)
       else jobs = next
-      revision++
     },
-    revision: () => revision,
     get(id?: string): DownloadJob | null {
       const job = id ? jobs.find(job => job.id === id) : jobs.at(-1)
       return job ? structuredClone(job) : null

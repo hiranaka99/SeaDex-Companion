@@ -191,10 +191,8 @@ test('readers and callers hold copies that cannot change a stored job', () => {
 test('every job transition and unit completion is signalled once the store reads the change', () => {
   const file = memoryFile()
   const seen: string[] = []
-  const revisions = new Set<number>()
   const store = createDownloadJobStore(file.storage, {
     changed: () => {
-      revisions.add(store.revision())
       const job = store.get()
       seen.push(`${job?.pending.length}/${job?.added.length}/${job?.failures.length}/${job?.finished}`)
     },
@@ -207,6 +205,4 @@ test('every job transition and unit completion is signalled once the store reads
   store.failure(job.id, { ...units[1], code: 'client', error: 'refused' })
   store.finish(job.id)
   assert.deepEqual(seen, ['3/0/0/false', '2/1/0/false', '1/1/1/false', '0/1/2/true'])
-  assert.equal(revisions.size, seen.length)
-  assert.ok(revisions.has(store.revision()), 'reading the same job preserves its revision')
 })
