@@ -4,7 +4,7 @@ Three places decide which release leads a part, and they are meant to differ:
 
 - **The wanted parts** (`wantedParts` in `shared/download-plan.ts`: the upgrade plan's options, the library's size estimate, notifications and upgrade tags) put the **target** first, and keep only the options a public torrent can fetch when any can, beside a target that is the only one with dual audio.
 - **Release details** (`recommendedReleases` in `frontend/src/release-actions.ts`) leads with the target, or SeaDex's best release where the part has no target, and prefers one that can be sent.
-- **The upgrade plan's preselect** (`seed` in `frontend/src/bulk-review.ts`) chooses a lone option, or the target only when the release preferences differ from the defaults. Otherwise a row with several options waits for the person to choose, and the batch cannot start until they do.
+- **The upgrade plan's preselect** (`defaultOption` in `frontend/src/upgrade-plan.ts`) chooses a lone option, or the target only when the release preferences differ from the defaults. Otherwise a row with several options waits for the person to choose, and the batch cannot start until they do.
 
 All three agree that the target leads. They differ in what they are allowed to do with it.
 
