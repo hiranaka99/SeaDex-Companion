@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { pickPart } from '../server/part-pick.js'
-import { DEFAULT_ASSESSMENT, type AssessmentSettings } from '../server/assessment.js'
+import type { AssessmentSettings } from '../server/assessment.js'
 import type { ReleaseCandidate, ReleasePreferences, SeaDexEntry } from '../server/types.js'
 import type { TrackerMode } from '../shared/contracts.js'
 import { DEFAULT_RELEASE_PREFERENCES, unreachableTrackerReason } from '../shared/settings.js'
-import { pickedPart, pickWhole } from './support/assessment.js'
+import { pickedPart, pickWhole, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 
 const GB = 1024 ** 3
@@ -270,7 +270,6 @@ test('public-tracker mode leaves out a private release, unless the library holds
   const encode = release('Encode', 1.5)
   assert.deepEqual(pickWhole([vault], 12, { settings: settings('public') }), {
     picked: false,
-    label: null,
     outcome: 'private_only',
     url: 'https://seadex.moe/1/',
   })
@@ -343,16 +342,14 @@ test('a part SeaDex offers nothing to pick from says why', () => {
     holdings: { wholeSeason: false, named: [], partial: [], size: 0 },
   })
   const entry = seadexEntry([release('Remux', 6)], { url: 'https://seadex.moe/7/' })
-  assert.deepEqual(pickPart(part(undefined), season), { picked: false, label: 'Cour 2', outcome: 'not_listed' })
+  assert.deepEqual(pickPart(part(undefined), season), { picked: false, outcome: 'not_listed' })
   assert.deepEqual(pickPart(part(seadexEntry([], { url: 'https://seadex.moe/7/' })), season), {
     picked: false,
-    label: 'Cour 2',
     outcome: 'no_releases',
     url: 'https://seadex.moe/7/',
   })
   assert.deepEqual(pickPart(part(entry), season), {
     picked: false,
-    label: 'Cour 2',
     outcome: 'none_in_scope',
     url: 'https://seadex.moe/7/',
   })

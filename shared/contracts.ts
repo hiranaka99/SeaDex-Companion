@@ -154,11 +154,7 @@ export interface SeaDexRelease {
   dual_audio: boolean
   size: number
   torrents: string[]
-  /** The same release on other trackers, left out when there are none. */
-  copies?: SeaDexCopy[]
 }
-
-export type SeaDexCopy = Pick<SeaDexRelease, 'tracker' | 'best' | 'dual_audio' | 'size' | 'torrents'>
 
 export interface SeaDexPartListing {
   releases: SeaDexRelease[]
@@ -263,7 +259,6 @@ export interface ScanHistoryEntry {
   trigger?: ScanTrigger
   duration_seconds?: number
   outcome?: 'success' | 'partial' | 'cancelled' | 'failed'
-  scanned_titles?: number
   source_errors?: Record<string, string>
   error?: string
   counts: Record<string, number>
@@ -287,7 +282,6 @@ export interface ScanSchedule {
   times: string[]
   weekdays: number[]
   timezone: string
-  missed_run: 'run_once' | 'skip'
 }
 
 export interface Config {

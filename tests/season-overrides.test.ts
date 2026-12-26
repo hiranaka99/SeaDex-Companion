@@ -10,7 +10,7 @@ import { clearResults, currentResults } from '../server/current-results.js'
 import { normalizeResults } from '../server/result-model.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
-import { loadUserRules, saveUserRules, type UserRules } from '../server/user-rules.js'
+import { loadUserRules, renewTargetIgnores, type UserRules } from '../server/user-rules.js'
 import type { ChainEntry, JsonObject, SeaDexEntry } from '../server/types.js'
 import { groupResults } from '../frontend/src/utils.js'
 import type { GroupedCard } from '../frontend/src/types.js'
@@ -18,6 +18,7 @@ import { seasonAnilistIds } from '../shared/season-parts.js'
 import { stubAniList } from './support/anilist.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { libraryResults } from '../server/results-view.js'
+import { withEpisodes, type CountedItem } from './support/library-items.js'
 
 const entry = (id: number, season = 1): ChainEntry => ({
   season,
@@ -27,6 +28,12 @@ const entry = (id: number, season = 1): ChainEntry => ({
   episodeCount: 2,
 })
 const local = { groups: ['Local'], size: 200, episode_numbers: [1, 2] }
+const EDGERUNNERS: CountedItem = {
+  arr: 'Sonarr',
+  id: 10,
+  title: 'Cyberpunk: Edgerunners',
+  seasons: { 1: local, 2: local },
+}
 const media = (id: number, sequel?: number): JsonObject => ({
   id,
   format: 'ONA',
@@ -51,13 +58,14 @@ const catalog = (id: number): SeaDexEntry =>
     { url: `https://seadex.moe/${id}/` },
   )
 
-async function scan(rules: UserRules, overrides: ScanDependencies = {}) {
+async function scan(
+  rules: UserRules,
+  { items = [EDGERUNNERS], ...overrides }: ScanDependencies & { items?: CountedItem[] } = {},
+) {
   createScanCoordinator()
   clearResults()
   await createScanService({
-    localItems: async () => [
-      { arr: 'Sonarr', id: 10, title: 'Cyberpunk: Edgerunners', seasons: { 1: local, 2: local } },
-    ],
+    localItems: async () => items.map(withEpisodes),
     anilist: stubAniList({ chain: [entry(100), entry(200, 2)] }),
     seadexBest: async () => new Map([100, 200, 201, 900].map(id => [id, catalog(id)])),
     loadUserRules: () => rules,
@@ -74,7 +82,7 @@ test('a disconnected second season resolves independently without changing seaso
   const results = await scan(
     { mappings: {}, season_mappings: { 'Sonarr:item10:2': [200] }, exclusions: [] },
     {
-      localItems: async () => [
+      items: [
         {
           arr: 'Sonarr',
           id: 10,
@@ -165,7 +173,7 @@ describe('the card of a series whose title was matched to another anime', () => 
       },
       {
         anilist,
-        localItems: async () => [
+        items: [
           { arr: 'Sonarr', id: 10, title: 'Bleach', seasons: { 1: local } },
           { arr: 'Sonarr', id: 11, title: 'Other', seasons: Object.fromEntries(seasons.map(each => [each, local])) },
         ],
@@ -208,7 +216,7 @@ test('ordered manual cour entries preserve per-cour recommendations and ownershi
   const results = await scan(
     { mappings: {}, season_mappings: { 'Sonarr:item10:2': [201, 200] }, exclusions: [] },
     {
-      localItems: async () => [
+      items: [
         {
           arr: 'Sonarr',
           id: 10,
@@ -284,10 +292,11 @@ test('season mappings survive rule reloads and clearing scan caches, including l
   try {
     const file = join(dir, 'rules.json')
     writeFileSync(file, JSON.stringify({ mappings: { 'Sonarr:item10': 100 }, exclusions: ['Sonarr:item10:1:*'] }))
-    const rules = loadUserRules(file)
-    assert.deepEqual(rules.season_mappings, {})
-    rules.season_mappings = { 'Sonarr:item10:2': [201, 200] }
-    await saveUserRules(rules, file)
+    const legacy = loadUserRules(file)
+    assert.deepEqual(legacy.season_mappings, {})
+    const rules = { ...legacy, season_mappings: { 'Sonarr:item10:2': [201, 200] } }
+    writeFileSync(file, JSON.stringify(rules))
+    await renewTargetIgnores([], file)
     createAniList({ cacheFile: join(dir, 'cache.json') }).clear()
     clearResults()
     assert.deepEqual(loadUserRules(file), rules)

@@ -84,7 +84,7 @@ A torrent in qBittorrent without a record at its address is only read, never cha
 
 A split season must have this link to offer a whole download, because a sibling with incompatible episode numbering suppresses the link for every season. An ordinary season can offer a whole download directly from its episode selection. A release whose listing on any of them is excluded for its episode order gets none, since downloading it whole would put that season's files on the wrong episodes.
 
-Finishing results (`finishResults` in `server/result-model.ts`) links them: `normalizeResults` links every set of results it decodes, and the current results link each title a scan adds, so a saved `whole_release` is always derived again under the current rule and the scan does not link separately.
+`linkSplitSeasons` links them: `normalizeResults` links every set of results it decodes, and the current results link each title a scan adds, so a saved `whole_release` is always derived again under the current rule and the scan does not link separately.
 
 A row offers a whole release exactly when `wholeReleaseOf` returns one, and `seasonAlone` says that a split season's own files of such a release cannot go over Usenet, since its NZB would carry every season: the send route of the season's own files refuses Usenet and the preflight blocks such a selection as `split_season`. A selection with `whole_release` on a row that offers none, as after a rescan, is answered 409 like a changed release. Otherwise it is planned from the release without its `selected_files` and with every torrent it lists (`wholeRelease`).
 

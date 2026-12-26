@@ -1,9 +1,7 @@
 import type { ScanSchedule } from './contracts.js'
 import { cachedDateTimeFormat } from './datetime-format.js'
 
-type Schedule = Omit<ScanSchedule, 'missed_run'>
-
-export function nextScanTime(schedule: Schedule, after: number): number | null {
+export function nextScanTime(schedule: ScanSchedule, after: number): number | null {
   if (!schedule.enabled) return null
   if (schedule.mode === 'interval') return after + Math.max(1, schedule.interval_minutes) * 60_000
   const formatter = cachedDateTimeFormat(

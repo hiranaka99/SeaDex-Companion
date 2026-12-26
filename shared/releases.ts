@@ -6,16 +6,16 @@ import { getOrCreate } from './maps.js'
 
 export function releaseIdentity(release: {
   part?: string
-  releaseGroup?: string
-  tracker?: string
-  info_hashes?: string[]
+  releaseGroup: string
+  tracker: string
+  info_hashes: string[]
   selected_files?: string[]
 }): string {
   return JSON.stringify([
     release.part || '',
-    release.releaseGroup || '',
-    release.tracker || '',
-    [...(release.info_hashes || [])].map(hash => hash.toLowerCase()).sort(),
+    release.releaseGroup,
+    release.tracker,
+    release.info_hashes.map(hash => hash.toLowerCase()).sort(),
     [...(release.selected_files || [])].sort(),
   ])
 }
@@ -417,7 +417,7 @@ export function episodeNumbersLabel(numbers: readonly number[], limit = Infinity
 
 interface Listing {
   releaseGroup: string
-  info_hashes?: string[]
+  info_hashes: string[]
   source_files?: ListedFile[]
   torrent_files?: { files: ListedFile[] }[]
   selected_files?: string[]
@@ -472,7 +472,7 @@ function listingReading(listing: Listing): ListingReading {
     releaseGroup: listing.releaseGroup,
     torrents: () =>
       (torrents ??= new Set(
-        (listing.info_hashes || []).map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash)),
+        listing.info_hashes.map(hash => hash.toLowerCase()).filter(hash => INFO_HASH_PATTERN.test(hash)),
       )),
     sizes: () => (sizes ??= videoSizes(listing)),
   }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { recentLog } from '../server/logging.js'
+import { loadNotified, saveNotified } from '../server/notifications.js'
 import { setExclusion } from '../server/user-rules.js'
 import { anyPartIgnored } from '../shared/download-plan.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
@@ -70,7 +71,7 @@ describe('an announced upgrade of one cour', () => {
     await show.scan()
     const { library_key } = show.season('Show')
     if (ignored) {
-      show.notified.clear()
+      saveNotified(new Set())
       await setExclusion(library_key, 1, ignored, true)
       await show.scan()
     }
@@ -129,18 +130,15 @@ describe('an announced upgrade of one cour', () => {
   })
 
   describe('that an earlier version saved', () => {
-    const saved = (show: Awaited<ReturnType<typeof splitShow>>, ...keys: string[]) => {
-      show.notified.clear()
-      for (const key of keys) show.notified.add(key)
-    }
+    const saved = (...keys: string[]) => saveNotified(new Set(keys))
 
     test('is not repeated by the first scan after the update or a later one', async () => {
       for (const held of [old, ownsFirst]) {
         const show = await splitShow({ held })
-        saved(show, 'Sonarr:42:1:Long Gone', 'Sonarr:42:1:Remux + Second', 'Sonarr:7:1:Elsewhere')
+        saved('Sonarr:42:1:Long Gone', 'Sonarr:42:1:Remux + Second', 'Sonarr:7:1:Elsewhere')
         await show.scan()
         assert.deepEqual(show.announced(), [])
-        assert.ok(show.notified.has('Sonarr:7:1:Elsewhere'), 'A season outside the results is kept')
+        assert.ok(loadNotified().has('Sonarr:7:1:Elsewhere'), 'A season outside the results is kept')
         await setExclusion(show.library_key, 1, 'Cour 1', true)
         show.list('Show', [encode])
         await show.scan()
@@ -151,7 +149,7 @@ describe('an announced upgrade of one cour', () => {
 
     test('is not repeated when an ignored cour changed since', async () => {
       const show = await splitShow({ held: old, ignored: 'Cour 1' })
-      saved(show, 'Sonarr:42:1:Remux + Second')
+      saved('Sonarr:42:1:Remux + Second')
       show.list('Show', [encode])
       await show.scan()
       assert.deepEqual(show.announced(), [])
@@ -159,7 +157,7 @@ describe('an announced upgrade of one cour', () => {
 
     test('is followed by another for a release SeaDex lists since', async () => {
       const show = await splitShow({ held: old })
-      saved(show, 'Sonarr:42:1:Remux + Second')
+      saved('Sonarr:42:1:Remux + Second')
       show.list('Show', [encode])
       await show.scan()
       assert.equal(show.announced().length, 1)

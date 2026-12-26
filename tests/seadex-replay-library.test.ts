@@ -35,8 +35,6 @@ test("a replay numbers the episodes of each Sonarr season's count in order, with
     { season: 2, episode: 3, absolute: 5 },
   ])
   assert.deepEqual(Object.keys(item.seasons), ['2'])
-  assert.equal(item.seasons[2].episode_count, 3)
-  assert.deepEqual(item.seasons[2].episode_numbers, [1, 2, 3])
   assert.deepEqual(assumed, [])
 })
 
@@ -55,7 +53,6 @@ test('a replay given a saved Sonarr episode list builds its episodes as the libr
     episodes.find(episode => episode.season === 0 && episode.episode === 5),
     { season: 0, episode: 5, absolute: 4, title: 'Episode 0 Initium Iter', air_date: '2019-08-04' },
   )
-  assert.equal(item.seasons[1].episode_count, 21)
   assert.deepEqual(assumed, [])
 })
 
@@ -73,7 +70,7 @@ test("a replay not given a season's episode count assumes AniList's and says so"
       { season: 2, episodes: 12 },
     ],
   })
-  assert.equal(item.seasons[1].episode_count, 23)
+  assert.equal(item.episodes?.filter(episode => episode.season === 1).length, 23)
   assert.equal(item.episodes?.find(episode => episode.season === 2 && episode.episode === 1)?.absolute, 24)
   assert.deepEqual(assumed, [1])
 })

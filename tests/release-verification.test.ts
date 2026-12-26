@@ -9,6 +9,7 @@ import { wantedParts } from '../shared/download-plan.js'
 import { mismatchedGroups, releaseOwned } from '../shared/release-ownership.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import type { CountedItem, CountedSeason } from './support/library-items.js'
 
 const gb = (count: number) => Math.round(count * 1024 ** 3)
 const hash = (letter: string) => letter.repeat(40)
@@ -30,7 +31,7 @@ function candidate(group: string, sizes: number[], extra: Partial<ReleaseCandida
   }
 }
 
-function localSeason(group: string, sizes: number[], firstEpisode = 1): LocalSeason {
+function localSeason(group: string, sizes: number[], firstEpisode = 1): CountedSeason {
   const episodes = sizes.map((_, index) => firstEpisode + index)
   return {
     groups: [group],
@@ -66,8 +67,8 @@ const settings = (verify: boolean): AssessmentSettings => ({
   trackers: 'public',
 })
 
-function assess(local: LocalSeason, candidates: ReleaseCandidate[], verify = true) {
-  const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
+function assess(local: CountedSeason, candidates: ReleaseCandidate[], verify = true) {
+  const item: CountedItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   return assessedSeason(
     assessTitle({
       item,
@@ -95,7 +96,7 @@ function assessMovie(
   return assessedSeason(
     assessTitle({
       item: { arr: 'Radarr', id: 7, title, seasons: { 0: local } },
-      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1, title, titles: [title] }] }],
+      chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1, titles: [title] }] }],
       catalog: catalog({ 42: candidates }),
       libraryKey: 'Radarr:item7',
       arrUrl: null,
@@ -493,7 +494,7 @@ test('each part is verified against its own episodes', () => {
   const first = [gb(1), gb(1.1)]
   const second = [gb(1.2), gb(1.3)]
   const local = localSeason('Best', [...first, gb(1.2), gb(9)])
-  const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
+  const item: CountedItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   const partRelease = (sizes: number[], letter: string) => candidate('Best', sizes, { info_hashes: [hash(letter)] })
   const result = assessedSeason(
     assessTitle({

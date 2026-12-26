@@ -13,12 +13,13 @@ import {
   DATA_DIR,
   HISTORY_FILE,
   LOG_FILE,
+  NOTIFIED_FILE,
   RELEASE_CHANGES_FILE,
   RESULTS_FILE,
   USER_RULES_FILE,
 } from '../server/paths.js'
 import { DEFAULT_CONFIG, loadConfig } from '../server/config.js'
-import { committedResults, commitResults, currentResults } from '../server/current-results.js'
+import { committedResults, currentResults } from '../server/current-results.js'
 import { stubAniList } from './support/anilist.js'
 import { resultItem, seasonResult, seedResults } from './support/results.js'
 import { compareScans } from '../server/scan-comparison.js'
@@ -382,7 +383,7 @@ test('saved results are parsed once and read again whenever the results file cha
       ['first'],
     )
     assert.equal(committedResults().results, first, 'Status polls reuse an unchanged file instead of parsing it again')
-    await commitResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
+    await seedResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
     assert.deepEqual(
       committedResults().results.map(result => result.key),
       ['saved'],
@@ -610,7 +611,7 @@ test('incremental unmatched results retain other library titles throughout the s
     }),
     recordReleaseChanges: async () => {},
     autoNotifyNew: async () => 0,
-  }).run(DEFAULT_CONFIG, 'sonarr', { sonarrIds: [2, 3] })
+  }).run(DEFAULT_CONFIG, 'sonarr', { sonarr: [2, 3] })
   try {
     await ready
     assert.deepEqual(
@@ -661,20 +662,19 @@ test('notifications delivered before interruption remain marked as delivered', a
       ],
     }),
   )
-  let saved = new Set<string>()
+  rmSync(NOTIFIED_FILE, { force: true })
   const sent: string[][] = []
   const interrupted = () =>
-    autoNotifyNew({ ...DEFAULT_CONFIG, webhook: 'https://fixture.test' }, results, compareScans([], results), {
-      load: () => new Set(saved),
-      save: values => {
-        saved = new Set(values)
-      },
-      send: async (_webhook, results, onSent) => {
+    autoNotifyNew(
+      { ...DEFAULT_CONFIG, webhook: 'https://fixture.test' },
+      results,
+      compareScans([], results),
+      async (_webhook, results, onSent) => {
         sent.push(results.map(result => result.title))
         onSent?.(results[0])
         throw new Error('Interrupted')
       },
-    })
+    )
   await assert.rejects(interrupted(), /Interrupted/)
   await assert.rejects(interrupted(), /Interrupted/)
   assert.deepEqual(sent, [['one', 'two'], ['two']])
@@ -710,7 +710,7 @@ test('release uploads without known episode coverage stay separate from compleme
   }
 })
 
-test('AniList chain ignores non-anime sequel relations and does not retry HTTP 404 search responses', async () => {
+test('AniList chain ignores non-anime sequel relations', async () => {
   const queriedIds: number[] = []
   const anilist = createAniList({
     sleep: async () => {},
@@ -752,21 +752,6 @@ test('AniList chain ignores non-anime sequel relations and does not retry HTTP 4
     chain.map(entry => entry.ids),
     [[180675]],
   )
-
-  let attempts = 0
-  const notFound = createAniList({
-    fetch: async () => {
-      attempts += 1
-      return new Response(
-        JSON.stringify({ errors: [{ message: 'Not Found.', status: 404 }], data: { Page: { media: null } } }),
-        {
-          status: 404,
-        },
-      )
-    },
-  })
-  assert.deepEqual(await notFound.search('Missing'), [])
-  assert.equal(attempts, 1)
 })
 
 test('AniList title lookup strips trailing TVDB year disambiguation and prefers the matching release year', async () => {

@@ -214,7 +214,7 @@ function recommendedReleases(
 function releaseDifference(rel: Release, leader: Release): string | null {
   const features = (release: Release) =>
     new Set(
-      [...(release.dual_audio ? ['Dual Audio'] : []), ...(release.tags || [])].filter(
+      [...(release.dual_audio ? ['Dual Audio'] : []), ...release.tags].filter(
         tag => tag.trim().toLowerCase() !== 'best',
       ),
     )

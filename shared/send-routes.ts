@@ -219,7 +219,7 @@ export function sendRoutes(
   }
 
   const sourcesBlocked = (release: SendRelease): UsenetReason | null =>
-    release.info_hashes?.length
+    release.info_hashes.length
       ? lookupBlocked.hash
       : release.private_sources?.length
         ? lookupBlocked.file_list

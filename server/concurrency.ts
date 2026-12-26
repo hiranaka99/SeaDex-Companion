@@ -20,6 +20,18 @@ export async function forEachBounded<T>(
   if (failure) throw failure.error
 }
 
+export async function mapLimited<Item, Result>(
+  items: readonly Item[],
+  limit: number,
+  work: (item: Item) => Promise<Result>,
+): Promise<Result[]> {
+  const results: Result[] = []
+  await forEachBounded(items, limit, async (item, index) => {
+    results[index] = await work(item)
+  })
+  return results
+}
+
 export async function settleAll<T extends readonly unknown[] | []>(
   promises: T,
 ): Promise<{ -readonly [K in keyof T]: () => Awaited<T[K]> }> {

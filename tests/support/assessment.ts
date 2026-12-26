@@ -1,26 +1,33 @@
 import assert from 'node:assert/strict'
-import {
-  assessTitle as assess,
-  DEFAULT_ASSESSMENT,
-  type AssessmentSettings,
-  type TitleAssessment,
-} from '../../server/assessment.js'
+import { assessTitle as assess, type AssessmentSettings, type TitleAssessment } from '../../server/assessment.js'
 import { pickPart, type PartPick, type PickedPart } from '../../server/part-pick.js'
-import type {
-  ChainEntry,
-  LocalFile,
-  LocalItem,
-  LocalSeason,
-  ReleaseCandidate,
-  ResultItem,
-  ScopedCandidate,
-} from '../../server/types.js'
+import type { ChainEntry, LocalFile, ReleaseCandidate, ResultItem, ScopedCandidate } from '../../server/types.js'
 import type { Release } from '../../shared/contracts.js'
+import { DEFAULT_RELEASE_PREFERENCES, DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
+import { withEpisodes, type CountedItem } from './library-items.js'
 import { listingViolations } from './listing-invariants.js'
 import { seadexEntry } from './seadex-entry.js'
 
-export function assessTitle(input: TitleAssessment): ResultItem[] {
-  const results = assess(input)
+export const DEFAULT_ASSESSMENT: AssessmentSettings = {
+  preferences: DEFAULT_RELEASE_PREFERENCES,
+  verify: true,
+  trackers: DEFAULT_TRACKER_MODE,
+}
+
+interface CountedAssessment
+  extends
+    Omit<TitleAssessment, 'item' | 'settings' | 'groupId'>,
+    Partial<Pick<TitleAssessment, 'settings' | 'groupId'>> {
+  item: CountedItem
+}
+
+export function assessTitle({ item, ...input }: CountedAssessment): ResultItem[] {
+  const results = assess({
+    settings: DEFAULT_ASSESSMENT,
+    groupId: input.chain[0]?.id ?? null,
+    ...input,
+    item: withEpisodes(item),
+  })
   for (const result of results)
     assert.deepEqual(listingViolations(result), [], `${result.title} season ${result.season} breaks a listing rule`)
   return results
@@ -83,14 +90,10 @@ export function listedScope(
   options: { seasons: Record<number, number>; season?: number; cours?: number[]; part?: number },
 ): Release | undefined {
   const { season = 1, part = 0 } = options
-  const numbers = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
   const seasons = Object.fromEntries(
-    Object.entries(options.seasons).map(([number, count]): [string, LocalSeason] => [
-      number,
-      { groups: [], size: 0, episode_count: count, episode_numbers: numbers(count) },
-    ]),
+    Object.entries(options.seasons).map(([number, count]) => [number, { groups: [], size: 0, episode_count: count }]),
   )
-  const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons }
+  const item: CountedItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons }
   const chain = Object.entries(options.seasons).map(([number, count]): ChainEntry => {
     const counts = Number(number) === season && options.cours ? options.cours : [count]
     const id = Number(number) * 100

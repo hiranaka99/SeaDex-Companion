@@ -70,7 +70,7 @@ function cardFor(
     part: release.part || '',
     release_group: release.releaseGroup,
     tracker: release.tracker,
-    size: release.size ?? 0,
+    size: release.size,
   }
 }
 
@@ -80,7 +80,7 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
   const elsewhere = new Set<string>()
   for (const selection of selections) {
     const result = resultsById.get(selection.key)
-    const release = result?.releases?.[selection.release]
+    const release = result?.releases[selection.release]
     if (!result || !release) continue
     const localSize = seasonPart(result, release.part)?.localSize
     const choice = release.episode_selection

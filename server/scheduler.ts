@@ -68,11 +68,7 @@ export function startScheduler(): NodeJS.Timeout {
     } catch (error) {
       log('ERROR', `Scheduler initialization failed: ${errorMessage(error)}`)
     }
-    try {
-      scanCoordinator().restoreSchedule(config)
-    } catch (error) {
-      log('ERROR', `Scheduler initialization failed: ${errorMessage(error)}`)
-    }
+    scanCoordinator().restoreSchedule(config)
   }
   restoreSchedule()
   return setInterval(() => {

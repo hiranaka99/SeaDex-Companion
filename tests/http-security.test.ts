@@ -224,7 +224,6 @@ test('account setup, authenticated access, revocation, and login throttling work
         times: ['03:00'],
         weekdays: [],
         timezone: 'UTC',
-        missed_run: 'run_once',
       },
     }),
   })

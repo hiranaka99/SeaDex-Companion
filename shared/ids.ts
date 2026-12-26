@@ -43,7 +43,7 @@ interface GroupedResult {
   instance?: string | null
   group_id?: number | null
   anilist_id?: number | null
-  key?: string
+  key: string
   arr: string
   title: string
 }
@@ -56,7 +56,7 @@ export function resultGroupKey(result: GroupedResult): number | string {
 export function baseGroupKey(result: GroupedResult): number | string {
   if (result.group_id != null) return result.group_id
   if (result.anilist_id != null) return result.anilist_id
-  const parts = String(result.key || '').split(':')
+  const parts = result.key.split(':')
   return `${result.arr}:${parts.length >= 2 ? parts[1] : result.title}`
 }
 

@@ -44,9 +44,8 @@ import {
   type RouterState,
 } from './support/download-fixtures.js'
 import type { TestUsenetRuntime } from './support/usenet-runtime.js'
-import { assessTitle } from './support/assessment.js'
+import { assessTitle, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
-import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { seriesEpisodes } from '../server/library.js'
 import { usenetSearchJournalFile } from '../server/usenet-search-store.js'
 
@@ -1058,7 +1057,7 @@ test("a Usenet copy is checked against the season's files and its bundled specia
         { seasonNumber: 0, episodeNumber: 1, title: 'Recap' },
         ...[1, 2, 3].map(episodeNumber => ({ seasonNumber: 1, episodeNumber, absoluteEpisodeNumber: episodeNumber })),
       ]),
-      seasons: { 1: { groups: [], size: 0, episode_count: 3, episode_numbers: [1, 2, 3] } },
+      seasons: { 1: { groups: [], size: 0 } },
     },
     chain: [{ season: 1, id: 100, ids: [100], episodeCount: 3, parts: [{ id: 100, episodeCount: 3 }] }],
     catalog: new Map([[100, seadexEntry([candidate])]]),
@@ -1467,8 +1466,6 @@ function gammaSeason(parts: SourceFile[][], sizes: Record<number, number> = {}):
         1: {
           groups: ['Vault'],
           size: held.reduce((sum, file) => sum + file.size, 0),
-          episode_count: 3,
-          episode_numbers: [1, 2, 3],
           groups_by_episode: { Vault: [1, 2, 3] },
           sizes_by_episode: Object.fromEntries(held.map(file => [file.episodes[0], file.size])),
           files: held,

@@ -201,7 +201,6 @@ for (const tvdbId of series) {
       alid: part.id,
       episodes: part.episodeCount,
       year: part.year,
-      title: part.title,
       titles: part.titles,
     })),
   )

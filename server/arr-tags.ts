@@ -12,8 +12,8 @@ import { offeredNothing, seasonStatusWithoutIgnores } from '../shared/season-sta
 import type { ArrTagKey } from '../shared/settings.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
-export type TagState = 'best' | 'upgrade' | 'unlisted' | 'review'
-export const TAG_SETTINGS: Record<TagState, ArrTagKey> = {
+type TagState = 'best' | 'upgrade' | 'unlisted' | 'review'
+const TAG_SETTINGS: Record<TagState, ArrTagKey> = {
   best: 'arr_tag_best',
   upgrade: 'arr_tag_upgrade',
   unlisted: 'arr_tag_unlisted',
@@ -51,9 +51,9 @@ export async function syncArrTags(config: Config, input: ArrWriteInput): Promise
     const outOfScope = input.outOfScope.filter(item => item.instance === instance.id)
     if (!items.length && !outOfScope.length) return
     await withArrApi(instance, async base => {
-      const tagIds = input.tags?.[instance.id] ?? (await readTags(instance, base))
+      const tagIds = await readTags(instance, base)
       const stateOf = new Map(
-        items.map(item => [Number(item.id), titleTagState(seasonsByTitle.get(libraryItemKey(item)) || [])]),
+        items.map(item => [item.id, titleTagState(seasonsByTitle.get(libraryItemKey(item)) || [])]),
       )
       let added = 0,
         removed = 0
@@ -61,10 +61,10 @@ export async function syncArrTags(config: Config, input: ArrWriteInput): Promise
         const label = config[TAG_SETTINGS[state]]
         let tagId = tagIds.get(label)
         const carries = (tags: number[] | undefined) => tagId !== undefined && Boolean(tags?.includes(tagId))
-        const wanted = (item: LocalItem) => stateOf.get(Number(item.id)) === state
-        const add = items.filter(item => wanted(item) && !carries(item.tags)).map(item => Number(item.id))
+        const wanted = (item: LocalItem) => stateOf.get(item.id) === state
+        const add = items.filter(item => wanted(item) && !carries(item.tags)).map(item => item.id)
         const remove = [
-          ...items.filter(item => !wanted(item) && carries(item.tags)).map(item => Number(item.id)),
+          ...items.filter(item => !wanted(item) && carries(item.tags)).map(item => item.id),
           ...outOfScope.filter(item => carries(item.tags)).map(item => item.id),
         ]
         if (add.length && tagId === undefined) {

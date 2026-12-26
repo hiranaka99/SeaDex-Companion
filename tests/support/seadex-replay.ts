@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs'
-import { assessTitle, assessTitleWithScopes, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
+import { assessTitle, assessTitleWithScopes } from '../../server/assessment.js'
 import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
-import { finishResults } from '../../server/result-model.js'
 import type { PartOutcome, ResultItem, TrackerMode } from '../../shared/contracts.js'
 import type {
   ChainEntry,
@@ -17,6 +16,8 @@ import type {
 import { VIDEO_FILE, bundledSpecialLabel, episodeRangeLabel } from '../../shared/releases.js'
 import { releaseForbidden } from '../../shared/download-plan.js'
 import { groupKey, seasonParts, unavailableParts } from '../../shared/season-parts.js'
+import { linkSplitSeasons } from '../../shared/split-season.js'
+import { DEFAULT_ASSESSMENT } from './assessment.js'
 import { listingViolations } from './listing-invariants.js'
 
 export interface ReplayPart {
@@ -52,8 +53,7 @@ function chainSeason(season: number, parts: ReplayPart[]): ChainEntry {
       id: part.alid,
       episodeCount: part.episodes,
       ...(part.year ? { year: part.year } : {}),
-      ...(part.title ? { title: part.title } : {}),
-      ...(part.titles?.length ? { titles: part.titles } : {}),
+      titles: part.titles ?? (part.title ? [part.title] : []),
     })),
   }
 }
@@ -123,8 +123,6 @@ function heldSeason(
   return {
     groups: groups.map(({ group }) => group),
     size: groups.length ? 1 : 0,
-    episode_count: numbers.length,
-    episode_numbers: numbers,
     ...(ranged
       ? { groups_by_episode: Object.fromEntries(groups.map(({ group, episodes }) => [group, [...episodes]])) }
       : {}),
@@ -168,7 +166,7 @@ export async function replayCatalog(
       episodes,
       seasons: { [options.season]: local },
     }
-    const [result] = finishResults(
+    const [result] = linkSplitSeasons(
       assessTitle({
         item,
         chain,
@@ -176,6 +174,7 @@ export async function replayCatalog(
         libraryKey: 'Sonarr:item1',
         arrUrl: null,
         settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+        groupId: chain[0].id,
       }),
     )
     return { result, item }
@@ -242,8 +241,9 @@ export function replayCatalogTitle(best: Awaited<ReturnType<typeof seadexBest>>,
     libraryKey: 'Sonarr:item1',
     arrUrl: null,
     settings: { ...DEFAULT_ASSESSMENT, ...(options.trackers ? { trackers: options.trackers } : {}) },
+    groupId: chain[0].id,
   })
-  const results = finishResults(assessed.results)
+  const results = linkSplitSeasons(assessed.results)
   return {
     seasons: assessed.seasons,
     scopes: assessed.scopes,
@@ -289,13 +289,14 @@ export async function replaySplitCatalog(
       parts: [{ id: options.alid, episodeCount: total }],
     },
   ]
-  const results = finishResults(
+  const results = linkSplitSeasons(
     assessTitle({
       item,
       chain,
       catalog: best,
       libraryKey: 'Sonarr:item1',
       arrUrl: null,
+      groupId: options.alid,
       settings: {
         ...DEFAULT_ASSESSMENT,
         ...(options.trackers ? { trackers: options.trackers } : {}),
@@ -353,8 +354,9 @@ export function replayCatalogMovie(
     libraryKey: 'Radarr:item1',
     arrUrl: null,
     settings: { ...DEFAULT_ASSESSMENT, ...(trackers ? { trackers } : {}) },
+    groupId: alid,
   })
-  const [result] = finishResults(assessed.results)
+  const [result] = linkSplitSeasons(assessed.results)
   const [[candidates]] = assessed.scopes.values()
   return { result, violations: listingViolations(result), item, candidates }
 }

@@ -38,17 +38,7 @@ function title(
     title: 'Anime',
     episodes,
     seasons: Object.fromEntries(
-      seasons.map(season => {
-        const numbers = episodes.filter(episode => episode.season === season).map(episode => episode.episode)
-        const local: LocalSeason = {
-          groups: [],
-          size: 0,
-          episode_count: numbers.length,
-          episode_numbers: numbers,
-          ...library[season],
-        }
-        return [season, local]
-      }),
+      seasons.map((season): [number, LocalSeason] => [season, { groups: [], size: 0, ...library[season] }]),
     ),
   }
 }
@@ -59,7 +49,7 @@ function entry(season: number, id: number, ...counts: (number | null)[]): ChainE
     id,
     ids: counts.map((_, index) => id + index),
     episodeCount: counts.includes(null) ? null : counts.reduce<number>((sum, count) => sum + (count ?? 0), 0),
-    parts: counts.map((count, index) => ({ id: id + index, episodeCount: count, title: `Part ${index + 1}` })),
+    parts: counts.map((count, index) => ({ id: id + index, episodeCount: count, titles: [`Part ${index + 1}`] })),
   }
 }
 

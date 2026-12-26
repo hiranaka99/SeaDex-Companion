@@ -364,9 +364,7 @@ export async function usenetAvailability(
 ): Promise<UsenetAvailabilityResult[]> {
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const releaseAt = (row: RowRef) =>
-    Number.isSafeInteger(row.release) && row.release >= 0
-      ? resultsByKey.get(row.key)?.releases?.[row.release]
-      : undefined
+    Number.isSafeInteger(row.release) && row.release >= 0 ? resultsByKey.get(row.key)?.releases[row.release] : undefined
   const listed = selections.map(selection => {
     const release = releaseAt(selection)
     if (!release)

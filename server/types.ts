@@ -8,8 +8,6 @@ export type {
   ResultItem,
   Release,
   PublicConfig,
-  ConfigUpdate,
-  LibraryScope,
   ArrInstanceConfig,
   ReleasePreferences,
   PrivateSource,
@@ -17,11 +15,8 @@ export type {
 import type { BundledSpecial, EpisodeMisfit, ExclusionKind, PrivateSource } from '../shared/contracts.js'
 import type { ListedFile, TorrentFiles } from '../shared/file-summaries.js'
 
-export interface ScanScope {
-  sonarrIds?: number[]
-  radarrIds?: number[]
-  instances?: Record<string, number[]>
-}
+/** The titles to scan by instance ID; without any instance the scan covers the whole library. */
+export type ScanScope = Record<string, number[]>
 
 export interface ScanState {
   running: boolean
@@ -55,7 +50,7 @@ export interface ReleaseCandidate {
   episode_misfit?: EpisodeMisfit
 }
 
-export interface PickFacts {
+interface PickFacts {
   size: number
   file_count: number
   complete: boolean
@@ -86,7 +81,6 @@ export interface ChainPart {
   id: number
   episodeCount: number | null
   year?: number
-  title?: string
   titles?: string[]
   cover?: string
   banner?: string
@@ -110,8 +104,6 @@ export interface LocalFile {
 export interface LocalSeason {
   groups: string[]
   size: number
-  episode_numbers?: number[]
-  episode_count?: number | null
   missing_episode_count?: number
   groups_by_episode?: Record<string, number[]>
   sizes_by_episode?: Record<string, number>

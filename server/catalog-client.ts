@@ -67,39 +67,3 @@ export function createCatalogClient(
 }
 
 export const loadCatalogPage = createCatalogClient()
-
-export interface CollectionFreshness {
-  updated: string
-  count: number
-}
-
-export type CatalogCollection = 'entries' | 'torrents'
-
-/** A torrent can be edited, added or removed without its entry being updated, so the entries alone do not tell. */
-export type CatalogFreshness = Record<CatalogCollection, CollectionFreshness>
-
-export function readFreshness(updated: unknown, count: unknown): CollectionFreshness | undefined {
-  return typeof updated === 'string' && updated && Number.isSafeInteger(count) && Number(count) >= 0
-    ? { updated, count: Number(count) }
-    : undefined
-}
-
-const FRESHNESS_TIMEOUT = 15_000
-
-export function createCatalogFreshness(dependencies: { fetch?: typeof fetchWithTimeout } = {}) {
-  const transport = dependencies.fetch ?? fetchWithTimeout
-  return async function checkFreshness(collection: CatalogCollection): Promise<CollectionFreshness> {
-    const url = `${SEADEX}/collections/${collection}/records?page=1&perPage=1&sort=-updated&fields=updated`
-    const response = await transport(url, {}, FRESHNESS_TIMEOUT)
-    if (!response.ok) {
-      await response.body?.cancel()
-      throw new Error(`HTTP ${response.status}`)
-    }
-    const data: JsonObject = await response.json()
-    const freshness = readFreshness(data?.items?.[0]?.updated, data?.totalItems)
-    if (!freshness) throw new Error(`the ${collection} answer gives no latest update and record count`)
-    return freshness
-  }
-}
-
-export const checkCatalogFreshness = createCatalogFreshness()

@@ -64,25 +64,17 @@ async function unmonitorSonarr(instance: ArrInstance, items: LocalItem[], season
   const targets = seriesToUnmonitor(items, seasonsByTitle)
   if (!targets.length) return
   await withArrApi(instance, async base => {
-    const distinct = new Set(targets.map(target => target.item.id)).size === targets.length
-    const completed: number[][] = []
-    let failure: { index: number; error: unknown } | undefined
-    try {
-      await forEachBounded(targets, distinct ? 4 : 1, async (target, index) => {
-        try {
-          completed[index] = await unmonitorSeasons(instance, base, target)
-        } catch (error) {
-          if (isAbort(error)) throw error
-          if (!failure || index < failure.index) failure = { index, error }
-        }
-      })
-    } finally {
-      completed.forEach((seasons, index) => {
-        for (const season of seasons)
-          log('INFO', `Unmonitored ${targets[index].item.title} Season ${season} in ${instance.name}`)
-      })
-    }
-    if (failure) throw failure.error
+    const failures: unknown[] = []
+    await forEachBounded(targets, 4, async target => {
+      try {
+        for (const season of await unmonitorSeasons(instance, base, target))
+          log('INFO', `Unmonitored ${target.item.title} Season ${season} in ${instance.name}`)
+      } catch (error) {
+        if (isAbort(error)) throw error
+        failures.push(error)
+      }
+    })
+    if (failures.length) throw failures[0]
   })
 }
 
@@ -91,7 +83,7 @@ async function unmonitorRadarr(instance: ArrInstance, items: LocalItem[], season
     (seasonsByTitle.get(libraryItemKey(item)) || []).some(result => monitoredBestOwned(result, item.seasons[0])),
   )
   if (!movies.length) return
-  const titles = new Map(movies.map(movie => [Number(movie.id), movie.title]))
+  const titles = new Map(movies.map(movie => [movie.id, movie.title]))
   await withArrApi(instance, base =>
     editTitles(instance, base, [...titles.keys()], { monitored: false }, written => {
       for (const id of written) log('INFO', `Unmonitored ${titles.get(id)} in ${instance.name}`)

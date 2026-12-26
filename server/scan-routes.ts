@@ -46,20 +46,11 @@ function settingsChangedSinceScan(): boolean {
 export function currentStatus(): Status {
   const scans = scanCoordinator().statusFields()
   return {
-    running: scans.running,
-    progress: scans.progress,
-    total: scans.total,
-    message: scans.message,
-    error: scans.error,
-    cancelled: scans.cancelled,
-    source_errors: scans.source_errors,
+    ...scans,
     last_run: committedLastRun(),
-    next_check: scans.next_check,
     usenet_prefetch: usenetPrefetchProgress(),
     results_revision: resultsRevision(),
-    scan_revision: scans.scan_revision,
     settings_changed: !scans.running && settingsChangedSinceScan(),
-    webhook_scan: scans.webhook_scan,
     active_downloads: activeDownloads(),
     active_download_job_id: downloadJobs.activeId(),
   } satisfies Status

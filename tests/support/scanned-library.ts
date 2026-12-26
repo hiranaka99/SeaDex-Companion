@@ -3,19 +3,20 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { DEFAULT_CONFIG } from '../../server/config.js'
 import { currentResults } from '../../server/current-results.js'
 import { buildScanHistoryEntry } from '../../server/history.js'
-import { autoNotifyNew, forgetEndedIgnores, type NotifiedResult } from '../../server/notifications.js'
-import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../../server/paths.js'
+import { autoNotifyNew, type NotifiedResult } from '../../server/notifications.js'
+import { NOTIFIED_FILE, RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../../server/paths.js'
 import type { ProwlarrIndexer } from '../../server/prowlarr.js'
 import type { ScanComparison } from '../../server/scan-comparison.js'
 import { createScanService, type ScanDependencies } from '../../server/scan.js'
 import { scanCoordinator } from '../../server/scan-coordinator.js'
-import { saveUserRules } from '../../server/user-rules.js'
+import { saveUserRules } from './user-rules.js'
 import type { ReleaseChangeDetail, ScanHistoryChange, ScanHistoryEntry } from '../../shared/contracts.js'
 import type { ChainEntry, Config, LocalItem, ReleaseCandidate, ScanScope } from '../../server/types.js'
 import { stubAniList } from './anilist.js'
 import { failingWrites } from './failing-writes.js'
 import { resetRuntimeForTests } from './runtime.js'
 import { seadexEntry } from './seadex-entry.js'
+import { withEpisodes } from './library-items.js'
 
 export const GB = 1024 ** 3
 const total = (counts: readonly number[]) => counts.reduce((sum, count) => sum + count, 0)
@@ -67,7 +68,7 @@ export function heldTitle(
   groups: HeldEpisodes = { Old: EPISODES },
   episodes: readonly number[] = EPISODES,
 ): LocalItem {
-  return {
+  return withEpisodes({
     arr: 'Sonarr',
     id,
     title,
@@ -76,13 +77,12 @@ export function heldTitle(
         groups: Object.keys(groups),
         size: 12 * GB,
         episode_numbers: [...episodes],
-        episode_count: episodes.length,
         missing_episode_count: 0,
         groups_by_episode: groups,
         sizes_by_episode: {},
       },
     },
-  }
+  })
 }
 
 const heldMovie = (id: number, title: string): LocalItem => ({
@@ -156,15 +156,8 @@ export function scannedLibrary(
   indexers: ProwlarrIndexer[] = [],
 ) {
   const shown = new Map(titles.map((title, index) => [title.title, { id: index + 1, ...title }]))
+  rmSync(NOTIFIED_FILE, { force: true })
   let clock = 0
-  const notified = new Set<string>()
-  const notifiedList = {
-    load: () => new Set(notified),
-    save: (keys: Set<string>) => {
-      notified.clear()
-      for (const key of keys) notified.add(key)
-    },
-  }
   const announced: NotifiedResult[][] = []
   const history: ScanHistoryEntry[] = []
   const comparisons: ScanComparison[] = []
@@ -190,7 +183,7 @@ export function scannedLibrary(
         .map(({ id, title, movie, held }) =>
           movie ? heldMovie(id, title) : heldTitle(id, title, held, episodes.get(title)),
         )
-        .filter(item => !scope.sonarrIds || scope.sonarrIds.includes(item.id)),
+        .filter(item => !scope.sonarr || scope.sonarr.includes(item.id)),
     anilist: stubAniList({
       chain: title => {
         const { movie, cours } = shown.get(title)!
@@ -212,15 +205,11 @@ export function scannedLibrary(
       return entry
     },
     autoNotifyNew: (config, results, comparison) =>
-      autoNotifyNew(config, results, comparison, {
-        ...notifiedList,
-        send: async (_webhook, results, onSent) => {
-          announced.push(results)
-          for (const result of results) onSent?.(result)
-          return results.length
-        },
+      autoNotifyNew(config, results, comparison, async (_webhook, results, onSent) => {
+        announced.push(results)
+        for (const result of results) onSent?.(result)
+        return results.length
       }),
-    forgetEndedIgnores: comparison => forgetEndedIgnores(comparison, notifiedList),
   }
   const service = createScanService(dependencies)
   const config: Config = {
@@ -290,7 +279,6 @@ export function scannedLibrary(
       assert.equal(scanCoordinator().statusFields().error, 'The disk is full', 'The scan failed')
     },
     announced: (): NotifiedResult[] => announced.flat(),
-    notified,
     recordedChanges(title: string): ReleaseChangeDetail[] {
       return comparisons[0].seasons
         .filter(({ current }) => current.title === title)
@@ -300,7 +288,7 @@ export function scannedLibrary(
   }
 }
 
-const SCAN_FILES = [RESULTS_FILE, USER_RULES_FILE, RELEASE_CHANGES_FILE]
+const SCAN_FILES = [RESULTS_FILE, USER_RULES_FILE, RELEASE_CHANGES_FILE, NOTIFIED_FILE]
 
 export function isolateScans(hooks: {
   beforeEach(fn: () => Promise<void>): void
@@ -310,10 +298,10 @@ export function isolateScans(hooks: {
   hooks.beforeEach(async () => {
     resetRuntimeForTests()
     for (const file of SCAN_FILES) rmSync(file, { force: true })
-    await saveUserRules({ mappings: {}, exclusions: [] })
+    saveUserRules({ mappings: {}, exclusions: [] })
   })
   hooks.afterEach(async () => {
-    await saveUserRules({ mappings: {}, exclusions: [] })
+    saveUserRules({ mappings: {}, exclusions: [] })
     for (const [file, content] of saved) {
       if (content) writeFileSync(file, content)
       else rmSync(file, { force: true })

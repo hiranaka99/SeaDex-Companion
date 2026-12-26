@@ -572,7 +572,7 @@ test('a scoped scan of a few titles reads only those titles from Sonarr and Rada
     ...radarrRoutes('radarr', [movie(20), movie(21)]),
   }
   try {
-    const calls = await scopedScan(routes, radarr(sonarr()), { sonarrIds: [10], radarrIds: [20] })
+    const calls = await scopedScan(routes, radarr(sonarr()), { sonarr: [10], radarr: [20] })
     assert.deepEqual(catalogReads(calls), [], 'Neither whole catalog is downloaded')
     assert.ok(calls.includes('GET sonarr/api/v3/series/10'))
     assert.ok(calls.includes('GET radarr/api/v3/movie/20'))
@@ -611,7 +611,7 @@ test('a title read on its own is held to the library scope like one read from th
     },
   )
   try {
-    const calls = await scopedScan(routes, config, { sonarrIds: [10, 11], radarrIds: [20, 21] })
+    const calls = await scopedScan(routes, config, { sonarr: [10, 11], radarr: [20, 21] })
     assert.deepEqual(catalogReads(calls), [])
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'], 'Titles outside the scope are not scanned')
     assert.equal(
@@ -647,7 +647,7 @@ test('a named title deleted from Sonarr or Radarr loses its results without fail
     const routes = { ...sonarrRoutes('sonarr', shows), ...radarrRoutes('radarr', movies) } as Record<string, unknown>
     delete routes['sonarr/api/v3/series/12']
     delete routes['radarr/api/v3/movie/22']
-    const calls = await scopedScan(routes, config, { sonarrIds: [10, 12], radarrIds: [20, 22] })
+    const calls = await scopedScan(routes, config, { sonarr: [10, 12], radarr: [20, 22] })
     assert.deepEqual(catalogReads(calls), [])
     assert.deepEqual(scanCoordinator().statusFields().source_errors, {}, 'A deleted title is no integration error')
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
@@ -673,11 +673,11 @@ test('a scoped scan naming more titles than the direct-read limit reads the whol
   }
   try {
     const atLimit = await scopedScan(routes, radarr(sonarr()), {
-      sonarrIds: ids.slice(0, DIRECT_READ_LIMIT),
-      radarrIds: ids.slice(0, DIRECT_READ_LIMIT),
+      sonarr: ids.slice(0, DIRECT_READ_LIMIT),
+      radarr: ids.slice(0, DIRECT_READ_LIMIT),
     })
     assert.deepEqual(catalogReads(atLimit), [], 'Titles up to the limit are read one by one')
-    const calls = await scopedScan(routes, radarr(sonarr()), { sonarrIds: ids, radarrIds: ids })
+    const calls = await scopedScan(routes, radarr(sonarr()), { sonarr: ids, radarr: ids })
     assert.deepEqual(catalogReads(calls), ['GET sonarr/api/v3/series', 'GET radarr/api/v3/movie'].sort())
     assert.equal(
       calls.some(call => /\/(series|movie)\/\d+$/.test(call)),
@@ -707,7 +707,7 @@ test('an additional instance reads the titles a scoped scan names one by one too
     ...radarrRoutes('radarr2', [movie(20), movie(21)]),
   }
   try {
-    const calls = await scopedScan(routes, config, { instances: { uhd4k: [10], films2: [21] } })
+    const calls = await scopedScan(routes, config, { uhd4k: [10], films2: [21] })
     assert.deepEqual(catalogReads(calls), [])
     assert.ok(calls.includes('GET sonarr4k/api/v3/series/10'))
     assert.ok(calls.includes('GET radarr2/api/v3/movie/21'))
@@ -726,7 +726,7 @@ test('a scoped scan naming only an instance no longer in the settings keeps ever
   try {
     await scopedScan(routes, config, {})
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
-    const calls = await scopedScan(routes, config, { sonarrIds: [], radarrIds: [], instances: { uhd4k: [11] } })
+    const calls = await scopedScan(routes, config, { uhd4k: [11] })
     assert.deepEqual(calls, [], 'No instance in the settings is read')
     assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
   } finally {
@@ -754,7 +754,7 @@ function serveArrOverlap(routes: Record<string, unknown>, calls: string[], overl
   }) as typeof fetch
 }
 
-test('a library load reads titles and scope tags at the same time and returns the tags it resolved', async () => {
+test('a library load reads titles and scope tags at the same time', async () => {
   const tagScope = { anime_only: false, include_tags: ['seadex'], exclude_tags: ['skip'], root_folders: [] }
   const config = applyConfigUpdate(radarr(sonarr({ sonarr_scope: tagScope }), { radarr_scope: tagScope }), {
     arr_instances: [additionalInstance()],
@@ -772,11 +772,7 @@ test('a library load reads titles and scope tags at the same time and returns th
     ...sonarrRoutes('sonarr4k', [series(10, 'Unscoped Anime')]),
     ...radarrRoutes('radarr', [movie(20, { tags: [5] }), movie(21)], tags),
   }
-  const resolved = new Map([
-    ['seadex', 5],
-    ['skip', 9],
-  ])
-  for (const scope of [{}, { sonarrIds: [10, 11], radarrIds: [20, 21], instances: { uhd4k: [10] } }]) {
+  for (const scope of [{}, { sonarr: [10, 11], radarr: [20, 21], uhd4k: [10] }] as ScanScope[]) {
     const calls: string[] = [],
       overlapped = new Set<string>()
     const load = await withFetch(serveArrOverlap(routes, calls, overlapped), () => loadLocalLibrary(config, scope))
@@ -784,11 +780,6 @@ test('a library load reads titles and scope tags at the same time and returns th
     assert.deepEqual(load.items.map(libraryItemKey).sort(), ['Radarr:item20', 'Sonarr:item10', 'Sonarr@uhd4k:item10'])
     assert.deepEqual(load.outOfScope.map(item => `${item.instance}:${item.id}`).sort(), ['radarr:21', 'sonarr:11'])
     assert.deepEqual([...overlapped].sort(), ['radarr', 'sonarr'], 'Each scope tag read overlaps its title read')
-    assert.deepEqual(
-      load.tags,
-      { sonarr: resolved, radarr: resolved },
-      'The tags each instance resolved come back with the load; an instance without a tag scope reads none',
-    )
     assert.equal(
       calls.some(call => call.startsWith('GET sonarr4k/api/v3/tag')),
       false,
@@ -823,7 +814,7 @@ test("a Sonarr season carries its monitored flag and whether every episode has a
       withFile(3, 1, 5),
     ],
   }
-  for (const scope of [{}, { sonarrIds: [10] }]) {
+  for (const scope of [{}, { sonarr: [10] }] as ScanScope[]) {
     const calls: string[] = []
     const { items } = await withFetch(serveArr(routes, calls), () => loadLocalLibrary(sonarr(), scope))
     const seasons = items.find(item => item.id === 10)!.seasons
@@ -835,7 +826,7 @@ test("a Sonarr season carries its monitored flag and whether every episode has a
         ['3', true, false],
       ],
     )
-    assert.equal(calls.filter(call => call.includes('/episode')).length, scope.sonarrIds ? 1 : 2, 'No extra request')
+    assert.equal(calls.filter(call => call.includes('/episode')).length, scope.sonarr ? 1 : 2, 'No extra request')
   }
 })
 
@@ -856,7 +847,7 @@ test('an episode counts as aired at its UTC air time, not at the start of its lo
 
 test('a Radarr movie carries its monitored flag, from the whole list and from reads by ID', async () => {
   const routes = radarrRoutes('radarr', [movie(20, { monitored: true }), movie(21, { monitored: false }), movie(22)])
-  for (const scope of [{}, { radarrIds: [20, 21, 22] }]) {
+  for (const scope of [{}, { radarr: [20, 21, 22] }] as ScanScope[]) {
     const calls: string[] = []
     const { items } = await withFetch(serveArr(routes, calls), () => loadLocalLibrary(radarr(DEFAULT_CONFIG), scope))
     assert.deepEqual(
@@ -870,60 +861,11 @@ test('a Radarr movie carries its monitored flag, from the whole list and from re
     )
     assert.deepEqual(
       calls.sort(),
-      scope.radarrIds
+      scope.radarr
         ? ['GET radarr/api/v3/movie/20', 'GET radarr/api/v3/movie/21', 'GET radarr/api/v3/movie/22']
         : ['GET radarr/api/v3/movie'],
       'No extra request',
     )
-  }
-})
-
-test("a scan's status-tag sync reuses the tags its library load read", async () => {
-  resetRuntimeForTests()
-  const config = sonarr({
-    sonarr_scope: { anime_only: false, include_tags: ['seadex'], exclude_tags: [], root_folders: [] },
-    arr_tags_enabled: true,
-  })
-  const calls: string[] = []
-  const routes = {
-    ...sonarrRoutes(
-      'sonarr',
-      [series(10, 'Kept Anime', { tags: [5] })],
-      [
-        { id: 5, label: 'seadex' },
-        { id: 6, label: 'seadex-best' },
-        { id: 7, label: 'seadex-upgradable' },
-        { id: 8, label: 'seadex-unlisted' },
-        { id: 9, label: 'seadex-review' },
-      ],
-    ),
-    'sonarr/api/v3/series/editor': [],
-  }
-  try {
-    await withFetch(serveArr(routes, calls), async () => {
-      await createScanService({
-        seadexBest: async () => new Map(),
-        anilist: stubAniList({ chain: [] }),
-        recordReleaseChanges: async () => {},
-        autoNotifyNew: async () => 0,
-        recordScanHistory: () => ({}) as never,
-        onScanFinished: () => {},
-      }).run(config)
-      await scanCoordinator().postScanSettled()
-    })
-    assert.equal(scanCoordinator().statusFields().error, null)
-    assert.equal(
-      calls.filter(call => call === 'GET sonarr/api/v3/tag').length,
-      1,
-      'The tags read for the library scope serve the status tags too',
-    )
-    assert.equal(
-      calls.some(call => call.startsWith('PUT sonarr/api/v3/series/editor')),
-      true,
-      'The status tag is still written',
-    )
-  } finally {
-    resetRuntimeForTests()
   }
 })
 
@@ -1109,7 +1051,7 @@ describe('settings changed before a scan that cannot reach one instance', () => 
       assert.equal(outdated(smallest), true)
       assert.deepEqual(library.additional().endedIgnores, [])
     }
-    await library.scan(smallest, 'sonarr4k', { sonarrIds: [10] })
+    await library.scan(smallest, 'sonarr4k', { sonarr: [10] })
     assert.equal(outdated(smallest), true, 'A scan of one title elsewhere changes nothing about it')
 
     await library.scan(smallest)
@@ -1121,31 +1063,6 @@ describe('settings changed before a scan that cannot reach one instance', () => 
     assert.equal(outdated(smallest), false)
     await library.scan(smallest)
     assert.equal(library.additional().baseline, false)
-  })
-
-  test('the instances it reached are compared as usual from the next scan on', async () => {
-    const library = twoSonarrs()
-    await library.scan(config)
-    await library.scan(smallest, 'sonarr4k')
-    assert.equal(library.primary().baseline, true)
-    library.held.sonarr = { group: 'Other', gb: 1 }
-    await library.scan(smallest, 'sonarr4k')
-    assert.equal(library.primary().baseline, false)
-    assert.equal(library.primary().regression?.description, 'Your files changed: Encode → Other')
-  })
-
-  test('only its own library scope makes its results outdated', async () => {
-    const library = twoSonarrs()
-    const anime = { ...config.sonarr_scope, anime_only: true }
-    await library.scan(config)
-    await library.scan({ ...config, sonarr_scope: anime }, 'sonarr4k')
-    assert.equal(outdated({ ...config, sonarr_scope: anime }), false)
-
-    const narrowed = applyConfigUpdate(config, { arr_instances: [additionalInstance({ scope: anime })] })
-    await library.scan(narrowed, 'sonarr4k')
-    assert.equal(outdated(narrowed), true)
-    await library.scan(config, 'sonarr4k')
-    assert.equal(outdated(config), false, 'Settings put back are those its results were judged under')
   })
 
   test('an instance without results leaves nothing outdated', async () => {
@@ -1161,7 +1078,7 @@ describe('a scan of one title before any whole scan', () => {
 
   test('leaves results that reflect the current settings', async () => {
     const config = sonarr({ tracker_mode: 'public' })
-    await scopedScan(sonarrRoutes('sonarr', [series(10, 'Show')]), config, { sonarrIds: [10] })
+    await scopedScan(sonarrRoutes('sonarr', [series(10, 'Show')]), config, { sonarr: [10] })
     assert.deepEqual(loadedTitles(), ['Sonarr:item10'])
     assert.equal(resultSettingsChanged(config, loadResultSettings()), false)
     assert.equal(resultSettingsChanged(sonarr(), loadResultSettings()), true)
@@ -1170,9 +1087,9 @@ describe('a scan of one title before any whole scan', () => {
   test('that finds nothing leaves no settings behind for the next one', async () => {
     const routes = sonarrRoutes('sonarr', [series(10, 'Show', { seriesType: 'standard' })])
     const animeOnly = sonarr({ sonarr_scope: { ...DEFAULT_CONFIG.sonarr_scope, anime_only: true } })
-    await scopedScan(routes, animeOnly, { sonarrIds: [10] })
+    await scopedScan(routes, animeOnly, { sonarr: [10] })
     assert.deepEqual(loadedTitles(), [])
-    await scopedScan(routes, sonarr(), { sonarrIds: [10] })
+    await scopedScan(routes, sonarr(), { sonarr: [10] })
     assert.deepEqual(loadedTitles(), ['Sonarr:item10'])
     assert.equal(resultSettingsChanged(sonarr(), loadResultSettings()), false)
   })
@@ -1182,7 +1099,7 @@ describe('a scan of one title before any whole scan', () => {
     const animeOnly = sonarr({ sonarr_scope: { ...DEFAULT_CONFIG.sonarr_scope, anime_only: true } })
     await scopedScan(routes, animeOnly, {})
     assert.deepEqual(loadedTitles(), [])
-    await scopedScan(routes, sonarr(), { sonarrIds: [10] })
+    await scopedScan(routes, sonarr(), { sonarr: [10] })
     assert.deepEqual(loadedTitles(), ['Sonarr:item10'])
     assert.equal(resultSettingsChanged(sonarr(), loadResultSettings()), true)
   })

@@ -23,7 +23,7 @@ const SEARCH_CACHE_TTL_MS = 5 * 60_000
 const SEARCH_CACHE_SIZE = 100
 
 const MEDIA_FIELDS =
-  'id format season seasonYear episodes title{romaji english native} coverImage{large} bannerImage relations{edges{relationType node{id type}}}'
+  'id format seasonYear episodes title{romaji english native} coverImage{large} bannerImage relations{edges{relationType node{id type}}}'
 
 function metadataQuery(pages: number[][]) {
   const variables: Record<string, number[]> = {}
@@ -49,7 +49,7 @@ function readMetadata(data: JsonObject | null, pages: number[][]): JsonObject[] 
 }
 
 const LOOKUP_SEARCH_QUERY =
-  'query($t:String){Page(perPage:10){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format season seasonYear episodes title{romaji english native} coverImage{large} bannerImage}}}'
+  'query($t:String){Page(perPage:10){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format seasonYear episodes title{romaji english native}}}}'
 const INTERACTIVE_SEARCH_QUERY =
   'query($t:String){Page(perPage:12){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format seasonYear episodes title{romaji english native} coverImage{medium}}}}'
 
@@ -138,8 +138,6 @@ interface PendingRequest {
 }
 
 const REJOIN_QUEUE = Symbol('rejoin queue')
-/** AniList answers a search without matches with an empty page, so a 404 can be an outage. */
-const NOT_FOUND: JsonObject[] = []
 class RetrySeparately extends Error {}
 
 interface MetadataResponse {
@@ -305,10 +303,6 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
         log('WARNING', `AniList ${label}rate limit (HTTP 429), backing off ${Math.round(backoff / 1000)}s`)
         continue
       }
-      if (response.status === 404 && !pages) {
-        log('WARNING', `AniList ${label}returned HTTP 404 (not found / non-anime ID), skipping`)
-        return NOT_FOUND
-      }
       if (!response.ok) {
         const detail = (await response.text().catch(() => '')).slice(0, 160)
         scanRequests.getStore()?.throwIfAborted()
@@ -328,10 +322,6 @@ function createGraphQLSource(dependencies: Pick<AniListOptions, 'fetch' | 'now' 
         log('WARNING', `AniList ${label}response was invalid, retrying: ${lastError}`)
         await pause(3000)
         continue
-      }
-      if (!pages && errors.every(error => error?.status === 404 || error?.message === 'Not Found.')) {
-        log('WARNING', `AniList ${label}returned GraphQL 404 Not Found, skipping`)
-        return NOT_FOUND
       }
       lastError = errors.map(error => error?.message || 'GraphQL error').join('; ')
       log('WARNING', `AniList ${label}GraphQL error, retrying: ${lastError}`)
@@ -523,32 +513,17 @@ function createMemoryStore(): CacheStore {
 const MOVIE_MARK_RE = /\s*(?:\(Movie\)|\bMovie)\s*$/i
 const TITLE_YEAR_RE = /\s*\((19\d\d|20\d\d)\)\s*$/
 const SEASON_FORMATS = new Set(['TV', 'TV_SHORT', 'ONA'])
-const SEASON_ORDER: Record<string, number> = { WINTER: 0, SPRING: 1, SUMMER: 2, FALL: 3 }
-const COUR_PART_RE = /\b(?:part|cour)\s*(?:[-:]\s*)?(\d+|first|second|third|fourth|1st|2nd|3rd|4th)\b/i
-const COUR_ORDINALS: Record<string, number> = {
-  first: 1,
-  '1st': 1,
-  second: 2,
-  '2nd': 2,
-  third: 3,
-  '3rd': 3,
-  fourth: 4,
-  '4th': 4,
-}
-
+const COUR_PART_RE = /\b(?:part|cour)\s*(?:[-:]\s*)?(\d+)\b/i
 function extractTitleYear(title: string): number | null {
-  const match = String(title || '').match(TITLE_YEAR_RE)
+  const match = title.match(TITLE_YEAR_RE)
   return match ? Number(match[1]) : null
 }
 
 function stripTitleYear(title: string): string {
-  return String(title || '')
-    .replace(TITLE_YEAR_RE, '')
-    .trim()
+  return title.replace(TITLE_YEAR_RE, '').trim()
 }
 
 function normalizeTitle(title: string): string {
-  if (!title) return ''
   return stripTitleYear(title)
     .replace(/×/g, 'x')
     .replace(/[‘’]/g, "'")
@@ -566,7 +541,7 @@ function searchCandidates(title: string): string[] {
   const candidates = extractTitleYear(title) ? [normalized, spaced, title] : [title, normalized, spaced]
   const seen = new Set<string>()
   return candidates.filter(candidate => {
-    const key = candidate?.toLowerCase()
+    const key = candidate.toLowerCase()
     if (!key || seen.has(key)) return false
     seen.add(key)
     return true
@@ -574,10 +549,7 @@ function searchCandidates(title: string): string[] {
 }
 
 function titleKey(title?: string | null): string {
-  return (title || '')
-    .toLowerCase()
-    .replace(/’/g, "'")
-    .replace(/[^a-z0-9]+/g, '')
+  return (title || '').toLowerCase().replace(/[^a-z0-9]+/g, '')
 }
 
 function candidateTitleKey(title?: string | null): string {
@@ -676,24 +648,20 @@ export function pickAniListSearchResult(
 function courPartNumber(media: JsonObject): number | null {
   const titles = media.title || {}
   for (const title of [titles.english, titles.romaji, titles.native]) {
-    const value = String(title || '')
-      .match(COUR_PART_RE)?.[1]
-      ?.toLowerCase()
-    if (value) return /^\d+$/.test(value) ? Number(value) : COUR_ORDINALS[value]
+    const value = String(title || '').match(COUR_PART_RE)?.[1]
+    if (value) return Number(value)
   }
   return null
 }
 
-function mediaPart(id: number, data: JsonObject, fallback: JsonObject = {}): ChainPart {
-  const cover = data.coverImage || {}
+function mediaPart(id: number, data: JsonObject): ChainPart {
   const titles = data.title || {}
   return {
     id,
-    cover: cover.large || fallback.cover,
-    banner: data.bannerImage || fallback.banner,
+    cover: data.coverImage?.large || undefined,
+    banner: data.bannerImage || undefined,
     episodeCount: data.episodes ?? null,
     ...(data.seasonYear ? { year: data.seasonYear } : {}),
-    title: titles.english || titles.romaji,
     titles: [...new Set([titles.english, titles.romaji].filter((title): title is string => Boolean(title)))],
   }
 }
@@ -769,7 +737,7 @@ function noMatchKey({ title, kind }: TitleSearch): string {
 }
 
 function chainIds(chain: readonly ChainEntry[]): number[] {
-  return chain.flatMap(entry => entry.ids || [entry.id])
+  return chain.flatMap(entry => entry.ids)
 }
 
 function chainCovers(cached: JsonObject, requiredSeason: number): boolean {
@@ -823,12 +791,7 @@ export function firstSeasonMedia(
 }
 
 function lookupEntry(media: JsonObject): JsonObject {
-  return {
-    id: media.id,
-    cover: media.coverImage?.large,
-    banner: media.bannerImage,
-    format: media.format ?? null,
-  }
+  return { id: media.id, format: media.format ?? null }
 }
 
 function warmTargets(requests: readonly AniListTitleRequest[]) {
@@ -875,13 +838,11 @@ export function titleGroupId(
 
 export function createAniList(options: AniListOptions = {}): AniList {
   const now = options.now ?? Date.now
-  const cacheFile = options.cacheFile !== undefined ? options.cacheFile : null
-  const store = cacheFile ? createFileStore(cacheFile) : createMemoryStore()
+  const store = options.cacheFile ? createFileStore(options.cacheFile) : createMemoryStore()
   const source = options.offlineMedia
     ? createOfflineSource(options.offlineMedia, now)
     : createGraphQLSource({ fetch: options.fetch, now, sleep: options.sleep })
   const searches = new Map<string, { results: AniListSearchResult[]; at: number }>()
-  const warmedLookups = new Map<string, JsonObject | null>()
   const warmedRefreshes = new Set<number>()
   const warmedAt = new WeakMap<AniListTitleRequest, number>()
 
@@ -942,18 +903,11 @@ export function createAniList(options: AniListOptions = {}): AniList {
 
   async function lookupTitle(search: TitleSearch): Promise<JsonObject | null> {
     const cacheKey = lookupKey(search)
-    if (warmedLookups.has(cacheKey)) {
-      const warmed = warmedLookups.get(cacheKey)!
-      warmedLookups.delete(cacheKey)
-      return warmed
-    }
     const cache = store.data()
     if (cache[cacheKey]) return cache[cacheKey]
     if (knownUnmatched(search)) return null
-    let answered = true
     for (const candidate of searchCandidates(search.title)) {
       const results = await source.search(candidate, LOOKUP_SEARCH_QUERY, 'paced')
-      if (results === NOT_FOUND) answered = false
       // AniList's search can name an entry an earlier metadata answer left out, so only a new answer rules it out.
       const removed = results.map(result => Number(result.id)).filter(entryRemoved)
       if (removed.length) await loadMedia(removed, removed)
@@ -970,18 +924,12 @@ export function createAniList(options: AniListOptions = {}): AniList {
         return entry
       }
     }
-    if (answered) {
-      cache[noMatchKey(search)] = { fetched_at: now() }
-      store.markDirty()
-    }
+    cache[noMatchKey(search)] = { fetched_at: now() }
+    store.markDirty()
     return null
   }
 
   async function resolveSeason(ids: number[], cutoff?: number): Promise<ChainEntry | null> {
-    const cache = store.data()
-    const currentNow = now()
-    const key = `season:v2:${ids.join(',')}`
-    if (freshCache(cache[key], currentNow, cutoff)) return cache[key].entry as ChainEntry
     const records = await loadMedia(ids, [], cutoff)
     const parts: ChainPart[] = []
     for (const id of ids) {
@@ -989,11 +937,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       if (!data) return null
       parts.push(mediaPart(id, data))
     }
-    if (!parts.length) return null
-    const entry = chainEntry(parts)
-    cache[key] = { entry, fetched_at: metadataFetchedAt(ids, cache, currentNow) }
-    store.markDirty()
-    return entry
+    return parts.length ? chainEntry(parts) : null
   }
 
   async function resolveChain(title: string, chainOptions: ChainOptions = {}, cutoff?: number): Promise<ChainEntry[]> {
@@ -1017,16 +961,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
     for (let ids = walk.next(); ids.length; ids = walk.next()) walk.visit(ids, await loadMedia(ids, [], cutoff))
     const { nodes, seen } = walk
     if (!nodes.has(base.id)) return []
-    const discovery = new Map([...nodes.keys()].map((id, index) => [id, index]))
     const seasonIds = [...nodes.keys()].filter(id => id !== base.id && SEASON_FORMATS.has(nodes.get(id)?.format))
-    seasonIds.sort((left, right) => {
-      const a = nodes.get(left) || {}
-      const b = nodes.get(right) || {}
-      const aa = [discovery.get(left) || 0, a.seasonYear || 0, SEASON_ORDER[a.season] ?? 4, left]
-      const bb = [discovery.get(right) || 0, b.seasonYear || 0, SEASON_ORDER[b.season] ?? 4, right]
-      for (let index = 0; index < aa.length; index += 1) if (aa[index] !== bb[index]) return aa[index] - bb[index]
-      return 0
-    })
     const groups: number[][] = [[base.id]]
     const groupById = new Map<number, number[]>([[base.id, groups[0]]])
     for (const id of seasonIds) {
@@ -1046,7 +981,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       groupById.set(id, group)
     }
     const chain = groups.map((ids, index) => {
-      const parts = ids.map(id => mediaPart(id, nodes.get(id) || {}, id === base.id ? base : {}))
+      const parts = ids.map(id => mediaPart(id, nodes.get(id)!))
       return chainEntry(parts, index + 1)
     })
     cache[chainKey] = {
@@ -1061,7 +996,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
   return {
     async warm(requests, onLookup, waitForSources) {
       const { ids, overrideIds, overrideSeasons, lookups } = warmTargets(requests)
-      warmedLookups.clear()
       warmedRefreshes.clear()
       const cache = store.data()
       const validId = (id: unknown): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0
@@ -1112,7 +1046,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
       for (const [key, { search, seasons }] of lookups) {
         if (searched.has(key)) onLookup?.(search.title, searches++, searched.size)
         const found = await lookupTitle(search)
-        warmedLookups.set(key, found)
         if (validId(found?.id)) addRoot(found.id, seasons)
       }
 
@@ -1194,12 +1127,8 @@ export function createAniList(options: AniListOptions = {}): AniList {
     cachedTitles(ids) {
       const cache = store.data()
       return ids.flatMap(id => {
-        const entry = cache[`media:v1:${id}`]
-        const media = isRecord(entry) && isRecord(entry.media) ? entry.media : undefined
-        const titles = media && isRecord(media.title) ? media.title : {}
-        return [titles.romaji, titles.english].filter(
-          (title): title is string => typeof title === 'string' && Boolean(title),
-        )
+        const titles = cache[`media:v1:${id}`]?.media?.title
+        return [titles?.romaji, titles?.english].filter(Boolean)
       })
     },
 

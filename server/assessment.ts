@@ -17,7 +17,6 @@ import { layoutSeasons, type SeasonLayout, type SeasonMatch } from './season-lay
 import { isDownloadable } from '../shared/download-plan.js'
 import { normalizeInfoHash } from '../shared/ids.js'
 import { sourceKeyOf } from '../shared/arr-instances.js'
-import { DEFAULT_RELEASE_PREFERENCES, DEFAULT_TRACKER_MODE } from '../shared/settings.js'
 
 export interface AssessmentSettings {
   preferences: ReleasePreferences
@@ -26,26 +25,15 @@ export interface AssessmentSettings {
   coveredTrackers?: readonly string[]
 }
 
-export const DEFAULT_ASSESSMENT: AssessmentSettings = {
-  preferences: DEFAULT_RELEASE_PREFERENCES,
-  verify: true,
-  trackers: DEFAULT_TRACKER_MODE,
-}
-
 export interface TitleAssessment {
   item: LocalItem
   chain: ChainEntry[]
   matches?: ReadonlyMap<number, SeasonMatch>
   catalog: Map<number, SeaDexEntry>
-  settings?: AssessmentSettings
+  settings: AssessmentSettings
   libraryKey: string
   mappingId?: number
   arrUrl: string | null
-  groupId?: number | null
-}
-
-interface TitleContext extends Omit<TitleAssessment, 'matches' | 'settings' | 'groupId'> {
-  settings: AssessmentSettings
   groupId: number | null
 }
 
@@ -53,21 +41,16 @@ export function assessTitle(title: TitleAssessment): ResultItem[] {
   return assessTitleWithScopes(title).results
 }
 
-export function assessTitleWithScopes({ matches, settings = DEFAULT_ASSESSMENT, groupId, ...title }: TitleAssessment) {
-  const { episodes, seasons } = layoutSeasons({ item: title.item, chain: title.chain, matches })
-  const context: TitleContext = {
-    ...title,
-    settings,
-    groupId: groupId === undefined ? (title.chain[0]?.id ?? null) : groupId,
-  }
+export function assessTitleWithScopes(title: TitleAssessment) {
+  const { episodes, seasons } = layoutSeasons(title)
   const scopes = scopeTitle({ item: title.item, catalog: title.catalog, episodes, seasons })
-  const results = seasons.map(laid => assessSeason(laid, context, scopes.get(laid) || []))
+  const results = seasons.map(laid => assessSeason(laid, title, scopes.get(laid) || []))
   return { results, seasons, scopes }
 }
 
 function assessSeason(
   laid: SeasonLayout,
-  { item, chain, catalog, libraryKey, mappingId, arrUrl, groupId, settings }: TitleContext,
+  { item, chain, catalog, libraryKey, mappingId, arrUrl, groupId, settings }: TitleAssessment,
   scopes: (ScopedCandidate | null)[][],
 ): ResultItem {
   const { season, entry, match, split } = laid
@@ -219,7 +202,7 @@ function assessSeason(
   const partiallyResolved = picks.some(pick => pick.outcome !== 'listed' || pick.uncoveredEpisodes.length > 0)
   const bestGroups = [...new Set(active.map(pick => pick.target.releaseGroup))]
   let bestGroup = bestGroups.join(' + ')
-  let bestSize = active.reduce((sum, pick) => sum + (pick.target.size || 0), 0)
+  let bestSize = active.reduce((sum, pick) => sum + pick.target.size, 0)
   let ownsAllBest = picked.every(pick => pick.outcome === 'outside_preferences' || pick.settled)
   const activeOwned = active.map(pick => pick.heldGroups)
   const commonOwnedGroups = [...activeOwned[0]].filter(group => activeOwned.every(groups => groups.has(group)))

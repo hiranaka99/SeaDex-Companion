@@ -4,7 +4,6 @@ import type {
   Release,
   ReleaseChangeDetail,
   ResultItem,
-  SeaDexCopy,
   SeaDexRelease,
 } from '../shared/contracts.js'
 import { listedHashes } from '../shared/download-plan.js'
@@ -97,23 +96,17 @@ const episodeKeys = ({ episode }: EpisodeFile): string[] =>
 
 function seadexRelease(copies: readonly ReleaseCandidate[]): SeaDexRelease {
   const listed = preferredCopy(copies)
-  const others = copies.filter(copy => copy !== listed)
   return {
     group: listed.releaseGroup,
-    ...listedTerms(listed),
+    tracker: listed.tracker,
+    best: listed.is_best,
     quality: listed.quality,
     tags: [...listed.tags],
-    ...(others.length ? { copies: others.map(listedTerms) } : {}),
+    dual_audio: Boolean(listed.dual_audio),
+    size: listed.size,
+    torrents: listedHashes(listed),
   }
 }
-
-const listedTerms = (release: ReleaseCandidate): SeaDexCopy => ({
-  tracker: release.tracker,
-  best: release.is_best,
-  dual_audio: Boolean(release.dual_audio),
-  size: release.size,
-  torrents: listedHashes(release),
-})
 
 /** `publicOnly` says that either scan ran in public-tracker mode. */
 export function listingChanges(
@@ -128,31 +121,6 @@ export function listingChanges(
   const before = listingOf(previous, read(previous), leaveOutPrivate)
   const after = listingOf(current, read(current), leaveOutPrivate)
   return compareListings(before, settingsChanged && !saved ? withEarlierMarks(before, after) : after)
-}
-
-/**
- * The uploads SeaDex lists on other terms now, or `null` where either season was saved without its listing. Quality
- * and tags are left out, as neither decides a target.
- */
-export function editedReleases(
-  previous: ResultItem,
-  current: ResultItem,
-): Pick<ListedRelease, 'part' | 'group' | 'tracker' | 'best'>[] | null {
-  if (![previous, current].every(hasSavedListing)) return null
-  const [before, after] = [previous, current].map(
-    season =>
-      new Map(
-        savedListing(season)
-          .releases.flatMap(release => [release, ...(release.copies ?? []).map(copy => ({ ...release, ...copy }))])
-          .map(upload => [
-            JSON.stringify([slot(upload), upload.best, upload.dual_audio, upload.size, values(upload.torrents)]),
-            upload,
-          ]),
-      ),
-  )
-  const missingFrom = (releases: typeof before, others: typeof before) =>
-    [...releases].filter(([terms]) => !others.has(terms)).map(([, release]) => release)
-  return [...missingFrom(before, after), ...missingFrom(after, before)]
 }
 
 function hasSavedListing(season: ResultItem): boolean {
