@@ -36,7 +36,7 @@ The next run (`nextScanTime` in `shared/scan-schedule.ts`) is looked for up to t
 
 ## The scan service
 
-Each run asks the coordinator in use to admit it, and reports its progress, commits, and hands its Sonarr and Radarr writes and notifications to the coordinator through the admitted scan.
+Each run asks the coordinator in use to admit it. Through the admitted scan it reports its progress and hands over its Sonarr and Radarr writes and its notifications.
 
 A scan loads the SeaDex catalog, the library and, in reachable-tracker mode, Prowlarr's indexers at once under the scan's signal (`overlapStages`). Once the library is in, the scan reads the rules, builds the title requests and starts warming AniList, even if the catalog or indexers are still loading. Resolution waits for all three branches. The first failure stops the others and names the failed stage. A recoverable indexer error still uses the saved tracker coverage. The catalog (`seadexBest`) loads its first page, which gives the page count, then the others four at a time with `skipTotal=1`, and reads them back in page order, so it is the catalog a page-by-page load gives. Sonarr and Radarr adapters load independently.
 
