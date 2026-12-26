@@ -49,10 +49,6 @@ const schedule = {
 const next = (from: string, overrides = {}) =>
   new Date(nextScanTime({ ...schedule, ...overrides }, Date.parse(from))!).toISOString()
 
-test('frontend grouping and artwork regressions', async () => {
-  await import('../frontend/src/utils.test.js')
-})
-
 test('calendar schedules skip nonexistent times and never repeat a DST occurrence', () => {
   assert.equal(next('2026-03-29T00:00:00Z'), '2026-03-30T00:30:00.000Z')
   assert.equal(next('2026-10-25T00:00:00Z'), '2026-10-25T00:30:00.000Z')
