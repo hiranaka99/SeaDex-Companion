@@ -77,7 +77,7 @@ jobs:
           set -euo pipefail
           npm run build:server &
           pid_srv=$!
-          npx --prefix frontend tsc --noEmit &
+          npx tsc -p frontend/tsconfig.json --noEmit &
           pid_web=$!
           npm run lint &
           pid_lint=$!
@@ -89,13 +89,11 @@ jobs:
           npm run format:check > /tmp/format-check.log 2>&1 &
           pid_fmt=$!
 
-          SKIP_BUILD=1 TEST_WORKERS=3 npm test
-
-          if ! wait "$pid_fmt"; then
-            cat /tmp/format-check.log
-            exit 1
-          fi
+          failed=0
+          SKIP_BUILD=1 TEST_WORKERS=3 npm test || failed=1
+          wait "$pid_fmt" || failed=1
           cat /tmp/format-check.log
+          exit "$failed"
 
   browser:
     name: Browser smoke test (${{ matrix.label }})

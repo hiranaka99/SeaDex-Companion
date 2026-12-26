@@ -499,7 +499,7 @@ let availabilityOverride: ((selection: DownloadSelection) => UsenetAvailabilityR
 let availabilityRefreshError: string | null = null
 const availabilityRequests: UsenetAvailabilityRequest[] = []
 const singleRequests: DownloadSubmission[] = []
-const cancelRequests: { record_ids: string[]; delete_files?: boolean }[] = []
+const cancelRequests: { record_ids: string[]; remove_files?: boolean }[] = []
 let unremovable: string[] = []
 let holdNextCancelable = false
 let releaseCancelable: (() => void) | null = null
@@ -1138,7 +1138,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = { ok: false, error: 'Fixture client unavailable' }
       } else response = { ok: true, items: cancelableDownloads } satisfies CancelableDownloads
     } else if (path === '/api/downloads/cancel') {
-      const request = body as { record_ids: string[]; delete_files?: boolean }
+      const request = body as { record_ids: string[]; remove_files?: boolean }
       cancelRequests.push(request)
       assert.ok(Array.isArray(request.record_ids), 'UI cancellation must name the reviewed record IDs')
       const failed = request.record_ids.filter(id => unremovable.includes(id))
@@ -6615,6 +6615,7 @@ try {
       reviewedCancelIds,
       'All checked submits the exact reviewed list, never an undefined-as-all command',
     )
+    assert.equal(last(cancelRequests).remove_files, false, 'The request keeps the files, as the dialog says')
     assert.deepEqual(
       cancelableDownloads.map(item => item.record_id),
       [arrivedAfterReview.record_id],
