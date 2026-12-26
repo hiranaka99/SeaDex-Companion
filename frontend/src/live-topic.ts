@@ -10,8 +10,8 @@ export interface LiveTopicSource<Answer, N extends LiveEventName> {
   events: readonly N[]
   ordered?: boolean
   read(): Promise<Answer>
-  takeRead(answer: Answer): number | null | Promise<number | null>
-  takeEvent(event: LiveEventOf<N>): void | Promise<void>
+  takeRead(answer: Answer): number | null
+  takeEvent(event: LiveEventOf<N>): void
   failed(error: unknown): number | null
   connection?(connected: boolean): void
 }
@@ -47,8 +47,6 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
   let shownWhileReading = false
   let cancelWait: (() => void) | undefined
   let retrying = false
-  let waitingEvent: LiveEventOf<N> | null = null
-  let takingEvent = false
   const held: LiveEventOf<N>[] = []
 
   const stopWaiting = () => {
@@ -65,31 +63,20 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     reading = true
     hiddenWhileReading = page.hidden()
     shownWhileReading = false
-    let answer: Promise<Answer>
-    try {
-      answer = topic.read()
-    } catch (error) {
-      answer = Promise.reject(error)
-    }
-    answer.then(
-      value => void answered(current, asked, value),
-      (error: unknown) => readFailed(current, error),
-    )
+    topic
+      .read()
+      .then(answer => answered(current, asked, answer))
+      .catch((error: unknown) => readFailed(current, error))
   }
 
-  async function answered(current: number, asked: number, answer: Answer): Promise<void> {
+  function answered(current: number, asked: number, answer: Answer): void {
     if (current !== reads || stopped) return
     // A whole-state event that arrived after this read was asked is newer than its answer.
     if (wholeState && !topic.ordered && asked !== arrived) {
       reading = false
       return next(null)
     }
-    let delay: number | null
-    try {
-      delay = await topic.takeRead(answer)
-    } catch (error) {
-      return readFailed(current, error)
-    }
+    const delay = topic.takeRead(answer)
     if (current !== reads || stopped) return
     reading = false
     takeHeld()
@@ -99,12 +86,7 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
   function readFailed(current: number, error: unknown): void {
     if (current !== reads || stopped) return
     reading = false
-    let delay: number | null = null
-    try {
-      delay = topic.failed(error)
-    } catch {
-      /* a failure that cannot be taken is not tried again */
-    }
+    const delay = topic.failed(error)
     const due = followUp === true || !!followUp?.()
     followUp = due ? true : null
     // On a connected stream, events wait for the read tried again, which answers with them.
@@ -122,39 +104,8 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     cancelWait = whenShownAfter(shownWhileReading ? 0 : delay, read, page)
   }
 
-  function handOn(event: LiveEventOf<N>): void {
-    try {
-      void topic.takeEvent(event)
-    } catch {
-      /* the next event is taken as usual */
-    }
-  }
-
   function takeHeld(): void {
-    while (!stopped && !reading && !retrying && held.length) handOn(held.shift()!)
-  }
-
-  function takeEvents(): void {
-    if (takingEvent) return
-    takingEvent = true
-    const step = (): void => {
-      while (waitingEvent && !stopped) {
-        const event = waitingEvent
-        waitingEvent = null
-        let taking: void | Promise<void>
-        try {
-          taking = topic.takeEvent(event)
-        } catch {
-          continue
-        }
-        if (taking instanceof Promise) {
-          taking.then(step, step)
-          return
-        }
-      }
-      takingEvent = false
-    }
-    step()
+    while (!stopped && !reading && !retrying && held.length) topic.takeEvent(held.shift()!)
   }
 
   function eventArrived(event: LiveEventOf<N>): void {
@@ -162,11 +113,10 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     arrived++
     if (wholeState) {
       if (retrying && !topic.ordered) stopWaiting()
-      waitingEvent = event
-      return takeEvents()
+      return topic.takeEvent(event)
     }
     if (reading || retrying) return void held.push(event)
-    handOn(event)
+    topic.takeEvent(event)
   }
 
   function connectionChanged(): void {
@@ -224,7 +174,6 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
       reads++
       stopWaiting()
       held.length = 0
-      waitingEvent = null
       for (const stop of stops) stop()
     },
   }

@@ -15,7 +15,6 @@ import { log } from './logging.js'
 import { route, type Route, type RouteContext } from './router.js'
 import { usenetAvailability } from './usenet-copies.js'
 import { prowlarrIndexerUsage } from './usenet-search.js'
-import { usenetSearchStatus } from './usenet-prefetch.js'
 import { privateSearchSettings, prowlarrCoverage, prowlarrSettings } from './prowlarr.js'
 import type { DownloadSelection, ReviewKind } from '../shared/download-contracts.js'
 import { errorMessage } from '../shared/errors.js'
@@ -169,9 +168,6 @@ export const downloadRoutes: Route[] = [
       throw new HttpError(502, errorMessage(error), { ok: false })
     }
   }),
-  route('GET', '/api/prowlarr/search-status', async ({ response }) =>
-    sendJson(response, 200, { ok: true, status: usenetSearchStatus(readOnlyConfig(), currentResults().results) }),
-  ),
   route('GET', '/api/download-jobs', sendJob(undefined)),
   route('GET', '/api/download-jobs/latest', sendJob(undefined)),
   route('GET', /^\/api\/download-jobs\/([^/]+)$/, context => sendJob(context.params[0])(context)),

@@ -303,7 +303,7 @@ The same search is available for releases on public trackers that AnimeTosho and
 
 ### Background search and limits
 
-Under **Configuration → Downloads → Private-tracker releases**, **Search Usenet indexers in the background** is off by default. When you turn it on, SeaDex Companion searches Prowlarr's Usenet indexers after each scan and when it starts, for private-tracker releases and for public releases AnimeTosho and AmeNZB do not have, so results are ready when you download. It only searches and never fetches an NZB, so it never counts as a download on an indexer. It needs SABnzbd and a download method other than **Torrents only**. The setting shows about how many searches your library needs and what the latest background search found.
+Under **Configuration → Downloads → Private-tracker releases**, **Search Usenet indexers in the background** is off by default. When you turn it on, SeaDex Companion searches Prowlarr's Usenet indexers after each scan and when it starts, for private-tracker releases and for public releases AnimeTosho and AmeNZB do not have, so results are ready when you download. It only searches and never fetches an NZB, so it never counts as a download on an indexer. It needs SABnzbd and a download method other than **Torrents only**. What each background search found is written to the **Server log**.
 
 Two limits apply to each indexer over any 24 hours:
 
@@ -396,7 +396,7 @@ Reviewed changes stay reviewed across reloads and devices. A first scan or newly
 
 ### Scan history
 
-<img width="100%" alt="Scan history showing the latest scan summary and per-scan changes" src="screenshots/scan-history.png" />
+<img width="100%" alt="Scan history showing each scan and its changes" src="screenshots/scan-history.png" />
 
 **Scan history** lists your scans under Today, Yesterday, and earlier dates. Only the latest scan with changes starts open; each scan shows its trigger, duration, and any failed, partial, or cancelled outcome, with the actionable changes summarized first.
 

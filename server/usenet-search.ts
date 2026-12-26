@@ -316,7 +316,7 @@ export async function usenetIndexers(settings: ProwlarrSettings): Promise<Prowla
   return indexers
 }
 
-export function knownUsenetIndexers(settings: ProwlarrSettings): ProwlarrIndexer[] | undefined {
+function knownUsenetIndexers(settings: ProwlarrSettings): ProwlarrIndexer[] | undefined {
   const indexers = knownProwlarrIndexers(settings)?.filter(indexer => indexer.protocol === 'usenet')
   if (indexers) noteIndexers(prowlarrFingerprint(settings), indexers)
   return indexers

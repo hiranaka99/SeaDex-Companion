@@ -459,23 +459,6 @@ export interface UsenetPrefetchProgress {
   search?: { checked: number; total: number }
 }
 
-export interface UsenetSearchSummary {
-  finished_at: string
-  searched: number
-  with_candidates: number
-  without_candidates: number
-  failed: number
-  deferred: number
-  queries: { indexer: string; count: number }[]
-}
-
-export interface ProwlarrSearchStatus {
-  eligible_sources: number
-  pending_sources: number
-  usenet_indexers: number | null
-  summary?: UsenetSearchSummary
-}
-
 export const LIVE_HEARTBEAT_MS = 20_000
 
 export interface LogLine {

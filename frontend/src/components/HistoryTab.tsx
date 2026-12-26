@@ -24,8 +24,6 @@ import {
   summarizeChanges,
   summarizeScan,
   summaryJumpLimit,
-  upgradeSeasonCount,
-  visitDigest,
   type HistoryRow,
 } from '../history'
 import LazyDetails from './LazyDetails'
@@ -50,7 +48,6 @@ type ScanView = 'all' | 'changes' | 'attention'
 const SCAN_VIEWS: ScanView[] = ['all', 'changes', 'attention']
 
 const SCAN_PAGE = 10
-const SEEN_KEY = 'seadex-history-seen'
 const OPEN_HINT_ID = 'history-open-hint'
 const summaryTone: Record<string, string> = {
   regression: 'text-bad',
@@ -87,20 +84,6 @@ const triggerLabel = (scan: ScanHistoryEntry) =>
 const durationText = (scan: ScanHistoryEntry) =>
   scan.duration_seconds !== undefined && scan.duration_seconds >= 0.1 ? scan.duration_seconds.toFixed(1) + 's' : null
 
-function readSeen(): string | null {
-  try {
-    return localStorage.getItem(SEEN_KEY)
-  } catch {
-    return null
-  }
-}
-function saveSeen(id: string): void {
-  try {
-    localStorage.setItem(SEEN_KEY, id)
-  } catch {
-    // ignore storage errors
-  }
-}
 function readHashFilters(): URLSearchParams {
   const [page, query = ''] = window.location.hash.slice(1).split('?')
   return new URLSearchParams(page === 'history' ? query : '')
@@ -718,157 +701,6 @@ const QuietScan = memo(function QuietScan({
   )
 })
 
-interface VisitSummaryProps {
-  scans: ScanHistoryEntry[]
-  seenId: string | null
-  library: Library
-  results: ResultItem[]
-  onShowType: (type: string) => void
-  onShowAttention: () => void
-  onOpenLibrary: (filter: LibraryFilterRequest) => void
-}
-
-const VisitSummary = memo(function VisitSummary({
-  scans,
-  seenId,
-  library,
-  results,
-  onShowType,
-  onShowAttention,
-  onOpenLibrary,
-}: VisitSummaryProps) {
-  const currentResult = library.known ? library.currentResult : undefined
-  const digest = useMemo(() => visitDigest(scans, seenId, currentResult), [scans, seenId, currentResult])
-  const upgradeCount = useMemo(() => upgradeSeasonCount(results), [results])
-  if (!digest) return null
-  const { upgrades, resolved } = digest
-  const failed = digest.attention.filter(scan => scan.outcome === 'failed').length
-  const incomplete = digest.attention.length - failed
-  const newest = digest.scans[0]
-  const oldest = digest.scans[digest.scans.length - 1]
-  const when = (scan: ScanHistoryEntry) => {
-    const times = scanTimes(scan.run_at)
-    return times.dayLabel === 'Today' ? times.time : `${times.dayLabel} ${times.time}`
-  }
-  const scope =
-    digest.scope === 'latest'
-      ? `${when(newest)} · ${triggerLabel(newest)}`
-      : `${pluralize(digest.scans.length, 'scan')} · ${digest.scans.length > 1 ? `${when(oldest)} to ${when(newest)}` : when(newest)}`
-  const titles = (changes: ScanHistoryChange[], type: string) => {
-    const shown = changes.slice(0, 4)
-    return (
-      <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
-        {shown.map((change, index) => (
-          <span key={change.key + ':' + change.season} className="inline-flex min-w-0 items-center gap-1">
-            <TitleLink
-              change={change}
-              result={linkedResult(change, library.currentResult(change))}
-              onOpenResult={library.onOpenResult}
-              className="font-semibold"
-            />
-            <span className="text-muted">
-              <SeasonTag change={change} />
-              {index < shown.length - 1 || changes.length > shown.length ? ',' : ''}
-            </span>
-          </span>
-        ))}
-        {changes.length > shown.length && (
-          <button
-            type="button"
-            className="touch-target cursor-pointer font-semibold text-accent-bright underline-offset-2 hover:underline"
-            onClick={() => onShowType(type)}
-          >
-            and {(changes.length - shown.length).toLocaleString()} more
-          </button>
-        )}
-      </span>
-    )
-  }
-  const calm = !upgrades.length && !resolved.length && !digest.attention.length
-  return (
-    <section
-      aria-labelledby="history-digest-title"
-      className="mb-6 rounded-2xl border border-line-strong bg-canvas-soft px-5 py-4 max-[600px]:px-4"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-        <h2 id="history-digest-title" className="m-0 text-base font-extrabold">
-          {digest.scope === 'latest' ? 'In the latest scan' : 'Since your last visit'}
-        </h2>
-        <p className="m-0 text-[13px] text-muted">{scope}</p>
-      </div>
-      <ul className="m-0 mt-3 list-none space-y-2.5 p-0 text-[13px]">
-        {upgrades.length > 0 && (
-          <li className="flex items-start gap-2.5">
-            <Icon name="arrow-up" size={16} className="mt-0.5 shrink-0 text-accent-bright" />
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <strong className="font-bold text-ink">
-                  {pluralize(upgrades.length, 'title')} now {upgrades.length === 1 ? 'has' : 'have'} an upgrade
-                  available
-                </strong>
-                {upgradeCount > 0 && (
-                  <button
-                    type="button"
-                    className="touch-target cursor-pointer font-semibold text-accent-bright underline-offset-2 hover:underline"
-                    onClick={() => onOpenLibrary(totalFilters.upgrade)}
-                  >
-                    Review upgrades in the library
-                  </button>
-                )}
-              </p>
-              {titles(upgrades, 'upgrade')}
-            </div>
-          </li>
-        )}
-        {resolved.length > 0 && (
-          <li className="flex items-start gap-2.5">
-            <Icon name="check" size={16} className="mt-0.5 shrink-0 text-good" />
-            <div className="min-w-0 flex-1 space-y-1">
-              <strong className="block font-bold text-ink">
-                {pluralize(resolved.length, 'title')} now {resolved.length === 1 ? 'has' : 'have'} the best release
-              </strong>
-              {titles(resolved, 'resolved')}
-            </div>
-          </li>
-        )}
-        {digest.attention.length > 0 && (
-          <li className="flex items-start gap-2.5">
-            <Icon name="alert" size={16} className={cx('mt-0.5 shrink-0', failed ? 'text-bad' : 'text-warn')} />
-            <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <strong className="font-bold text-ink">
-                {[
-                  failed ? `${pluralize(failed, 'scan')} failed` : '',
-                  incomplete ? `${pluralize(incomplete, 'scan')} could not check every source` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </strong>
-              <button
-                type="button"
-                className="touch-target cursor-pointer font-semibold text-accent-bright underline-offset-2 hover:underline"
-                onClick={onShowAttention}
-              >
-                Show {digest.attention.length === 1 ? 'it' : 'them'}
-              </button>
-            </p>
-          </li>
-        )}
-        {calm && (
-          <li className="flex items-start gap-2.5 text-muted">
-            <Icon name="check" size={16} className="mt-0.5 shrink-0 text-muted" />
-            <span>Nothing new needs your attention.</span>
-          </li>
-        )}
-      </ul>
-      {digest.other.length > 0 && (
-        <p className="m-0 mt-3 text-[13px] text-muted">
-          Also {digest.other.map(item => `${item.count.toLocaleString()} ${item.label}`).join(' · ')}
-        </p>
-      )}
-    </section>
-  )
-})
-
 type Block = ({ kind: 'card' } & TimedEntry) | { kind: 'quiet'; entries: TimedEntry[] }
 
 function HistoryTab({
@@ -904,7 +736,6 @@ function HistoryTab({
   const [opened, setOpened] = useState<Record<string, boolean>>({})
   const [rowLimits, setRowLimits] = useState<Record<string, number>>({})
   const [scanLimit, setScanLimit] = useState(SCAN_PAGE)
-  const [seenId] = useState(readSeen)
   const request = useRef(0)
   // A scan that failed or was cancelled is recorded without a new finish time, so the running flag catches those.
   const readAfterRun = useRef<string | null | undefined>(undefined)
@@ -951,9 +782,6 @@ function HistoryTab({
     [],
   )
   useEffect(() => setScanLimit(SCAN_PAGE), [query, changeType, source, scanView])
-  useEffect(() => {
-    if (active && scans[0]) saveSeen(scans[0].id)
-  }, [active, scans])
   const hashFilters = useMemo(() => ({ query, changeType, source, scanView }), [query, changeType, source, scanView])
   useAddressFilters(active, hashFilters, 'query', writeHashFilters)
 
@@ -1035,17 +863,6 @@ function HistoryTab({
     setSource('')
     setScanView('all')
   }, [])
-  const showType = useCallback(
-    (type: string) => {
-      resetFilters()
-      setChangeType(type)
-    },
-    [resetFilters],
-  )
-  const showAttention = useCallback(() => {
-    resetFilters()
-    setScanView('attention')
-  }, [resetFilters])
   const defaultOpenId = scans.find(
     scan => scan.changes.length > 0 && scan.outcome !== 'failed' && scan.outcome !== 'cancelled',
   )?.id
@@ -1117,17 +934,6 @@ function HistoryTab({
       <span id={OPEN_HINT_ID} hidden>
         Opens in the library
       </span>
-      {loaded && !error && !filterActive && (
-        <VisitSummary
-          scans={scans}
-          seenId={seenId}
-          library={library}
-          results={results}
-          onShowType={showType}
-          onShowAttention={showAttention}
-          onOpenLibrary={onOpenLibrary}
-        />
-      )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <label className="relative min-w-0 basis-48 flex-1">
           <span className="sr-only">Search history by title, release group or season</span>

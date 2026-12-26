@@ -8,13 +8,7 @@ import type { ResultItem } from './types.js'
 import { sourceNameOf } from '../../shared/arr-instances.js'
 import { formatLocaleDateTime, parseTimestamp } from '../../shared/datetime-format.js'
 import { NEWLY_ADDED } from '../../shared/release-changes.js'
-import {
-  savedHistoryStatus,
-  seasonHistoryStatus,
-  seasonStatus,
-  STATUS_LABEL,
-  upgradeWanted,
-} from '../../shared/season-status.js'
+import { savedHistoryStatus, STATUS_LABEL } from '../../shared/season-status.js'
 import { groupsNamed, presentReleaseChange, releaseChangeDetail, type ChangePresentation } from './release-changes.js'
 
 const CHANGE_TYPE_NAMES: Record<ScanChangeType, string> = {
@@ -252,71 +246,3 @@ export function historyDetails(change: ScanHistoryChange): ChangePresentation[] 
     return [{ summary: 'Release recommendation updated', ...(change.best_group ? { release: change.best_group } : {}) }]
   return []
 }
-
-export interface VisitDigest {
-  scope: 'since-visit' | 'latest'
-  scans: ScanHistoryEntry[]
-  upgrades: ScanHistoryChange[]
-  resolved: ScanHistoryChange[]
-  attention: ScanHistoryEntry[]
-  other: Array<{ type: string; count: number; label: string }>
-}
-
-const scanNeedsAttention = (scan: ScanHistoryEntry) =>
-  Boolean(scan.error && scan.outcome !== 'cancelled') ||
-  scan.outcome === 'failed' ||
-  scan.outcome === 'partial' ||
-  Object.keys(scan.source_errors || {}).length > 0
-
-export function visitDigest(
-  scans: ScanHistoryEntry[],
-  seenId: string | null,
-  currentResult?: (change: ScanHistoryChange) => ResultItem | undefined,
-): VisitDigest | null {
-  if (!scans.length) return null
-  const seenIndex = seenId ? scans.findIndex(scan => scan.id === seenId) : -1
-  const scope = seenId && seenIndex !== 0 ? 'since-visit' : 'latest'
-  const window = scope === 'latest' ? scans.slice(0, 1) : seenIndex > 0 ? scans.slice(0, seenIndex) : scans
-  const byTitle = new Map<string, { latest: ScanHistoryChange; types: Set<string> }>()
-  for (const scan of window)
-    for (const change of scan.changes) {
-      const key = change.key + ':' + change.season
-      const entry = byTitle.get(key)
-      if (entry) entry.types.add(change.type)
-      else byTitle.set(key, { latest: change, types: new Set([change.type]) })
-    }
-  const upgrades: ScanHistoryChange[] = []
-  const resolved: ScanHistoryChange[] = []
-  const rest: ScanHistoryChange[] = []
-  for (const { latest, types } of byTitle.values()) {
-    if (latest.to === 'upgrade' && (types.has('upgrade') || types.has('regression'))) upgrades.push(latest)
-    else if (latest.to === 'best' && types.has('resolved')) resolved.push(latest)
-    else rest.push(latest)
-  }
-  const stillTrue = (change: ScanHistoryChange) => {
-    if (!currentResult) return true
-    const result = currentResult(change)
-    return Boolean(result && change.to && seasonHistoryStatus(result) === savedHistoryStatus(change.to))
-  }
-  const stillWanted = (change: ScanHistoryChange) => {
-    const result = currentResult?.(change)
-    return !result || upgradeWanted(seasonStatus(result))
-  }
-  const other = countChanges(rest)
-  for (const scan of window) {
-    const found = scanChangeCounts(scan)
-    const listed = countChanges(scan.changes)
-    for (const type of SCAN_CHANGE_TYPES) other[type] = (other[type] ?? 0) + (found[type] ?? 0) - (listed[type] ?? 0)
-  }
-  return {
-    scope,
-    scans: window,
-    upgrades: upgrades.filter(change => stillTrue(change) && stillWanted(change)),
-    resolved: resolved.filter(stillTrue),
-    attention: window.filter(scanNeedsAttention),
-    other: summarizeCounts(other),
-  }
-}
-
-export const upgradeSeasonCount = (results: ResultItem[]): number =>
-  results.filter(result => upgradeWanted(seasonStatus(result))).length

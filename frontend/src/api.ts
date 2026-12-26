@@ -45,7 +45,6 @@ import {
   type IgnoreKind,
   type IgnoreRuleChange,
   type ProwlarrCoverage,
-  type ProwlarrSearchStatus,
   type ReleaseChangeRestore,
   type ReleaseChangeReview,
   type ResultsResponse,
@@ -136,9 +135,6 @@ export const getProwlarrCoverage = (trackers: string[]) =>
   api<{ ok: boolean; coverage: ProwlarrCoverage }>(
     `/api/prowlarr/coverage?trackers=${encodeURIComponent(trackers.join(','))}`,
   ).then(response => response.coverage)
-
-export const getProwlarrSearchStatus = () =>
-  api<{ ok: boolean; status: ProwlarrSearchStatus }>('/api/prowlarr/search-status').then(response => response.status)
 
 export const getConfig = () =>
   api<Config>('/api/config').then(config => {

@@ -457,10 +457,6 @@ export function observeUsenetHash(
   }
 }
 
-export function cachedHashState(config: Config, hash: string): UsenetUnitState {
-  return hashSnapshot(config, hash).result.state
-}
-
 export function aggregateHashStates(states: UsenetUnitState[]): UsenetUnitState {
   if (!states.length) return 'unsupported_hash'
   if (states.every(state => state === 'available')) return 'available'
