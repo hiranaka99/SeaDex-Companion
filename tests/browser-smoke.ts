@@ -283,7 +283,7 @@ let historyHeld: Promise<void> | null = null
 const replacementChange: ReleaseChangeDetail = {
   kind: 'best',
   description: 'Best release changed: Old group → New group',
-  release_replacement: { previous: 'Old group (AB)', next: 'New group (Nyaa)', torrent_changed: true },
+  release_replacement: { previous: 'Old group (AB)', next: 'New group (Nyaa)' },
 }
 const noteChange: ReleaseChangeDetail = {
   kind: 'updated',
@@ -3037,8 +3037,25 @@ try {
         `A queued scan without a webhook source reads as an import check in ${notices}`,
       )
       await capture(`import-check-queued-${width}`)
+      assert.equal(
+        await evaluate(`document.querySelectorAll('${notices} [class*="text-good"]').length`),
+        0,
+        `A queued scan carries no completed mark in ${notices}`,
+      )
+      if (!mobile) {
+        await evaluate(`document.querySelector('[aria-label="Collapse sidebar"]').click()`)
+        await wait(`document.querySelector('button[aria-label="Import check queued"]')`)
+        await evaluate(`document.querySelector('[aria-label="Expand sidebar"]').click()`)
+      }
     }
     statusOverrides = {}
+    await send('Emulation.setDeviceMetricsOverride', { width: 600, height: 900, deviceScaleFactor: 1, mobile: true })
+    assert.ok(
+      await evaluate(
+        `['select[aria-label="Filter by status"]', '.toolbar-status-row'].some(filter => document.querySelector(filter)?.getClientRects().length)`,
+      ),
+      'The library keeps a status filter at the width between its phone and desktop layouts',
+    )
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     await reload()
     await wait(`document.querySelector('[aria-label="Library results"] article')`)
@@ -3404,6 +3421,15 @@ try {
       1,
       'Only the release with a live transfer offers client controls',
     )
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    assert.deepEqual(
+      await evaluate(
+        `(() => { const { width, height } = document.querySelector('dialog[open] button[aria-label^="Pause download"]').getBoundingClientRect(); return [width, height] })()`,
+      ),
+      [44, 44],
+      'Download controls are full touch targets on a phone',
+    )
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     let answerControl!: () => void
     controlGate = new Promise(resolve => {
       answerControl = resolve
@@ -3428,6 +3454,13 @@ try {
       ),
       'Progress rows name the client state and percentage',
     )
+    const unreachable = 'qBittorrent could not be reached; showing the last known state.'
+    progressOverrides = { [progressRecord()]: { ...progressFor(), error: unreachable } }
+    await refreshDownloadProgress()
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes(${JSON.stringify(unreachable)})`)
+    progressOverrides = null
+    await refreshDownloadProgress()
+    await wait(`!document.querySelector('dialog[open]')?.textContent.includes(${JSON.stringify(unreachable)})`)
     await key('Escape')
     await advanceClock(250)
     await wait(`!document.querySelector('.anime-details-panel')`)
@@ -4368,6 +4401,20 @@ try {
       ].sort(),
       'The batch keeps missing, partial, processing, and failed sources on torrents and excludes unavailable private releases',
     )
+    const availableMethods = `[...document.querySelectorAll('[role=radiogroup][aria-label="Download method for Available anime"] [role=radio]')]`
+    await evaluate(`${availableMethods}[1].focus()`)
+    for (const [arrow, chosen, newNzbs] of [
+      ['ArrowLeft', 0, '1'],
+      ['ArrowRight', 1, '2'],
+    ] as const) {
+      await key(arrow)
+      await wait(
+        `${availableMethods}[${chosen}].getAttribute('aria-checked') === 'true' && document.activeElement === ${availableMethods}[${chosen}]`,
+      )
+      await wait(
+        `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '${newNzbs}'`,
+      )
+    }
     await capture('bulk-usenet-mixed-desktop')
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     assert.ok(
@@ -4949,6 +4996,13 @@ try {
     )
     await evaluate(`${scheduleSwitch}.click()`)
     await wait(`document.body.textContent.includes('All configuration changes saved')`)
+
+    await openSettingsTab('General')
+    const savedBeforeEnter = saved.length
+    await evaluate(`document.querySelector('input[autocomplete="new-password"]').focus()`)
+    await key('Enter')
+    await wait(`document.body.textContent.includes('Enter your current password')`)
+    assert.equal(saved.length, savedBeforeEnter, 'Enter in a password field changes the password, not the settings')
 
     await openSettingsTab('Library sources')
     assert.equal(

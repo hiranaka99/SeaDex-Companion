@@ -712,7 +712,7 @@ test('cancellation only ever touches app-owned records and audits removal', asyn
       labels: [],
       rows: [{ key: 'show-1', release: 0 }],
     })
-    const cancel = await cancelRecords(config, undefined, false, downloadClients(config))
+    const cancel = await cancelRecords(config, [record.id], false, downloadClients(config))
     assert.deepEqual(cancel.removed, [{ record_id: record.id, client: 'qbittorrent' }])
     assert.ok(state.calls.some(call => call.includes('/torrents/delete')))
     assert.equal(downloadRecords().length, 0)

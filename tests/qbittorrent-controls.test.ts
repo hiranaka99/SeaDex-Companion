@@ -4,7 +4,12 @@ import { join } from 'node:path'
 import { beforeEach, describe, test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { DATA_DIR } from '../server/paths.js'
-import { qbAddTorrent, qbControlTorrents, QbittorrentAmbiguousError } from '../server/qbittorrent.js'
+import {
+  qbAddTorrent,
+  qbControlTorrents,
+  qbEnableTorrentFiles,
+  QbittorrentAmbiguousError,
+} from '../server/qbittorrent.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { partRecord } from './support/results.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
@@ -661,6 +666,26 @@ describe('qBittorrent torrent controls', () => {
           ),
         /login failed/,
       )
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test('a file asked for by its exact path leaves a same-named file in a subfolder off', async () => {
+    const originalFetch = globalThis.fetch
+    const switchedOn: (string | null)[] = []
+    const files = ['Show/01.mkv', 'Show/Extras/Show/01.mkv', 'Show/02.mkv', 'Pack/NC/03.mkv']
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/filePrio')) switchedOn.push(new URLSearchParams(String(init?.body)).get('id'))
+      return url.includes('/torrents/files?')
+        ? Response.json(files.map((name, index) => ({ index, name, priority: 0 })))
+        : new Response('Ok.')
+    }
+    try {
+      const config = { ...DEFAULT_CONFIG, qbittorrent_url: 'http://qb-exact.example' }
+      await qbEnableTorrentFiles(config, 'a'.repeat(40), ['Show/01.mkv', 'NC/03.mkv'])
+      assert.deepEqual(switchedOn, ['0|3'], 'A path no file has still matches under other leading folders')
     } finally {
       globalThis.fetch = originalFetch
     }

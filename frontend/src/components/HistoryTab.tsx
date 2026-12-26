@@ -32,6 +32,7 @@ import LazyDetails from './LazyDetails'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import { sameValues } from '../utils'
 import { useAddressFilters } from '../useAddressFilters'
+import { useMinute } from '../useMinute'
 
 interface Props {
   active: boolean
@@ -1000,8 +1001,9 @@ function HistoryTab({
   }, [scans, matchesQuery, changeType, source, scanView, changeFilterActive, currentResult])
   const visible = useMemo(() => filtered.slice(0, scanLimit), [filtered, scanLimit])
   const latestId = scans[0]?.id
+  const minute = useMinute()
   const days = useMemo(() => {
-    const now = new Date()
+    const now = new Date(Math.max(minute, Date.now()))
     const groups: Array<{ key: string; label: string; blocks: Block[] }> = []
     for (const entry of visible) {
       const times = scanTimes(entry.scan.run_at, now)
@@ -1018,7 +1020,7 @@ function HistoryTab({
       else group.blocks.push({ kind: 'quiet', entries: [timed] })
     }
     return groups
-  }, [visible, changeFilterActive, latestId])
+  }, [visible, changeFilterActive, latestId, minute])
   const totals = useMemo(() => {
     const last = scans.find(
       scan =>

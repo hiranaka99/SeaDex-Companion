@@ -27,7 +27,6 @@ interface ListingReading {
 
 interface PartOffer {
   key: string
-  name: string
   offer: Exclude<PartOutcome, 'outside_preferences'>
 }
 
@@ -167,11 +166,11 @@ function listingOf(season: ResultItem, reading: ListingReading, leaveOutPrivate:
   return {
     ...reading,
     releases: releases.filter(isListed),
-    offers: seasonParts(season).map(({ key, name, outcome }) => {
+    offers: seasonParts(season).map(({ key, outcome }) => {
       const ofPart = releases.filter(release => release.part === clean(key))
       if (ofPart.length && outcome !== 'none_in_scope')
-        return { key, name, offer: ofPart.some(isListed) ? 'listed' : 'private_only' }
-      return { key, name, offer: outcome === 'outside_preferences' ? 'listed' : outcome }
+        return { key, offer: ofPart.some(isListed) ? 'listed' : 'private_only' }
+      return { key, offer: outcome === 'outside_preferences' ? 'listed' : outcome }
     }),
   }
 }
@@ -286,12 +285,7 @@ function releaseReplacement(
   const removed = soleRelease(missingFrom(previous, current))
   const added = soleRelease(missingFrom(current, previous))
   if (!removed || !added) return undefined
-  const [oldHashes, newHashes] = [removed, added].map(release => values(release.torrents))
-  return {
-    previous: name(removed),
-    next: name(added),
-    torrent_changed: Boolean(oldHashes && newHashes && oldHashes !== newHashes),
-  }
+  return { previous: name(removed), next: name(added) }
 }
 
 /** One group's copies on several trackers, which are listed apart when their episodes differ, stand for one release. */
@@ -396,15 +390,15 @@ function noteChanges(previous: SeaDexListing, current: SeaDexListing): ReleaseCh
 
 function offerChanges(previous: SeaDexListing, current: SeaDexListing): ReleaseChangeDetail[] {
   const unavailable = ({ offers }: SeaDexListing) =>
-    new Set(offers.filter(part => part.offer !== 'listed').map(part => part.name))
+    new Set(offers.filter(part => part.offer !== 'listed').map(part => part.key))
   const before = unavailable(previous)
   const after = unavailable(current)
   return [
     ...[...before]
       .filter(part => !after.has(part))
-      .map(part => ({ kind: 'updated' as const, part, description: `${part} now covered` })),
+      .map(part => ({ kind: 'updated' as const, part, description: 'Now covered' })),
     ...[...after]
       .filter(part => !before.has(part))
-      .map(part => ({ kind: 'removed' as const, part, description: `${part} no longer available on SeaDex` })),
+      .map(part => ({ kind: 'removed' as const, part, description: 'No longer available on SeaDex' })),
   ]
 }

@@ -89,7 +89,6 @@ async function apiRequest(
     if (!response.ok) {
       // The body goes unread; cancelling it lets Undici return the keep-alive socket to its pool.
       await response.body?.cancel()
-      log('ERROR', `API ${url} → HTTP ${response.status}`)
       throw new ApiStatusError(response)
     }
     return { data: await response.json(), url }

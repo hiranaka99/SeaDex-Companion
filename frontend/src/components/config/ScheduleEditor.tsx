@@ -2,10 +2,9 @@ import { useMemo } from 'react'
 import { type ScanSchedule } from '../../types'
 import Icon from '../Icons'
 import { formatLocaleDateTime, isValidTimeZone } from '../../../../shared/datetime-format'
-import { nextScanTime } from '../../../../shared/scan-schedule'
 import { buttonBase, control, cx } from '../../styles'
 
-import { WEEKDAYS } from '../../schedule-text'
+import { nextScanLine, WEEKDAYS } from '../../schedule-text'
 import { ToggleRow, subheading } from './parts'
 
 export function scheduleErrors(schedule: ScanSchedule): string[] {
@@ -20,23 +19,9 @@ export function scheduleErrors(schedule: ScanSchedule): string[] {
   return errors
 }
 
-export function previewNextSchedule(schedule: ScanSchedule): string | null {
-  try {
-    const next = nextScanTime(schedule, Date.now())
-    return next === null
-      ? null
-      : formatLocaleDateTime(next, {
-          dateStyle: 'full',
-          timeStyle: 'short',
-          timeZone: schedule.mode === 'interval' ? undefined : schedule.timezone,
-        })
-  } catch {
-    return null
-  }
-}
-
 export function ScheduleEditor({
   schedule,
+  savedSchedule,
   errors,
   nextCheck,
   onChange,
@@ -44,6 +29,7 @@ export function ScheduleEditor({
   disabled,
 }: {
   schedule: ScanSchedule
+  savedSchedule: ScanSchedule
   errors: readonly string[]
   nextCheck: number | null
   onChange: (changes: Partial<ScanSchedule>) => void
@@ -51,7 +37,10 @@ export function ScheduleEditor({
   disabled: boolean
 }) {
   const valid = errors.length === 0
-  const nextScan = useMemo(() => (valid ? previewNextSchedule(schedule) : null), [schedule, valid])
+  const nextScan = useMemo(
+    () => (valid ? nextScanLine(schedule, savedSchedule, nextCheck) : null),
+    [schedule, savedSchedule, nextCheck, valid],
+  )
   const toggleWeekday = (day: number) => {
     const weekdays = schedule.weekdays.includes(day)
       ? schedule.weekdays.filter(value => value !== day)
@@ -227,10 +216,10 @@ export function ScheduleEditor({
           ))}
           {nextScan && (
             <p className="m-0 rounded-lg border border-accent/20 bg-accent/8 px-3 py-2 text-xs text-accent-bright">
-              <strong>Next scan preview:</strong> {nextScan}
+              <strong>{nextScan.edited ? 'Next scan preview:' : 'Next scan:'}</strong> {nextScan.time}
             </p>
           )}
-          {nextCheck && (
+          {nextCheck && nextScan?.edited !== false && (
             <p className="m-0 text-xs text-muted">Saved schedule: {formatLocaleDateTime(nextCheck * 1000)}</p>
           )}
         </div>

@@ -4,6 +4,7 @@ import {
   type ScanHistoryChange,
   type ScanHistoryEntry,
 } from '../../shared/contracts.js'
+import { displayTimeAgo } from './datetime.js'
 import type { ResultItem } from './types.js'
 import { sourceNameOf } from '../../shared/arr-instances.js'
 import { formatLocaleDateTime, parseTimestamp } from '../../shared/datetime-format.js'
@@ -174,20 +175,11 @@ export function scanTimes(
             month: 'short',
             ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
           })
-  const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000)
-  const age =
-    days !== 0 || minutes < 0
-      ? null
-      : minutes < 1
-        ? 'just now'
-        : minutes < 60
-          ? `${minutes} min ago`
-          : `${Math.floor(minutes / 60)} h ago`
   return {
     dayKey: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
     dayLabel,
     time: formatLocaleDateTime(date, { hour: '2-digit', minute: '2-digit' }),
-    age,
+    age: days !== 0 || date > now ? null : displayTimeAgo(runAt, now.getTime()),
   }
 }
 

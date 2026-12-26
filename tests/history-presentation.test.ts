@@ -23,6 +23,7 @@ import {
 } from '../frontend/src/history.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans, withEndedIgnores, type ScanComparison } from '../server/scan-comparison.js'
+import { displayTimeAgo } from '../frontend/src/datetime.js'
 import { releaseChangeDetail } from '../frontend/src/release-changes.js'
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../shared/contracts.js'
 import { libraryItem, resultItem } from './support/results.js'
@@ -324,6 +325,9 @@ test('scan times name the day and the recent age', () => {
   assert.equal(scanTimes('2026-11-21 23:00:00', now).dayLabel, 'Yesterday')
   assert.equal(scanTimes('2026-11-21 23:00:00', now).age, null, 'Only today carries an age')
   assert.equal(scanTimes('2026-11-22 07:00:00', now).age, '11 h ago')
+  const almostTwoHours = new Date(2026, 10, 22, 16, 1, 0)
+  assert.equal(scanTimes('2026-11-22 16:01:00', now).age, '1 h ago')
+  assert.equal(displayTimeAgo(almostTwoHours.toISOString(), now.getTime()), '1 h ago', 'The library shows the same age')
   assert.equal(scanTimes('2026-11-10 09:00:00', now).age, null)
   assert.equal(scanTimes('not a date', now).dayKey, 'unknown')
 })

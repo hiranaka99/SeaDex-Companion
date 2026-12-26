@@ -226,7 +226,7 @@ function assessSeason(
   const commonBest = commonBestRelease(active, new Set(commonOwnedGroups), settings.preferences.strict)
   if (commonBest) {
     bestGroup = commonBest.releaseGroup
-    bestSize = commonBest.size || 0
+    bestSize = batchSize(active, commonBest)
     ownsAllBest = true
   }
   const sharedBatch = !partiallyResolved && ownsAllBest && commonBest ? commonBest : undefined
@@ -250,6 +250,23 @@ function assessSeason(
   }
 }
 
+function batchKey(release: ReleaseCandidate): string | null {
+  const hashes = release.info_hashes.flatMap(hash => normalizeInfoHash(hash) ?? []).sort()
+  return hashes.length ? `${groupKey(release.releaseGroup)}\0${hashes.join('\0')}` : null
+}
+
+/** Each part lists the batch at the size of its own files, or at the size of the whole where it names none. */
+function batchSize(parts: Pick<PickedPart, 'target' | 'alternatives'>[], batch: ReleaseCandidate): number {
+  const key = batchKey(batch)
+  const sizes = new Map<string, number>()
+  for (const { target, alternatives } of parts) {
+    const listed = [target, ...alternatives].find(release => batchKey(release) === key)
+    if (!listed?.selected_files?.length) return batch.size
+    sizes.set(JSON.stringify(listed.selected_files), listed.size)
+  }
+  return [...sizes.values()].reduce((sum, size) => sum + size, 0)
+}
+
 function commonBestRelease(
   parts: Pick<PickedPart, 'target' | 'alternatives' | 'blocked' | 'settled'>[],
   heldGroups: Set<string>,
@@ -263,9 +280,8 @@ function commonBestRelease(
     const shareable = strict && !part.blocked ? [part.target] : [part.target, ...part.alternatives]
     for (const release of shareable) {
       if (!release.is_best || !isDownloadable(release) || !heldGroups.has(groupKey(release.releaseGroup))) continue
-      const hashes = release.info_hashes.flatMap(hash => normalizeInfoHash(hash) ?? []).sort()
-      if (!hashes.length) continue
-      const key = `${groupKey(release.releaseGroup)}\0${hashes.join('\0')}`
+      const key = batchKey(release)
+      if (!key) continue
       keys.add(key)
       if (!releases.has(key)) releases.set(key, release)
     }

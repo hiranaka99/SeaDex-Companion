@@ -188,16 +188,16 @@ export const downloadRoutes: Route[] = [
     sendJson(response, 200, await throughClient(() => listCancelable(config, downloadClients(config))))
   }),
   route('POST', '/api/downloads/cancel', async ({ request, response }) => {
-    const body = await readJson(request)
+    const { record_ids: recordIds, remove_files: removeFiles } = await readJson(request)
+    if (!Array.isArray(recordIds) || !recordIds.every(id => typeof id === 'string'))
+      throw new HttpError(400, 'record_ids must list the downloads to cancel', { ok: false })
     const release = claimOperation('A download operation is running; wait for it to finish before cancelling')
     try {
       const config = readOnlyConfig()
       sendJson(
         response,
         200,
-        await throughClient(() =>
-          cancelRecords(config, body.record_ids, body.remove_files === true, downloadClients(config)),
-        ),
+        await throughClient(() => cancelRecords(config, recordIds, removeFiles === true, downloadClients(config))),
       )
     } finally {
       release()

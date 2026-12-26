@@ -16,7 +16,7 @@ import { assessTitle, assessedSeason, listedScope } from './support/assessment.j
 import { seadexEntry } from './support/seadex-entry.js'
 import { createScanService } from '../server/scan.js'
 import { wantedParts } from '../shared/download-plan.js'
-import type { ChainEntry, JsonObject, LocalItem, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import type { ChainEntry, JsonObject, LocalItem, ReleaseCandidate, ResultItem, SeaDexEntry } from '../server/types.js'
 
 function node(
   id: number,
@@ -503,10 +503,13 @@ describe('release selection and combined cours', () => {
   test('the cours share a batch only when they list exactly the same torrents of it', () => {
     const shared = 'a'.repeat(40)
     const episodes = [1, 2, 3, 4]
-    const batch = (hashes: string[]): ReleaseCandidate => ({
-      ...release('Group', 4, true),
+    const batch = (group: string, hashes: string[]): ReleaseCandidate => ({
+      ...release(group, 4, true),
       info_hashes: hashes,
-      source_files: episodes.map(episode => ({ name: `Show - S01E0${episode}.mkv`, length: 100 })),
+      source_files: episodes.map(episode => ({
+        name: `Show - S01E0${episode}.mkv`,
+        length: group === 'Held' ? 100 : 200,
+      })),
     })
     const assessCours = (secondHashes: string[]) =>
       assessedSeason(
@@ -517,12 +520,12 @@ describe('release selection and combined cours', () => {
             title: 'Show',
             seasons: {
               1: {
-                groups: ['Group'],
+                groups: ['Held'],
                 size: 400,
                 episode_numbers: episodes,
                 episode_count: 4,
                 missing_episode_count: 0,
-                groups_by_episode: { Group: episodes },
+                groups_by_episode: { Held: episodes },
                 sizes_by_episode: {},
               },
             },
@@ -540,16 +543,21 @@ describe('release selection and combined cours', () => {
             },
           ],
           catalog: new Map([
-            [21, seadexEntry([batch([shared, 'b'.repeat(40)])])],
-            [22, seadexEntry([batch(secondHashes)])],
+            [21, seadexEntry([batch('Held', [shared, 'b'.repeat(40)]), batch('Larger', ['d'.repeat(40)])])],
+            [22, seadexEntry([batch('Held', secondHashes), batch('Larger', ['d'.repeat(40)])])],
           ]),
           libraryKey: 'Sonarr:item1',
           arrUrl: null,
         }),
         1,
       )
-    assert.equal(assessCours([shared, 'b'.repeat(40)]).best_size, 200)
-    assert.equal(assessCours([shared, 'c'.repeat(40)]).best_size, 400)
+    const recommended = ({ best_group: group, best_size: size }: ResultItem) => [group, size]
+    assert.deepEqual(
+      recommended(assessCours([shared, 'b'.repeat(40)])),
+      ['Held', 400],
+      "A shared batch counts every cour's files",
+    )
+    assert.deepEqual(recommended(assessCours([shared, 'c'.repeat(40)])), ['Larger', 800])
   })
 
   test('an owned common torrent satisfies both cours', async () => {

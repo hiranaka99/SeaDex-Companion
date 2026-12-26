@@ -70,6 +70,29 @@ export class SabnzbdAuthError extends SabnzbdError {
   }
 }
 
+class SabnzbdRedirectError extends SabnzbdError {
+  constructor(response: Response, asked: string) {
+    const address = redirectAddress(response, asked)
+    super(
+      !address
+        ? `SABnzbd answered with a redirect (HTTP ${response.status})`
+        : address.base
+          ? `SABnzbd redirects to ${address.base}. Enter that address as its Server URL.`
+          : `SABnzbd redirects to ${address.url}`,
+    )
+  }
+}
+
+/** Leaves out the query, which can repeat the API key. */
+function redirectAddress(response: Response, asked: string): { url: string; base?: string } | null {
+  const location = response.headers.get('Location')
+  const target = location && URL.canParse(location, asked) ? new URL(location, asked) : null
+  if (!target) return null
+  const url = `${target.origin}${target.pathname}`
+  const base = url.match(/^(.*)\/api\/?$/)?.[1]
+  return base ? { url, base } : { url }
+}
+
 // A mutating submission's outcome could not be established (timeout, abort,
 // connection loss). Callers must treat acceptance as unknown and must NOT
 // retry automatically.
@@ -210,7 +233,11 @@ async function requestJson(
   timeoutMs: number,
   fetchImpl: typeof fetch,
 ): Promise<JsonResult> {
-  const response = await fetchImpl(url, { ...init, signal: requestSignal(settings, timeoutMs) })
+  const response = await fetchImpl(url, { ...init, redirect: 'manual', signal: requestSignal(settings, timeoutMs) })
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel()
+    throw new SabnzbdRedirectError(response, url)
+  }
   const bodyText = new TextDecoder().decode(await readBoundedBytes(response))
   if (!response.ok) {
     let errorPayload: unknown
@@ -512,6 +539,7 @@ export async function sabTestConnection(
   const read = (params: Record<string, string>) =>
     requestJson(settings, buildApiUrl(settings, params), { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl).catch(
       (error: unknown) => {
+        if (error instanceof SabnzbdRedirectError) throw error
         throw new SabnzbdError(`Could not reach SABnzbd: ${describeError(error, settings.apiKey)}`, { cause: error })
       },
     )
@@ -559,6 +587,7 @@ export async function sabAddNzb(
   try {
     result = await requestJson(settings, url, { method: 'POST', body: form }, ADD_TIMEOUT_MS, fetchImpl)
   } catch (error) {
+    if (error instanceof SabnzbdRedirectError) throw error
     throw new SabnzbdAmbiguousError(
       `SABnzbd NZB submission outcome unknown: ${describeError(error, settings.apiKey)}`,
       { cause: error },

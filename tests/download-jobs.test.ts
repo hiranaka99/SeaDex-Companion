@@ -76,7 +76,7 @@ test('units that settle while a job runs reach the jobs file together once the f
   assert.equal(file.writes.length, 3, 'The finish leaves nothing waiting to be written')
 })
 
-test('a job beginning, its finish and a storage failure are written before the job changes', () => {
+test('a job beginning and a storage failure are written before the job changes', () => {
   let failWrite = false
   const file = memoryFile()
   const store = createDownloadJobStore({
@@ -102,8 +102,6 @@ test('a job beginning, its finish and a storage failure are written before the j
     [units[0].unit_id, units[1].unit_id],
     'An unwritten storage failure leaves the job as it was',
   )
-  assert.throws(() => store.finish(job.id), /disk full/)
-  assert.equal(store.get(job.id)?.finished, false, 'An unwritten finish leaves the job running')
   failWrite = false
   store.failure(job.id, { ...units[0], code: 'storage', error: 'ledger write failed' })
   assert.deepEqual(
@@ -112,6 +110,31 @@ test('a job beginning, its finish and a storage failure are written before the j
     'A storage failure stops the job, so it is written at once',
   )
   store.finish(job.id)
+  assert.equal((file.saved() as DownloadJob[])[0].finished, true)
+})
+
+test('a job whose finish cannot be written still ends, and is written once the disk has room', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let failWrite = false
+  const file = memoryFile()
+  const store = createDownloadJobStore(
+    {
+      read: file.storage.read,
+      write: jobs => {
+        if (failWrite) throw new Error('disk full')
+        file.storage.write(jobs)
+      },
+    },
+    { retryDelayMs: 100 },
+  )
+  const job = store.begin(targets, [unit(1)])
+  failWrite = true
+  assert.equal(store.finish(job.id).finished, true)
+  assert.equal(store.active(), false, 'The next download can be sent')
+  t.mock.timers.tick(100)
+  assert.equal((file.saved() as DownloadJob[])[0].finished, false)
+  failWrite = false
+  t.mock.timers.tick(100)
   assert.equal((file.saved() as DownloadJob[])[0].finished, true)
 })
 

@@ -1,6 +1,6 @@
 import { addToList } from '../../../shared/maps'
 import { formatBytes } from '../utils'
-import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import type { BrowserSendRoutes } from '../send-routes'
 import { buttonBase, control, cx } from '../styles'
 import ArtBackdrop from './ArtBackdrop'
@@ -96,16 +96,28 @@ function Usenet({ line }: { line: UsenetLine | null }) {
 function MethodButtons({ row, method, dispatch }: { row: ReadyRow; method: MethodView | null; dispatch: Dispatch }) {
   if (!method) return null
   const { torrent, usenet } = method
+  const tabStop = usenet && !usenet.disabled && (usenet.checked || torrent.disabled) ? 'usenet' : 'torrent'
+  const pickOther = (event: KeyboardEvent<HTMLElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+    event.preventDefault()
+    const [torrentRadio, usenetRadio] = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+    const other = torrent.checked ? usenetRadio : torrentRadio
+    if (!other || other.disabled) return
+    dispatch({ type: 'pick', row: row.id, protocol: torrent.checked ? 'usenet' : 'torrent' })
+    other.focus()
+  }
   return (
     <span
       className="flex shrink-0 items-center gap-1"
       role="radiogroup"
       aria-label={`Download method for ${row.title}`}
+      onKeyDown={pickOther}
     >
       <button
         type="button"
         role="radio"
         aria-checked={torrent.checked}
+        tabIndex={tabStop === 'torrent' ? 0 : -1}
         disabled={torrent.disabled}
         title={torrent.title}
         onClick={() => dispatch({ type: 'pick', row: row.id, protocol: 'torrent' })}
@@ -122,6 +134,7 @@ function MethodButtons({ row, method, dispatch }: { row: ReadyRow; method: Metho
           type="button"
           role="radio"
           aria-checked={usenet.checked}
+          tabIndex={tabStop === 'usenet' ? 0 : -1}
           disabled={usenet.disabled}
           title={usenet.title}
           onClick={() => dispatch({ type: 'pick', row: row.id, protocol: 'usenet' })}

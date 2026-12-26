@@ -54,7 +54,7 @@ export function OutcomeLabel({
       : status === 'existing'
         ? `Already in ${clients}`
         : status === 'partial'
-          ? `Partly sent — see Operation Center`
+          ? 'Partly sent — see Error details for what failed'
           : status === 'failure'
             ? 'Could not be added — review the operation error details'
             : `Waiting for ${clients}`
