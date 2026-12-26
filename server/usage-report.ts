@@ -20,8 +20,8 @@ import { readJson, writeJsonAtomic } from './persistence.js'
 import type { Config } from './types.js'
 import { APP_VERSION, imageVersion, managed } from './updates.js'
 
-/** Released installs keep sending here, so the address must never change. No report is sent while it is empty. */
-export const USAGE_REPORT_URL = 'https://usage.hiranet.de/v1/reports'
+/** Released installs keep sending here, so the address must never change. */
+const USAGE_REPORT_URL = 'https://usage.hiranet.de/v1/reports'
 export const USAGE_REPORT_FILE = join(DATA_DIR, 'usage_report.json')
 
 const REPORT_INTERVAL_MS = 24 * 60 * 60 * 1000
@@ -66,11 +66,9 @@ function doNotTrack(env: NodeJS.ProcessEnv): boolean {
 export function usageReportsOff(
   config: Pick<Config, 'send_usage_data'>,
   env: NodeJS.ProcessEnv = process.env,
-  endpoint: string = USAGE_REPORT_URL,
 ): string | null {
   if (!config.send_usage_data) return 'turned off in Configuration'
   if (doNotTrack(env)) return 'DO_NOT_TRACK is set'
-  if (!endpoint) return 'no endpoint is set'
   return null
 }
 
@@ -122,8 +120,6 @@ export function forgetInstall(reason: string): void {
 export type UsageReportOutcome = 'sent' | 'not_due' | 'off' | 'failed'
 
 export interface UsageReportOptions {
-  config?: Readonly<Config>
-  endpoint?: string
   env?: NodeJS.ProcessEnv
   fetch?: typeof fetch
   now?: number
@@ -133,16 +129,15 @@ export interface UsageReportOptions {
 let failureLogged = false
 
 export async function reportUsage(options: UsageReportOptions = {}): Promise<UsageReportOutcome> {
-  const endpoint = options.endpoint ?? USAGE_REPORT_URL
   const now = options.now ?? Date.now()
   try {
-    const config = options.config ?? readOnlyConfig()
-    const off = usageReportsOff(config, options.env ?? process.env, endpoint)
+    const config = readOnlyConfig()
+    const off = usageReportsOff(config, options.env)
     if (off) {
       forgetInstall(off)
       return 'off'
     }
-    if (!options.config && (credentialsProblem() || missingCredentials(config).length)) return 'not_due'
+    if (credentialsProblem() || missingCredentials(config).length) return 'not_due'
     let state = readState()
     if (!state) {
       state = { install_id: randomUUID(), last_report: null }
@@ -151,7 +146,7 @@ export async function reportUsage(options: UsageReportOptions = {}): Promise<Usa
     if (state.last_report !== null && now - state.last_report < REPORT_INTERVAL_MS && state.last_report <= now)
       return 'not_due'
     const report = buildUsageReport(config, state.install_id, options.facts)
-    const response = await (options.fetch ?? fetch)(endpoint, {
+    const response = await (options.fetch ?? fetch)(USAGE_REPORT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'User-Agent': `SeaDex-Companion/${APP_VERSION}` },
       body: JSON.stringify(report),

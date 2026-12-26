@@ -42,7 +42,7 @@ Graceful shutdown (`shutDown` in `server/shutdown.ts`) waits for the background 
 
 Configuration settings and their AES-GCM encrypted credentials share one atomic `config.json` commit. Ordinary reads do not write. The parsed and decrypted configuration is kept until `config.json` or the key file changes (inode, modification and change time, size; a missing file is stat-ed without an exception), and `saveConfig` replaces it with what it wrote, so the next read neither reads nor decrypts the file. The key is kept by the key file's version too.
 
-Server readers that do not modify the configuration read the shared snapshot from `readOnlyConfig()`, which is never copied and is frozen in development and under the test runner, so a reader that modifies it fails there. Callers that modify the configuration, such as saving settings or building a draft to test an integration, receive their own copy from `loadConfig()`.
+Server readers that do not modify the configuration read the shared snapshot from `readOnlyConfig()`, which is never copied and is frozen, so a reader that modifies it fails. Callers that modify the configuration, such as saving settings or building a draft to test an integration, receive their own copy from `loadConfig()`.
 
 Saved credentials cannot be read when their key file is missing, holds another key or no key, or when they are damaged. The app then starts and runs without them (they read as empty) instead of stopping, because a stopped container explains nothing in the browser. `credentialsProblem()` gives the reason or null, `/api/config` passes it on as `credentials_problem` for the notice on the Configuration page, and the log names it once. Putting the right key back restores every credential, without a restart.
 

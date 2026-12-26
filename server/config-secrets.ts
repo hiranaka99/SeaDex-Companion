@@ -66,7 +66,6 @@ function parseSecretKey(file: string): Buffer {
 }
 
 export function encryptSecretValues(secrets: SecretValues, key: Buffer): EncryptedSecretsPayload {
-  if (key.length !== 32) throw new Error('AES-256-GCM requires a 32-byte encryption key')
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
   cipher.setAAD(SECRETS_AAD)
@@ -83,7 +82,6 @@ export function encryptSecretValues(secrets: SecretValues, key: Buffer): Encrypt
 export function decryptSecretValues(payload: EncryptedSecretsPayload, key: Buffer): SecretValues {
   if (payload.version !== 1 || payload.algorithm !== 'aes-256-gcm')
     throw new Error('The saved credentials are in an unsupported format.')
-  if (key.length !== 32) throw new Error('AES-256-GCM requires a 32-byte encryption key')
   try {
     const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(payload.iv, 'base64'))
     decipher.setAAD(SECRETS_AAD)

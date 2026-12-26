@@ -249,14 +249,13 @@ The development server (`npm run dev`, `npm run dev:server`) sends no report: it
 
 ### Changing the report
 
-The Worker's SeaDex Companion entry (`apps.ts` in usage-stats) restates the checks of `shared/usage-report.ts`. It refuses a report with a field it does not know or without one it expects, and installs keep sending the fields of the version they run. To add a field:
+The Worker's SeaDex Companion entry (`apps.ts` in usage-stats) checks every report. It refuses a report with a field it does not know or without one it expects, and installs keep sending the fields of the version they run. To add a field:
 
 1. Change `shared/usage-report.ts` and the server here.
 2. In usage-stats, make the entry accept reports with and without the field, and deploy the Worker.
 3. Only then release a version that sends it.
 
-Never add a field that holds an address, a name, a key, a title or an exact count, and add each new field to the README's list. `tests/usage-report.test.ts` checks the report the server builds against `parseUsageReport`.
-
+Never add a field that holds an address, a name, a key, a title or an exact count, and add each new field to the README's list.
 ## Publishing a release
 
 The [Publish Docker image workflow](../.github/workflows/docker-release.yml) builds and pushes Linux amd64 and arm64 images when a GitHub release is published.
@@ -285,7 +284,7 @@ After the images are pushed, the workflow attaches two assets to the GitHub rele
 - `seadex-companion-app-<version>.tar.gz`: the compiled server and frontend.
 - `seadex-companion-update.json`: the package's size and SHA-256, and the container runtime it needs.
 
-Running installations read the manifest from the latest release. They offer **Install and restart** only when the runtime matches the image they run. Otherwise they warn that a new Docker image is required and list what changed. The runtime covers:
+Running installations read the manifest from the latest release. They offer **Install and restart** only when the runtime matches the image they run. Otherwise they warn that a new Docker image is required. The runtime covers:
 
 - the `Dockerfile` and `docker-entrypoint.sh`, including the Node.js version and system packages;
 - `server/launcher.ts`;

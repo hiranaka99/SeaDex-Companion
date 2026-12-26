@@ -597,9 +597,9 @@ test('the library is not called outdated because its credentials cannot be read'
 test('no usage report is sent about services whose credentials cannot be read', async t => {
   loseKey(t)
   const sent = t.mock.fn(async () => new Response(null, { status: 204 }))
-  assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
+  assert.equal(await reportUsage({ env: {}, fetch: sent }), 'not_due')
   saveSettings({ sonarr_key: 'entered' })
-  assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
+  assert.equal(await reportUsage({ env: {}, fetch: sent }), 'not_due')
   assert.equal(sent.mock.callCount(), 0)
 })
 
@@ -607,6 +607,6 @@ test('no usage report is sent about settings that cannot be read', async t => {
   loseKey(t)
   writeFileSync(CONFIG_FILE, 'broken')
   const sent = t.mock.fn(async () => new Response(null, { status: 204 }))
-  assert.equal(await reportUsage({ endpoint: 'https://usage.test', env: {}, fetch: sent }), 'not_due')
+  assert.equal(await reportUsage({ env: {}, fetch: sent }), 'not_due')
   assert.equal(sent.mock.callCount(), 0)
 })
