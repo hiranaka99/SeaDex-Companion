@@ -26,7 +26,13 @@ import { localBytes, seasonPart } from '../../shared/season-parts.js'
 import type { UsenetAvailabilityResult, UsenetProof } from '../../shared/usenet-contracts.js'
 import { jobProgress } from './bulk-operation.js'
 import { cutsView, type CutsView } from './episode-cuts.js'
-import { awaitsCheck, torrentPrivate, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
+import {
+  awaitsCheck,
+  torrentPrivate,
+  type BrowserSendRoutes,
+  type MethodView,
+  type ReleaseSendRoute,
+} from './send-routes.js'
 import type { Release, ResultItem } from './types.js'
 import {
   availabilityKey as rowId,
@@ -102,11 +108,6 @@ export interface UsenetLine {
   row: UsenetAvailabilityResult | undefined
   loading: boolean
   planned?: UsenetProof
-}
-
-export interface MethodView {
-  torrent: { checked: boolean; disabled: boolean; title: string }
-  usenet: { checked: boolean; disabled: boolean; title: string } | null
 }
 
 export interface OptionView {

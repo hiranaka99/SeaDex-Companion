@@ -3403,7 +3403,7 @@ try {
     await wait(`!document.querySelector('.release-files-loading')`)
     assert.ok(
       await evaluate(
-        `(() => { const [example, alternative] = document.querySelectorAll('.release-row'); return !example.querySelector('.release-bundled') && alternative.querySelector('.release-bundled')?.textContent === 'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.' })()`,
+        `(() => { const [example, alternative] = document.querySelectorAll('.release-row'); const note = 'Includes the special S00E01 Eris the Goblin Slayer, counted in the download size.'; return !example.textContent.includes('Includes the special') && alternative.textContent.includes(note) })()`,
       ),
       'Release details name a bundled special by its Sonarr number and title',
     )
@@ -4050,16 +4050,16 @@ try {
     )
     assert.deepEqual(
       await evaluate(
-        `[...document.querySelectorAll('[role="radiogroup"][aria-label^="Download method ·"]')[0].querySelectorAll('[role="radio"]')].map(radio => [radio.textContent.trim(), radio.getAttribute('aria-checked')])`,
+        `[...document.querySelectorAll('[role="radiogroup"][aria-label^="Download method ·"]')[0].querySelectorAll('input')].map(radio => [radio.parentElement.textContent.trim(), radio.checked])`,
       ),
       [
-        ['Torrent', 'true'],
-        ['Usenet', 'false'],
+        ['Torrent', true],
+        ['Usenet', false],
       ],
       'Releases default to the torrent path',
     )
     await evaluate(
-      `document.querySelectorAll('[role="radiogroup"][aria-label^="Download method ·"]')[0].querySelectorAll('[role="radio"]')[1].click()`,
+      `document.querySelectorAll('[role="radiogroup"][aria-label^="Download method ·"]')[0].querySelectorAll('input')[1].click()`,
     )
     await wait(`document.querySelector('.release-download-button')?.textContent.includes('Download on Usenet')`)
     availabilityRefreshing = true
@@ -4162,7 +4162,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `!document.querySelectorAll('.release-row')[0].querySelector('[role=radio]:last-child').disabled && document.querySelectorAll('.release-row')[1].querySelector('[role=radio]:last-child').disabled && !document.querySelectorAll('.release-row')[1].textContent.includes('Not found on Usenet indexers') && !document.querySelectorAll('.release-row')[1].querySelector('time')`,
+        `!document.querySelectorAll('.release-row')[0].querySelector('.release-method label:last-child input').disabled && document.querySelectorAll('.release-row')[1].querySelector('.release-method label:last-child input').disabled && !document.querySelectorAll('.release-row')[1].textContent.includes('Not found on Usenet indexers') && !document.querySelectorAll('.release-row')[1].querySelector('time')`,
       ),
       'Mixed cached and unknown sources show cached choices immediately without inventing a no-match or timestamp',
     )
@@ -4272,17 +4272,17 @@ try {
       'The preset waits for confirmed availability',
     )
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]').length === 2`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)').length === 2`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(`!document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability')`)
     assert.ok(
-      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked`),
       'Availability results preserve a release selected while the lookup was pending',
     )
     await click('Add all upgrades')
     assert.deepEqual(
       await evaluate(
-        `[...document.querySelectorAll('.upgrade-plan [role=radiogroup]')].filter(group => [...group.querySelectorAll('[role=radio]')].some(button => button.textContent.trim() === 'Usenet')).map(group => group.getAttribute('aria-label')).sort()`,
+        `[...document.querySelectorAll('.upgrade-plan .release-method')].filter(group => group.textContent.includes('Usenet')).map(group => group.getAttribute('aria-label')).sort()`,
       ),
       ['Download method for Available anime', 'Download method for Private available anime'],
       'Only confirmed Usenet releases expose the Usenet method',
@@ -4306,16 +4306,14 @@ try {
       ].sort(),
       'The batch keeps missing, partial, processing, and failed sources on torrents and excludes unavailable private releases',
     )
-    const availableMethods = `[...document.querySelectorAll('[role=radiogroup][aria-label="Download method for Available anime"] [role=radio]')]`
+    const availableMethods = `[...document.querySelectorAll('[role=radiogroup][aria-label="Download method for Available anime"] input')]`
     await evaluate(`${availableMethods}[1].focus()`)
     for (const [arrow, chosen, newNzbs] of [
       ['ArrowLeft', 0, '1'],
       ['ArrowRight', 1, '2'],
     ] as const) {
       await key(arrow)
-      await wait(
-        `${availableMethods}[${chosen}].getAttribute('aria-checked') === 'true' && document.activeElement === ${availableMethods}[${chosen}]`,
-      )
+      await wait(`${availableMethods}[${chosen}].checked && document.activeElement === ${availableMethods}[${chosen}]`)
       await wait(
         `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '${newNzbs}'`,
       )
@@ -4330,7 +4328,7 @@ try {
     )
     await capture('bulk-usenet-mixed-mobile')
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[0].click()`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[0].click()`)
     await wait(
       `document.querySelector('[role=radiogroup][aria-label="Download method for Choice anime"]')?.textContent.includes('Usenet')`,
     )
@@ -4338,7 +4336,7 @@ try {
     await wait(
       `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '3'`,
     )
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(
       `[...document.querySelectorAll('.upgrade-plan dt')].find(label => label.textContent === 'New NZBs')?.nextElementSibling?.textContent === '2'`,
     )
@@ -4356,7 +4354,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
+        `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
       ),
       'Manual bulk refresh keeps choices and cached Usenet presets available',
     )
@@ -4374,7 +4372,7 @@ try {
     assert.equal(availabilityRequests.length, failedBulkAvailabilityRequests, 'A failed bulk refresh stops observation')
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
+        `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'All Usenet where available').disabled`,
       ),
       'A failed bulk refresh preserves cached availability and the selected alternative',
     )
@@ -4428,7 +4426,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `(() => { const methods = document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"]'); return methods.querySelector('[role=radio]:last-child').disabled && methods.querySelector('[role=radio]:last-child').getAttribute('aria-checked') === 'true' && methods.querySelector('[role=radio]:first-child').getAttribute('aria-checked') === 'false' })()`,
+        `(() => { const methods = document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"]'); const [torrent, usenet] = methods.querySelectorAll('input'); return usenet.disabled && usenet.checked && !torrent.checked })()`,
       ),
       'A selected Usenet source stays selected and unavailable instead of silently switching to Torrent',
     )
@@ -4439,12 +4437,12 @@ try {
       'An unavailable Usenet choice blocks submission until the user resolves it',
     )
     await evaluate(
-      `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] [role=radio]:first-child').click()`,
+      `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] input').click()`,
     )
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Resolve 1 unavailable Usenet choice')`)
     assert.ok(
       await evaluate(
-        `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] [role=radio]:first-child').getAttribute('aria-checked') === 'true'`,
+        `document.querySelector('[role=radiogroup][aria-label="Download method for Available anime"] input').checked`,
       ),
       'The user can explicitly select Torrent for the same release',
     )
@@ -4610,7 +4608,7 @@ try {
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Checking Usenet sources')`)
     assert.ok(
       await evaluate(
-        `!document.querySelector('.upgrade-plan [role=radio]') && !document.querySelector('.upgrade-plan time') && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
+        `!document.querySelector('.upgrade-plan .release-method') && !document.querySelector('.upgrade-plan time') && ![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Refresh review').disabled`,
       ),
       'A new provider generation cannot inherit old availability or its timestamp, and a private-only unknown source remains retryable',
     )
@@ -4634,7 +4632,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `!document.querySelector('.upgrade-plan [role=radio]') && !document.querySelector('.upgrade-plan')?.textContent.includes('Usenet source found')`,
+        `!document.querySelector('.upgrade-plan .release-method') && !document.querySelector('.upgrade-plan')?.textContent.includes('Usenet source found')`,
       ),
       'The provider generation replacement discards the held prior response',
     )
@@ -4683,9 +4681,9 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
-    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
+    await wait(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1]?.checked`)
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Low space')`)
     assert.ok(
       await evaluate(`document.querySelector('.upgrade-plan')?.textContent.includes('only 100 B free')`),
@@ -4714,8 +4712,8 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Download whole Usenet sources')`)
     assert.ok(
       await evaluate(
@@ -4748,8 +4746,8 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     preflightMode = 'existing'
     await click('Refresh review')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Nothing new to send')`)
@@ -4789,7 +4787,7 @@ try {
     for (let attempt = 0; attempt < 100 && resultRequests === initialRequests; attempt++) await pause(20)
     assert.equal(resultRequests, initialRequests + 1, 'A new results revision reloads the results once')
     assert.ok(
-      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked`),
       'Review choice survives new results',
     )
     await evaluate(`document.querySelector('.library-view-toggle button').focus()`)
@@ -6194,7 +6192,7 @@ try {
     assert.equal(singleRequests.length, beforeUnknownSpace, 'A client that reports no free space pauses a single send')
     assert.ok(
       await evaluate(
-        `document.querySelector('dialog[open] .release-alert').textContent.includes('did not report free space')`,
+        `/^qBittorrent.*free space unknown/.test(document.querySelector('dialog[open] .release-alert li').textContent)`,
       ),
       'The pause names the client that did not report free space',
     )
@@ -6402,7 +6400,7 @@ try {
     await press('.plan-row input[type=checkbox]')
     await wait(movieSelected)
     await press('.upgrade-plan button[aria-expanded]')
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
     assert.ok(await evaluate(movieSelected), 'Opening the release picker keeps the row selected')
     assert.ok(
       await evaluate(
@@ -6410,19 +6408,19 @@ try {
       ),
       'Choices expose release tags and notes',
     )
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(
       `[...document.querySelectorAll('.plan-change .release-tag')].map(tag => tag.textContent).join() === 'Dual Audio,BD,HEVC'`,
     )
     await wait(
-      `document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
+      `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
     await click('Compare')
     await wait(`document.querySelector('.season-comparison')`)
     await click('Browse')
     await click('Upgrade plan')
     await wait(
-      `document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
+      `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
     assert.ok(
       await evaluate(
@@ -6433,7 +6431,7 @@ try {
     await wait(`document.querySelector('[aria-label="Upgrade plan scope"]')?.value === 'saved'`)
     await press('.upgrade-plan button[aria-expanded]')
     await wait(
-      `document.querySelectorAll('.upgrade-plan input[type=radio]')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
+      `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
     assert.equal(bulkRequests.length, 0, 'Restoring the plan does not send downloads')
     await capture('priorities-scoped-review')
@@ -6454,7 +6452,7 @@ try {
     assert.ok(bulkRequests[0].selections[0].identity, 'Submission retains release identity validation')
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('.upgrade-plan input[type=checkbox], .upgrade-plan input[type=radio]')].every(input => input.disabled) && document.querySelector('[aria-label="Upgrade plan scope"]').disabled`,
+        `[...document.querySelectorAll('.upgrade-plan input[type=checkbox], .upgrade-plan input[type=radio]:not(.release-method *)')].every(input => input.disabled) && document.querySelector('[aria-label="Upgrade plan scope"]').disabled`,
       ),
       'Submitted selections and scope are immutable',
     )
@@ -6504,7 +6502,7 @@ try {
     await click('Review batch')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Radarr movie')`)
     assert.ok(
-      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked`),
+      await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked`),
       'Reopened background review retains the submitted choice',
     )
     await click('Browse')
@@ -6519,7 +6517,7 @@ try {
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Sent to qBittorrent')`)
     assert.ok(
       await evaluate(
-        `document.querySelectorAll('.upgrade-plan input[type=radio]')[1].checked && document.querySelectorAll('.upgrade-plan input[type=radio]')[1].disabled`,
+        `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].checked && document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].disabled`,
       ),
       'Completed batch keeps an immutable record',
     )
@@ -6529,8 +6527,8 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(
       `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
@@ -6542,8 +6540,8 @@ try {
     await click('Upgrade plan')
     await wait(`document.querySelector('.upgrade-plan button[aria-expanded]')`)
     await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-    await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
-    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]')[1].click()`)
+    await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
+    await evaluate(`document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1].click()`)
     await wait(
       `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
@@ -7346,7 +7344,7 @@ try {
     revision++
     await reload(`location.hash = 'log'`)
     await wait(`document.querySelector('pre')?.textContent.includes('Log entry 99')`)
-    await evaluate(`document.querySelector('.log-scrollbar').scrollTop = 0`)
+    await evaluate(`document.querySelector('[aria-label="Server log output"]').scrollTop = 0`)
     await wait(
       `document.querySelector('button[aria-pressed]') && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest')?.getAttribute('aria-pressed') === 'false'`,
     )
@@ -7354,7 +7352,7 @@ try {
     await advanceClock(3100)
     await wait(`document.querySelector('pre')?.textContent.includes('New log entry')`)
     assert.equal(
-      await evaluate(`document.querySelector('.log-scrollbar').scrollTop`),
+      await evaluate(`document.querySelector('[aria-label="Server log output"]').scrollTop`),
       0,
       'New output preserves the reader position',
     )
@@ -7364,14 +7362,14 @@ try {
       'A paused reader is told how much output arrived',
     )
     await click('Follow latest')
-    await wait(`document.querySelector('.log-scrollbar').scrollTop > 0`)
+    await wait(`document.querySelector('[aria-label="Server log output"]').scrollTop > 0`)
     fixtureLogs.shift()
     fixtureLogs.push('2026-10-02 12:00:02 [INFO] Rolling log entry')
     await advanceClock(3100)
     await wait(`document.querySelector('pre')?.textContent.includes('Rolling log entry')`)
     assert.ok(
       await evaluate(
-        `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 })()`,
+        `(() => { const box = document.querySelector('[aria-label="Server log output"]'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 })()`,
       ),
       'Following works when the capped line count stays unchanged',
     )
@@ -7396,7 +7394,7 @@ try {
     await evaluate(nextFrames)
     assert.ok(
       await evaluate(
-        `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest').getAttribute('aria-pressed') === 'true' })()`,
+        `(() => { const box = document.querySelector('[aria-label="Server log output"]'); return box.scrollHeight - box.clientHeight - box.scrollTop < 2 && [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Follow latest').getAttribute('aria-pressed') === 'true' })()`,
       ),
       'Following a long log stays pinned to the newest line',
     )
@@ -7404,7 +7402,7 @@ try {
     await pause(250)
     assert.ok(
       await evaluate(
-        `(() => { const box=document.querySelector('.log-scrollbar').getBoundingClientRect(); const nav=document.querySelector('[aria-label="Mobile navigation"]').getBoundingClientRect(); return box.height > 60 && box.bottom < nav.top })()`,
+        `(() => { const box=document.querySelector('[aria-label="Server log output"]').getBoundingClientRect(); const nav=document.querySelector('[aria-label="Mobile navigation"]').getBoundingClientRect(); return box.height > 60 && box.bottom < nav.top })()`,
       ),
       'Landscape log has a usable scroll region above navigation',
     )
@@ -7466,7 +7464,7 @@ try {
     await wait(`document.querySelectorAll('.log-entry').length === 3`)
     assert.ok(
       await evaluate(
-        `(() => { const box = document.querySelector('.log-scrollbar'); return box.scrollWidth <= box.clientWidth + 1 })()`,
+        `(() => { const box = document.querySelector('[aria-label="Server log output"]'); return box.scrollWidth <= box.clientWidth + 1 })()`,
       ),
       'Log rows fit the narrow viewport',
     )
@@ -7905,10 +7903,10 @@ try {
       await wait(`!document.querySelector('.upgrade-plan')?.textContent.includes('Checking…')`)
       await capture(`review-${width}-bulk`)
       await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded]').click()`)
-      await wait(`document.querySelector('.upgrade-plan input[type=radio]')`)
+      await wait(`document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
       await capture(`review-${width}-bulk-expanded`)
       await evaluate(`document.querySelector('.upgrade-plan button[aria-expanded=true]').click()`)
-      await wait(`!document.querySelector('.upgrade-plan input[type=radio]')`)
+      await wait(`!document.querySelector('.upgrade-plan input[type=radio]:not(.release-method *)')`)
       await click('Browse')
     }
     console.log(

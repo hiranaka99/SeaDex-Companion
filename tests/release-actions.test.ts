@@ -611,7 +611,7 @@ test('a failed torrent can be sent again only over Usenet', async () => {
     memoryWorld({ downloads: failed, availability }),
   )
   assert.equal(choice.row().status, null)
-  assert.equal(choice.row().method?.usenet.usable, true)
+  assert.equal(choice.row().method?.usenet?.disabled, false)
 })
 
 test('a release of several torrents with a failed one can be sent again though the others go on', async () => {
@@ -855,7 +855,7 @@ test('a client that reports no free space holds the send as unknown, and a cance
   await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
   const held = row(0).prompt
   assert.equal(held?.kind === 'low_space' && held.reason, 'unknown')
-  assert.equal(held?.kind === 'low_space' && held.clients, 'qBittorrent')
+  assert.deepEqual(held?.kind === 'low_space' && held.checks.map(check => check.client), ['qbittorrent'])
   assert.equal(world.calls.send.length, 0)
   await card.dispatch({ type: 'cancel', prompt: held!.id })
   assert.equal(row(0).prompt, null)
@@ -1209,7 +1209,7 @@ test('the protocol a row picked holds for both of its sends until availability c
   const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
   const { card, row } = await openCard(config('choose'), [season([publicRelease])], world)
   assert.equal(row().send.protocol, 'torrent')
-  assert.equal(row().method?.tabStop, 'torrent')
+  assert.equal(row().method?.torrent.checked, true)
   await card.dispatch({ type: 'pick', ref: ref(0), protocol: 'usenet' })
   assert.equal(row().send.protocol, 'usenet')
   assert.equal(row().destination, 'SABnzbd')
@@ -2356,8 +2356,8 @@ test('an inseparable public release with a proven NZB is sent whole over either 
   const { card, row } = await openCard(config('choose'), [season([inseparable(publicRelease)])], world)
   for (const protocol of ['usenet', 'torrent'] as const) {
     await card.dispatch({ type: 'pick', ref: { key: 'show', release: 0 }, protocol })
-    assert.equal(row().method?.torrent.usable, true)
-    assert.equal(row().method?.usenet.usable, true)
+    assert.equal(row().method?.torrent.disabled, false)
+    assert.equal(row().method?.usenet?.disabled, false)
     assert.equal(row().decision, 'sizes')
     assert.equal(row().whole?.protocol, protocol)
     assert.equal(row().whole?.enabled, true)
@@ -2440,15 +2440,16 @@ test('an inseparable private release is a manual download unless Prowlarr covers
   const world = memoryWorld({ availability: everyRelease(usenetRow('available', { search: 'prowlarr' })) })
   const proven = (await openCard(uncovered, [result], world)).row()
   assert.equal(proven.manualOnly, false)
-  assert.equal(proven.method?.torrent.usable, false)
-  assert.equal(proven.method?.usenet.usable, true)
+  assert.equal(proven.method?.torrent.disabled, true)
+  assert.equal(proven.method?.usenet?.disabled, false)
 
   const covered = { ...uncovered, prowlarr_coverage: { trackers: ['AB'], usenet: true } }
   const reachable = (await openCard(covered, [result])).row()
   assert.equal(reachable.manualOnly, false)
   assert.equal(reachable.whole?.enabled, true)
   assert.deepEqual(reachable.method?.torrent, {
-    usable: true,
+    checked: true,
+    disabled: false,
     title: 'Find on the private tracker through Prowlarr and download with qBittorrent',
   })
 })

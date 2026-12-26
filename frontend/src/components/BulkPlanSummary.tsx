@@ -138,9 +138,6 @@ export default function BulkPlanSummary({
               {VERDICT_LABEL[verdict]}
             </span>
           </div>
-          {checking && (
-            <p className="m-0 text-ink/80">Checking download clients, tracked downloads, and Usenet sources…</p>
-          )}
           {checkError && (
             <p className="m-0 text-warn">
               Check unavailable: {checkError}. Run the review again before starting the batch.
@@ -155,9 +152,6 @@ export default function BulkPlanSummary({
           ) : (
             !checking &&
             !checkError && <p className="m-0 text-muted">No disk-space data available from the configured clients.</p>
-          )}
-          {currentPreflight && !newUnits && (
-            <p className="m-0 text-muted">Nothing new to send. Existing downloads are kept unchanged.</p>
           )}
           {currentPreflight?.approximate_bytes && (
             <p className="m-0 text-muted">Usenet sizes are provider estimates; repair and unpacking need extra room.</p>

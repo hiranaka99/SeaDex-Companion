@@ -1,17 +1,18 @@
 import { plural } from '../../../shared/plural'
 import { addToList } from '../../../shared/maps'
 import { formatBytes } from '../utils'
-import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { BrowserSendRoutes } from '../send-routes'
 import { buttonBase, control, cx } from '../styles'
 import ArtBackdrop from './ArtBackdrop'
 import { chooseCut } from '../episode-cuts'
 import EpisodeCuts from './EpisodeCuts'
 import Icon from './Icons'
+import MethodPicker from './MethodPicker'
 import { bulkDialog } from './bulk-dialog-styles'
 import BulkPlanSummary from './BulkPlanSummary'
 import { OutcomeLabel, PlanTags, ReleaseSummary, UsenetStatus } from './BulkReviewParts'
-import type { BlockedRow, BulkReviewCommand, MethodView, ReadyRow, RowOutcome, UsenetLine } from '../bulk-review'
+import type { BlockedRow, BulkReviewCommand, ReadyRow, RowOutcome, UsenetLine } from '../bulk-review'
 import { useBulkReview } from '../useBulkReview'
 import type { BulkSession } from '../bulk-session'
 import BulkScopeSelector from './BulkScopeSelector'
@@ -94,64 +95,6 @@ function Usenet({ line }: { line: UsenetLine | null }) {
   return line ? <UsenetStatus row={line.row} loading={line.loading} planned={line.planned} /> : null
 }
 
-function MethodButtons({ row, method, dispatch }: { row: ReadyRow; method: MethodView | null; dispatch: Dispatch }) {
-  if (!method) return null
-  const { torrent, usenet } = method
-  const tabStop = usenet && !usenet.disabled && (usenet.checked || torrent.disabled) ? 'usenet' : 'torrent'
-  const pickOther = (event: KeyboardEvent<HTMLElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
-    event.preventDefault()
-    const [torrentRadio, usenetRadio] = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')
-    const other = torrent.checked ? usenetRadio : torrentRadio
-    if (!other || other.disabled) return
-    dispatch({ type: 'pick', row: row.id, protocol: torrent.checked ? 'usenet' : 'torrent' })
-    other.focus()
-  }
-  return (
-    <span
-      className="flex shrink-0 items-center gap-1"
-      role="radiogroup"
-      aria-label={`Download method for ${row.title}`}
-      onKeyDown={pickOther}
-    >
-      <button
-        type="button"
-        role="radio"
-        aria-checked={torrent.checked}
-        tabIndex={tabStop === 'torrent' ? 0 : -1}
-        disabled={torrent.disabled}
-        title={torrent.title}
-        onClick={() => dispatch({ type: 'pick', row: row.id, protocol: 'torrent' })}
-        className={cx(
-          'cursor-pointer rounded-md border px-2 py-1 text-[0.6875rem] font-bold',
-          torrent.checked ? 'border-accent bg-accent/15 text-accent-bright' : 'border-line text-muted hover:text-ink',
-          torrent.disabled && 'cursor-not-allowed opacity-50',
-        )}
-      >
-        Torrent
-      </button>
-      {usenet && (
-        <button
-          type="button"
-          role="radio"
-          aria-checked={usenet.checked}
-          tabIndex={tabStop === 'usenet' ? 0 : -1}
-          disabled={usenet.disabled}
-          title={usenet.title}
-          onClick={() => dispatch({ type: 'pick', row: row.id, protocol: 'usenet' })}
-          className={cx(
-            'cursor-pointer rounded-md border px-2 py-1 text-[0.6875rem] font-bold',
-            usenet.checked ? 'border-sky bg-sky/15 text-sky' : 'border-line text-muted hover:text-ink',
-            usenet.disabled && 'cursor-not-allowed opacity-50',
-          )}
-        >
-          Usenet
-        </button>
-      )}
-    </span>
-  )
-}
-
 function Notes({ notes }: { notes: string[] }) {
   return notes.map(note => (
     <span key={note} className="basis-full text-xs font-semibold text-warn">
@@ -225,9 +168,15 @@ const UpgradeRow = memo(function UpgradeRow({
                 />
               </button>
             )}
-            <span className="ml-auto">
-              <MethodButtons row={row} method={row.method} dispatch={dispatch} />
-            </span>
+            {row.method && (
+              <div className="ml-auto">
+                <MethodPicker
+                  method={row.method}
+                  label={`Download method for ${row.title}`}
+                  onPick={protocol => dispatch({ type: 'pick', row: row.id, protocol })}
+                />
+              </div>
+            )}
           </div>
           <label htmlFor={includeId} className={cx('plan-change relative', !row.included && 'text-muted')}>
             <span className="min-w-0">

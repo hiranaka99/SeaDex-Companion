@@ -799,7 +799,7 @@ details[open] > summary .disclosure-chevron {
   .release-action .release-method {
     width: 100%;
   }
-  .release-method button {
+  .release-method label {
     flex: 1;
     justify-content: center;
   }
@@ -1777,7 +1777,7 @@ details[open] > summary .disclosure-chevron {
   inset: 0;
   content: '';
 }
-.plan-row-summary:has(input:enabled) label {
+.plan-row-summary:has(input:enabled) label:not(:has(:disabled)) {
   cursor: pointer;
 }
 .plan-row-summary button,

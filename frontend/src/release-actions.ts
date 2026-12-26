@@ -45,7 +45,13 @@ import {
 } from './download-entry.js'
 import { currentDownloadAssociations, type DownloadsBySeason } from './download-store.js'
 import type { PreciseKind, Reading } from '../../shared/season-status.js'
-import { browserSendRoutes, torrentPrivate, type BrowserSendRoutes, type ReleaseSendRoute } from './send-routes.js'
+import {
+  browserSendRoutes,
+  torrentPrivate,
+  type BrowserSendRoutes,
+  type MethodView,
+  type ReleaseSendRoute,
+} from './send-routes.js'
 import type { Config, GroupedCard, Release, ResultItem } from './types.js'
 import type { AnyRelease } from '../../shared/contracts.js'
 import {
@@ -488,7 +494,7 @@ export type RowPrompt = { id: number } & (
   | { kind: 'redownload'; what: string; destination: string }
   | { kind: 'whole'; destination: string }
   | { kind: 'nzb'; findings: { label: string | null; text: string }[]; indexer: string; category: string }
-  | { kind: 'low_space'; reason: 'low' | 'unknown'; checks: DiskSpaceCheck[]; clients: string }
+  | { kind: 'low_space'; reason: 'low' | 'unknown'; checks: DiskSpaceCheck[] }
 )
 
 export interface MultiTransferProgress {
@@ -561,11 +567,7 @@ export interface RowView {
   action: { kind: 'button' } | { kind: 'link'; href: string; label: string } | null
   decision: 'status' | 'forbidden' | 'public_only' | 'manual' | 'usenet_only' | 'sizes'
   sizes: { download: string; libraryChange: string; note: string | null }
-  method: {
-    tabStop: DownloadProtocol
-    torrent: { usable: boolean; title: string }
-    usenet: { usable: boolean; title: string }
-  } | null
+  method: MethodView | null
   cuts: CutsView | null
   usenet: UsenetRowView | null
   files: RowFiles | null
@@ -1220,20 +1222,20 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       method:
         send.mode === 'choose' && !inClient && !complete && !forbidden
           ? {
-              tabStop: (protocol === 'torrent' ? torrentUsable : usenetUsable)
-                ? protocol
-                : torrentUsable
-                  ? 'torrent'
-                  : 'usenet',
               torrent: {
-                usable: torrentUsable,
+                checked: protocol === 'torrent',
+                disabled: !torrentUsable,
                 title: rel.torrent_available
                   ? 'Download with qBittorrent'
                   : torrentRoute.viaProwlarr
                     ? 'Find on the private tracker through Prowlarr and download with qBittorrent'
                     : 'No magnet available (private tracker)',
               },
-              usenet: { usable: usenetUsable, title: usenetInfo?.detail || 'Usenet availability not checked' },
+              usenet: {
+                checked: protocol === 'usenet',
+                disabled: !usenetUsable,
+                title: usenetInfo?.detail || 'Usenet availability not checked',
+              },
             }
           : null,
       cuts:
@@ -1285,15 +1287,13 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         category: categoryPhrase(inputs.config, item, 'usenet'),
       }
     }
-    const checks = stored.checks.filter(check =>
-      stored.reason === 'low' ? check.sufficient === false : check.free_bytes === null,
-    )
     return {
       id,
       kind: 'low_space',
       reason: stored.reason,
-      checks,
-      clients: [...new Set(checks.map(check => clientName(check.client)))].join(' and ') || 'The download client',
+      checks: stored.checks.filter(check =>
+        stored.reason === 'low' ? check.sufficient === false : check.free_bytes === null,
+      ),
     }
   }
 
