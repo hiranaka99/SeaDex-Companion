@@ -247,11 +247,13 @@ test('a manual match agreeing with a split season keeps its stretch, and any oth
 })
 
 test('the last part takes the Sonarr episodes the earlier parts leave', () => {
-  const { seasons } = layoutSeasons({ item: title(series({ season: 1, episodes: 24 })), chain: [entry(1, 1, 12, 13)] })
-  assert.deepEqual(parts(season(seasons, 1)), [
-    ['Cour 1', 1, '1–12', []],
-    ['Cour 2', 2, '13–24', []],
-  ])
+  for (const episodes of [24, 26]) {
+    const { seasons } = layoutSeasons({ item: title(series({ season: 1, episodes })), chain: [entry(1, 1, 12, 13)] })
+    assert.deepEqual(parts(season(seasons, 1)), [
+      ['Cour 1', 1, '1–12', []],
+      ['Cour 2', 2, `13–${episodes}`, []],
+    ])
+  }
 })
 
 const aligned = (layout: SeasonLayout[]) => layout.map(laid => laid.parts.map(part => part.id))
