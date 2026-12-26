@@ -85,8 +85,6 @@ const cardShowing = (seasons: LibraryResult[]): GroupedCard => ({
   source: 'Sonarr',
   image: null,
   banner: null,
-  url: null,
-  notes: null,
   anilist_id: 1,
   arr_url: null,
   seasons,
@@ -278,7 +276,7 @@ function memoryWorld(options: WorldOptions = {}) {
             return found ? [[availabilityKey(selection), found]] : []
           }),
         )
-        observation.onSnapshot({ rows, configGeneration: 1, sabnzbdConfigured: true, loading: false, error: null })
+        observation.onSnapshot({ rows, configGeneration: 1, loading: false, error: null })
         if (holdObservations)
           await new Promise(resolve => observation.signal.addEventListener('abort', resolve, { once: true }))
       },
@@ -367,13 +365,12 @@ const wholeOf = (view: RowView) => {
   return verdict
 }
 
-test('a public torrent release sends the whole release to qBittorrent and is the recommended step', async () => {
+test('a public torrent release sends the whole release to qBittorrent', async () => {
   assert.deepEqual(await verdictFor(config('torrent_only'), season([publicRelease])), {
     protocol: 'torrent',
     label: 'Download release',
     enabled: true,
     reason: 'Send this release to qBittorrent (category: anime)',
-    recommended: true,
     facts: 'Whole release · Ep 1 · to qBittorrent',
   })
 })
@@ -468,7 +465,6 @@ test('a proven Usenet copy sends the whole source to SABnzbd', async () => {
     label: 'Download on Usenet',
     enabled: true,
     reason: 'Send this release to SABnzbd (category: anime-nzb)',
-    recommended: true,
     facts: 'Whole Usenet source · to SABnzbd (category: anime-nzb)',
   })
 })
@@ -530,7 +526,6 @@ test('a release already in a client or already owned is not the next step', asyn
   const owned = await verdictFor(config('torrent_only'), season([{ ...publicRelease, ownership: 'verified' }]))
   assert.equal(owned.enabled, true)
   assert.equal(owned.label, 'Re-download')
-  assert.equal(owned.recommended, false)
 })
 
 const twoTorrents: Release = {
@@ -633,9 +628,9 @@ test('selected files and a preferred target shape the verdict', async () => {
   const verdict = await verdictFor(config('torrent_only'), season([selected, publicRelease]))
   assert.equal(verdict.label, 'Download 1 file')
   assert.equal(verdict.facts, '1 selected file · Ep 1 · to qBittorrent')
-  assert.equal(verdict.recommended, true, 'The target leads over the best release')
   const best = await openCard(config('torrent_only'), [season([publicRelease, selected])])
-  assert.equal(best.row(0).send.recommended, false, 'A best release steps aside for a target')
+  assert.equal(best.row(1).recommended, true, 'The target leads over the best release')
+  assert.equal(best.row(0).recommended, false, 'A best release steps aside for a target')
   assert.equal(best.row(0).leader?.why, 'preferences')
   assert.equal(best.row(1).targeted, true)
 })
@@ -950,10 +945,6 @@ test('progress is read again only after a send reached the client, not when it w
   await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
   assert.equal(row(0).failure?.message, 'Excluded by your release preferences')
   assert.equal(world.reloads(), 0, 'A blocked send reaches no client')
-
-  world.setReview(() => preflight({ units: [] }))
-  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
-  assert.equal(world.reloads(), 0, 'Nothing left to send reaches no client')
 
   world.setReview(() => preflight({ disk_space: [disk({ free_bytes: 100, sufficient: false })] }))
   await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
@@ -1338,7 +1329,6 @@ test('a split season offers the whole release beside its own files', async () =>
     label: 'Download whole release',
     enabled: true,
     reason: 'Send the whole release, Seasons 1–3, to qBittorrent (category: anime)',
-    recommended: false,
     facts: 'Eps 1–6 · 6 files · 6.0 GB · Seasons 1–3 · to qBittorrent',
   })
   assert.equal(row().send.label, 'Download 2 files')
@@ -1373,7 +1363,6 @@ test('the whole release reads as a re-download only when every season it covers 
   const { card, row } = await openCard(config('torrent_only'), [splitSeason(splitRelease([1, 2, 3]))], world)
   assert.equal(row().whole?.label, 'Re-download whole release')
   assert.equal(row().whole?.enabled, true)
-  assert.equal(row().whole?.recommended, false)
   await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'whole' } })
   const prompt = row().prompt
   assert.deepEqual(prompt?.kind === 'whole' && prompt.destination, 'qBittorrent')
@@ -1408,7 +1397,6 @@ test('the whole release goes to Usenet as one NZB, which a season alone cannot',
     label: 'Download whole release on Usenet',
     enabled: true,
     reason: 'Send the whole release, Seasons 1–3, to SABnzbd (category: sonarr-anime)',
-    recommended: false,
     facts: '~7.0 GB · Seasons 1–3 · to SABnzbd',
   })
   assert.equal(split().send.enabled, false)
@@ -1463,7 +1451,7 @@ test('a release excluded for its episode order offers no torrent or Usenet downl
     assert.equal(sendRoute.usenet.pending, false)
     await card.dispatch({ type: 'pick', ref: ref(0), protocol: chosen })
     assert.equal(misfit().send.enabled, false)
-    assert.equal(misfit().send.recommended, false)
+    assert.equal(misfit().recommended, false)
     assert.equal(misfit().send.reason, misfitRelease.excluded_by)
     assert.equal(misfit().decision, 'forbidden')
     assert.equal(misfit().method, null, 'No download method is offered')
@@ -1495,7 +1483,7 @@ test('a release the preferences exclude still offers its single download, but is
   const excluded: Release = { ...publicRelease, excluded_by: 'Ignored release group', excluded_kind: 'preferences' }
   const { row } = await openCard(config('torrent_only'), [season([excluded])])
   assert.equal(row().send.enabled, true)
-  assert.equal(row().send.recommended, false)
+  assert.equal(row().recommended, false)
   assert.deepEqual(row().exclusion, {
     title: 'Excluded by your release preferences: Ignored release group.',
     detail: 'The upgrade plan skips it.',

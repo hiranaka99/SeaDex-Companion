@@ -4,6 +4,7 @@ import { liveEvents } from './live-events.js'
 import { followLiveTopic, type LiveTab, type LiveTopicFollower } from './live-topic.js'
 import { browserPage } from './page-environment.js'
 import type { Status } from './types.js'
+import { sameData } from './utils.js'
 
 const POLL_SCANNING_MS = 1500
 const POLL_PREFETCHING_MS = 4000
@@ -166,16 +167,4 @@ export const {
   subscribeStatusUpdatedAt,
 } = statusStore
 
-function sameValue(left: unknown, right: unknown): boolean {
-  if (left === right) return true
-  if (typeof left !== 'object' || typeof right !== 'object' || left === null || right === null) return false
-  if (Array.isArray(left) !== Array.isArray(right)) return false
-  const leftEntries = Object.entries(left).filter(([, value]) => value !== undefined)
-  const rightEntries = Object.entries(right).filter(([, value]) => value !== undefined)
-  if (leftEntries.length !== rightEntries.length) return false
-  const rightValues = new Map(rightEntries)
-  return leftEntries.every(([key, value]) => rightValues.has(key) && sameValue(value, rightValues.get(key)))
-}
-
-export const keepUnchangedStatus = (shown: Status, polled: Status): Status =>
-  sameValue(shown, polled) ? shown : polled
+export const keepUnchangedStatus = (shown: Status, polled: Status): Status => (sameData(shown, polled) ? shown : polled)

@@ -2,7 +2,8 @@ import { memo, use } from 'react'
 import { DEFAULT_ARR_TAGS, type ArrTagKey } from '../../../../shared/settings'
 import Icon from '../Icons'
 import { buttonBase, cx } from '../../styles'
-import { KIND_NAMES, type ConfigDraft, type DraftSetter } from '../../config-services'
+import { ARR_NAMES } from '../../../../shared/arr-instances.js'
+import type { ConfigDraft, DraftSetter } from '../../config-services'
 import type { ScanSchedule } from '../../types'
 import { CopyRow, Field, subheading, ToggleRow } from './parts'
 import { ScheduleEditor } from './ScheduleEditor'
@@ -152,7 +153,7 @@ function AutomationPanel({
           {(draft.arr_instances || []).map(instance => (
             <CopyRow
               key={instance.id}
-              label={instance.name.trim() || KIND_NAMES[instance.kind]}
+              label={instance.name.trim() || ARR_NAMES[instance.kind]}
               value={`${location.origin}/api/webhooks/${instance.kind}/${instance.id}`}
             />
           ))}

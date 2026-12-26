@@ -949,9 +949,6 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = {
           ok: true,
           config_generation: availabilityGeneration,
-          providers_enabled: { animetosho: config.animetosho_enabled, amenzb: config.amenzb_enabled },
-          prowlarr_configured: false,
-          sabnzbd_configured: Boolean(config.sabnzbd_url && config.sabnzbd_key_configured),
           results: request.selections.map((selection, index): UsenetAvailabilityResult => {
             if (availabilityOverride) return availabilityOverride(selection)
             const item = itemFor(selection)

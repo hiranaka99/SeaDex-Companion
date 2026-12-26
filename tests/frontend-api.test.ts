@@ -186,8 +186,6 @@ test('availability reads preserve provider timestamps and only manual refresh re
     return Response.json({
       ok: true,
       config_generation: 7,
-      sabnzbd_configured: true,
-      providers_enabled: { animetosho: true, amenzb: false },
       results: [
         cached,
         {

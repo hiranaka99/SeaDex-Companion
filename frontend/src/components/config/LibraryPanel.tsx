@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { ARR_NAMES } from '../../../../shared/arr-instances'
 import type { ArrKind, ArrScopeOptions, PublicArrInstance, SecretConfigKey } from '../../../../shared/contracts'
 import { instanceCredential } from '../../../../shared/lost-credentials'
 import { EMPTY_LIBRARY_SCOPE } from '../../../../shared/settings'
@@ -8,7 +9,6 @@ import { buttonBase, cx } from '../../styles'
 import {
   instanceConfigured,
   instanceService,
-  KIND_NAMES,
   type ConfigDraft,
   type DraftSetter,
   type IntegrationService,
@@ -199,7 +199,7 @@ function LibraryPanel({
         {!guidedSetup && instances.length > 0 && (
           <div className="mt-4 grid grid-cols-2 gap-4 max-[1100px]:grid-cols-1">
             {instances.map(instance => {
-              const app = KIND_NAMES[instance.kind]
+              const app = ARR_NAMES[instance.kind]
               const name = instance.name.trim() || `New ${app} instance`
               return (
                 <div key={instance.id} id={`instance-${instance.id}`} className="contents">
@@ -302,7 +302,7 @@ function LibraryPanel({
                 onClick={() => addInstance(kind)}
               >
                 <Icon name="plus" size={16} />
-                Add {KIND_NAMES[kind]} instance
+                Add {ARR_NAMES[kind]} instance
               </button>
             ))}
             <span className="min-w-0 flex-1 basis-56 text-xs text-muted">

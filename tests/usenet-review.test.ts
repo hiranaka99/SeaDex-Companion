@@ -1217,7 +1217,6 @@ test('the availability response and the review carry no download reference, no k
       .sort(),
     ['Alpha', 'beta-first'],
   )
-  assert.equal(shown.prowlarr_configured, true)
   assert.deepEqual(shown.prowlarr_usage, [{ indexer: 'Geek', fetches_left: 18 }])
   assert.deepEqual(
     shown.results[1].hashes[0].candidates?.map(candidate => [candidate.entry_id, candidate.info_url]),

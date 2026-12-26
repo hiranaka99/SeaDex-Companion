@@ -6,10 +6,9 @@ import type {
   UsenetCandidate,
   UsenetProof,
 } from '../../shared/usenet-contracts.js'
+import { plural } from '../../shared/plural.js'
 import { displayDateTimeMinutes } from './datetime.js'
 import { formatBytes, providerNames } from './utils.js'
-
-const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`
 
 function aboutWait(seconds: number): string {
   if (seconds < 90) return `${Math.max(1, Math.round(seconds))}s`
@@ -54,7 +53,7 @@ export function proofLabel(proof: UsenetProof | undefined): string {
 
 export function unverifiedLabel(results: number): string {
   return results > 0
-    ? `Possible copy on Usenet: ${count(results, 'result')}, not checked yet`
+    ? `Possible copy on Usenet: ${plural(results, 'result')}, not checked yet`
     : 'Possible copy on Usenet, not checked yet'
 }
 
@@ -69,7 +68,7 @@ const WHOLE_UPLOAD = 'It is the whole upload; files beyond the selected episodes
 
 export function describeUsenet(
   row: UsenetAvailabilityResult | undefined,
-  sabnzbdConfigured: boolean | undefined,
+  sabnzbdConfigured: boolean,
   privateRelease = false,
   prowlarr = false,
 ): UsenetInfo | null {
@@ -134,7 +133,7 @@ export function describeUsenet(
   }
   if (row.aggregate === 'available') {
     const foundOn = providerNames(row.hashes.map(item => item.provider))
-    const extras = files ? ` · ${count(files, 'file')}` : ''
+    const extras = files ? ` · ${plural(files, 'file')}` : ''
     return {
       usable: true,
       label: `Usenet source found${foundOn.length ? ` on ${foundOn.join(' and ')}` : ''}${size}${extras}`,
@@ -238,7 +237,7 @@ export interface CandidateFinding {
 
 function namesMatched(candidate: UsenetCandidate): string {
   return candidate.files_expected > 0
-    ? `${candidate.names_matched} of ${count(candidate.files_expected, 'episode file name')} match`
+    ? `${candidate.names_matched} of ${plural(candidate.files_expected, 'episode file name')} match`
     : ''
 }
 
@@ -265,7 +264,7 @@ export function candidateFinding(candidate: UsenetCandidate): CandidateFinding {
   }
   return {
     text: candidate.sizes_known
-      ? `${candidate.files_matched} of ${count(candidate.files_expected, 'episode file')} match by name and size`
+      ? `${candidate.files_matched} of ${plural(candidate.files_expected, 'episode file')} match by name and size`
       : `${namesMatched(candidate) || 'No file name could be compared'}; the post lists no file sizes to compare`,
     tone: 'plain',
   }
@@ -275,7 +274,7 @@ export function candidateFacts(candidate: UsenetCandidate): string {
   return [
     candidate.indexer,
     candidate.size ? `~${formatBytes(candidate.size)}` : null,
-    candidate.files ? count(candidate.files, 'file') : null,
+    candidate.files ? plural(candidate.files, 'file') : null,
     candidate.posted_at ? `posted ${displayDateTimeMinutes(candidate.posted_at)}` : null,
     candidate.info_url ? null : 'no indexer page available',
   ]
@@ -377,7 +376,7 @@ export function candidateConfirmText(candidate: UsenetCandidate, group: string):
 }
 
 export function verifyProgressText(checks: number): string {
-  return `Checking ${count(checks, 'release')} on Usenet. One NZB is fetched for each, and the review continues when ${checks === 1 ? 'the check is' : 'the checks are'} done.`
+  return `Checking ${plural(checks, 'release')} on Usenet. One NZB is fetched for each, and the review continues when ${checks === 1 ? 'the check is' : 'the checks are'} done.`
 }
 
 export function fetchesLeftText(usage: ProwlarrIndexerUsage): string {
@@ -411,13 +410,13 @@ export function sweepProgress(usenet: UsenetPrefetchProgress): SweepProgress {
       label: 'Searching Usenet indexers',
       checked: search.checked,
       total: search.total,
-      detail: `Searching Prowlarr for ${count(search.total, 'release')}. No NZB is fetched.`,
+      detail: `Searching Prowlarr for ${plural(search.total, 'release')}. No NZB is fetched.`,
     }
   return {
     label: 'Matching Usenet sources',
     checked: usenet.checked,
     total: usenet.total,
-    detail: `Checking ${usenet.total} releases against the Usenet indexers.${search ? ` A Prowlarr search of ${count(search.total, 'release')} follows.` : ''}`,
+    detail: `Checking ${usenet.total} releases against the Usenet indexers.${search ? ` A Prowlarr search of ${plural(search.total, 'release')} follows.` : ''}`,
   }
 }
 

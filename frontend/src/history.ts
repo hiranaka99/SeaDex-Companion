@@ -54,8 +54,8 @@ export const scanChangeTotal = (scan: ScanHistoryEntry): number =>
 export const onlyUpdates = (scan: ScanHistoryEntry): boolean =>
   scanChangeTotal(scan) === (scanChangeCounts(scan).changed ?? 0)
 
-export function pluralize(count: number, singular: string, plural = singular + 's'): string {
-  return `${count.toLocaleString()} ${count === 1 ? singular : plural}`
+export function pluralize(count: number, singular: string): string {
+  return `${count.toLocaleString()} ${singular}${count === 1 ? '' : 's'}`
 }
 
 export type HistoryRow =

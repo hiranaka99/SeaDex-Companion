@@ -9,6 +9,8 @@ export interface SourceFile {
   length: number
 }
 
+export const sourceBytes = (files: readonly SourceFile[]): number => files.reduce((sum, file) => sum + file.length, 0)
+
 const baseName = (name: string): string => normalizeTorrentPath(name).split('/').pop() || ''
 const fileKey = (name: string, length: number): string => `${baseName(name)}\u0000${length}`
 

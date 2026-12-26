@@ -15,10 +15,9 @@ import { log } from './logging.js'
 import { route, type Route, type RouteContext } from './router.js'
 import { usenetAvailability } from './usenet-copies.js'
 import { prowlarrIndexerUsage } from './usenet-search.js'
-import { privateSearchSettings, prowlarrCoverage, prowlarrSettings } from './prowlarr.js'
+import { prowlarrCoverage, prowlarrSettings } from './prowlarr.js'
 import type { DownloadSelection, ReviewKind } from '../shared/download-contracts.js'
 import { errorMessage } from '../shared/errors.js'
-import { sendReadiness } from '../shared/send-routes.js'
 import { asRecord } from '../shared/guards.js'
 import type { JsonObject } from './types.js'
 
@@ -125,9 +124,6 @@ export const downloadRoutes: Route[] = [
     sendJson(response, 200, {
       ok: true,
       config_generation: currentGeneration(),
-      providers_enabled: { animetosho: config.animetosho_enabled, amenzb: config.amenzb_enabled },
-      prowlarr_configured: privateSearchSettings(config) !== null,
-      sabnzbd_configured: sendReadiness(config).sabnzbd,
       results,
       ...(prowlarrSettings(config) ? { prowlarr_usage: prowlarrIndexerUsage(config) } : {}),
     })

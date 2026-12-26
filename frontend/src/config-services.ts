@@ -1,4 +1,5 @@
 import { SECRET_CONFIG_KEYS, type PublicArrInstance, type SecretConfigKey } from '../../shared/contracts.js'
+import { ARR_NAMES } from '../../shared/arr-instances.js'
 import type { DownloadProtocol } from '../../shared/download-contracts.js'
 import type { Config } from './types.js'
 
@@ -8,21 +9,6 @@ export type IntegrationService = Service | `arr:${string}`
 export type ConfigDraft = Partial<Config>
 
 export type DraftSetter = <K extends keyof ConfigDraft>(name: K, value: ConfigDraft[K]) => void
-
-function sameValue(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true
-  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
-  if (Array.isArray(left) !== Array.isArray(right)) return false
-  const defined = (value: object) => Object.entries(value).filter(([, item]) => item !== undefined)
-  const leftEntries = defined(left)
-  const rightValues = new Map(defined(right))
-  return (
-    leftEntries.length === rightValues.size &&
-    leftEntries.every(([key, item]) => rightValues.has(key) && sameValue(item, rightValues.get(key)))
-  )
-}
-
-export const sameDraft = (saved: ConfigDraft, draft: ConfigDraft): boolean => sameValue(saved, draft)
 
 export function pickDraft<K extends keyof ConfigDraft>(draft: ConfigDraft, keys: readonly K[]): Pick<ConfigDraft, K> {
   const slice = {} as Pick<ConfigDraft, K>
@@ -119,8 +105,6 @@ export function withoutSavedFlags(form: ConfigDraft): ConfigDraft {
   return fields
 }
 
-export const KIND_NAMES = { sonarr: 'Sonarr', radarr: 'Radarr' } as const
-
 export const instanceService = (instance: Pick<PublicArrInstance, 'id'>): IntegrationService => `arr:${instance.id}`
 
 export const instanceConfigured = (instance: PublicArrInstance): boolean =>
@@ -135,5 +119,5 @@ export function instanceOfService(form: ConfigDraft, service: IntegrationService
 export function serviceLabel(form: ConfigDraft, service: IntegrationService): string {
   if (!service.startsWith('arr:')) return SERVICES[service as Service].label
   const instance = instanceOfService(form, service)
-  return instance?.name.trim() || (instance ? KIND_NAMES[instance.kind] : 'Instance')
+  return instance?.name.trim() || (instance ? ARR_NAMES[instance.kind] : 'Instance')
 }

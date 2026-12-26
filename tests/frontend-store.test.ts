@@ -575,8 +575,6 @@ const availabilityReply = (rows: UsenetAvailabilityResult[], generation = 1) =>
   Response.json({
     ok: true,
     config_generation: generation,
-    sabnzbd_configured: true,
-    providers_enabled: { animetosho: true, amenzb: false },
     results: rows,
   })
 
@@ -822,8 +820,6 @@ test('search, verify and cancel go out with the first request only and are confi
         return Response.json({
           ok: true,
           config_generation: 1,
-          sabnzbd_configured: true,
-          providers_enabled: { animetosho: true, amenzb: false },
           prowlarr_usage: usage,
           results: [unverified('checked', true), unverified('dropped', false), unverified('searched', true)],
         })
@@ -883,7 +879,6 @@ test('a changed config generation discards unverified rows and what the indexers
     const initial: AvailabilitySnapshot = {
       rows: { [availabilityKey(selections[0])]: row },
       configGeneration: 4,
-      sabnzbdConfigured: true,
       loading: false,
       error: null,
       usage: [{ indexer: 'Geek', fetches_left: 3 }],

@@ -1,3 +1,4 @@
+import { plural } from '../shared/plural.js'
 import type {
   UsenetCandidate,
   UsenetFailureCode,
@@ -213,8 +214,6 @@ export function recordOutcomes(
     indexers,
   }
 }
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
 function isoTime(time: number): string | undefined {
   const date = new Date(time)

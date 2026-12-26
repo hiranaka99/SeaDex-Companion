@@ -1,4 +1,4 @@
-import { findArrInstance, libraryConnected } from '../../../shared/arr-instances.js'
+import { ARR_NAMES, findArrInstance, libraryConnected } from '../../../shared/arr-instances.js'
 import { errorMessage } from '../../../shared/errors.js'
 import { credentialNames, missingCredentials } from '../../../shared/lost-credentials.js'
 import type { ArrKind, ConfigUpdate, PublicArrInstance, SecretConfigKey } from '../../../shared/contracts'
@@ -26,13 +26,12 @@ import MaintenancePanel from './config/MaintenancePanel'
 import { UnsavedChanges } from './config/unsaved-changes'
 import { connectionOf, useConnectionTests } from '../useConnectionTests'
 import { useShallowStable, useStableCallback } from '../useStable'
+import { sameData } from '../utils'
 import {
   clearedSecrets,
   instanceConfigured,
   instanceService,
-  KIND_NAMES,
   pickDraft,
-  sameDraft,
   serviceOfField,
   SERVICE_IDS,
   SERVICES,
@@ -122,7 +121,7 @@ function ConfigTab({
   const invalidSeen = useRef(false)
   const cleared = clearedSecrets(savedForm.current ?? {}, form)
   const dirty = Boolean(
-    config && Object.keys(form).length && (!savedForm.current || !sameDraft(savedForm.current, form)),
+    config && Object.keys(form).length && (!savedForm.current || !sameData(savedForm.current, form)),
   )
   const [pendingClear, setPendingClear] = useState<SecretConfigKey | null>(null)
   const [clearDataOpen, setClearDataOpen] = useState(false)
@@ -154,7 +153,7 @@ function ConfigTab({
       if (config.radarr_url && !config.sonarr_url) setLibrarySource('radarr')
     }
     // A configuration that comes back unchanged must preserve an unsaved settings draft.
-    if (savedForm.current && sameDraft(savedForm.current, config)) return
+    if (savedForm.current && sameData(savedForm.current, config)) return
     showConfig(config)
   }, [config, showConfig])
 
@@ -239,7 +238,7 @@ function ConfigTab({
       {
         id,
         kind,
-        name: `${KIND_NAMES[kind]} ${number}`,
+        name: `${ARR_NAMES[kind]} ${number}`,
         url: '',
         key: '',
         key_configured: false,

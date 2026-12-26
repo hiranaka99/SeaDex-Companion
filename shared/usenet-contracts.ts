@@ -107,10 +107,6 @@ export interface ProwlarrIndexerUsage {
 export interface UsenetAvailabilityResponse {
   ok: boolean
   config_generation: number
-  providers_enabled: Record<UsenetProvider, boolean>
-  prowlarr_configured: boolean
-  sabnzbd_configured: boolean
   results: UsenetAvailabilityResult[]
   prowlarr_usage?: ProwlarrIndexerUsage[]
-  error?: string
 }

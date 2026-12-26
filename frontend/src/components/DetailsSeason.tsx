@@ -1,3 +1,4 @@
+import { missingEpisodesText } from '../title-summary'
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import type { IgnoreKind } from '../../../shared/contracts'
 import { IGNORE_KIND_LABELS, ignoreKindOf } from '../../../shared/ignore-kinds'
@@ -408,7 +409,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
                 )}
                 {(r.missing_episode_count || 0) > 0 && (
                   <span className="details-summary-note text-warn">
-                    {r.missing_episode_count} episode{r.missing_episode_count === 1 ? '' : 's'} missing
+                    {missingEpisodesText(r.missing_episode_count || 0)}
                   </span>
                 )}
                 {summary.mismatched.length > 0 && (

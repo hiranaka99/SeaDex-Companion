@@ -1,3 +1,4 @@
+import { plural } from '../../../shared/plural'
 import { addToList } from '../../../shared/maps'
 import { formatBytes } from '../utils'
 import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
@@ -431,8 +432,6 @@ const UnavailableRow = memo(function UnavailableRow({
   )
 })
 
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-
 const search = <Row,>(rows: Row[], query: string, words: (row: Row) => (string | undefined)[]) =>
   query ? rows.filter(row => words(row).filter(Boolean).join(' ').toLowerCase().includes(query)) : rows
 
@@ -462,7 +461,7 @@ export default function UpgradePlan({
   const toast = useToast()
   const [searchText, setSearchText] = useState('')
   const query = useDeferredValue(searchText.trim().toLowerCase())
-  if (!open || !view.open) return null
+  if (!open || !view) return null
   const { locked, stage, footer, start, confirmation } = view
 
   const ready = search(view.ready, query, readyWords)
@@ -480,9 +479,7 @@ export default function UpgradePlan({
     : bulk.locked && !busy
       ? 'Another download operation is running. You can download once it finishes.'
       : null
-  const removable = [...ready, ...blocked.filter(row => row.exclusion?.included)].filter(
-    row => !('included' in row) || row.included,
-  )
+  const removable = [...ready.filter(row => row.included), ...blocked.filter(row => row.exclusion?.included)]
   const clear = () => {
     const before = bulk.saved
     session.clear()
@@ -575,7 +572,7 @@ export default function UpgradePlan({
               )}
             </>
           )}
-          {view.refresh && (
+          {stage !== 'finished' && (
             <button
               type="button"
               className="ml-auto inline-flex items-center gap-1"

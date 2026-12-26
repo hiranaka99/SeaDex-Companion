@@ -83,8 +83,6 @@ test('a live batch shows its progress and then its outcome, failures included', 
         phase: 'running',
         settled: 0,
         total: 3,
-        added: 0,
-        failed: 0,
         failures: undefined,
         jobId: 'live-job',
         message: '0 sent · 3 pending',
@@ -188,8 +186,6 @@ test('a bulk cancellation reports its outcome, and a failed request reports the 
       phase: 'warning',
       settled: 3,
       total: 3,
-      added: 0,
-      failed: 1,
       failures: [{ label: 'Show', error: 'Not found' }],
       message: 'Removed 2 downloads; files deleted',
     })
@@ -200,8 +196,6 @@ test('a bulk cancellation reports its outcome, and a failed request reports the 
       phase: 'error',
       settled: 0,
       total: 2,
-      added: 0,
-      failed: 2,
       message: 'Network down',
     })
   } finally {

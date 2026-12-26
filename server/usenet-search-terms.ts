@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { VIDEO_FILE } from '../shared/releases.js'
 import { cleanSearchTitle } from './search-titles.js'
-import type { SourceFile } from './source-files.js'
+import { sourceBytes, type SourceFile } from './source-files.js'
 
 export interface SearchQuery {
   q: string
@@ -78,10 +78,8 @@ export function orderTitles(titles: readonly string[], common: readonly string[]
   return [...fitting, ...others]
 }
 
-const totalBytes = (files: readonly SourceFile[]): number => files.reduce((sum, file) => sum + file.length, 0)
-
 export function sourceFacts(files: readonly SourceFile[], releaseGroup: string): SourceFacts {
-  return { group: releaseGroup, common: commonTokens(files), total: totalBytes(files), fileCount: files.length }
+  return { group: releaseGroup, common: commonTokens(files), total: sourceBytes(files), fileCount: files.length }
 }
 
 /**

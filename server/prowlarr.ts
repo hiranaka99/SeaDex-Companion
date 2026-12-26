@@ -6,6 +6,7 @@ import type { Config } from './types.js'
 import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
 import type { ProwlarrCoverage } from '../shared/contracts.js'
 import { isRecord } from '../shared/guards.js'
+import { plural } from '../shared/plural.js'
 import { sendReadiness } from '../shared/send-routes.js'
 import { elementText, listOf, newznabAttributeValues, safeByteSize, text, type NzbFile } from './newznab-xml.js'
 import {
@@ -711,6 +712,5 @@ export async function testProwlarr(settings: ProwlarrSettings, fetchImpl: typeof
   const privateTorrent = indexers.filter(
     indexer => indexer.protocol === 'torrent' && indexer.privacy !== 'public',
   ).length
-  const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
   return `Connected to Prowlarr ${status.version} · ${plural(usenet, 'Usenet indexer')}, ${plural(privateTorrent, 'private torrent indexer')}`
 }

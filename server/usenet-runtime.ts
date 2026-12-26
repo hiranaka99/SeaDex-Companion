@@ -2,7 +2,7 @@
 
 import { errorMessage } from '../shared/errors.js'
 import { readOnlyConfig } from './config.js'
-import { downloadRecords, importTracks, type OwnedDownloadRecord } from './download-store.js'
+import { donePhase, downloadRecords, importTracks, type OwnedDownloadRecord } from './download-store.js'
 import { log } from './logging.js'
 import { PrivateTorrentCache } from './private-sources.js'
 import { ProwlarrIndexerList } from './prowlarr.js'
@@ -67,7 +67,7 @@ function activeRecord(record: OwnedDownloadRecord): boolean {
   if (record.removed_at) return false
   const imports = importTracks(record)
   if (imports.length) return imports.some(({ tracking }) => tracking.state !== 'imported')
-  return record.last_phase !== 'complete' && record.last_phase !== 'seeding'
+  return !donePhase(record.last_phase)
 }
 
 function liveSources(
