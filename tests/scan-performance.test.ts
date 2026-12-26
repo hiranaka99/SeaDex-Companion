@@ -571,6 +571,33 @@ test(
   },
 )
 
+test('a scan that fails after showing its first titles gives readers the last saved results back', async () => {
+  createScanCoordinator()
+  await seedResults([{ key: 'existing', title: 'Existing results' }], 'previous successful scan')
+  const titles = () => currentResults().results.map(result => result.title)
+  let shown: string[] = []
+  const service = scanFixture({
+    localItems: async () =>
+      ['First', 'Second'].map((title, index) => ({
+        arr: 'Sonarr',
+        id: index + 1,
+        title,
+        seasons: { 1: { groups: [], size: 0 } },
+      })),
+    anilist: stubAniList({
+      chain: title => {
+        if (title === 'First') return []
+        shown = titles()
+        throw new Error('AniList is down')
+      },
+    }),
+  })
+  await service.run(DEFAULT_CONFIG)
+  assert.deepEqual(shown, ['First'])
+  assert.equal(scanCoordinator().statusFields().error, 'AniList is down')
+  assert.deepEqual(titles(), ['Existing results'])
+})
+
 test('a library key reads back as a scan scope of that one item, or nothing when it names no title', () => {
   const config: Config = {
     ...DEFAULT_CONFIG,

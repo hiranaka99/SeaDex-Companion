@@ -141,11 +141,15 @@ test('a write drops records removed more than 30 days ago, with their associatio
   assert.equal(add(h1).removed_at, undefined, 'The torrent can be sent again')
 })
 
-test('a damaged acquisition ledger starts empty instead of failing requests', () => {
+test('a damaged acquisition ledger, or one of another version, starts empty instead of failing requests', () => {
   cleanLedger()
-  writeFileSync(ledgerFile, '[]')
-  resetOwnedRuntime()
-  assert.deepEqual(downloadRecords(), [])
+  addDownloadRecord(nzbRecord(h2, 'nzo-saved'))
+  const saved = JSON.parse(readFileSync(ledgerFile, 'utf8'))
+  for (const file of [[], { ...saved, version: 3 }, { ...saved, records: undefined }]) {
+    writeFileSync(ledgerFile, JSON.stringify(file))
+    resetOwnedRuntime()
+    assert.deepEqual(downloadRecords(), [])
+  }
 })
 
 test('a new record keeps copies of what it was given, so the caller’s objects stay its own', () => {
