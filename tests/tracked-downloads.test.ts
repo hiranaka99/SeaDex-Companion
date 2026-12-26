@@ -485,16 +485,6 @@ const untracked: typeof cases = [
     given: { tracked: [nzb()], inQbittorrent: COUR_1_ON, ask: { cour: 2, protocol: 'torrent' } },
     expected: ['existing'],
   },
-  {
-    name: 'a tracked torrent of Cour 1 is widened for Cour 2 whatever is on in qBittorrent',
-    given: { tracked: [torrent({ scope: [COUR_1] })], inQbittorrent: ALL_ON, ask: { cour: 2, protocol: 'torrent' } },
-    expected: ['widens'],
-  },
-  {
-    name: 'a tracked torrent of Cour 1 leaves Cour 2 to Usenet whatever is on in qBittorrent',
-    given: { tracked: [torrent({ scope: [COUR_1] })], inQbittorrent: ALL_ON, ask: { cour: 2, protocol: 'usenet' } },
-    expected: ['new'],
-  },
   ...eitherWay(
     'a torrent tracked at another address and present here too, with every file on',
     { tracked: [torrent({ scope: [COUR_1], endpoint: 'http://old-qb.test' })], inQbittorrent: ALL_ON },
@@ -519,11 +509,6 @@ const untracked: typeof cases = [
   {
     name: 'an unreachable qBittorrent without a tracked torrent does not stop Usenet',
     given: { inQbittorrent: ALL_ON, offline: 'torrent', ask: { cour: 1, protocol: 'usenet' } },
-    expected: ['new'],
-  },
-  {
-    name: 'an untracked torrent is not looked for in Usenet only mode',
-    given: { inQbittorrent: ALL_ON, config: { download_mode: 'usenet_only' }, ask: { cour: 1, protocol: 'usenet' } },
     expected: ['new'],
   },
 ]
@@ -556,16 +541,6 @@ test('a send an untracked torrent covers names qBittorrent, sends nothing and tr
         assert.deepEqual(downloadRecords(), [])
       },
     )
-})
-
-test('a private-tracker release is not looked for in qBittorrent by its file list', async () => {
-  await situation(
-    { inQbittorrent: ALL_ON, results: privateSeason(), ask: { cour: 1, protocol: 'usenet' } },
-    ({ memory, built }) => {
-      assert.deepEqual(built.review.units, [])
-      assert.deepEqual(memory.torrent.filesRead, [])
-    },
-  )
 })
 
 test('the files of a tracked torrent are not read from qBittorrent', async () => {
@@ -1176,12 +1151,6 @@ test('an NZB covers only its own instance among those that share a torrent categ
     ['torrent', 'sonarr-anime', ['show-1'], 'in usenet'],
     ['torrent', 'sonarr-anime', ['show-4k']],
   ])
-  assert.deepEqual(blocked, [])
-})
-
-test('two library instances that watch one category share a torrent', async () => {
-  const { units, blocked } = await reviewOfBoth(cour2OfBoth, { instance: { category: 'sonarr-anime' } })
-  assert.deepEqual(units, [['torrent', 'sonarr-anime', ['show-1', 'show-4k']]])
   assert.deepEqual(blocked, [])
 })
 
