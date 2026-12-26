@@ -12,6 +12,7 @@ import type {
   DownloadPhase,
   DownloadProtocol,
   DownloadSelectionRef,
+  DownloadSpaceLocation,
   NzbChoice,
   PlannedUnit,
   PreflightBlocked,
@@ -22,12 +23,7 @@ export const CLIENT_FOR_PROTOCOL: Record<DownloadProtocol, DownloadClient> = {
   usenet: 'sabnzbd',
 }
 
-export interface DownloadSpaceLocation {
-  client: DownloadClient
-  label: string
-  free_bytes: number | null
-  reason?: string
-}
+export type { DownloadSpaceLocation }
 
 export class OwnershipError extends HttpError {
   constructor(message: string, status = 409) {

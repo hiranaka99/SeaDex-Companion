@@ -12,7 +12,7 @@ import {
   type ReactNode,
   Fragment,
 } from 'react'
-import { type ResultItem, type Config, type Status, type GroupedCard, type LibraryFilterRequest } from '../types'
+import { type ResultItem, type Config, type Status, type LibraryFilterRequest } from '../types'
 import { groupResults, formatBytes, scrollBackTo } from '../utils'
 import { libraryTitles, libraryUpgradeSummary, libraryView, sortLibraryTitles } from '../library-view'
 import { STATUS_LABEL } from '../../../shared/season-status'
@@ -36,8 +36,9 @@ import { outdatedPicks } from '../upgrade-plan'
 import { preferencesAreDefault } from '../../../shared/settings'
 import { describeSchedule, timeUntilCheck } from '../schedule-text'
 import { groupReleaseChanges } from '../release-changes'
-import { useLibraryFilters, type LibrarySort, type LibraryStatusFilter } from '../useLibraryFilters'
-import { STATUS_MEANING, STATUS_ORDER, STATUS_PRESENTATION } from '../status-presentation'
+import { STATUS_ORDER, type LibrarySort, type LibraryStatusFilter } from '../library-filters'
+import { useLibraryFilters } from '../useLibraryFilters'
+import { STATUS_MEANING, STATUS_PRESENTATION } from '../status-presentation'
 import { hasCancelableDownload, subscribeDownloads } from '../download-store'
 import { downloadSpace } from '../download-space'
 import type { ChangeResults } from '../results-edits'
@@ -69,10 +70,6 @@ const SORT_LABEL: Record<LibrarySort, string> = {
   title: 'Title A–Z',
   size: 'Largest size change',
   changed: 'Latest release change',
-}
-
-function cardKey(group: GroupedCard): string {
-  return group.key
 }
 
 function SkeletonCards() {
@@ -214,12 +211,12 @@ function StatusGuideList() {
     },
   ]
   return (
-    <dl className="m-0 grid gap-2.5">
+    <dl className="grid gap-2.5">
       {rows.map(row => (
         <div key={row.key} className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-2">
           <Icon name={row.icon} size={15} className={cx('mt-0.5', row.tone)} />
           <dt className="text-sm font-semibold text-ink">{row.label}</dt>
-          <dd className="col-start-2 m-0 text-xs leading-relaxed text-muted">{row.meaning}</dd>
+          <dd className="col-start-2 text-xs leading-relaxed text-muted">{row.meaning}</dd>
         </div>
       ))}
     </dl>
@@ -355,9 +352,9 @@ function AnimeTab({
     download: downloadEstimate,
     growth: totalDelta,
   } = useMemo(() => libraryUpgradeSummary(shownTitles), [shownTitles])
-  const shownReviews = useMemo(() => groups.filter(group => group.titleStatus.kind === 'review').length, [groups])
+  const shownReviews = statusTotals.review ?? 0
   const sectionLabels = sort === 'recommended' && !showUnseen && Object.keys(statusTotals).length > 1
-  const motionRevision = useMemo(() => JSON.stringify(visibleGroups.map(cardKey)), [visibleGroups])
+  const motionRevision = useMemo(() => JSON.stringify(visibleGroups.map(group => group.key)), [visibleGroups])
   useLibraryMotion(gridRef, motionRevision, active && !loading && !planning && !comparing)
   useLayoutEffect(() => {
     if (requested) {
@@ -365,11 +362,8 @@ function AnimeTab({
       setSelectedKey(requested.key)
     }
   }, [requested, requestedIndex])
-  useEffect(() => {
-    setPage(value => Math.min(value, pageCount - 1))
-  }, [pageCount])
   const changePage = (next: number) => {
-    setPage(Math.max(0, Math.min(next, pageCount - 1)))
+    setPage(next)
     window.requestAnimationFrame(() => {
       resultsRef.current?.scrollIntoView({ block: 'start' })
       resultsRef.current?.focus({ preventScroll: true })
@@ -413,7 +407,7 @@ function AnimeTab({
   const snapshot = useMemo(
     () => ({
       filtered: groups.flatMap(group => group.seasons),
-      all: [...results],
+      all: results,
       counts: { filtered: groups.length, all: allGroups.length },
       description,
     }),
@@ -458,7 +452,6 @@ function AnimeTab({
     else toast.show('This title is no longer in the current library', 'info')
   }
   const dialogFailed = (what: string) => () => {
-    leavePlan()
     bulkSession.close()
     toast.show(`${what} could not be shown. Your downloads are unchanged; try opening it again.`, 'error')
   }
@@ -486,7 +479,7 @@ function AnimeTab({
       <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-4 max-[600px]:mb-2 max-[600px]:items-center max-[600px]:gap-2">
         <div className="min-w-0 max-[600px]:contents">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-[600px]:contents">
-            <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:min-h-11 max-[600px]:leading-11 max-[600px]:text-2xl max-[380px]:text-xl">
+            <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:min-h-11 max-[600px]:leading-11 max-[600px]:text-2xl max-[380px]:text-xl">
               Anime library
             </h1>
             <LibraryViewToggle
@@ -509,13 +502,8 @@ function AnimeTab({
               {lastScanLabel}
             </span>
             {autoCheckLabel !== null && (
-              <span title={scheduleDescription || undefined}>
+              <span>
                 {scheduleDescription} · next in ~{autoCheckLabel}
-              </span>
-            )}
-            {scanStatus.webhook_scan.queued && (
-              <span className="text-accent-bright">
-                {scanStatus.webhook_scan.sources.length ? 'Webhook scan queued' : 'Import check queued'}
               </span>
             )}
           </div>
@@ -526,8 +514,10 @@ function AnimeTab({
               type="button"
               className={cx(
                 buttonBase,
-                'library-action justify-center wrap-anywhere max-[600px]:text-xs',
-                hasUpgrades ? 'border-line bg-panel text-ink hover:bg-panel-raised' : 'library-action-emphasis',
+                'justify-center wrap-anywhere max-[600px]:text-xs',
+                hasUpgrades
+                  ? 'border-line bg-panel text-ink hover:bg-panel-raised'
+                  : 'min-h-11 border-accent-bright bg-panel text-accent-bright enabled:hover:border-ink enabled:hover:bg-canvas-soft enabled:hover:text-ink enabled:active:bg-panel-raised',
               )}
               onClick={onScan}
               disabled={!connected || bulkLocked}
@@ -691,7 +681,7 @@ function AnimeTab({
                     <span className="flex-1">Only titles with missing episodes</span>
                     <span className="text-xs tabular-nums text-muted">{loadingCount(episodeCount)}</span>
                   </label>
-                  <details className="library-status-guide-inline border-t border-line pt-2 min-[601px]:hidden">
+                  <details className="border-t border-line pt-2 min-[601px]:hidden">
                     <summary className="touch-target cursor-pointer py-1 text-xs font-semibold text-accent-bright">
                       What the statuses mean
                     </summary>
@@ -734,44 +724,35 @@ function AnimeTab({
                   <Popover
                     label={<span className="sr-only">What the statuses mean</span>}
                     icon="info"
-                    className="toolbar-guide"
                     triggerClassName="border-transparent bg-transparent px-2.5 py-2 text-xs text-muted hover:bg-panel"
                     chevron={false}
                     panelClassName="w-[min(24rem,calc(100vw-2rem))] p-4"
                   >
-                    <h2 className="mt-0 mb-3 text-sm font-bold text-ink">What the statuses mean</h2>
+                    <h2 className="mb-3 text-sm font-bold text-ink">What the statuses mean</h2>
                     <StatusGuideList />
                   </Popover>
                 </div>
               </div>
             </div>
-            {showUnseen && (
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2">
-                <span className="min-w-0 flex-1 basis-48 text-xs text-muted">
-                  Latest changes first · stays unseen until reviewed
-                </span>
-                {unseenTitles.length > 0 && (
-                  <button
-                    type="button"
-                    className="touch-target ml-auto cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-wait disabled:opacity-60"
-                    title="Mark all changes matching the current library filters reviewed, across all pages. You can undo this."
-                    disabled={markingReviewed || loading}
-                    onClick={() =>
-                      void edits.send({
-                        type: 'mark-reviewed',
-                        ids: unseenTitles.flatMap(({ group }) =>
-                          groupReleaseChanges(group).map(({ change }) => change.id),
-                        ),
-                      })
-                    }
-                  >
-                    {markingReviewed ? 'Marking reviewed…' : 'Mark all reviewed'}
-                  </button>
-                )}
+            {showUnseen && unseenTitles.length > 0 && (
+              <div className="mt-2 flex border-t border-line pt-2">
+                <button
+                  type="button"
+                  className="touch-target ml-auto cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-wait disabled:opacity-60"
+                  title="Mark all changes matching the current library filters reviewed, across all pages. You can undo this."
+                  disabled={markingReviewed || loading}
+                  onClick={() =>
+                    void edits.send({
+                      type: 'mark-reviewed',
+                      ids: unseenTitles.flatMap(({ group }) =>
+                        groupReleaseChanges(group).map(({ change }) => change.id),
+                      ),
+                    })
+                  }
+                >
+                  {markingReviewed ? 'Marking reviewed…' : 'Mark all reviewed'}
+                </button>
               </div>
-            )}
-            {statusFilter === 'upgrade' && (
-              <p className="mt-2 mb-0 text-xs text-muted">Includes partially covered titles with available upgrades.</p>
             )}
             <p className="sr-only" role="status" aria-atomic="true">
               {groups.length} matching titles{activeFilters.length ? ` · ${activeFilters.join(' · ')}` : ''}
@@ -884,10 +865,7 @@ function AnimeTab({
                 </p>
               )}
               <span className="library-summary-count">{groups.length} shown</span>
-              <span
-                className="library-scan-freshness min-[601px]:hidden"
-                title={lastRun ? displayDateTime(lastRun) : undefined}
-              >
+              <span className="min-[601px]:hidden" title={lastRun ? displayDateTime(lastRun) : undefined}>
                 {lastScanLabel}
                 {autoCheckLabel !== null && ` · next in ~${autoCheckLabel}`}
               </span>
@@ -967,10 +945,10 @@ function AnimeTab({
                   className="library-grid grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))]"
                 >
                   {visibleGroups.map((group, index) => (
-                    <Fragment key={cardKey(group)}>
+                    <Fragment key={group.key}>
                       {sectionLabels &&
                         (index === 0 || visibleGroups[index - 1].titleStatus.kind !== group.titleStatus.kind) && (
-                          <h2 className="library-section-label" data-status={group.titleStatus.kind}>
+                          <h2 className="library-section-label">
                             <Icon
                               name={STATUS_PRESENTATION[group.titleStatus.kind].icon}
                               size={15}
@@ -1063,13 +1041,15 @@ function AnimeTab({
         <PlanTitleDetails key={planGroup.key} group={planGroup} config={config} onClosed={() => setPlanTitle(null)} />
       )}
       <ErrorBoundary resetKey={bulk.reviewing} onError={dialogFailed('The download cancellation review')}>
-        <BulkCancelDialog
-          open={active && bulk.reviewing === 'cancel'}
-          results={results}
-          busy={bulk.busy === 'cancel'}
-          onConfirm={(recordIds, deleteFiles) => void bulkSession.cancel(recordIds, deleteFiles)}
-          onClose={bulkSession.close}
-        />
+        {active && bulk.reviewing === 'cancel' && (
+          <BulkCancelDialog
+            open
+            results={results}
+            busy={bulk.busy === 'cancel'}
+            onConfirm={(recordIds, deleteFiles) => void bulkSession.cancel(recordIds, deleteFiles)}
+            onClose={bulkSession.close}
+          />
+        )}
       </ErrorBoundary>
     </section>
   )

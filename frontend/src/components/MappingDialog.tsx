@@ -25,9 +25,13 @@ export default function MappingDialog({
   onApply,
   onClose,
 }: Props) {
-  const [query, setQuery] = useState(title)
+  const [query, setQuery] = useState(season && season > 1 ? `${title} Season ${season}` : title)
   const [results, setResults] = useState<api.AniListSearchResult[]>([])
-  const [selected, setSelected] = useState<number[]>([])
+  const [selected, setSelected] = useState(() => {
+    if (season && currentAniListIds?.length) return currentAniListIds
+    const current = Number(currentAniListId)
+    return current > 0 ? [current] : []
+  })
   const [selectedTitles, setSelectedTitles] = useState<Record<number, string>>({})
   const [searching, setSearching] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -40,9 +44,9 @@ export default function MappingDialog({
     pendingSearch.current = null
   }
 
-  const search = async (value = query) => {
+  const search = async () => {
     abandonSearch()
-    if (value.trim().length < 2) {
+    if (query.trim().length < 2) {
       setResults([])
       setSearching(false)
       setError('Enter at least two characters')
@@ -54,7 +58,7 @@ export default function MappingDialog({
     setSearching(true)
     setError('')
     try {
-      const response = await api.searchAniList(value, controller.signal)
+      const response = await api.searchAniList(query, controller.signal)
       if (current()) {
         const matches = response.results || []
         setResults(matches)
@@ -74,20 +78,10 @@ export default function MappingDialog({
   }
 
   useEffect(() => {
-    if (!open) return
-    const current = Number(currentAniListId)
-    const initialQuery = season && season > 1 ? `${title} Season ${season}` : title
-    setQuery(initialQuery)
-    setResults([])
-    setSelected(season && currentAniListIds?.length ? currentAniListIds : current > 0 ? [current] : [])
-    setSelectedTitles({})
-    setError('')
     window.setTimeout(() => inputRef.current?.focus(), 0)
-    void search(initialQuery)
+    void search()
     return abandonSearch
-  }, [open, title, season])
-
-  if (!open) return null
+  }, [])
 
   const apply = async (value: number[] | null) => {
     setSaving(true)
@@ -112,10 +106,10 @@ export default function MappingDialog({
             <Icon name="search" size={19} />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 id="mapping-title" className="m-0 text-lg font-extrabold">
+            <h2 id="mapping-title" className="text-lg font-extrabold">
               {season ? `Correct Season ${season} match` : 'Correct AniList match'}
             </h2>
-            <p className="mt-1 mb-0 text-sm text-muted">
+            <p className="mt-1 text-sm text-muted">
               {season ? (
                 <>
                   Choose the AniList entry for Season {season} of <span className="font-bold text-ink">{title}</span>.
@@ -177,19 +171,18 @@ export default function MappingDialog({
             </button>
           </form>
           {error && (
-            <p className="mt-3 mb-0 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-xs text-bad" role="alert">
+            <p className="mt-3 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-xs text-bad" role="alert">
               {error}
             </p>
           )}
           {season && selected.length > 0 && (
             <div className="mt-4" aria-label="Selected AniList entries">
               <p className="mb-2 text-xs font-bold text-ink">Season {season} entries · episode order</p>
-              <ol className="m-0 list-none divide-y divide-line p-0">
+              <ol className="divide-y divide-line">
                 {selected.map((id, index) => (
                   <li key={id} className="flex items-center gap-2 py-2 text-sm">
                     <span className="min-w-0 flex-1 wrap-anywhere">
-                      {index + 1}.{' '}
-                      {selectedTitles[id] || results.find(result => result.id === id)?.title || `AniList #${id}`}
+                      {index + 1}. {selectedTitles[id] || `AniList #${id}`}
                     </span>
                     {index > 0 && (
                       <button
@@ -234,7 +227,6 @@ export default function MappingDialog({
                     : 'border-line bg-panel hover:border-line-strong',
                 )}
                 onClick={() => {
-                  setSelectedTitles(titles => ({ ...titles, [result.id]: result.title }))
                   setSelected(ids =>
                     season
                       ? ids.includes(result.id)
@@ -300,7 +292,7 @@ export default function MappingDialog({
           <button
             type="button"
             className={buttonPrimary}
-            onClick={() => selected.length && void apply(selected)}
+            onClick={() => void apply(selected)}
             disabled={!selected.length || saving}
           >
             {saving ? (

@@ -42,15 +42,10 @@ export function useSidebar() {
     })
   }
 
-  function endDrag(event: PointerEvent<HTMLDivElement>) {
+  function endDrag() {
     const current = drag.current
     if (!current) return
     drag.current = null
-    try {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    } catch {
-      /* capture may already be gone */
-    }
     document.documentElement.classList.remove('sidebar-resizing')
     savePreference(WIDTH_KEY, String(current.width))
     setExpandedWidth(current.width)
@@ -60,11 +55,7 @@ export function useSidebar() {
   const resizeHandlers = {
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
       drag.current = { startX: event.clientX, startWidth: expandedWidth, width: expandedWidth }
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId)
-      } catch {
-        /* synthetic or already-released pointers */
-      }
+      event.currentTarget.setPointerCapture(event.pointerId)
       document.documentElement.classList.add('sidebar-resizing')
       setSidebarDragging(true)
     },

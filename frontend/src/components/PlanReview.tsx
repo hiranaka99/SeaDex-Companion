@@ -27,17 +27,7 @@ function DiskStatus({ check }: { check: DiskSpaceCheck }) {
   )
 }
 
-export function DiskLine({
-  check,
-  showNeeds = true,
-  showReason = true,
-  showRemaining = false,
-}: {
-  check: DiskSpaceCheck
-  showNeeds?: boolean
-  showReason?: boolean
-  showRemaining?: boolean
-}) {
+export function DiskLine({ check, showRemaining = false }: { check: DiskSpaceCheck; showRemaining?: boolean }) {
   return (
     <li className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0">
       <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
@@ -45,7 +35,7 @@ export function DiskLine({
           {check.label || clientName(check.client)}
         </span>
         <span className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
-          {showNeeds && <span className="text-muted">needs {formatBytes(check.required_bytes) || '0 B'}</span>}
+          <span className="text-muted">needs {formatBytes(check.required_bytes) || '0 B'}</span>
           <DiskStatus check={check} />
         </span>
       </span>
@@ -55,7 +45,7 @@ export function DiskLine({
           {check.free_bytes >= check.required_bytes ? ' free after download' : ' short'}
         </span>
       )}
-      {showReason && check.reason && <span className="text-xs text-muted-dim">{check.reason}</span>}
+      {check.reason && <span className="text-xs text-muted-dim">{check.reason}</span>}
     </li>
   )
 }
@@ -64,8 +54,6 @@ export function spaceAckDetail(preflight: DownloadPreflight | null | undefined):
   const checks = preflight?.disk_space || []
   if (checks.some(check => check.sufficient === false))
     return 'At least one folder has less free space than this needs. Downloads stall until space is freed.'
-  const silent = [...new Set(checks.filter(check => check.free_bytes === null).map(check => clientName(check.client)))]
-  if (silent.length)
-    return `${silent.join(' and ')} did not report free space, so the fit cannot be checked. Downloads stall if the disk fills up.`
-  return 'The download size is an estimate, so the fit cannot be guaranteed. Downloads stall if the disk fills up.'
+  const estimated = checks.every(check => check.free_bytes !== null)
+  return `${estimated ? 'The download size is an estimate, so the' : 'The'} fit cannot be confirmed. Downloads stall if the disk fills up.`
 }

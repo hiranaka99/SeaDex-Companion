@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { isRecord } from '../shared/guards.js'
 import { errorMessage } from '../shared/errors.js'
+import type { AniListSearchResult } from '../shared/contracts.js'
 import { ANILIST, fetchWithTimeout, scanRequests, sleep as httpSleep } from './http.js'
 import { log } from './logging.js'
 import { createSeriesIds, type SeriesIds } from './anime-ids.js'
@@ -52,16 +53,6 @@ const LOOKUP_SEARCH_QUERY =
   'query($t:String){Page(perPage:10){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format seasonYear episodes title{romaji english native}}}}'
 const INTERACTIVE_SEARCH_QUERY =
   'query($t:String){Page(perPage:12){media(search:$t,type:ANIME,sort:SEARCH_MATCH){id format seasonYear episodes title{romaji english native} coverImage{medium}}}}'
-
-export interface AniListSearchResult {
-  id: number
-  title: string
-  romaji: string | null
-  year: number | null
-  format: string | null
-  episodes: number | null
-  cover: string | null
-}
 
 export interface AniListCacheInfo {
   entries: number

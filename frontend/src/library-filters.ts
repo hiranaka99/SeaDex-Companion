@@ -1,4 +1,6 @@
-export type LibraryStatusFilter = '' | 'review' | 'upgrade' | 'partial' | 'missing' | 'best' | 'ignored'
+import type { StatusKind } from '../../shared/season-status.js'
+
+export type LibraryStatusFilter = '' | StatusKind
 export type LibrarySort = 'recommended' | 'title' | 'size' | 'changed'
 
 export interface LibraryFilters {
@@ -19,7 +21,8 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
   unseen: false,
 }
 
-const STATUSES: LibraryStatusFilter[] = ['', 'review', 'upgrade', 'partial', 'missing', 'best', 'ignored']
+export const STATUS_ORDER: StatusKind[] = ['review', 'upgrade', 'partial', 'missing', 'best', 'ignored']
+const STATUSES: LibraryStatusFilter[] = ['', ...STATUS_ORDER]
 const SORTS: LibrarySort[] = ['recommended', 'title', 'size', 'changed']
 const TAB = 'anime'
 

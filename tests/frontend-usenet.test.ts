@@ -24,7 +24,6 @@ import {
   limitValue,
   nearExactNote,
   proofLabel,
-  reviewStatusLabel,
   sweepProgress,
   usageText,
   verifyProgressText,
@@ -79,7 +78,6 @@ test('an unverified row says how many results wait and offers the check', () => 
     'Checking Usenet results…',
     'A running check is named instead of the count',
   )
-  assert.equal(reviewStatusLabel(unverified), 'Possible copy on Usenet: 3 results, not checked yet')
   assert.equal(describeUsenet(unverified, false)!.label, 'Usenet needs SABnzbd', 'Without SABnzbd nothing is offered')
 })
 
@@ -103,37 +101,29 @@ test('an available Prowlarr copy is labelled by how it was proven', () => {
   assert.equal(describeUsenet(exact, true)!.usable, true)
   assert.equal(describeUsenet(near, true)!.label, 'On Usenet through Prowlarr: names and sizes match (near-exact)')
   assert.match(describeUsenet(near, true)!.detail, /whole upload/)
-  assert.equal(reviewStatusLabel(exact), 'On Usenet through Prowlarr: files match exactly')
-  assert.equal(reviewStatusLabel(near), 'On Usenet through Prowlarr: names and sizes match (near-exact)')
-  assert.equal(
-    reviewStatusLabel(exact, 'near_exact'),
-    'On Usenet through Prowlarr: names and sizes match (near-exact)',
-    'The proof of the planned NZB wins over the availability row',
-  )
   assert.equal(proofLabel(undefined), 'Usenet copy found through Prowlarr')
   const hashLinked = row('show', 'available', {}, { provider: 'animetosho' })
-  assert.equal(reviewStatusLabel(hashLinked), 'Usenet source found', 'A hash-linked NZB has no proof level')
-  assert.equal(describeUsenet(hashLinked, true)!.label, 'Usenet source found on AnimeTosho')
+  assert.equal(
+    describeUsenet(hashLinked, true)!.label,
+    'Usenet source found on AnimeTosho',
+    'A hash-linked NZB has no proof level',
+  )
 })
 
-test('review rows name a search that has not run yet', () => {
-  assert.equal(reviewStatusLabel(row('show', 'not_checked', { search: 'prowlarr' })), 'Usenet: not searched yet')
+test('a release names a Prowlarr search that has not run yet', () => {
+  const label = (...args: Parameters<typeof row>) => describeUsenet(row(...args), true)!.label
+  assert.equal(label('show', 'not_checked', { search: 'prowlarr' }), 'Usenet: not searched')
+  assert.equal(label('show', 'not_checked', { search: 'prowlarr', refreshing: true }), 'Searching Prowlarr…')
+  assert.equal(label('show', 'not_checked', {}, { provider: undefined }), 'Usenet: not checked')
+  assert.equal(label('show', 'not_checked', { fallback: 'prowlarr', refreshing: true }), 'Searching Prowlarr…')
+  const absent: Partial<UsenetHashAvailability> = { providers_checked: ['animetosho'] }
+  assert.equal(label('show', 'no_match', {}, absent), 'Not found on AnimeTosho')
   assert.equal(
-    reviewStatusLabel(row('show', 'not_checked', { search: 'prowlarr', refreshing: true })),
-    'Searching Prowlarr…',
+    label('show', 'no_match', { fallback: 'prowlarr' }, absent),
+    'Not found on AnimeTosho; Prowlarr not searched yet',
   )
-  assert.equal(
-    reviewStatusLabel(row('show', 'no_match', { fallback: 'prowlarr' }, { provider: undefined })),
-    'Not on your Usenet indexers; Prowlarr not searched yet',
-  )
-  assert.equal(
-    reviewStatusLabel(
-      row('show', 'no_match', { fallback: 'prowlarr' }, { providers_checked: ['animetosho', 'amenzb'] }),
-    ),
-    'Not on AnimeTosho or AmeNZB; Prowlarr not searched yet',
-  )
-  assert.equal(reviewStatusLabel(row('show', 'no_match', { search: 'prowlarr' })), 'No Usenet match')
-  assert.equal(reviewStatusLabel(row('show', 'not_checked', {}, { provider: undefined })), 'Usenet: not checked')
+  assert.equal(label('show', 'no_match', { fallback: 'prowlarr', refreshing: true }, absent), 'Searching Prowlarr…')
+  assert.equal(label('show', 'no_match', { search: 'prowlarr' }), 'No matching copy on Usenet')
 })
 
 test('search candidates are worded by proof level, and only a checked one can be chosen', () => {

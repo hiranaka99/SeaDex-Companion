@@ -225,7 +225,6 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
           options.onSnapshot({
             rows: options.initial?.rows || {},
             configGeneration: null,
-            sabnzbdConfigured: true,
             loading: true,
             error: null,
           })
@@ -265,6 +264,11 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
       bare.dispatch({ type: 'sync', open: true, ...inputs })
     },
   }
+  const view = () => {
+    const shown = review.getSnapshot()
+    assert.ok(shown, 'The review is open')
+    return shown
+  }
   const live = () => observations.findLast(observation => !observation.signal.aborted)
   return {
     review,
@@ -274,9 +278,9 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
     observations,
     preflights,
     cancelled,
-    view: () => review.getSnapshot(),
+    view,
     row: (id: string): ReadyRow => {
-      const found = review.getSnapshot().ready.find(row => row.id === id)
+      const found = view().ready.find(row => row.id === id)
       assert.ok(found, `row ${id} is eligible`)
       return found
     },
@@ -299,7 +303,6 @@ function world(results: LibraryResult[], config: Config, changes: Partial<Review
       observation.onSnapshot({
         rows,
         configGeneration: 1,
-        sabnzbdConfigured: true,
         loading: false,
         error: null,
         ...(usage ? { usage } : {}),
@@ -757,12 +760,8 @@ test('a cour is sized by its own files and noted by its own SeaDex notes, and an
   })
   const w = world([cours], { ...USENET, download_mode: 'torrent_only' })
   w.sync()
-  assert.deepEqual(w.row('cours::Cour 1').sizes, { local: '400 B', size: '1000 B', delta: '+600 B' })
-  assert.deepEqual(
-    w.row('cours::Cour 2').sizes,
-    { local: 'Unknown', size: '1000 B', delta: null },
-    'No size change is claimed for files of unknown size',
-  )
+  assert.deepEqual(w.row('cours::Cour 1').sizes, { local: '400 B', size: '1000 B' })
+  assert.deepEqual(w.row('cours::Cour 2').sizes, { local: 'Unknown', size: '1000 B' })
   assert.equal(w.row('cours::Cour 3').choice?.note, 'No release note provided.', "Another cour's notes are not its own")
 })
 
@@ -778,7 +777,7 @@ test('a lone release is picked; a choice waits for the person unless preferences
   assert.equal(choice.method, null, 'A row without a release has no method to pick')
   assert.equal(choice.choice?.note, 'Pick the BD.')
   assert.equal(w.row('lone::all').release?.releaseGroup, 'Group A')
-  assert.deepEqual(w.row('lone::all').sizes, { local: '400 B', size: '1000 B', delta: '+600 B' })
+  assert.deepEqual(w.row('lone::all').sizes, { local: '400 B', size: '1000 B' })
   assert.equal(w.view().footer?.pendingChoices, 1)
   const call = await w.preflight()
   assert.deepEqual(
@@ -1135,7 +1134,6 @@ test('the running batch locks the picks and shows each row’s outcome', async (
   assert.equal(w.row('one::all'), sent)
   assert.equal(w.row('two::all').outcome.status, 'success')
   assert.equal(w.view().stage, 'finished')
-  assert.equal(w.view().refresh, false)
   assert.equal(w.view().plan.preflight?.plan_id, 'plan:one/torrent,two/torrent', 'The totals stay')
   assert.equal(w.preflights.length, 1, 'A finished batch is not reviewed again')
 })
@@ -1318,8 +1316,7 @@ test('a closed review does no work, and keeps the picks of the batch it runs', a
   }
   w.submit({ busy: true, job })
   w.sync({ open: false })
-  const closed = w.view()
-  assert.equal(closed.open, false)
+  assert.equal(w.review.getSnapshot(), null)
   const observed = w.observations.length
   const reviewed = w.preflights.length
   routes.calls.count = 0
@@ -1327,7 +1324,7 @@ test('a closed review does no work, and keeps the picks of the batch it runs', a
   w.submit({ job: { ...job, pending: [] } })
   w.sync({ open: false, results: [...results] })
   w.bumpRevision()
-  assert.equal(w.view(), closed, 'No snapshot is built while the review is closed')
+  assert.equal(w.review.getSnapshot(), null)
   assert.equal(routes.calls.count, 0, 'and no row is sorted or routed')
   assert.equal(w.observations.length, observed, 'Usenet is not observed')
   assert.equal(w.preflights.length, reviewed, 'and nothing is reviewed')

@@ -1,4 +1,5 @@
 import { bulkJobStore, type BulkJobStore } from './bulk-job-store.js'
+import { plural } from '../../shared/plural.js'
 import { protocolClientNames } from './download-entry.js'
 import type { DownloadCancelResult, DownloadJobStatus } from './api.js'
 
@@ -7,8 +8,6 @@ export interface BulkOperationState {
   phase: 'running' | 'success' | 'warning' | 'error'
   settled: number
   total: number
-  added: number
-  failed: number
   message: string
   failures?: { label: string; error: string }[]
   jobId?: string
@@ -44,8 +43,6 @@ export interface BulkOperationOptions {
 
 const DISMISSED_JOB_KEY = 'seadex-dismissed-download-job'
 
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-
 export function jobProgress(job: DownloadJobStatus): { settled: number; total: number } {
   const settled = job.added.length + job.existing.length + job.failures.length
   return { settled, total: settled + job.pending.length }
@@ -63,8 +60,6 @@ export function jobOperation(job: DownloadJobStatus): BulkOperationState {
     phase: job.finished ? (job.failures.length ? 'warning' : 'success') : 'running',
     settled,
     total,
-    added: job.added.length,
-    failed: job.failures.length,
     failures: job.failures.map(({ label, error }) => ({ label, error })),
     jobId: job.id ?? undefined,
     message: parts.join(' · '),
@@ -126,8 +121,6 @@ export function createBulkOperation({
           phase: 'running',
           settled: 0,
           total: 0,
-          added: 0,
-          failed: 0,
           message: 'Starting downloads…',
         },
         reviewAvailable: true,
@@ -140,8 +133,6 @@ export function createBulkOperation({
           phase: 'running',
           settled: 0,
           total,
-          added: 0,
-          failed: 0,
           message: 'Removing selected incomplete downloads…',
         },
         reviewAvailable: false,
@@ -156,8 +147,6 @@ export function createBulkOperation({
           phase: failed ? 'warning' : 'success',
           settled: removed + failed,
           total,
-          added: 0,
-          failed,
           failures: result.failures.map(({ label, error }) => ({ label, error })),
           message: removed
             ? `Removed ${plural(removed, 'download')}; ${deleteFiles ? 'files deleted' : 'files preserved'}`
@@ -167,7 +156,7 @@ export function createBulkOperation({
     },
     failed(action, total, message) {
       update({
-        operation: { action, phase: 'error', settled: 0, total, added: 0, failed: total, message },
+        operation: { action, phase: 'error', settled: 0, total, message },
         reviewAvailable: action === 'start',
       })
     },

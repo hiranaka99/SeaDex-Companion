@@ -56,18 +56,16 @@ test('the status is followed only while anyone subscribes, read at once, paced b
   await settle()
   assert.equal(reads, 0, 'an observer alone follows nothing')
 
-  let asks = 0
-  const taken: [string, number][] = []
-  const failures: [unknown, number][] = []
+  const taken: string[] = []
+  const failures: string[] = []
   const stop = statuses.subscribeStatus({
-    asking: () => ++asks,
-    take: (status, asked) => void taken.push([status.message, asked]),
-    failed: (error, asked) => void failures.push([error, asked]),
+    take: status => void taken.push(status.message),
+    failed: error => void failures.push((error as Error).message),
   })
   t.after(stop)
   await settle()
   assert.equal(reads, 1, 'the first subscriber reads the status at once')
-  assert.deepEqual(taken, [['Idle', 1]], 'handed with what the subscriber noted as the read was asked')
+  assert.deepEqual(taken, ['Idle'], 'and is handed it')
   assert.deepEqual(observed, ['Idle'], 'and observers are handed it too')
   assert.notEqual(statuses.getStatusUpdatedAt(), null)
   assert.deepEqual(page.delays(), [10_000, 30_000], 'an idle server is asked again in ten seconds')
@@ -84,11 +82,7 @@ test('the status is followed only while anyone subscribes, read at once, paced b
   answer = undefined
   page.run(4000)
   await settle()
-  assert.deepEqual(
-    failures.map(([, asked]) => asked),
-    [4],
-    'a failed read is handed over with what was noted for it',
-  )
+  assert.deepEqual(failures, ['offline'], 'a failed read is handed over')
   assert.deepEqual(
     page.delays(),
     [3000, 30_000],
@@ -193,21 +187,17 @@ test('while polling during a scan, a slow results read is never dropped by the p
     page: page.page,
     read: async () => idleStatus({ running: true, message: 'Scanning', results_revision: `r${++revision}` }),
   })
-  let generation = 0
   let loaded: string | undefined
   let loadedAt = -60_000
   const started: string[] = []
   const shown: string[] = []
   const answers: (() => void)[] = []
   t.after(
-    statuses.subscribeStatus<number>({
-      asking: () => ++generation,
-      take: async (status, asked) => {
-        if (asked !== generation) return
+    statuses.subscribeStatus({
+      take: async status => {
         if (!resultsReadDue(status, { revision: loaded, loadedAt }, clock)) return
         started.push(status.results_revision!)
         await new Promise<void>(resolve => answers.push(resolve))
-        if (asked !== generation) return
         loaded = status.results_revision
         loadedAt = clock
         shown.push(status.results_revision!)
@@ -252,7 +242,7 @@ test('results are read again once their revision moved, at once when no scan run
   assert.equal(resultsReadDue({ running: true, results_revision: 'r2' }, shown, 10_000), true)
 })
 
-test('a subscriber still taking a status as a read is asked notes as its failure is handed over, and is not told while it still takes one', async t => {
+test('a subscriber is not told of a failed read while it is still taking a status', async t => {
   let answered = false
   const failing: ((error: Error) => void)[] = []
   const { page, events } = fakeLiveEvents({ eventSource: false })
@@ -265,25 +255,21 @@ test('a subscriber still taking a status as a read is asked notes as its failure
       return Promise.resolve(idleStatus({ running: true }))
     },
   })
-  let asks = 0
-  const failures: [string, number][] = []
+  const failures: string[] = []
   const releases: (() => void)[] = []
   t.after(
-    statuses.subscribeStatus<number>({
-      asking: () => ++asks,
+    statuses.subscribeStatus({
       take: () => new Promise<void>(resolve => releases.push(resolve)),
-      failed: (error, asked) => void failures.push([(error as Error).message, asked]),
+      failed: error => void failures.push((error as Error).message),
     }),
   )
   await settle()
-  assert.equal(asks, 1)
 
   page.run(1500)
   await settle()
-  assert.equal(asks, 1, 'a read asked while the subscriber takes a status notes nothing then')
   failing.shift()!(new Error('still taking'))
   await settle()
-  assert.deepEqual(failures, [], 'nor is it told of the failure while it still takes that status')
+  assert.deepEqual(failures, [])
 
   page.run(3000)
   await settle()
@@ -291,7 +277,32 @@ test('a subscriber still taking a status as a read is asked notes as its failure
   await settle()
   failing.shift()!(new Error('taken by now'))
   await settle()
-  assert.deepEqual(failures, [['taken by now', 2]], 'once it took it, it notes as the failure is handed over')
+  assert.deepEqual(failures, ['taken by now'], 'the read tried again is reported once it took the status')
+})
+
+test('a failed read that an event overtook is not reported, as the event is newer', async t => {
+  const failing: ((error: Error) => void)[] = []
+  const { page, events, stream } = fakeLiveEvents()
+  const statuses = createStatusStore({
+    events,
+    page: page.page,
+    read: () => new Promise<Status>((_, reject) => failing.push(reject)),
+  })
+  const taken: string[] = []
+  const failures: unknown[] = []
+  t.after(
+    statuses.subscribeStatus({
+      take: status => void taken.push(status.message),
+      failed: error => void failures.push(error),
+    }),
+  )
+  await settle()
+  stream().open()
+  stream().send('status', idleStatus({ message: 'Streamed' }))
+  failing.shift()!(new Error('offline'))
+  await settle()
+  assert.deepEqual(taken, ['Streamed'])
+  assert.deepEqual(failures, [])
 })
 
 function scanningPage(t: TestContext) {

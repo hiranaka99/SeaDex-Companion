@@ -3,10 +3,10 @@ import type { DownloadProtocol } from '../../shared/download-contracts.js'
 import { lastingKey } from '../../shared/ids.js'
 import { addToList } from '../../shared/maps.js'
 import { cutsListed } from '../../shared/episode-cuts.js'
-import { episodeNumbersLabel, releaseIdentity } from '../../shared/releases.js'
+import { episodeNumbersLabel } from '../../shared/releases.js'
 import type { BrowserSendRoutes } from './send-routes.js'
 import type { Release, ResultItem } from './types.js'
-import { sameValues, seasonLabel } from './utils.js'
+import { identityOf, sameValues, seasonLabel } from './utils.js'
 import { lastingPart, samePart } from '../../shared/season-parts.js'
 
 export interface PlanPick {
@@ -87,16 +87,6 @@ export function changedPicks(picks: PlanPicks, changes: PlanChanges): PlanPicks 
     if (pick) next.set(id, pick)
     else next.delete(id)
   return next
-}
-
-const identities = new WeakMap<Release, string>()
-export function identityOf(release: Release): string {
-  let identity = identities.get(release)
-  if (identity === undefined) {
-    identity = releaseIdentity(release)
-    identities.set(release, identity)
-  }
-  return identity
 }
 
 export const planRowId = (key: string, release: Release) => `${lastingKey(key)}::${targetKey(release) || 'all'}`

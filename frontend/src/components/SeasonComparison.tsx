@@ -14,7 +14,7 @@ function SeasonComparison({ season, summary }: { season: ResultItem; summary: Se
   return (
     <section className="mb-4 flex min-w-0 flex-col gap-3 text-sm wrap-anywhere" aria-label="Release comparison">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="m-0 text-base font-bold">{summary.name}</h4>
+        <h4 className="text-base font-bold">{summary.name}</h4>
         <DetailsReading reading={summary.reading} />
       </div>
       {!summary.match.review && (

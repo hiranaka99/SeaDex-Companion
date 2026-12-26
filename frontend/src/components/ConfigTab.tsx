@@ -1,9 +1,9 @@
-import { findArrInstance, libraryConnected } from '../../../shared/arr-instances.js'
+import { ARR_NAMES, findArrInstance, libraryConnected } from '../../../shared/arr-instances.js'
 import { errorMessage } from '../../../shared/errors.js'
 import { credentialNames, missingCredentials } from '../../../shared/lost-credentials.js'
 import type { ArrKind, ConfigUpdate, PublicArrInstance, SecretConfigKey } from '../../../shared/contracts'
-import { ARR_TAG_KEYS, ARR_TAG_PATTERN, EMPTY_LIBRARY_SCOPE, type ArrTagKey } from '../../../shared/settings'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useId, type SubmitEvent } from 'react'
+import { ARR_TAG_KEYS, EMPTY_LIBRARY_SCOPE } from '../../../shared/settings'
+import { useCallback, useEffect, useMemo, useRef, useState, useId, type SubmitEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { type Config, type ResultItem, type ScanSchedule, type ScannedDataInfo, type Status } from '../types'
 import * as api from '../api'
@@ -16,28 +16,25 @@ import { ConfigSkeleton } from './config/parts'
 import { scheduleErrors } from './config/ScheduleEditor'
 import { SettingsTabs, type SettingsTabId } from './config/SettingsTabs'
 import LostCredentials from './config/LostCredentials'
-import LibraryPanel, { LIBRARY_FIELDS } from './config/LibraryPanel'
-import DownloadsPanel, { DOWNLOADS_FIELDS } from './config/DownloadsPanel'
-import PreferencesPanel, { PREFERENCES_FIELDS } from './config/PreferencesPanel'
-import NotificationsPanel, { NOTIFICATIONS_FIELDS } from './config/NotificationsPanel'
-import AutomationPanel, { AUTOMATION_FIELDS } from './config/AutomationPanel'
-import GeneralPanel, { GENERAL_FIELDS } from './config/GeneralPanel'
+import LibraryPanel from './config/LibraryPanel'
+import DownloadsPanel from './config/DownloadsPanel'
+import PreferencesPanel from './config/PreferencesPanel'
+import NotificationsPanel from './config/NotificationsPanel'
+import AutomationPanel, { tagProblem } from './config/AutomationPanel'
+import GeneralPanel from './config/GeneralPanel'
 import MaintenancePanel from './config/MaintenancePanel'
-import { UnsavedChanges } from './config/unsaved-changes'
-import { connectionOf, useConnectionTests } from '../useConnectionTests'
-import { useShallowStable, useStableCallback } from '../useStable'
+import { useConnectionTests } from '../useConnectionTests'
+import { useStableCallback } from '../useStable'
+import { sameData } from '../utils'
 import {
   clearedSecrets,
   instanceConfigured,
   instanceService,
-  KIND_NAMES,
   pickDraft,
-  sameDraft,
   serviceOfField,
   SERVICE_IDS,
   SERVICES,
   withoutSavedFlags,
-  type ConfigDraft,
   type DraftSetter,
   type IntegrationService,
   type Service,
@@ -52,18 +49,8 @@ const scanSettings = (config: Config) =>
     config.radarr_url,
     config.sonarr_scope,
     config.radarr_scope,
-    (config.arr_instances || []).map(instance => [instance.id, instance.url, instance.scope, instance.key_configured]),
+    config.arr_instances.map(instance => [instance.id, instance.url, instance.scope, instance.key_configured]),
   ])
-
-const tagProblem = (label: string | undefined) => {
-  const trimmed = String(label ?? '').trim()
-  return trimmed && !ARR_TAG_PATTERN.test(trimmed.toLowerCase())
-    ? 'Use lowercase letters, digits, and hyphens only'
-    : ''
-}
-
-const useDraftSlice = <K extends keyof ConfigDraft>(form: ConfigDraft, keys: readonly K[]) =>
-  useShallowStable(pickDraft(form, keys))
 
 interface RemovedInstance {
   instance: PublicArrInstance
@@ -81,26 +68,43 @@ interface Props {
   username: string
   results: readonly ResultItem[]
   onRunScan: () => void
-  onAccountUpdated: (username: string) => void
   onSaved: (config: Config) => void
   onScannedDataCleared: () => void
 }
 
-function ConfigTab({
+export default function ConfigTab({ config, loadError, onRetry, ...props }: Props) {
+  if (config) return <ConfigForm config={config} {...props} />
+  return (
+    <section>
+      <header className="app-page-header mb-6">
+        <h1 className="text-3xl font-extrabold tracking-tight">Configuration</h1>
+      </header>
+      {loadError ? (
+        <div role="alert" className="rounded-xl border border-bad/30 bg-bad/8 p-4 text-sm text-bad">
+          Could not load configuration: {loadError}
+          <button type="button" className="ml-3 cursor-pointer font-bold text-accent-bright" onClick={onRetry}>
+            Retry
+          </button>
+        </div>
+      ) : (
+        <ConfigSkeleton />
+      )}
+    </section>
+  )
+}
+
+function ConfigForm({
   active,
   scanDisabled,
   footerTarget,
-  loadError,
-  onRetry,
   config,
   status,
   username,
   results,
   onRunScan,
-  onAccountUpdated,
   onSaved,
   onScannedDataCleared,
-}: Props) {
+}: Omit<Props, 'config' | 'loadError' | 'onRetry'> & { config: Config }) {
   const knownTrackers = useMemo(
     () =>
       [
@@ -109,53 +113,37 @@ function ConfigTab({
     [results],
   )
   const formId = useId()
-  const [form, setForm] = useState<ConfigDraft>({})
-  const savedForm = useRef<ConfigDraft | null>(null)
+  const [form, setForm] = useState(config)
+  const savedForm = useRef(config)
   const [saving, setSaving] = useState(false)
   const [undoneRemovals, setUndoneRemovals] = useState<RemovedInstance[]>([])
-  const [guidedSetup, setGuidedSetup] = useState(false)
-  const [librarySource, setLibrarySource] = useState<'sonarr' | 'radarr'>('sonarr')
-  const setupInitialized = useRef(false)
+  const [guidedSetup, setGuidedSetup] = useState(
+    () => !libraryConnected(config) && !config.credentials_problem && !config.lost_credentials.length,
+  )
+  const [librarySource, setLibrarySource] = useState<'sonarr' | 'radarr'>(
+    config.radarr_url && !config.sonarr_url ? 'radarr' : 'sonarr',
+  )
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('library')
   const tabsAnchor = useRef<HTMLDivElement>(null)
   const [tabsStuck, setTabsStuck] = useState(false)
   const invalidSeen = useRef(false)
-  const cleared = clearedSecrets(savedForm.current ?? {}, form)
-  const dirty = Boolean(
-    config && Object.keys(form).length && (!savedForm.current || !sameDraft(savedForm.current, form)),
-  )
+  const cleared = clearedSecrets(savedForm.current, form)
+  const dirty = !sameData(savedForm.current, form)
   const [pendingClear, setPendingClear] = useState<SecretConfigKey | null>(null)
   const [clearDataOpen, setClearDataOpen] = useState(false)
-  const [clearingData, setClearingData] = useState(false)
   const [scannedData, setScannedData] = useState<ScannedDataInfo | null>(null)
   const [removeTagsOpen, setRemoveTagsOpen] = useState(false)
-  const [removingTags, setRemovingTags] = useState(false)
   const toast = useToast()
   const tests = useConnectionTests(form, cleared)
   const { connections, connection, testingAll, test, failed } = tests
   const showConfig = useCallback((shown: Config) => {
-    const next: ConfigDraft = {
-      ...shown,
-      scan_schedule: {
-        ...shown.scan_schedule,
-        times: [...shown.scan_schedule.times],
-        weekdays: [...shown.scan_schedule.weekdays],
-      },
-    }
-    savedForm.current = next
-    setForm(next)
+    savedForm.current = shown
+    setForm(shown)
   }, [])
 
   useEffect(() => {
-    if (!config) return
-    if (!setupInitialized.current) {
-      setupInitialized.current = true
-      setGuidedSetup(!libraryConnected(config) && !config.credentials_problem && !config.lost_credentials?.length)
-      if (config.radarr_url && !config.sonarr_url) setLibrarySource('radarr')
-    }
     // A configuration that comes back unchanged must preserve an unsaved settings draft.
-    if (savedForm.current && sameDraft(savedForm.current, config)) return
-    showConfig(config)
+    if (!sameData(savedForm.current, config)) showConfig(config)
   }, [config, showConfig])
 
   const scannedDataRequest = useRef(0)
@@ -182,7 +170,6 @@ function ConfigTab({
     loadScannedData(resultsRevision ?? '')
   }, [active, resultsRevision, loadScannedData])
 
-  const configLoaded = config !== null
   useEffect(() => {
     const anchor = tabsAnchor.current
     const pane = anchor?.closest('.app-scroll-pane')
@@ -192,7 +179,7 @@ function ConfigTab({
     })
     observer.observe(anchor)
     return () => observer.disconnect()
-  }, [active, configLoaded])
+  }, [active])
 
   useEffect(() => {
     if (!dirty) return
@@ -211,23 +198,20 @@ function ConfigTab({
     }
   }, [active])
 
-  const set: DraftSetter = useStableCallback((name, value) => {
+  const set: DraftSetter = (name, value) => {
     setForm(current => ({ ...current, [name]: value }))
     const service = serviceOfField(String(name))
     if (service) tests.invalidate(service)
-  })
-  const setSchedule = useStableCallback((changes: Partial<ScanSchedule>) =>
-    setForm(current =>
-      current.scan_schedule ? { ...current, scan_schedule: { ...current.scan_schedule, ...changes } } : current,
-    ),
-  )
-  const instances: PublicArrInstance[] = form.arr_instances || []
+  }
+  const setSchedule = (changes: Partial<ScanSchedule>) =>
+    setForm(current => ({ ...current, scan_schedule: { ...current.scan_schedule, ...changes } }))
+  const instances = form.arr_instances
   const setInstances = (next: PublicArrInstance[]) => setForm(current => ({ ...current, arr_instances: next }))
-  const updateInstance = useStableCallback((id: string, changes: Partial<PublicArrInstance>) => {
+  const updateInstance = (id: string, changes: Partial<PublicArrInstance>) => {
     setInstances(instances.map(instance => (instance.id === id ? { ...instance, ...changes } : instance)))
     if ('url' in changes || 'key' in changes) tests.invalidate(`arr:${id}`)
-  })
-  const addInstance = useStableCallback((kind: ArrKind) => {
+  }
+  const addInstance = (kind: ArrKind) => {
     const taken = new Set(['sonarr', 'radarr', ...instances.map(instance => instance.name.trim().toLowerCase())])
     let number = 2
     while (taken.has(`${kind} ${number}`)) number += 1
@@ -239,7 +223,7 @@ function ConfigTab({
       {
         id,
         kind,
-        name: `${KIND_NAMES[kind]} ${number}`,
+        name: `${ARR_NAMES[kind]} ${number}`,
         url: '',
         key: '',
         key_configured: false,
@@ -251,14 +235,13 @@ function ConfigTab({
     window.requestAnimationFrame(() =>
       document.getElementById(`instance-${id}`)?.querySelector<HTMLInputElement>('input')?.focus(),
     )
-  })
+  }
   const restoreInstance = useStableCallback(({ instance, index }: RemovedInstance) => {
-    const keyLost =
-      instance.key_configured && !savedForm.current?.arr_instances?.some(other => other.id === instance.id)
+    const keyLost = instance.key_configured && !savedForm.current.arr_instances.some(other => other.id === instance.id)
     if (keyLost) tests.invalidate(instanceService(instance))
     const restored = keyLost ? { ...instance, key_configured: false } : instance
     setForm(current => {
-      const list = current.arr_instances || []
+      const list = current.arr_instances
       return list.some(other => other.id === instance.id)
         ? current
         : { ...current, arr_instances: [...list.slice(0, index), restored, ...list.slice(index)] }
@@ -270,50 +253,30 @@ function ConfigTab({
     setUndoneRemovals([])
     undoneRemovals.forEach(restoreInstance)
   }, [saving, undoneRemovals, restoreInstance])
-  const removeInstance = useStableCallback((instance: PublicArrInstance) => {
+  const removeInstance = (instance: PublicArrInstance) => {
     const removed = { instance, index: instances.indexOf(instance) }
     setInstances(instances.filter(other => other.id !== instance.id))
     toast.show(`${instance.name} removed. Save the configuration to apply it.`, 'info', 12000, {
       label: 'Undo',
       onClick: () => setUndoneRemovals(current => [...current, removed]),
     })
-  })
-  const loadScopeOptions = useStableCallback((service: IntegrationService) =>
-    api.getArrOptions(service, { ...form, clear_secrets: cleared }),
-  )
-  const openRemoveTags = useStableCallback(() => setRemoveTagsOpen(true))
-  const openClearData = useStableCallback(() => setClearDataOpen(true))
+  }
+  const loadScopeOptions = (service: IntegrationService) =>
+    api.getArrOptions(service, { ...form, clear_secrets: cleared })
 
   const clearSecret = (name: SecretConfigKey) => {
     set(name, '')
     setForm(current => ({ ...current, [`${name}_configured`]: false }))
     setPendingClear(null)
   }
-  const configured = useShallowStable(
-    Object.fromEntries(SERVICE_IDS.map(service => [service, SERVICES[service].configured(form)])) as Record<
-      Service,
-      boolean
-    >,
-  )
-  const libraryConfigured = useShallowStable({ sonarr: configured.sonarr, radarr: configured.radarr })
+  const configured = Object.fromEntries(
+    SERVICE_IDS.map(service => [service, SERVICES[service].configured(form)]),
+  ) as Record<Service, boolean>
 
-  const schedule = form.scan_schedule ?? config?.scan_schedule
-  const scheduleProblems = useMemo(() => (schedule ? scheduleErrors(schedule) : []), [schedule])
-  const tagDraft = useDraftSlice(form, ARR_TAG_KEYS)
-  const tagProblems = useMemo(
-    () => Object.fromEntries(ARR_TAG_KEYS.map(key => [key, tagProblem(tagDraft[key])])) as Record<ArrTagKey, string>,
-    [tagDraft],
-  )
-  const tagsInvalid = Boolean(form.arr_tags_enabled) && ARR_TAG_KEYS.some(key => tagProblems[key])
+  const scheduleProblems = scheduleErrors(form.scan_schedule)
+  const tagsInvalid = form.arr_tags_enabled && ARR_TAG_KEYS.some(key => tagProblem(form[key]))
 
-  const libraryDraft = useDraftSlice(form, LIBRARY_FIELDS)
-  const downloadsDraft = useDraftSlice(form, DOWNLOADS_FIELDS)
-  const preferencesDraft = useDraftSlice(form, PREFERENCES_FIELDS)
-  const notificationsDraft = useDraftSlice(form, NOTIFICATIONS_FIELDS)
-  const automationDraft = useDraftSlice(form, AUTOMATION_FIELDS)
-  const generalDraft = useDraftSlice(form, GENERAL_FIELDS)
-
-  const downloadMode = form.download_mode ?? 'torrent_only'
+  const downloadMode = form.download_mode
   const torrentShown = downloadMode !== 'usenet_only'
   const usenetShown = downloadMode !== 'torrent_only'
   const isRelevant = (service: Service) => {
@@ -335,7 +298,6 @@ function ConfigTab({
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!form.scan_schedule) return
     if (scheduleProblems.length) {
       selectTab('automation')
       toast.show('Fix the automatic scan schedule before saving', 'error')
@@ -349,13 +311,13 @@ function ConfigTab({
     setSaving(true)
     const data: ConfigUpdate = {
       ...withoutSavedFlags(form),
-      ...(form.arr_tags_enabled ? {} : pickDraft(savedForm.current ?? {}, ARR_TAG_KEYS)),
+      ...(form.arr_tags_enabled ? {} : pickDraft(savedForm.current, ARR_TAG_KEYS)),
       clear_secrets: cleared,
     }
     try {
       const saved = await api.saveConfig(data)
       if (api.downloadClientsChanged(config, saved, data)) invalidateDownloadProgress()
-      const rescan = config !== null && scanSettings(config) !== scanSettings(saved)
+      const rescan = scanSettings(config) !== scanSettings(saved)
       showConfig(saved)
       onSaved(saved)
       toast.show(
@@ -374,40 +336,24 @@ function ConfigTab({
   }
 
   const removeTags = async () => {
-    setRemovingTags(true)
-    try {
-      const result = await api.removeArrTags()
-      toast.show(
-        result.removed
-          ? `Removed status tags from ${result.removed} title${result.removed === 1 ? '' : 's'}`
-          : 'No title carried a status tag',
-        'success',
-      )
-    } catch (error) {
-      toast.show('Could not remove the status tags: ' + errorMessage(error), 'error')
-      throw error
-    } finally {
-      setRemovingTags(false)
-    }
+    const result = await api.removeArrTags()
+    toast.show(
+      result.removed
+        ? `Removed status tags from ${result.removed} title${result.removed === 1 ? '' : 's'}`
+        : 'No title carried a status tag',
+      'success',
+    )
   }
 
   const clearData = async () => {
-    setClearingData(true)
-    try {
-      const result = await api.clearScannedData()
-      onScannedDataCleared()
-      setScannedData({ cache_entries: 0, results: 0, last_run: null, cache_valid: true, results_valid: true })
-      loadScannedData(scannedDataRevision.current ?? '')
-      toast.show(
-        `Cleared ${result.cleared.results} saved result${result.cleared.results === 1 ? '' : 's'} and ${result.cleared.cacheEntries} cache entr${result.cleared.cacheEntries === 1 ? 'y' : 'ies'}`,
-        'success',
-      )
-    } catch (error) {
-      toast.show('Could not clear scanned data: ' + errorMessage(error), 'error')
-      throw error
-    } finally {
-      setClearingData(false)
-    }
+    const result = await api.clearScannedData()
+    onScannedDataCleared()
+    setScannedData({ cache_entries: 0, results: 0, last_run: null, cache_valid: true, results_valid: true })
+    loadScannedData(scannedDataRevision.current ?? '')
+    toast.show(
+      `Cleared ${result.cleared.results} saved result${result.cleared.results === 1 ? '' : 's'} and ${result.cleared.cacheEntries} cache entr${result.cleared.cacheEntries === 1 ? 'y' : 'ies'}`,
+      'success',
+    )
   }
 
   const configuredServices: IntegrationService[] = [
@@ -416,24 +362,6 @@ function ConfigTab({
   ]
   const testAll = () => tests.testAll(configuredServices)
 
-  if (!config || !schedule)
-    return (
-      <section>
-        <header className="app-page-header mb-6">
-          <h1 className="m-0 text-3xl font-extrabold tracking-tight">Configuration</h1>
-        </header>
-        {loadError ? (
-          <div role="alert" className="rounded-xl border border-bad/30 bg-bad/8 p-4 text-sm text-bad">
-            Could not load configuration: {loadError}
-            <button type="button" className="ml-3 cursor-pointer font-bold text-accent-bright" onClick={onRetry}>
-              Retry
-            </button>
-          </div>
-        ) : (
-          <ConfigSkeleton />
-        )}
-      </section>
-    )
   const selectedInstanceSaved = Boolean(findArrInstance(config, librarySource)?.configured)
   const missing = missingCredentials({ ...config, lost_credentials: form.lost_credentials ?? [] })
   const cacheInvalid = Boolean(scannedData && (!scannedData.cache_valid || !scannedData.results_valid))
@@ -444,29 +372,11 @@ function ConfigTab({
     automation: scheduleProblems.length > 0 || tagsInvalid,
     maintenance: cacheInvalid,
   }
-  const queuedWebhookScan = status.webhook_scan.queued
-    ? status.webhook_scan.sources.length
-      ? `A ${status.webhook_scan.sources.join(' + ')} scan is queued.`
-      : 'An import check for a finished download is queued.'
-    : null
-
   const saveControls = (
     <div className="configuration-save-controls flex flex-wrap items-center justify-between gap-3 max-[600px]:gap-2">
-      <p className="relative m-0 text-xs text-muted" role="status">
+      <p className="relative text-xs text-muted" role="status">
         <Icon name="hard-drive" size={15} className="mr-1.5 inline" />
-        {dirty ? (
-          <>
-            <span>Unsaved changes</span>
-            <span className="max-[600px]:hidden"> · your draft is kept when switching tabs</span>
-          </>
-        ) : (
-          <>
-            <span className="max-[600px]:sr-only">All configuration changes saved</span>
-            <span aria-hidden="true" className="hidden max-[600px]:inline">
-              Saved
-            </span>
-          </>
-        )}
+        {dirty ? 'Unsaved changes' : 'Saved'}
       </p>
       <button type="submit" form={formId} className={cx(buttonPrimary, 'justify-center')} disabled={saving || !dirty}>
         {saving ? (
@@ -482,12 +392,7 @@ function ConfigTab({
   return (
     <section>
       <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Configuration</h1>
-          <p className="mt-2 mb-0 text-sm text-muted">
-            Connect your services. Credentials are encrypted locally and never returned to the browser.
-          </p>
-        </div>
+        <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Configuration</h1>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -519,13 +424,13 @@ function ConfigTab({
       {config.credentials_problem && (
         <div role="alert" className="mb-4 rounded-xl border border-bad/30 bg-bad/8 px-4 py-3 text-sm text-ink">
           <strong className="block text-bad">Your saved credentials cannot be read</strong>
-          <p className="mt-1 mb-0 wrap-anywhere">{config.credentials_problem}</p>
-          <p className="mt-1 mb-0">
+          <p className="mt-1 wrap-anywhere">{config.credentials_problem}</p>
+          <p className="mt-1">
             Put back the key file they were saved with and reload this page, or enter all your passwords and API keys
             again and then save. Saving a new one replaces all the saved ones. Scans wait until then.
           </p>
           {missing.length > 0 && (
-            <p className="mt-1 mb-0">Without the key file, enter these again: {credentialNames(missing)}.</p>
+            <p className="mt-1">Without the key file, enter these again: {credentialNames(missing)}.</p>
           )}
         </div>
       )}
@@ -535,7 +440,7 @@ function ConfigTab({
           onNotNeeded={id =>
             set(
               'lost_credentials',
-              form.lost_credentials?.filter(other => other !== id),
+              form.lost_credentials.filter(other => other !== id),
             )
           }
         />
@@ -546,7 +451,7 @@ function ConfigTab({
           aria-label="Connection checklist"
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="m-0 text-base font-bold">Connect your library</h2>
+            <h2 className="text-base font-bold">Connect your library</h2>
             <button
               type="button"
               className="touch-target cursor-pointer rounded-lg px-2 text-xs font-semibold text-accent-bright hover:bg-accent/10"
@@ -555,7 +460,7 @@ function ConfigTab({
               Show all settings
             </button>
           </div>
-          <ol className="m-0 grid list-none gap-2 p-0 text-xs sm:grid-cols-3">
+          <ol className="grid gap-2 text-xs sm:grid-cols-3">
             <li>
               <strong className="block text-ink">1. Connect & test</strong>
               <span className="text-muted">
@@ -622,96 +527,87 @@ function ConfigTab({
           }
         }}
       >
-        <fieldset disabled={saving} className="configuration-disclosures m-0 min-w-0 border-0 p-0">
-          <UnsavedChanges value={dirty}>
-            <LibraryPanel
-              base={formId}
-              active={settingsTab === 'library'}
-              draft={libraryDraft}
-              configured={libraryConfigured}
-              connections={connections}
-              guidedSetup={guidedSetup}
-              librarySource={librarySource}
-              torrentShown={torrentShown}
-              usenetShown={usenetShown}
-              onLibrarySource={setLibrarySource}
-              set={set}
-              onClearSecret={setPendingClear}
-              onTest={test}
-              loadScopeOptions={loadScopeOptions}
-              updateInstance={updateInstance}
-              addInstance={addInstance}
-              removeInstance={removeInstance}
-            />
-            <DownloadsPanel
-              base={formId}
-              active={settingsTab === 'downloads'}
-              draft={downloadsDraft}
-              configured={configured}
-              connections={connections}
-              set={set}
-              onClearSecret={setPendingClear}
-              onTest={test}
-            />
-            <PreferencesPanel
-              base={formId}
-              active={settingsTab === 'preferences'}
-              draft={preferencesDraft}
-              knownTrackers={knownTrackers}
-              set={set}
-            />
-            <NotificationsPanel
-              base={formId}
-              active={settingsTab === 'notifications'}
-              draft={notificationsDraft}
-              configured={configured.discord}
-              connection={connectionOf(connections, 'discord')}
-              set={set}
-              onClearSecret={setPendingClear}
-              onTest={test}
-            />
-            <AutomationPanel
-              base={formId}
-              active={settingsTab === 'automation'}
-              draft={automationDraft}
-              schedule={schedule}
-              savedSchedule={config.scan_schedule}
-              scheduleErrors={scheduleProblems}
-              tagProblems={tagProblems}
-              nextCheck={status.next_check}
-              queuedWebhookScan={queuedWebhookScan}
-              scanDisabled={scanDisabled}
-              removingTags={removingTags}
-              set={set}
-              onScheduleChange={setSchedule}
-              onRunScan={onRunScan}
-              onRemoveTags={openRemoveTags}
-            />
-            <GeneralPanel
-              base={formId}
-              active={settingsTab === 'general'}
-              draft={generalDraft}
-              savedFormat={config.datetime_format}
-              lastRun={status.last_run}
-              username={username}
-              set={set}
-              onAccountUpdated={onAccountUpdated}
-            />
-            <MaintenancePanel
-              base={formId}
-              active={settingsTab === 'maintenance'}
-              scannedData={scannedData}
-              cacheInvalid={cacheInvalid}
-              clearingData={clearingData}
-              onClearData={openClearData}
-            />
-          </UnsavedChanges>
+        <fieldset disabled={saving} className="min-w-0 border-0 p-0">
+          <LibraryPanel
+            base={formId}
+            active={settingsTab === 'library'}
+            draft={form}
+            configured={configured}
+            connections={connections}
+            guidedSetup={guidedSetup}
+            librarySource={librarySource}
+            torrentShown={torrentShown}
+            usenetShown={usenetShown}
+            onLibrarySource={setLibrarySource}
+            set={set}
+            onClearSecret={setPendingClear}
+            onTest={test}
+            loadScopeOptions={loadScopeOptions}
+            updateInstance={updateInstance}
+            addInstance={addInstance}
+            removeInstance={removeInstance}
+          />
+          <DownloadsPanel
+            base={formId}
+            active={settingsTab === 'downloads'}
+            draft={form}
+            configured={configured}
+            connections={connections}
+            set={set}
+            onClearSecret={setPendingClear}
+            onTest={test}
+          />
+          <PreferencesPanel
+            base={formId}
+            active={settingsTab === 'preferences'}
+            draft={form}
+            knownTrackers={knownTrackers}
+            set={set}
+          />
+          <NotificationsPanel
+            base={formId}
+            active={settingsTab === 'notifications'}
+            draft={form}
+            configured={configured.discord}
+            connection={connection('discord')}
+            set={set}
+            onClearSecret={setPendingClear}
+            onTest={test}
+          />
+          <AutomationPanel
+            base={formId}
+            active={settingsTab === 'automation'}
+            draft={form}
+            dirty={dirty}
+            savedSchedule={config.scan_schedule}
+            scheduleErrors={scheduleProblems}
+            nextCheck={status.next_check}
+            scanDisabled={scanDisabled}
+            set={set}
+            onScheduleChange={setSchedule}
+            onRunScan={onRunScan}
+            onRemoveTags={() => setRemoveTagsOpen(true)}
+          />
+          <GeneralPanel
+            base={formId}
+            active={settingsTab === 'general'}
+            draft={form}
+            lastRun={status.last_run}
+            username={username}
+            set={set}
+          />
+          <MaintenancePanel
+            base={formId}
+            active={settingsTab === 'maintenance'}
+            scannedData={scannedData}
+            cacheInvalid={cacheInvalid}
+            onClearData={() => setClearDataOpen(true)}
+          />
         </fieldset>
       </form>
       {active && (footerTarget ? createPortal(saveControls, footerTarget) : saveControls)}
       {pendingClear !== null && (
         <ConfirmDialog
-          open
           title="Clear stored credential?"
           description="The credential will be removed when you save the configuration. You can enter a replacement before saving."
           confirmLabel="Clear credential"
@@ -722,7 +618,6 @@ function ConfigTab({
       )}
       {removeTagsOpen && (
         <ConfirmDialog
-          open
           title="Remove status tags?"
           description={`The tags ${
             ARR_TAG_KEYS.map(key => config[key])
@@ -737,7 +632,6 @@ function ConfigTab({
       )}
       {clearDataOpen && (
         <ConfirmDialog
-          open
           title="Clear scanned data?"
           description="This removes all saved scan results and AniList cache entries. Your configuration, notification history, and torrent ownership records will remain. Run a new scan to rebuild the data."
           confirmLabel="Clear scanned data"
@@ -749,5 +643,3 @@ function ConfigTab({
     </section>
   )
 }
-
-export default memo(ConfigTab)

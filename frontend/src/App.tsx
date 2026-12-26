@@ -1,10 +1,12 @@
 import { formatLocaleTime } from '../../shared/datetime-format.js'
 import { errorMessage } from '../../shared/errors.js'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import TopBar from './components/TopBar'
 import AnimeTab from './components/AnimeTab'
 import ConfirmDialog from './components/ConfirmDialog'
-import OperationCenter, { isScanNoticeVisible } from './components/OperationCenter'
+import OperationAnnouncer from './components/OperationAnnouncer'
+import OperationCenter from './components/OperationCenter'
+import { isScanNoticeVisible } from './components/OperationParts'
 import SidebarResizer from './components/SidebarResizer'
 import ErrorBoundary, { PageErrorFallback } from './components/ErrorBoundary'
 import { useToast } from './components/Toast'
@@ -16,6 +18,7 @@ import { useLibraryData } from './useLibraryData'
 import { getStatusUpdatedAt, subscribeStatusUpdatedAt } from './status-store'
 import { useProwlarrCoverage } from './useProwlarrCoverage'
 import { useSidebar } from './useSidebar'
+import { useStableCallback } from './useStable'
 import { useMobileLayout } from './useMediaQuery'
 import { whenIdle } from './deferred'
 import { AuthPage, ConfigTab, DEFERRED_PAGES, HistoryTab, LogTab, preloadLikelyParts } from './deferred-parts'
@@ -36,10 +39,9 @@ function StatusUpdatedAt() {
 interface AuthenticatedAppProps {
   username: string
   onLogout: () => void
-  onAccountUpdated: (username: string) => void
 }
 
-function AuthenticatedApp({ username, onLogout, onAccountUpdated }: AuthenticatedAppProps) {
+function AuthenticatedApp({ username, onLogout }: AuthenticatedAppProps) {
   const { tab, changeTab, visited } = useHashTab()
   const sidebar = useSidebar()
   const library = useLibraryData()
@@ -78,23 +80,16 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     [changeTab],
   )
 
-  const latest = useRef({ busy, scanning: status.running })
-  useEffect(() => {
-    latest.current = { busy, scanning: status.running }
-  }, [busy, status.running])
   const { startScan } = library
-  const runScan = useCallback(() => {
-    if (latest.current.busy) return
+  const runScan = useStableCallback(() => {
+    if (busy) return
     startScan().catch((error: unknown) => toast.show('Could not start scan: ' + errorMessage(error), 'error'))
-  }, [startScan, toast])
-  const rescanTitle = useCallback(
-    async (libraryKey: string) => {
-      if (latest.current.scanning) return false
-      await startScan(libraryKey)
-      return true
-    },
-    [startScan],
-  )
+  })
+  const rescanTitle = useStableCallback(async (libraryKey: string) => {
+    if (status.running) return false
+    await startScan(libraryKey)
+    return true
+  })
 
   const cancelScan = useCallback(() => {
     api.cancelScan().then(
@@ -103,22 +98,19 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     )
   }, [toast])
 
-  const { reloadResults, loadConfig, dismissScan } = library
-  const reloadShownResults = useCallback(() => void reloadResults(), [reloadResults])
+  const { loadResults, loadConfig, dismissScan } = library
+  const reloadShownResults = useCallback(() => void loadResults(), [loadResults])
   const retryConfig = useCallback(() => void loadConfig(), [loadConfig])
 
-  const operations = useMemo(
-    () => ({
-      status,
-      scanCompleted,
-      scanCancelledDismissed,
-      onCancelScan: cancelScan,
-      onRetryScan: runScan,
-      onOpenConfig: openConfig,
-      onDismissScan: dismissScan,
-    }),
-    [status, scanCompleted, scanCancelledDismissed, cancelScan, runScan, openConfig, dismissScan],
-  )
+  const operations = {
+    status,
+    scanCompleted,
+    scanCancelledDismissed,
+    onCancelScan: cancelScan,
+    onRetryScan: runScan,
+    onOpenConfig: openConfig,
+    onDismissScan: dismissScan,
+  }
 
   return (
     <div
@@ -156,7 +148,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                     <button
                       type="button"
                       className="cursor-pointer font-bold text-accent-bright"
-                      onClick={library.restartPolling}
+                      onClick={library.restartStatus}
                     >
                       Retry connection
                     </button>
@@ -232,7 +224,6 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                       username={username}
                       results={library.results}
                       onRunScan={runScan}
-                      onAccountUpdated={onAccountUpdated}
                       onSaved={library.applySavedConfig}
                       onScannedDataCleared={library.clearResults}
                     />
@@ -259,6 +250,11 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
           className="configuration-footer shrink-0 border-t border-line bg-canvas px-8 py-4 max-[1200px]:px-6 max-[900px]:px-4"
         />
       </main>
+      <OperationAnnouncer
+        status={status}
+        scanCompleted={scanCompleted}
+        scanCancelledDismissed={scanCancelledDismissed}
+      />
     </div>
   )
 }
@@ -267,7 +263,6 @@ export default function App() {
   const [auth, setAuth] = useState<AuthState | null>(null)
   const [loadError, setLoadError] = useState('')
   const [logoutOpen, setLogoutOpen] = useState(false)
-  const toast = useToast()
   const authRequest = useRef(0)
 
   const refreshAuth = useCallback(async () => {
@@ -296,20 +291,10 @@ export default function App() {
   }, [refreshAuth])
 
   const openLogout = useCallback(() => setLogoutOpen(true), [])
-  const updateAccount = useCallback(
-    (username: string) => setAuth(current => (current ? { ...current, username } : current)),
-    [],
-  )
-
   const handleLogout = async () => {
-    try {
-      await api.logout()
-      authRequest.current += 1
-      setAuth({ setup_required: false, authenticated: false, username: null })
-    } catch (caught) {
-      toast.show('Could not log out: ' + ((caught instanceof Error && caught.message) || 'Unknown error'), 'error')
-      throw caught
-    }
+    await api.logout()
+    authRequest.current += 1
+    setAuth({ setup_required: false, authenticated: false, username: null })
   }
 
   if (loadError && !auth) {
@@ -341,19 +326,16 @@ export default function App() {
     )
   return (
     <>
-      <AuthenticatedApp
-        username={auth.username || 'Administrator'}
-        onLogout={openLogout}
-        onAccountUpdated={updateAccount}
-      />
-      <ConfirmDialog
-        open={logoutOpen}
-        title="Log out?"
-        description="You will need your administrator password to return."
-        confirmLabel="Log out"
-        onConfirm={handleLogout}
-        onClose={() => setLogoutOpen(false)}
-      />
+      <AuthenticatedApp username={auth.username || 'Administrator'} onLogout={openLogout} />
+      {logoutOpen && (
+        <ConfirmDialog
+          title="Log out?"
+          description="You will need your administrator password to return."
+          confirmLabel="Log out"
+          onConfirm={handleLogout}
+          onClose={() => setLogoutOpen(false)}
+        />
+      )}
     </>
   )
 }

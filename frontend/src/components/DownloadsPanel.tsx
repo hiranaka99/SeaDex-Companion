@@ -29,7 +29,7 @@ export function ImportStatusLine({ entry }: { entry: Pick<DownloadEntry, 'import
   if (!status) return null
   return (
     <p
-      className={cx('m-0 flex items-start gap-1.5 text-xs leading-snug wrap-anywhere', status.tone)}
+      className={cx('flex items-start gap-1.5 text-xs leading-snug wrap-anywhere', status.tone)}
       role={status.alert ? 'alert' : undefined}
     >
       <Icon
@@ -45,10 +45,15 @@ export function ImportStatusLine({ entry }: { entry: Pick<DownloadEntry, 'import
   )
 }
 
-const PHASE_HINT: Partial<Record<DownloadPhase, string>> = {
-  missing: 'This download is no longer in the client. Remove the entry and send it again if you still want it.',
-  unavailable: 'The download client is currently unreachable. Progress resumes when it answers.',
-  error: 'The client reported an error. Open the client for details, then remove and retry.',
+export function downloadHint({ phase, client, error, unbound }: DownloadEntry): { text: string; tone: string } | null {
+  const name = clientName(client)
+  const text =
+    phase === 'acceptance_unknown'
+      ? `${name} was asked to start this download but did not confirm it. It is picked up automatically if it appears in ${name}. If it is not there, stop tracking it to send it again.`
+      : phase === 'missing'
+        ? `This download is no longer in ${name}. Remove the entry and send it again if you still want it.`
+        : error || (phase === 'error' && `${name} reported an error. Open ${name} for details, then remove and retry.`)
+  return text ? { text, tone: phase === 'error' || phase === 'missing' || unbound ? 'text-bad' : 'text-warn' } : null
 }
 
 const showsProgress = (phase: DownloadPhase) =>
@@ -149,13 +154,7 @@ function EntryRow({
   const remaining = Math.max(0, entry.total_size - entry.downloaded)
   const eta = entry.phase === 'downloading' ? formatEta(remaining, entry.speed) : ''
   const speed = entry.phase === 'downloading' && entry.speed > 0 ? formatBytes(entry.speed) + '/s' : ''
-  const hint =
-    entry.phase === 'acceptance_unknown'
-      ? `${clientName(entry.client)} was asked to start this download but did not confirm it. It is picked up automatically if it appears in ${clientName(entry.client)}. If it is not there, stop tracking it to send it again.`
-      : entry.error ||
-        (entry.unbound
-          ? 'This download belongs to a different client URL. Reconfigure that client or remove the entry.'
-          : PHASE_HINT[entry.phase])
+  const hint = downloadHint(entry)
   const statusText = `${clientName(entry.client)} · ${phaseLabel(entry.phase)}${showsProgress(entry.phase) ? ` · ${pct.toFixed(1)}%` : ''}`
   return (
     <li className="flex shrink-0 flex-col gap-2">
@@ -203,13 +202,10 @@ function EntryRow({
       </div>
       {hint && (
         <p
-          className={cx(
-            'm-0 text-xs leading-snug',
-            entry.phase === 'error' || entry.phase === 'missing' || entry.unbound ? 'text-bad' : 'text-warn',
-          )}
+          className={cx('text-xs leading-snug', hint.tone)}
           role={entry.phase === 'error' || entry.unbound ? 'alert' : undefined}
         >
-          {hint}
+          {hint.text}
         </p>
       )}
       <ImportStatusLine entry={entry} />
@@ -220,10 +216,7 @@ function EntryRow({
 export default function DownloadsPanel({ downloads, busyId, onPause, onResume, onRemove }: Props) {
   return (
     <div className="rounded-lg border border-accent/25 bg-accent/6 px-2.5 py-2">
-      <ul
-        className="download-scrollbar m-0 flex max-h-56 list-none flex-col gap-3 overflow-y-auto p-0"
-        aria-label="Active downloads"
-      >
+      <ul className="app-scrollbar flex max-h-56 flex-col gap-3 overflow-y-auto" aria-label="Active downloads">
         {downloads.map(entry => (
           <EntryRow
             key={entry.record_id}

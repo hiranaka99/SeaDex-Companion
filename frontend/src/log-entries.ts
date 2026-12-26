@@ -12,7 +12,7 @@ export interface LogEntry {
   searchText: string
 }
 
-const TIMESTAMP = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*(?:\[([A-Za-z]+)\])?\s?(.*)$/
+const TIMESTAMP = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[([A-Z]+)\] (.*)$/
 
 export function parseLogEntries(lines: string[], previous: LogEntry[] = []): LogEntry[] {
   const entries: LogEntry[] = []
@@ -42,7 +42,7 @@ export function parseLogEntries(lines: string[], previous: LogEntry[] = []): Log
     entries.push({
       key: `${line}#${occurrence}`,
       timestamp: match[1],
-      level: (match[2] || '').toUpperCase(),
+      level: match[2],
       message: match[3],
       continuation: [],
       raw: [line],
@@ -58,9 +58,8 @@ export function parseLogEntries(lines: string[], previous: LogEntry[] = []): Log
   })
 }
 
-export const isWarning = (entry: LogEntry) => entry.level === 'WARNING' || entry.level === 'WARN'
-export const isError = (entry: LogEntry) =>
-  entry.level === 'ERROR' || entry.level === 'CRITICAL' || entry.level === 'FATAL'
+export const isWarning = (entry: LogEntry) => entry.level === 'WARNING'
+export const isError = (entry: LogEntry) => entry.level === 'ERROR'
 
 export function filterEntries(entries: LogEntry[], filter: LogFilter, search: string): LogEntry[] {
   const needle = search.trim().toLowerCase()

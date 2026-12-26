@@ -9,7 +9,6 @@ import {
   historyDetails,
   changeTypeLabel,
   historyStatus,
-  historyStatusText,
   pluralize,
   scanStatusTotals,
   scanTimes,
@@ -62,23 +61,22 @@ test('library and history lead with the actual edit and keep its release identit
   )
 })
 
+const shownStatus = (change: ScanHistoryChange) => {
+  const status = historyStatus(change)
+  return status && [status.fromLabel, status.toLabel, status.changed]
+}
+
 test('history uses the library status names and only emphasizes a status that changed', () => {
-  assert.equal(historyStatusText(change()), 'Upgrade available · unchanged')
-  assert.equal(historyStatusText(change({ from: 'best', to: 'best' })), 'Best owned · unchanged')
-  assert.equal(historyStatusText(change({ type: 'resolved', to: 'best' })), 'Upgrade available → Best owned')
-  assert.equal(historyStatusText(change({ type: 'new', from: null })), 'Upgrade available')
-  assert.equal(historyStatusText(change({ type: 'new', from: null, to: 'uncovered' })), 'Not on SeaDex')
-  assert.equal(historyStatusText(change({ type: 'removed', to: null })), null)
-  assert.deepEqual(historyStatus(change({ type: 'upgrade', from: 'best' })), {
-    from: 'best',
-    fromLabel: 'Best owned',
-    to: 'upgrade',
-    toLabel: 'Upgrade available',
-    changed: true,
-  })
+  assert.deepEqual(shownStatus(change()), [null, 'Upgrade available', false])
+  assert.deepEqual(shownStatus(change({ from: 'best', to: 'best' })), [null, 'Best owned', false])
+  assert.deepEqual(shownStatus(change({ type: 'resolved', to: 'best' })), ['Upgrade available', 'Best owned', true])
+  assert.deepEqual(shownStatus(change({ type: 'upgrade', from: 'best' })), ['Best owned', 'Upgrade available', true])
+  assert.deepEqual(shownStatus(change({ type: 'new', from: null })), [null, 'Upgrade available', true])
+  assert.deepEqual(shownStatus(change({ type: 'new', from: null, to: 'uncovered' })), [null, 'Not on SeaDex', true])
   assert.equal(historyStatus(change({ type: 'new', from: null, to: 'uncovered' }))?.to, 'missing')
-  assert.equal(historyStatusText(change({ type: 'new', from: null, to: 'review' })), 'Match needs review')
-  assert.equal(historyStatusText(change({ from: 'uncovered', to: 'missing' })), 'Not on SeaDex · unchanged')
+  assert.equal(shownStatus(change({ type: 'removed', to: null })), null)
+  assert.deepEqual(shownStatus(change({ type: 'new', from: null, to: 'review' })), [null, 'Match needs review', true])
+  assert.deepEqual(shownStatus(change({ from: 'uncovered', to: 'missing' })), [null, 'Not on SeaDex', false])
 })
 
 test("a scan's status counts read as the library names them, with older saved statuses merged in", () => {

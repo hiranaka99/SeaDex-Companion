@@ -105,10 +105,6 @@ test('a refused single send is reported as rejected with the server reason', asy
     failures: [{ protocol: 'usenet', label: 'Show S1', code: 'client', error: 'disk full' }],
   }
   assert.deepEqual((await sendAnswered(failed, 502)).outcome, { kind: 'rejected', reason: failed.error })
-  assert.deepEqual((await sendAnswered({ ...receipt, ok: false })).outcome, {
-    kind: 'rejected',
-    reason: 'The download client rejected the submission',
-  })
 })
 
 test('a single send the client never confirmed is reported as acceptance unknown, naming that client', async () => {
@@ -125,21 +121,12 @@ test('a single send the client never confirmed is reported as acceptance unknown
     protocol: 'torrent',
     error: '1 source(s) failed: Show S1: not settled',
     failures: [{ protocol: 'torrent', label: 'Show S1', code: 'acceptance_unknown', error: 'not settled' }],
+    acceptance_unknown: true,
   }
-  assert.deepEqual((await sendAnswered(unsettled, 502)).outcome, {
+  assert.deepEqual((await sendAnswered(unsettled, 502, 'torrent')).outcome, {
     kind: 'acceptance_unknown',
     client: 'qbittorrent',
     reason: unsettled.error,
-  })
-  assert.deepEqual((await sendAnswered({ ...receipt, acceptance_unknown: true })).outcome, {
-    kind: 'acceptance_unknown',
-    client: 'sabnzbd',
-  })
-  const anonymous = { ok: false, error: 'Not confirmed', acceptance_unknown: true }
-  assert.deepEqual((await sendAnswered(anonymous, 502, 'torrent')).outcome, {
-    kind: 'acceptance_unknown',
-    client: 'qbittorrent',
-    reason: 'Not confirmed',
   })
 })
 
@@ -199,8 +186,6 @@ test('availability reads preserve provider timestamps and only manual refresh re
     return Response.json({
       ok: true,
       config_generation: 7,
-      sabnzbd_configured: true,
-      providers_enabled: { animetosho: true, amenzb: false },
       results: [
         cached,
         {

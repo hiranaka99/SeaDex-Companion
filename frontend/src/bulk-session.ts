@@ -1,5 +1,6 @@
 import type { DownloadCancelResult, DownloadUnitFailure } from '../../shared/download-contracts.js'
 import { errorMessage } from '../../shared/errors.js'
+import { plural } from '../../shared/plural.js'
 import type { DownloadAcknowledge, DownloadJobStatus } from './api.js'
 import type { BulkJobStore } from './bulk-job-store.js'
 import type { BulkOperation } from './bulk-operation.js'
@@ -77,8 +78,6 @@ export interface BulkSession {
 
 const NO_RESULTS: ResultItem[] = []
 const NO_COUNTS = { filtered: 0, all: 0 }
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
 function describeFailures(failures: DownloadUnitFailure[]): string {
   const shown = failures.slice(0, 3).map(failure => `${failure.label} — ${failure.error}`)

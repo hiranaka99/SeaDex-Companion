@@ -35,7 +35,7 @@ export function logPoll(
       read: () => read(limit),
       takeRead: data => {
         last = parseLogLineId(data.last_id)
-        show((data.lines || []).slice(-limit))
+        show(data.lines.slice(-limit))
         return LOG_POLL_MS
       },
       takeEvent: streamed => {

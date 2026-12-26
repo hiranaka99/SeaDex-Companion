@@ -3,6 +3,7 @@
 
 import type { Config, PrivateSource } from './types.js'
 import { errorMessage } from '../shared/errors.js'
+import { plural } from '../shared/plural.js'
 import { trackerKey } from '../shared/send-routes.js'
 import { log } from './logging.js'
 import {
@@ -17,7 +18,7 @@ import {
   type ProwlarrSettings,
 } from './prowlarr.js'
 import { parseTorrentFile, TORRENT_FILE_MAX_BYTES } from './torrent-file.js'
-import { filesSourceId, type SourceFile } from './source-files.js'
+import { filesSourceId, sourceBytes } from './source-files.js'
 import { searchTitles } from './search-titles.js'
 import { usenetParts } from './usenet-runtime.js'
 
@@ -110,9 +111,6 @@ function failed(error: unknown): Failure {
   return { kind: 'failed', message }
 }
 
-const totalBytes = (files: SourceFile[]) => files.reduce((sum, file) => sum + file.length, 0)
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-
 async function searchAll(
   settings: ProwlarrSettings,
   queries: string[],
@@ -158,7 +156,7 @@ async function findTorrent(
   if (!indexers.length) return { kind: 'unconfigured', reason: `Prowlarr has no ${tracker} indexer.` }
   const torrentId = trackerTorrentId(source.page)
   const named = torrentId ? linksToTorrent(torrentId) : () => false
-  const expected = totalBytes(source.files)
+  const expected = sourceBytes(source.files)
   const sameSize = (release: ProwlarrRelease) =>
     release.size !== null && Math.abs(release.size - expected) <= Math.max(1024, expected * 0.0005)
   const plausible = (release: ProwlarrRelease) =>

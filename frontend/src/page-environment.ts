@@ -7,22 +7,18 @@ export interface PageEnvironment {
   onPageShow(listener: () => void): () => void
 }
 
-const timers = (): Pick<Window, 'setTimeout' | 'clearTimeout'> => (typeof window === 'undefined' ? globalThis : window)
-const documentNow = (): Document | undefined => (typeof document === 'undefined' ? undefined : document)
-const lifecycle = (): EventTarget | undefined => (typeof addEventListener === 'function' ? globalThis : undefined)
-
-function listenOn(target: EventTarget | undefined, type: string, listener: () => void): () => void {
-  target?.addEventListener(type, listener)
-  return () => target?.removeEventListener(type, listener)
+function listenOn(target: EventTarget, type: string, listener: () => void): () => void {
+  target.addEventListener(type, listener)
+  return () => target.removeEventListener(type, listener)
 }
 
 export const browserPage: PageEnvironment = {
-  setTimeout: (run, delay) => timers().setTimeout(run, delay),
-  clearTimeout: timer => timers().clearTimeout(timer as number),
-  hidden: () => documentNow()?.hidden ?? false,
-  onVisibilityChange: listener => listenOn(documentNow(), 'visibilitychange', listener),
-  onPageHide: listener => listenOn(lifecycle(), 'pagehide', listener),
-  onPageShow: listener => listenOn(lifecycle(), 'pageshow', listener),
+  setTimeout: (run, delay) => window.setTimeout(run, delay),
+  clearTimeout: timer => window.clearTimeout(timer as number),
+  hidden: () => document.hidden,
+  onVisibilityChange: listener => listenOn(document, 'visibilitychange', listener),
+  onPageHide: listener => listenOn(window, 'pagehide', listener),
+  onPageShow: listener => listenOn(window, 'pageshow', listener),
 }
 
 export function whenShownAfter(delay: number, run: () => void, page: PageEnvironment = browserPage): () => void {

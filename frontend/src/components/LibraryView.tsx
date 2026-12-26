@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { preloadOnIntent } from '../deferred'
 import { UpgradePlan } from '../deferred-parts'
 import { readPreference, savePreference } from '../preferences'
@@ -72,7 +72,7 @@ interface PickerProps {
   onSelect: (key: string) => void
 }
 
-export const ComparisonTitles = memo(function ComparisonTitles({ groups, selected, onSelect }: PickerProps) {
+export function ComparisonTitles({ groups, selected, onSelect }: PickerProps) {
   const current = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
     const button = current.current
@@ -168,4 +168,4 @@ export const ComparisonTitles = memo(function ComparisonTitles({ groups, selecte
       </div>
     </>
   )
-})
+}

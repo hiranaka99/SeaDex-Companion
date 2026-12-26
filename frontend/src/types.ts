@@ -33,8 +33,6 @@ export interface GroupedCard {
   source: string
   image: string | null
   banner: string | null
-  url: string | null
-  notes: string | null
   anilist_id: number | string | null
   arr_url: string | null
   seasons: ResultItem[]

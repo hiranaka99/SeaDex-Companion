@@ -128,13 +128,12 @@ export const idleStatus = (changes: Partial<Status> = {}): Status => ({
 })
 
 export function fakeStatusFeed() {
-  const subscribers = new Set<StatusSubscriber<unknown>>()
+  const subscribers = new Set<StatusSubscriber>()
   const observers = new Set<(status: Status) => void>()
   return {
-    subscribeStatus<T>(subscriber: StatusSubscriber<T>) {
-      const added = subscriber as StatusSubscriber<unknown>
-      subscribers.add(added)
-      return () => void subscribers.delete(added)
+    subscribeStatus(subscriber: StatusSubscriber) {
+      subscribers.add(subscriber)
+      return () => void subscribers.delete(subscriber)
     },
     observeStatus(observer: (status: Status) => void) {
       observers.add(observer)
@@ -143,7 +142,7 @@ export function fakeStatusFeed() {
     report(changes: Partial<Status>) {
       const status = idleStatus(changes)
       for (const observer of [...observers]) observer(status)
-      for (const subscriber of [...subscribers]) void subscriber.take(status, subscriber.asking?.())
+      for (const subscriber of [...subscribers]) void subscriber.take(status)
     },
     followed: () => subscribers.size > 0,
   }

@@ -141,6 +141,13 @@ export function seasonPart<R extends PartRelease>(
   return seasonParts(season).find(part => part.key === (key || ''))
 }
 
+/** The bytes a release would replace: the files of the episodes it names, or those of its part. */
+export const localBytes = (
+  season: SeasonPartsSource,
+  release: PartRelease & { episode_selection?: { local_size?: number } },
+): number | undefined =>
+  release.episode_selection ? release.episode_selection.local_size : seasonPart(season, release.part)?.localSize
+
 /** The part something was saved for, which a scan may have renamed since. */
 export function savedPart<R extends PartRelease>(season: SeasonPartsSource<R>, key: string): SeasonPart<R> | undefined {
   return seasonParts(season).find(part => samePart(part.key, key))

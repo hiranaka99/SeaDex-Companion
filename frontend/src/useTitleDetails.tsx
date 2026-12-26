@@ -144,7 +144,6 @@ export function useTitleDetails(group: GroupedCard, config: Config | null, { act
       </ErrorBoundary>
       {removeTarget && (
         <ConfirmDialog
-          open
           title={
             removeTarget.phase === 'acceptance_unknown'
               ? 'Stop tracking this download?'

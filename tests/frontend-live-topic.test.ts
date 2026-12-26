@@ -304,6 +304,11 @@ test('a whole-state event outdates a read asked before it, and is the answer a f
   assert.deepEqual(taken, ['event:newer'])
 
   follower.readNow()
+  stream.send('status', status('newer still'))
+  await reads.fail()
+  assert.deepEqual(page.delays(), [], 'nor is a read that failed after an event tried again')
+
+  follower.readNow()
   await reads.fail()
   assert.deepEqual(page.delays(), [3000])
   stream.send('status', status('fresh'))

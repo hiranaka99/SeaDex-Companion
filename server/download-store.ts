@@ -381,7 +381,7 @@ const draft = (record: OwnedDownloadRecord): OwnedDownloadRecord => structuredCl
 
 type RecordChange = (record: OwnedDownloadRecord, at: string) => Partial<OwnedDownloadRecord> | null
 
-const donePhase = (phase: DownloadPhase | undefined): boolean => phase === 'complete' || phase === 'seeding'
+export const donePhase = (phase: DownloadPhase | undefined): boolean => phase === 'complete' || phase === 'seeding'
 
 const UNFINISHED_PHASES: Partial<Record<DownloadPhase, true>> = { queued: true, downloading: true, paused: true }
 const UNSETTLED_IMPORTS: Partial<Record<ImportState, true>> = { pending: true, blocked: true, not_imported: true }

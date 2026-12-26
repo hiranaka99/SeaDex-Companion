@@ -13,7 +13,12 @@
 - **A "not found" from an AniList title search is tried again.** If it keeps coming back, the scan fails, as with other AniList errors. Before, the scan finished with those titles unmatched.
 - **Checked NZBs may take up to 512 MB in `DATA_DIR`.** The oldest checks are dropped first. Before, the usual limit was 256 MB.
 - **After a crash, the last 30 seconds or so of Usenet lookups may be asked again.** Checked NZBs and the count of NZBs fetched from each indexer are still saved at once.
-- **Usenet messages name your indexers** and are shorter.
+- **Usenet messages name your indexers** and are shorter. The Upgrade plan uses the same labels as release details.
+- **The Torrent and Usenet choice looks the same in release details and in the Upgrade plan**, with a visible dot for the one selected.
+- **Less text on the pages.** Repeated subtitles, hints and tooltips are gone, and the settings footer says only "Saved" or "Unsaved changes".
+- **A failed action in a dialog is reported once, in the dialog.**
+- **First setup has one button that shows or hides both passwords.**
+- **Screen readers announce the state of a scan or a batch**, no longer every title.
 - **The update dialog no longer lists which parts of the container changed.**
 - **Lines you add to `app.log` by hand** no longer appear in Server log while the app is running.
 - **SeaDex Companion no longer follows a redirect from SABnzbd.** If your SABnzbd address redirects, for example from HTTP to HTTPS, enter the final address. **Test connection** names it.

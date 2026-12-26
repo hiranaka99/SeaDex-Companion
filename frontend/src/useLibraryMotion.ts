@@ -73,7 +73,7 @@ export function useLibraryMotion(gridRef: RefObject<HTMLDivElement | null>, revi
         }),
       )
     }
-    if (!preference.matches && !document.hidden && typeof Element.prototype.animate === 'function') {
+    if (!preference.matches && !document.hidden) {
       let revealIndex = 0
       for (const { card, key, next, previous, tx, ty } of measurements) {
         const visible = origin.top + next.y < innerHeight && origin.top + next.y + next.height > 0

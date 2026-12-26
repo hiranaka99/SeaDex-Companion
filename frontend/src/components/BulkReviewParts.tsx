@@ -1,10 +1,8 @@
 import type { Release } from '../types'
-import type { DownloadProtocol } from '../api'
-import type * as api from '../api'
+import type { ReadyRow, RowOutcome, UsenetLine } from '../bulk-review'
 import { cx } from '../styles'
 import { displayDateTime } from '../datetime'
-import type { UsenetProof } from '../../../shared/usenet-contracts'
-import { checkBlockedReason, reviewStatusLabel } from '../usenet-review'
+import { checkBlockedReason, describeUsenet, proofLabel } from '../usenet-review'
 import Icon from './Icons'
 import ReleaseTags from './ReleaseTags'
 import { releaseTags } from '../utils'
@@ -39,47 +37,27 @@ export function ReleaseSummary({ release }: { release: Release }) {
   )
 }
 
-export function OutcomeLabel({
-  status,
-  protocols,
-}: {
-  status: 'success' | 'failure' | 'pending' | 'existing' | 'partial' | null
-  protocols: DownloadProtocol[]
-}) {
-  if (!status) return null
-  const clients = protocolClientNames(protocols)
-  const copy =
-    status === 'success'
-      ? `Sent to ${clients}`
-      : status === 'existing'
-        ? `Already in ${clients}`
-        : status === 'partial'
-          ? 'Partly sent — see Error details for what failed'
-          : status === 'failure'
-            ? 'Could not be added — review the operation error details'
-            : `Waiting for ${clients}`
-  const tone =
-    status === 'success'
-      ? 'text-good'
-      : status === 'existing'
-        ? 'text-muted'
-        : status === 'failure'
-          ? 'text-bad'
-          : status === 'partial'
-            ? 'text-warn'
-            : 'text-accent-bright'
-  return <span className={cx('basis-full text-xs font-semibold', tone)}>{copy}</span>
+const OUTCOMES: Record<RowOutcome, { tone: string; copy: (clients: string) => string }> = {
+  success: { tone: 'text-good', copy: clients => `Sent to ${clients}` },
+  existing: { tone: 'text-muted', copy: clients => `Already in ${clients}` },
+  partial: {
+    tone: 'text-warn',
+    copy: () => 'Partly sent. The reason is under Error details in the download status.',
+  },
+  failure: {
+    tone: 'text-bad',
+    copy: () => 'Could not be added. The reason is under Error details in the download status.',
+  },
+  pending: { tone: 'text-accent-bright', copy: clients => `Waiting for ${clients}` },
 }
 
-export function UsenetStatus({
-  row,
-  loading,
-  planned,
-}: {
-  row: api.UsenetAvailabilityResult | undefined
-  loading: boolean
-  planned?: UsenetProof
-}) {
+export function OutcomeLabel({ status, protocols }: ReadyRow['outcome']) {
+  if (!status) return null
+  const { tone, copy } = OUTCOMES[status]
+  return <span className={cx('basis-full text-xs font-semibold', tone)}>{copy(protocolClientNames(protocols))}</span>
+}
+
+export function UsenetStatus({ row, loading, planned }: UsenetLine) {
   if (!row)
     return (
       <span className="basis-full text-xs text-muted">
@@ -94,7 +72,9 @@ export function UsenetStatus({
       <span className="flex flex-wrap items-start gap-x-6 gap-y-2">
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-muted">Availability</span>
-          <span className={cx('font-semibold', tone)}>{reviewStatusLabel(row, planned)}</span>
+          <span className={cx('font-semibold', tone)}>
+            {row.aggregate === 'available' && planned ? proofLabel(planned) : describeUsenet(row, true)?.label}
+          </span>
         </span>
         {row.checked_at && (
           <>

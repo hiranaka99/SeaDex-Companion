@@ -14,6 +14,7 @@ import { cancelableDownloads } from '../shared/cancelable-downloads.js'
 import { arrInstances, parseLibraryKey } from '../shared/arr-instances.js'
 import {
   beginLedgerBatch,
+  donePhase,
   downloadRecords,
   downloadRows,
   findDownloadRecord,
@@ -151,11 +152,7 @@ function handedOffView(record: OwnedDownloadRecord): DownloadProgress {
 }
 
 function hasFinished(record: OwnedDownloadRecord): boolean {
-  return (
-    record.last_phase === 'complete' ||
-    record.last_phase === 'seeding' ||
-    importTracks(record).some(({ tracking }) => tracking.state !== 'waiting')
-  )
+  return donePhase(record.last_phase) || importTracks(record).some(({ tracking }) => tracking.state !== 'waiting')
 }
 
 function nothingLeftToFollow(config: Config, record: OwnedDownloadRecord): boolean {

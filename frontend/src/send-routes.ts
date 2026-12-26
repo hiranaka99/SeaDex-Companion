@@ -67,6 +67,17 @@ export interface ReleaseSendRoute {
   blocked: string | null
 }
 
+interface MethodOption {
+  checked: boolean
+  disabled: boolean
+  title: string
+}
+
+export interface MethodView {
+  torrent: MethodOption
+  usenet: MethodOption | null
+}
+
 export interface BrowserSendRoutes {
   readonly mode: DownloadMode
   readonly usenetAllowed: boolean
