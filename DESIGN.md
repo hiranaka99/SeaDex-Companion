@@ -113,7 +113,7 @@ components:
 
 <!-- impeccable:design-map -->
 Name: SeaDex Companion
-Colors: primary: accent #4f8cff; neutral: canvas #0b0e14; semantic: good #34d399; primary: accent-bright #6ea1ff; neutral: canvas-soft #0f131c; neutral: panel #141a26; neutral: panel-raised #1a2231 (+10 more in the sidecar)
+Colors: primary: accent #4f8cff; neutral: canvas #0b0e14; semantic: good #34d399; primary: accent-bright #6ea1ff; neutral: canvas-soft #0f131c; neutral: panel #141a26; neutral: panel-raised #1a2231 (the rest are in the front matter)
 Fonts: Manrope (display, headline, title, body, label)
 Spacing: control-x 16px, control-y 10px, card-padding 14px, mobile-card-padding 12px, grid-gap 16px, desktop-gutter 32px, intermediate-gutter 24px, mobile-gutter 16px
 Radius: card 14px, control 10px, md 6px, lg 8px, xl 12px, 2xl 16px
@@ -132,7 +132,5 @@ Do:
 - Do keep every status legible without color alone: a glyph and a label, with a dashed border for not on SeaDex.
 Map: frontend/src/index.css
 Map: frontend/src/styles.ts
-Map: .impeccable/design.json
 Map: frontend/src/assets/fonts/manrope-variable.woff2
 Map: frontend/src/assets/brands/
-Full: .impeccable/design-full.md (read a section when you need its detail)
