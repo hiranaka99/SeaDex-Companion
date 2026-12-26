@@ -2,7 +2,7 @@
 
 ## The scan coordinator
 
-`server/scan-coordinator.ts` is the **scan coordinator**: the one owner of which scan runs and which waits. It holds admission (one scan at a time, `admit`), the queue of scans asked for (manual, scheduled, webhook and import follow-through), cancelling a scan or the Sonarr and Radarr writes and notifications it leaves running (`cancel`), the scan fields of the status (`statusFields`: the running scan's progress, `scan_revision`, `next_check` and `webhook_scan`), the automatic schedule and its file, and whether the scans are idle. Whether a scan runs has one source: a scan the coordinator admitted. Routes, the scheduler and the status read ask it to start, queue, cancel, report or say whether it is idle, and never hold scan state of their own.
+`server/scan-coordinator.ts` is the **scan coordinator**: the one owner of which scan runs and which waits, of the scan fields in the status, and of the automatic schedule and its file. Routes, the scheduler and the status read ask it to start, queue, cancel, report or say whether it is idle, and never hold scan state of their own.
 
 Two questions tell whether scans are in the way, and each caller asks the one it needs by name: `scanning()` (a scan holds the lock) and `idle()` (no scan runs and no scan's Sonarr and Radarr writes or notifications are in flight; the scans are **busy** whenever they are not idle). The library routes ask `scanning()`, as a match or cleared data must not change what a running scan reads; so does import follow-through, which skips its check while a scan runs, and so does the manual scan route, which refuses with 409. Removing status tags waits for `idle()`, as it must not overlap a scan's writes to Sonarr, Radarr or Discord; installing an update asks `scanning()`, to refuse at once with 409 while a scan runs, and then waits for that work (`postScanSettled`), as the restart would cut it off.
 
@@ -16,7 +16,7 @@ The scheduler's tick asks `runDue`, which starts what the schedule has due and t
 
 The coordinator takes webhook events already classified: `server/arr-webhook-events.ts` holds the Sonarr and Radarr event names the app acts on and sorts an event into `add`, `import`, `attention` (an import waits for a person, which brings the next import check forward) or `other` (`arrWebhookEvent`), so a new event type is added there alone.
 
-Every change to what `statusFields` reports sends `liveChanged('status')`. The server uses one coordinator (`scanCoordinator()`); `createScanCoordinator()` puts a fresh one in use, as a new process has, which is how tests start from an idle scan, an empty queue and no schedule (`resetRuntimeForTests` does this with the other runtimes).
+Tests start from an idle scan, an empty queue and no schedule by putting a fresh coordinator in use (`createScanCoordinator()`, which `resetRuntimeForTests` calls).
 
 ## The saved schedule
 
@@ -36,11 +36,11 @@ The next run (`nextScanTime` in `shared/scan-schedule.ts`) is looked for up to t
 
 ## The scan service
 
-The scan service resolves its dependencies once. Each run asks the coordinator in use to admit it, and reports its progress, commits, and hands its Sonarr and Radarr writes and notifications to the coordinator through the admitted scan; `assessment.ts` computes every season's recommendation of a title without I/O, in one `assessTitle` call per item.
+Each run asks the coordinator in use to admit it. Through the admitted scan it reports its progress and hands over its Sonarr and Radarr writes and its notifications.
 
 A scan loads the SeaDex catalog, the library and, in reachable-tracker mode, Prowlarr's indexers at once under the scan's signal (`overlapStages`). Once the library is in, the scan reads the rules, builds the title requests and starts warming AniList, even if the catalog or indexers are still loading. Resolution waits for all three branches. The first failure stops the others and names the failed stage. A recoverable indexer error still uses the saved tracker coverage. The catalog (`seadexBest`) loads its first page, which gives the page count, then the others four at a time with `skipTotal=1`, and reads them back in page order, so it is the catalog a page-by-page load gives. Sonarr and Radarr adapters load independently.
 
-Shared API contracts describe results and configuration, while `result-model.ts` decodes the saved results file, older shapes included, before it reaches API readers or download commands. A scan's results are of the saved shape already and only have their split seasons linked, never decoded.
+`result-model.ts` decodes the saved results file, older shapes included, before it reaches API readers or download commands. A scan's own results are of the saved shape already and only have their split seasons linked, never decoded.
 
 ## Scans of single titles and the recent catalog
 
@@ -73,7 +73,7 @@ What the comparison corrects:
 
 Results saved by 3.6.3 or earlier have no `seadex_listing`. When either season of a comparison lacks it, both are read from their release rows, so the first scan after an update reports nothing SeaDex did not change. That reading takes `listed_size` and `listedHashes` (`shared/download-plan.ts`) rather than `size` and `info_hashes`, which are those of the files taken; for results without `listed_size` (3.6.2 or earlier), `normalizeResults` adds up the files of the saved `torrent_files`, or else `private_sources`, then falls back on the size a narrowed selection kept and on `size`. Rows give a private-only part its notes only while the library holds it, so notes it gains or loses are then not reported. After a settings change that reading also keeps the best mark a release had, since where SeaDex marks no release the settings allow, the part pick marks the one they choose.
 
-`tests/seadex-listing.test.ts` compares seasons assessed from one catalog under different libraries, Sonarr episodes and specials, preferences and tracker modes, and expects no change. A new episode that gives the season other parts or another AniList entry is still reported, as the season layout decides which entries are compared.
+A new episode that gives the season other parts or another AniList entry is still reported, as the season layout decides which entries are compared.
 
 ## What changed in the library
 
@@ -81,16 +81,12 @@ What changed on the library's side (`libraryChanges`: files that stopped matchin
 
 ## The scan comparison
 
-`server/scan-comparison.ts` owns the comparison of a scan's results with the previous ones. The scan calls `compareScans` once, with the previous results, the new results, whether the assessment settings changed since the saved results and whether either scan ran in public-tracker mode, and passes the `ScanComparison` to the release-change store (`recordReleaseChanges`), then, with the ignores it ended added (`withEndedIgnores`), to scan history (`recordScanHistory`) and notifications (`autoNotifyNew`). None of them matches seasons or compares results itself.
-
-A comparison says whether the scan is the first one and holds, for each current season, its previous season or none, whether the scan is a baseline for it (a first scan or changed settings), its release changes, the groups newly marked best, the library's changes and its regression (none in a baseline), and the previous seasons no current season matched, which history shows as removed.
+`server/scan-comparison.ts` owns the comparison of a scan's results with the previous ones. The scan calls `compareScans` once and passes the `ScanComparison` to the release-change store, scan history and notifications. None of them matches seasons or compares results itself. A first scan, or one after the assessment settings changed, is a baseline ([Settings signatures](assessment.md#settings-signatures)).
 
 The comparison also carries, for each current season, why each ignore on it or one of its parts ended in that scan (`endedIgnores`, one line each, such as "S01 no longer ignored: its target changed"): history records the lines on the season's change, also when nothing else about it changed, for the History tab to show beside its release changes, and the notified list forgets those seasons and parts (`forgetEndedIgnores`) once the last scan's notifications are done, whether or not this scan sends any.
 
-A season is the previous season with the same `resultIdentity` (its `library_key` and season number), or else the previous season with the same source, title and season whose own item is gone: a title re-added to Sonarr or Radarr under a new item ID. Titles are compared without case, punctuation and accents, in any script, and one made of symbols alone exactly. Each previous season is matched once, and seasons that share an identity are matched in order. The release-change store keeps its own key, `releaseResultIdentity`, and moves a re-added title's unseen changes to its new key. A failed or cancelled scan records history from the previous results compared with themselves.
+A season is the previous season with the same `resultIdentity` (its `library_key` and season number), or else the previous season with the same source, title and season whose own item is gone: a title re-added to Sonarr or Radarr under a new item ID. Titles are compared without case, punctuation and Latin, Greek and Cyrillic accents, and one made of symbols alone exactly. Each previous season is matched once, and seasons that share an identity are matched in order. The release-change store keeps its own key, `releaseResultIdentity`, and moves a re-added title's unseen changes to its new key. A failed or cancelled scan records history from the previous results compared with themselves.
 
 The results are committed first, and everything a scan says about them is written after: the unseen release changes, the ended ignores, then history. A scan whose results cannot be saved therefore reports nothing, and the next scan finds the same differences once. A failed write of the release changes is logged and loses that scan's unseen changes, while history and notifications still name them.
 
-A history entry holds at most 250 changes, which bounds the history file and `GET /api/history`: 30 scans are kept, and the file is rewritten whole on every scan. The changes are ordered by importance first (`SCAN_CHANGE_TYPES` in `shared/contracts.ts`: No longer best, Upgrade available, Resolved, Updated, Added, Removed), and within a type those that say why an ignore ended come first, so a scan that adds hundreds of titles leaves out bare additions and removals and not an upgrade or an ended ignore it found. `change_counts` saves how many changes of each type the scan found. The History tab reads its counts from there (`summarizeScan`), or from the listed changes for an entry saved without them, and says when changes were left out. A count in a scan's header jumps to its section only when changes of that type are listed; otherwise it is plain text. In the summary since the last visit, the changes left out are added to the counts by type, as no title is known for them.
-
-`compareScans` indexes the previous results once, so comparing a whole library is one pass.
+A history entry holds at most 250 changes, which bounds the history file and `GET /api/history`: 30 scans are kept, and the file is rewritten whole on every scan. The changes are ordered by importance first (`SCAN_CHANGE_TYPES` in `shared/contracts.ts`: No longer best, Upgrade available, Resolved, Updated, Added, Removed), and within a type those that say why an ignore ended come first, so a scan that adds hundreds of titles leaves out bare additions and removals and not an upgrade or an ended ignore it found. `change_counts` saves how many changes of each type the scan found. The History tab reads its counts from there (`summarizeScan`), or from the listed changes for an entry saved without them, and says when changes were left out. A count in a scan's header jumps to its section only when changes of that type are listed; otherwise it is plain text.

@@ -104,7 +104,7 @@ interface CredentialsProblem {
   /** config.json is there but gave no settings, so the configuration holds the defaults. */
   settingsUnread: boolean
   readFailed: boolean
-  /** As it is in config.json; undefined when the former separate secrets file holds the credentials. */
+  /** As it is in config.json; undefined when that could not be read. */
   payload: StoredConfig['_secrets']
 }
 

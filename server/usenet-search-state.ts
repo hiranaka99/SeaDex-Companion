@@ -95,21 +95,9 @@ function dueTimes(record: PeekedRecord, listed: readonly PeekedIndexer[], now: n
 }
 
 /**
- * The state and freshness of a search record. `enabled` is Prowlarr's current Usenet indexers; without it
- * only the record's own indexers are judged.
- *
- * | Stored result | State | Fresh for |
- * | --- | --- | --- |
- * | A candidate proven (`exact`, `near_exact`) and not rejected | `available` | 30 days |
- * | A candidate whose fetch failed and may not be retried yet, none proven | `lookup_failed` | 7 days |
- * | A candidate graded or rejected, none proven | `no_match` | 7 days |
- * | Candidates, none checked | `unverified` | 7 days |
- * | No candidate, an indexer has not answered | `lookup_failed` | that indexer until its retry time, at least a minute |
- * | No candidate, every indexer answered | `no_match` | each indexer 1, 3, 7, then 30 days on its own absences |
- * | No record, or nothing asked yet | `not_checked` | |
- *
- * A record is stale once an enabled indexer is due, was skipped for its daily limit, or is missing from it; `ask` names
- * only those indexers.
+ * `enabled` is Prowlarr's current Usenet indexers; without it only the record's own indexers are judged. `ask` names
+ * only the indexers that are due, were skipped for their daily limit, or are missing from the record. The states and
+ * how long each stays fresh: docs/maintainability/usenet-finder.md, "Freshness".
  */
 export function searchRecordState(
   record: PeekedRecord | undefined,

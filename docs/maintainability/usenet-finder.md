@@ -2,9 +2,9 @@
 
 `server/usenet-search.ts` finds a Usenet copy of a source the hash indexers cannot provide: a private-tracker release (`files:<sha1>`), or a public info hash that every enabled hash indexer answered "no NZB" for and whose files SeaDex lists (`fileListSources` in `usenet-copies.ts`). A failed or still-processing hash lookup never qualifies.
 
-The finder has two stages. The **search stage** (`searchSource`) sends one Newznab request per indexer and query (`searchIndexer` in `prowlarr.ts`: `GET /{id}/api?t=search&extended=1&limit=100`, key in `X-Api-Key`, 45-second timeout) and merges what it finds into the stored record; it costs no grab and may run in the background. The **verify stage** (`verifySource`) fetches candidates' NZBs through `prowlarrGrabNzb`, grades them with `gradeNzb` (`source-files.ts`), stores the bytes and writes each check at once.
+The finder has two stages. The **search stage** (`searchSource`) sends one Newznab request per indexer and query (`searchIndexer` in `prowlarr.ts`) and merges what it finds into the stored record; it costs no grab and may run in the background. The **verify stage** (`verifySource`) fetches candidates' NZBs through `prowlarrGrabNzb`, grades them with `gradeNzb` (`source-files.ts`), stores the bytes and writes each check at once.
 
-`resolveSource` runs both for one caller. A search or check already running for a source is shared, and a foreground caller promotes a background search. When that search had already held an indexer back for its daily limit, the foreground caller searches once more and names that indexer (`alsoAsk`), so it is asked even when the record counts it as fresh. Search terms and ranking (`usenet-search-terms.ts`) and the state of a record (`usenet-search-state.ts`) are pure; `usenet-search-store.ts` owns persistence. `private-sources.ts` keeps only the private torrent lookup, which is unchanged.
+`resolveSource` runs both for one caller. A search or check already running for a source is shared, and a foreground caller promotes a background search. When that search had already held an indexer back for its daily limit, the foreground caller searches once more and names that indexer (`alsoAsk`), so it is asked even when the record counts it as fresh. Search terms and ranking (`usenet-search-terms.ts`) and the state of a record (`usenet-search-state.ts`) are pure; `usenet-search-store.ts` owns persistence. `private-sources.ts` keeps only the private torrent lookup.
 
 ## Private-tracker releases
 
@@ -30,17 +30,18 @@ The read belongs to none of them: a caller whose signal is cancelled, such as a 
 
 `resolvePrivateTorrent` (`private-sources.ts`) runs at most four lookups at once (`SEARCH_CONCURRENCY` in `PrivateTorrentCache`). An answer is kept, and a lookup under way shared, per Prowlarr connection, file list, tracker and torrent page, because two trackers can list the same files and each has to be asked.
 
-A lookup searches at most four of the release's titles: when the SeaDex page names the tracker's torrent ID, in turn until a result links to that ID; when it names none, all at once, merged in title order with each result listed once, so the candidates are the ones the titles in turn would give. The ID pattern is compiled once per lookup.
+A lookup searches at most four of the release's titles: when the SeaDex page names the tracker's torrent ID, in turn until a result links to that ID; when it names none, all at once, merged in title order with each result listed once, so the candidates are the ones the titles in turn would give.
 
 ## Search ladder
 
-The common tokens of a source are the tokens (lower case, diacritics removed, split at every non-letter, non-digit) present in every main video file name; files in folders named like extras are left out. Every search title (`searchTitles`) is cleaned and ordered with the titles whose tokens are all common tokens first.
+`usenet-search-terms.ts` holds the queries (`queryLadder`), the accepted sizes and the ranking. The rules behind them:
 
-Each indexer gets at most four queries per source: A, the group and the first title; B, the first title alone with `minsize` and `maxsize` of 0.97 to 1.35 times the listed total; then the group with the second and the third title. A comes before B when the group's tokens are common tokens, B first otherwise. Without a group the queries are up to three sized titles; without a title, the sized group. No query names a category. A query goes to every active indexer at once, and the ladder stops after the first query that yields a strong candidate that is not already graded or rejected.
-
-A result is plausible when its size is unknown or 0.97 to 1.35 times the listed total, and its title names the group as whole tokens (the group's tokens in a row, or the group without punctuation equal to one token or up to three adjacent tokens joined) or carries at least 60% of the common tokens. A strong candidate is plausible with a known size of 1.0 to 1.25 times the total.
-
-Candidates rank by group match, name coverage, closeness to 1.08 times the total, then a reported file count that can hold every listed file; the file count never rejects. A record keeps 20 unchecked candidates at most, beside the checked and rejected ones, which it never drops. When an indexer has left Prowlarr's list, the next search drops its unchecked candidates, and with them those whose fetch failed; one whose NZB was unusable counts as checked until it may be fetched again.
+- No query names a category, because Prowlarr drops every result outside the requested ones.
+- The query with the group and the title goes first. When the group is not in the video file names, the title alone goes first, within a size range, because a post named after its files is then never found by the group.
+- A query goes to every active indexer at once, and the ladder stops after the first one that yields a strong candidate not already graded or rejected.
+- The file count of a result only ranks it and never rejects it, because packed posts report unrelated counts.
+- A record drops its lowest unchecked candidates above a limit, but never a checked or rejected one.
+- When an indexer has left Prowlarr's list, the next search drops its unchecked candidates, and with them those whose fetch failed. One whose NZB was unusable counts as checked until it may be fetched again.
 
 ## Proof levels
 
@@ -87,7 +88,7 @@ An `invalid_response`, whoever reported it, is the candidate's own fault: it is 
 
 ## Freshness
 
-(`searchRecordState`):
+`searchRecordState` gives the state of a record and which indexers to ask again:
 
 | Stored result | State | Fresh for |
 | --- | --- | --- |
@@ -99,13 +100,13 @@ An `invalid_response`, whoever reported it, is the candidate's own fault: it is 
 | No candidate, every indexer answered | `no_match` | Each indexer 1, 3, 7, then 30 days on its own consecutive absences |
 | No record | `not_checked` | |
 
-Freshness is judged per indexer. Each entry of a record's `indexers` holds the time of that indexer's last answer or failed attempt (`at`), its retry time after a failure (`retry_at`) and its run of absences (`absences`), which a failure or a skipped search leaves as it was. A record is stale once any enabled indexer is due or missing from it; the refresh asks only those (`ask`), merges their candidates and records what each answered (`recordOutcomes`), so a failing indexer never holds back the working ones.
+Freshness is judged per indexer. A refresh asks only the indexers that are due or missing from the record (`ask`) and merges their candidates, so a failing indexer never holds back the working ones. A failure or a skipped search leaves an indexer's run of absences as it was.
 
-With candidates, freshness counts from the later of `searched_at` and the latest grading. Without any, indexers whose waits are equally long are asked together, counted from the oldest of their answers, and an indexer added later takes over the run of the others, so indexers that all answer stay on one schedule. An indexer skipped for its daily limit keeps its earlier answer, marked `skipped`, and is due at once whatever the others answered. `searched_at` is the oldest answer of the record, leaving out skipped indexers; records of 3.6.3 and earlier have no mark, so in them an answer older than `searched_at` stands for one. `negative_streak` is the run of absences every enabled indexer shares, so it grows only once all of them have answered.
+Indexers whose waits are equally long are asked together, and an indexer added later takes over the run of the others, so indexers that all answer stay on one schedule. An indexer skipped for its daily limit keeps its earlier answer, marked `skipped`, and is due at once.
 
-A failure dated later than now, of an indexer, an NZB fetch or Prowlarr itself, was dated before the system clock was set back, so it may be tried again at once (`retryDue`). This does not shorten a time Prowlarr gave: a search or check reads the indexer list first, and an indexer whose `disabledTill` is still ahead is paused and not asked, while a `Retry-After` is held by the scheduler's pause, which keeps the time it had left. An indexer list read later than now is read again for the same reason.
+A failure dated later than now, of an indexer, an NZB fetch or Prowlarr itself, was dated before the system clock was set back, so it may be tried again at once (`retryDue`). This does not shorten a time Prowlarr gave: an indexer whose `disabledTill` is still ahead is paused and not asked, while a `Retry-After` is held by the scheduler's pause, which keeps the time it had left. An indexer list read later than now is read again for the same reason.
 
-Records of 3.5.3 and earlier have no `absences` and no `retry_at` per indexer; they are read with the record's `negative_streak` and `retry_at`, which keeps their schedule. The record's own `retry_at` and `last_attempt_at` are still written, because earlier versions need them to read the file.
+Records of 3.5.3 and earlier have no `absences` and no `retry_at` per indexer; they are read with the record's `negative_streak` and `retry_at`, which keeps their schedule. Records of 3.6.3 and earlier have no `skipped` mark, so in them an answer older than `searched_at` stands for one. The record's own `retry_at` and `last_attempt_at` are still written, because earlier versions need them to read the file.
 
 `aggregateHashStates` ranks `unverified` after `processing` and before `not_checked`. Availability (`usenetAvailability`) reads the store and never waits on Prowlarr; rows report `refreshing` while a search or check runs, and the response carries `prowlarr_usage` (fetches left and pauses per indexer).
 
@@ -119,13 +120,13 @@ Prowlarr's query limit is read from `baseSettings.queryLimit` and `limitsUnit` (
 
 `usenet-prefetch.ts` runs the search stage after the hash sweep, when `prowlarr_background_search` is on, SABnzbd is configured, the download mode is not **Torrents only**, Prowlarr is enabled, and its indexer list, read once per sweep, has a Usenet indexer. It needs no hash indexer. The list it read is noted (`usenetIndexers`) before freshness is judged, so an indexer added in Prowlarr is asked by the next sweep.
 
-The sweep walks the sources of the `prefetchPlan` order that qualify (`fileListSources`: private-tracker sources where the send routes' `lookupBlocked.file_list` allows them, and hashes the sweep found `no_match`), skips fresh or running ones, searches them at background priority, three at a time in that order, and starts no further source once every indexer has spent its searches; the sources left unstarted count as deferred. Sources searched at once never overspend an indexer, because each search is counted with the indexer's slot in hand.
+The sweep walks the sources that qualify (`fileListSources`: private-tracker sources where the send routes' `lookupBlocked.file_list` allows them, and hashes the sweep found `no_match`) in the `prefetchPlan` order, skips fresh or running ones, and starts no further source once every indexer has spent its searches; the sources left unstarted count as deferred. Sources searched at once never overspend an indexer, because each search is counted with the indexer's slot in hand.
 
 The sweep never fetches. Progress is `usenet_prefetch.search` in `/api/status`. A finished stage logs what it did (searched, with candidates, without, failed, deferred, queries per indexer); a superseded sweep logs nothing.
 
 ## Outcome feedback
 
-`settleImports` (`import-follow.ts`) runs with every new set of results. A ledger record with `provider: 'prowlarr'` and a `proof` other than `exact` is a mismatch when, for one of its library targets, a listed release of the target's group has the ownership `mismatched`, the library does not hold the release, and the part's library size differs from `local_size`, the size recorded when the download was sent. That size guard keeps an unrelated earlier release of the same group, or a result a scan of other titles left unchanged, from counting. Records sent before this change have no `local_size` (and no `proof`) and are never judged.
+`settleImports` (`import-follow.ts`) runs with every new set of results. A ledger record with `provider: 'prowlarr'` and a `proof` other than `exact` is a mismatch when, for one of its library targets, a listed release of the target's group has the ownership `mismatched`, the library does not hold the release, and the part's library size differs from `local_size`, the size recorded when the download was sent. That size guard keeps an unrelated earlier release of the same group, or a result a scan of other titles left unchanged, from counting. A record without `local_size` or `proof` is never judged.
 
 Sonarr imports a season file by file, and a scan can run in between, so the group's older files of the other episodes are no mismatch yet. A `mismatched` release therefore lists the library's bytes of the episodes that make it so (`mismatched_sizes`, known only with Sonarr's groups per episode), a send copies them onto its library target, and only a requested episode whose bytes differ from that copy counts. A release merged from several uploads lists the episodes of each (`episodes` on its `private_sources` or `torrent_files`), and a download asks only for those of its own upload, so each is confirmed or rejected by the files it brings.
 
@@ -133,21 +134,21 @@ A mismatch rejects the candidate (`rejectSearchCandidate`, written at once), set
 
 ## Stored searches
 
-`server/usenet-search-store.ts` owns `DATA_DIR/usenet_search.json` (version 1, mode `0600`, written beside its final name and renamed): one search record per Prowlarr fingerprint and source, and the hourly usage counters.
+`server/usenet-search-store.ts` owns `DATA_DIR/usenet_search.json` (mode `0600`): one search record per Prowlarr fingerprint and source, and the hourly usage counters.
 
-A candidate's download reference is only the `link` and `file` parameters of Prowlarr's download link; the path is rebuilt in memory with the configured key for each fetch, and a stored value that looks like it carries a key is refused. `link` is Prowlarr's encrypted form of the indexer's address and never reaches the browser or a log. The file is read on first use and validated field by field; invalid records and entries are dropped with a warning, and no parser message is logged, because it could quote part of a link.
+A candidate's download reference is only the `link` and `file` parameters of Prowlarr's download link. The path is rebuilt in memory with the configured key for each fetch, and a stored value that looks like it carries a key is refused. `link` is Prowlarr's encrypted form of the indexer's address and never reaches the browser or a log. No parser message of this file is logged either, because it could quote part of a link.
 
-A check, a rejection (`put` with `durable`) and a counted fetch (`countFetch`, before the request is sent) write the whole file before the call returns, so a fetch is never spent twice after a crash. Everything else, such as search results, search counters and pruning, reaches disk with the next rewrite, which follows the same rules as the [cache of provider answers](usenet-lookups.md#the-cache-of-provider-answers). A failed flush on graceful shutdown makes the process exit with code 1.
+A check, a rejection and a counted fetch are on disk before the call returns, so a fetch is never spent twice after a crash. Everything else reaches disk with the next rewrite, which follows the same rules as the [cache of provider answers](usenet-lookups.md#the-cache-of-provider-answers). A failed flush on graceful shutdown makes the process exit with code 1.
 
-3.7.0 and earlier kept those writes in a journal, `usenet_search.journal.jsonl`, until the next rewrite. A journal left behind by a crash is read once on load: the lines the file does not hold yet (`journal_seq`) are applied, the file is written, and the journal is removed.
+3.7.0 and earlier kept those immediate writes in a journal, `usenet_search.journal.jsonl`, until the next rewrite. A journal left behind by a crash is read once on load: the lines the file does not hold yet (`journal_seq`) are applied, the file is written, and the journal is removed.
 
-`get` hands out copies for a caller that changes a record and puts it back; `peek` hands out the stored record itself, typed read-only (`PeekedRecord`), for a caller that only reads it. The search snapshot behind availability rows, the verify walk, the check whether a candidate may be sent, and the check whether a record holds a grade of an older grader all read through `peek`, so a status read copies no record. The store never changes a record in place: `put` stores a new one, so a record read earlier keeps what it said.
+`get` hands out a copy to change and put back. `peek` hands out the stored record itself, read-only, so a status read copies nothing. The store never changes a record in place, so a record read earlier keeps what it said.
 
 ## Stored NZBs
 
-Fetched NZBs live in `DATA_DIR/nzb_store/<sha256>.nzb.gz` (directory `0700`, files `0600`), gzipped at level 1 and named by the SHA-256 of the uncompressed bytes, written beside their final name and renamed. `storeNzb` compresses and writes off the event loop and resolves to the hash once the file is in place; it never rejects, and an NZB it could not write counts as evicted. The hash is computed once per stored NZB: a caller that already hashed the bytes passes the hash in. The same NZB stored twice at once is written once. Every graded NZB is stored, proven or not, so a candidate chosen later costs no second fetch. The store looks up file sizes on the first prune that needs them, after removing unreferenced files. Submission reads and inflates stored bytes asynchronously, then rechecks the connection and the selected proof. Regrading reads synchronously.
+Fetched NZBs live in `DATA_DIR/nzb_store/<sha256>.nzb.gz`, gzipped and named by the SHA-256 of the uncompressed bytes. Every graded NZB is stored, proven or not, so a candidate chosen later costs no second fetch. `storeNzb` never rejects: an NZB it could not write counts as evicted. A read checks the hash and removes a file that fails.
 
-A read checks the hash and removes a file that fails; leftover temporary files are removed. A file no candidate names is removed after a 10-minute grace. Above 512 MB, NZBs go oldest first by the latest check that names them.
+A file no candidate names is removed, but only 10 minutes after it was stored, because the check that names it is written after it. Above 512 MiB (`NZB_STORE_BUDGET_BYTES`), NZBs go oldest first by the latest check that names them.
 
 An evicted candidate keeps its check; submission (`searchNzbBytes`) then fetches it once more within the fetch limit and sends it only when it has the same SHA-256 or grades to the same proof against the source's file list. Otherwise the check is replaced, or dropped when nothing can be compared, and the review has to be run again.
 
@@ -155,7 +156,7 @@ An evicted candidate keeps its check; submission (`searchNzbBytes`) then fetches
 
 The runtime invalidates the finder (`SearchParts.invalidate`) at startup and whenever `prowlarr_enabled`, `prowlarr_url` or `prowlarr_key` changes. It cancels running searches and checks, discards their results, resets the Prowlarr channels (another Prowlarr numbers its indexers the same way), and keeps the records, counters and NZBs of the configured URL and key only; everything goes when none is configured. Turning Prowlarr off alone therefore keeps its results. While the saved credentials cannot be read ([saved-data.md](saved-data.md#settings-and-credentials)), it drops nothing, as the missing key may come back; the hash lookups' cache does the same.
 
-Each sweep start, including one that does not run, prunes records, with the NZBs only they name, whose source is neither a hash or private source of the current results nor the `source_hash` or `source_alias` of an active ledger record. A record is active until it is removed or settled: settled means imported when its import is followed, and finished in its client (`complete` or `seeding`) when it is not. When the ledger cannot be read, nothing is pruned. Earlier versions held Prowlarr results in memory only, so there is nothing to migrate.
+Each sweep start, including one that does not run, prunes records, with the NZBs only they name, whose source is neither a hash or private source of the current results nor the `source_hash` or `source_alias` of an active ledger record. A record is active until it is removed or settled: settled means imported when its import is followed, and finished in its client (`complete` or `seeding`) when it is not. Empty results prune nothing, and neither does a ledger that cannot be read.
 
 ## Where the rules come from
 
