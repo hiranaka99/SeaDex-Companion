@@ -15,8 +15,7 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Unit checks and two paired browser workers run side by side (two Chrome instances per 4-vCPU runner so neither
-# starves the other), cutting total runners from 7 to 4 while keeping critical-path wall time near ~20s.
+# Only two browsers share a 4-vCPU runner, so that neither starves the other.
 jobs:
   checks:
     name: Format, lint, typecheck and test
@@ -25,29 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
 
-      - name: Check whether workflows changed
-        id: workflow_changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          changed=true
-          if [ "$EVENT_NAME" = "pull_request" ] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
-            if ! git diff --name-only HEAD^1 HEAD -- .github/ | grep -q .; then
-              changed=false
-            fi
-          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
-            if ! git diff --name-only "$BEFORE_SHA" HEAD -- .github/ | grep -q .; then
-              changed=false
-            fi
-          fi
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
-
       - name: Audit workflows with zizmor
-        if: steps.workflow_changes.outputs.changed == 'true'
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: '1.33.1'
@@ -72,7 +51,7 @@ jobs:
           wait "$pid_root"
           wait "$pid_fe"
 
-      - name: Build, lint, format check, and test
+      - name: Build, lint and test
         run: |
           set -euo pipefail
           npm run build:server &
@@ -85,15 +64,12 @@ jobs:
           wait "$pid_web"
           wait "$pid_lint"
 
-          # Run Prettier in the background during the unit tests so single-threaded formatting adds no wall-clock time.
-          npm run format:check > /tmp/format-check.log 2>&1 &
-          pid_fmt=$!
+          SKIP_BUILD=1 TEST_WORKERS=3 npm test
 
-          failed=0
-          SKIP_BUILD=1 TEST_WORKERS=3 npm test || failed=1
-          wait "$pid_fmt" || failed=1
-          cat /tmp/format-check.log
-          exit "$failed"
+      - name: Check formatting
+        # Also after a failed test, so that one run reports both.
+        if: ${{ !cancelled() }}
+        run: npm run format:check
 
   browser:
     name: Browser smoke test (${{ matrix.label }})

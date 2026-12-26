@@ -212,7 +212,7 @@ See the [maintainability notes](maintainability/) for how each subsystem is buil
 
 The [CI workflow](../.github/workflows/ci.yml) runs on every pull request, and on every push to `main` unless only Markdown files, `docs/` or `LICENSE` change. Its jobs run side by side:
 
-- **Format, lint, typecheck and test** runs `zizmor` (configured in `.github/zizmor.yml`) whenever `.github/` changes, builds and typechecks in parallel with `lint`, and runs `npm test` across parallel workers with `format:check` overlapping in the background.
+- **Format, lint, typecheck and test** runs `zizmor` (configured in `.github/zizmor.yml`), builds and typechecks in parallel with `lint`, runs `npm test` across parallel workers, and then `format:check`, also when a test failed.
 - **Browser smoke test** runs `npm run test:browser` in the runner's Google Chrome as two parallel jobs, each running two parts side by side (`BROWSER_WORKERS=2`).
 
 A last job, **check**, passes only when all of them did. The "Require CI" ruleset requires it before a pull request merges into `main`, so renaming the job means changing the ruleset too. Repository admins can bypass the ruleset, which lets a release commit be pushed straight to `main`.
