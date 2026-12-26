@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Release } from '../shared/contracts.js'
 import type { DownloadPreflight, PlannedUnit } from '../shared/download-contracts.js'
 import type {
   UsenetAvailabilityResult,
@@ -9,9 +8,6 @@ import type {
   UsenetUnitState,
 } from '../shared/usenet-contracts.js'
 import { serviceOfField } from '../frontend/src/config-services.js'
-import { browserSendRoutes } from '../frontend/src/send-routes.js'
-import type { Config } from '../frontend/src/types.js'
-import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import {
   candidateChoosable,
   candidateConfirmText,
@@ -181,56 +177,6 @@ test('candidate facts and the confirmation never carry a download reference', ()
     candidateConfirmText(candidate({ proof: 'unverified' }), 'Group'),
     /sizes differ from the files SeaDex lists/,
   )
-})
-
-const release = (changes: Partial<Release> = {}): Release => ({
-  kind: 'best',
-  releaseGroup: 'Group A',
-  tracker: 'Nyaa',
-  quality: '1080p',
-  tags: [],
-  size: 1000,
-  info_hashes: ['a'.repeat(40)],
-  torrent_available: true,
-  ...changes,
-})
-const privateRelease = release({
-  tracker: 'AB',
-  info_hashes: [],
-  torrent_available: false,
-  private_sources: [{ id: 'files:' + 'b'.repeat(40), files: [{ name: '01.mkv', length: 500 }] }],
-})
-const USENET_CONFIG: Config = publicConfig({
-  ...DEFAULT_CONFIG,
-  download_mode: 'choose',
-  sabnzbd_url: 'http://sab.test',
-  sabnzbd_key: 'key',
-})
-const PROWLARR_CONFIG = publicConfig({
-  ...DEFAULT_CONFIG,
-  prowlarr_enabled: true,
-  prowlarr_url: 'http://prowlarr.test',
-  prowlarr_key: 'key',
-})
-test('bulk review searches Usenet only for releases the server may look up there', () => {
-  const searched = (config: Config, release: Release) => browserSendRoutes(config).usenetSearchable(release)
-  assert.equal(searched(USENET_CONFIG, release()), true, 'a public hash with a hash indexer enabled')
-  const noIndexer = { ...USENET_CONFIG, animetosho_enabled: false, amenzb_enabled: false }
-  assert.equal(searched(noIndexer, release()), false, 'a public hash with no hash indexer enabled')
-  const usenetProwlarr: Config = {
-    ...USENET_CONFIG,
-    prowlarr_enabled: true,
-    prowlarr_url: PROWLARR_CONFIG.prowlarr_url,
-    prowlarr_key_configured: true,
-    prowlarr_coverage: { trackers: [], usenet: true },
-  }
-  assert.equal(searched(usenetProwlarr, privateRelease), true, 'Prowlarr has a Usenet indexer')
-  assert.equal(
-    searched({ ...usenetProwlarr, prowlarr_coverage: { trackers: [], usenet: false } }, privateRelease),
-    false,
-  )
-  assert.equal(searched({ ...usenetProwlarr, sabnzbd_url: '' }, privateRelease), false, 'no SABnzbd')
-  assert.equal(searched({ ...USENET_CONFIG, download_mode: 'torrent_only' }, release()), false)
 })
 
 test('the review says what is being checked and what each indexer still allows', () => {

@@ -7,23 +7,9 @@ import { createBulkOperation } from '../frontend/src/bulk-operation.js'
 import { browserPlanStorage, planPick, planRows, type PlanPicks } from '../frontend/src/upgrade-plan.js'
 import { createBulkSession, type BulkReviewSnapshot } from '../frontend/src/bulk-session.js'
 import type { ResultItem } from '../frontend/src/types.js'
+import { downloadJob as job, jobFailure as failure, jobUnit as unit } from './support/download-rows.js'
 import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
 import { librarySeason, type SeasonFields } from './support/results.js'
-
-function unit(name: string) {
-  return {
-    unit_id: `torrent:${name}`,
-    protocol: 'torrent' as const,
-    source_hash: name.padEnd(40, '0'),
-    label: name,
-    selections: [{ key: name, release: 0 }],
-  }
-}
-const failure = (name: string) => ({ ...unit(name), code: 'client_error', error: `${name} timed out` })
-
-function job(id: string | null, changes: Partial<DownloadJobStatus> = {}): DownloadJobStatus {
-  return { id, ok: true, finished: false, pending: [], added: [], existing: [], failures: [], targets: [], ...changes }
-}
 
 const result = (key: string) => ({ key, title: key, releases: [] as ResultItem['releases'] }) as ResultItem
 const SNAPSHOT: BulkReviewSnapshot = {

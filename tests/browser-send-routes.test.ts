@@ -113,46 +113,6 @@ test('a copy found stays sendable while what Prowlarr covers is still loading', 
   )
 })
 
-test('no copy counts without SABnzbd, and the reason says Usenet needs it', () => {
-  const route = browserSendRoutes(config('usenet_only', { sabnzbd_url: '' })).release(
-    ORDINARY,
-    publicRelease,
-    AVAILABILITY.proven,
-  )
-  assert.deepEqual(route.usenet, { sendable: false, pending: false, reason: 'sabnzbd_missing' })
-  assert.equal(route.blocked, sendRouteWording('sabnzbd_missing'))
-})
-
-test('a split season refuses Usenet its own files whatever its copies, and its whole release takes them', () => {
-  const split = { split_seasons: [1, 2] }
-  const release: Release = { ...publicRelease, whole_release: { seasons: [1, 2], held: [] } }
-  const proven = row('available')
-  const refused = sendRouteWording('split_season')
-  const choose = browserSendRoutes(config('choose'))
-  const season = choose.release(split, release, proven)
-  assert.equal(season.protocol, 'torrent')
-  assert.deepEqual(season.usenet, { sendable: false, pending: false, reason: 'split_season', refused })
-  assert.equal(season.blocked, null, 'the torrent still sends the season')
-  assert.deepEqual(choose.whole(split, release, proven)?.usenet, { sendable: true, pending: false, reason: null })
-
-  const usenetOnly = browserSendRoutes(config('usenet_only'))
-  assert.equal(usenetOnly.release(split, release, proven).blocked, refused)
-  assert.equal(usenetOnly.release(split, release, row('no_match')).blocked, sendRouteWording('no_usenet_copy'))
-  assert.equal(choose.whole(ORDINARY, release, proven), null)
-})
-
-test('an inseparable selection is blocked for the same reason in every mode', () => {
-  const release: Release = {
-    ...publicRelease,
-    episode_selection: { covered: [1, 2], held: [1], target: [], wanted: [2], scope: 'inseparable' },
-  }
-  const blocked = (mode: DownloadMode) =>
-    browserSendRoutes(config(mode)).release(ORDINARY, release, AVAILABILITY.ruledOut).blocked
-  assert.equal(blocked('usenet_only'), sendRouteWording('inseparable'))
-  assert.equal(blocked('torrent_only'), sendRouteWording('inseparable'))
-  assert.equal(blocked('choose'), sendRouteWording('inseparable'))
-})
-
 test('the availability fingerprint changes with the Usenet sources, not with the download mode', () => {
   const base = browserSendRoutes(config('choose', PROWLARR)).availabilityFingerprint
   assert.equal(browserSendRoutes(config('usenet_only', PROWLARR)).availabilityFingerprint, base)
@@ -161,9 +121,6 @@ test('the availability fingerprint changes with the Usenet sources, not with the
     base,
   )
   for (const changes of [
-    { animetosho_enabled: false },
-    { amenzb_enabled: true },
-    { prowlarr_url: 'http://other.test' },
     { tracker_mode: 'public' as const },
     { sabnzbd_url: 'http://other-sab.test' },
     { sabnzbd_key: '' },

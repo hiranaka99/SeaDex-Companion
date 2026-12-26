@@ -4,31 +4,8 @@ import { setImmediate as settle } from 'node:timers/promises'
 import type { DownloadJobStatus } from '../frontend/src/api.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { createBulkOperation } from '../frontend/src/bulk-operation.js'
+import { downloadJob as job, jobFailure as failure, jobUnit as unit } from './support/download-rows.js'
 import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
-
-function unit(name: string) {
-  return {
-    unit_id: `torrent:${name}`,
-    protocol: 'torrent' as const,
-    source_hash: name.padEnd(40, '0'),
-    label: name,
-    selections: [{ key: name, release: 0 }],
-  }
-}
-
-function job(id: string | null, changes: Partial<DownloadJobStatus> = {}): DownloadJobStatus {
-  return {
-    id,
-    ok: true,
-    finished: false,
-    pending: [],
-    added: [],
-    existing: [],
-    failures: [],
-    targets: [],
-    ...changes,
-  }
-}
 
 function tab(answer: (path: string) => DownloadJobStatus, stored = new Map<string, string>()) {
   const { page, events } = fakeLiveEvents({ eventSource: false })
@@ -58,8 +35,6 @@ function tab(answer: (path: string) => DownloadJobStatus, stored = new Map<strin
     },
   }
 }
-
-const failure = (name: string) => ({ ...unit(name), code: 'client_error', error: `${name} timed out` })
 
 test('a live batch shows its progress and then its outcome, failures included', async () => {
   let current = job(null, { finished: true })

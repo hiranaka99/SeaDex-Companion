@@ -69,7 +69,6 @@ export function fakePage({ hidden = false }: { hidden?: boolean } = {}) {
 export type FakePage = ReturnType<typeof fakePage>
 
 export class FakeEventSource extends EventTarget implements EventSourceLike {
-  readyState = 0
   closed = false
   constructor(readonly url: string) {
     super()
@@ -79,7 +78,6 @@ export class FakeEventSource extends EventTarget implements EventSourceLike {
     this.heartbeat(intervalMs)
   }
   openSilently() {
-    this.readyState = 1
     this.dispatchEvent(new Event('open'))
   }
   heartbeat(intervalMs = 20_000) {
@@ -88,12 +86,10 @@ export class FakeEventSource extends EventTarget implements EventSourceLike {
   send(event: string, data: unknown, lastEventId = '') {
     this.dispatchEvent(new MessageEvent(event, { data: JSON.stringify(data), lastEventId }))
   }
-  fail(closed = false) {
-    this.readyState = closed ? 2 : 0
+  fail() {
     this.dispatchEvent(new Event('error'))
   }
   close() {
-    this.readyState = 2
     this.closed = true
   }
 }

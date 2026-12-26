@@ -35,6 +35,9 @@ test('a release with an existing source and a newly added source is fully succes
   assert.equal(result.ok, true)
   assert.equal(result.count, 1)
   assert.deepEqual(result.rows, [{ key: 'anime', release: 0, status: 'added', protocols: ['usenet'] }])
+  const existing = jobResult(job({ existing: [unit('source-1')] }))
+  assert.equal(existing.count, 1)
+  assert.equal(existing.rows[0].status, 'existing')
 })
 
 test('one added source cannot complete a release while another source is pending', () => {

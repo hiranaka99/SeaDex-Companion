@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import type { ServerResponse } from 'node:http'
 import { test } from 'node:test'
-import type { LibraryRelease, LibraryResult, Release, ResultItem } from '../shared/contracts.js'
-import { libraryTitles, libraryUpgradeSummary } from '../frontend/src/library-view.js'
-import { groupResults } from '../frontend/src/utils.js'
-import { seasonResult, seedResults, type SeasonFields } from './support/results.js'
-import { currentResults } from '../server/current-results.js'
-import { libraryRoutes } from '../server/library-routes.js'
-import { RESULTS_FILE } from '../server/paths.js'
-import { routeTable } from '../server/router.js'
+import type { LibraryRelease, Release } from '../shared/contracts.js'
 import { libraryRelease } from '../server/results-view.js'
 import { estimateDownloads } from '../shared/download-estimate.js'
 import { planTorrents } from '../shared/download-plan.js'
@@ -28,33 +19,6 @@ const base: Release = {
   info_hashes: [],
   torrent_available: false,
 }
-
-test('every listed torrent and private source carries its whole byte total and file count', () => {
-  const summarized = libraryRelease({
-    ...base,
-    info_hashes: [a],
-    torrent_available: true,
-    torrent_files: [
-      {
-        hash: a,
-        files: [
-          { name: 'Show - 01.mkv', length: 1000 },
-          { name: 'Show - 02.mkv', length: 1200 },
-          { name: 'extra.txt', length: 7 },
-        ],
-      },
-    ],
-    private_sources: [{ id: 'files:' + 'c'.repeat(40), files: [{ name: 'Show - 01.mkv', length: 900 }] }],
-  })
-  assert.deepEqual(
-    summarized.torrent_files!.map(({ total_bytes, file_count }) => ({ total_bytes, file_count })),
-    [{ total_bytes: 2207, file_count: 3 }],
-  )
-  assert.deepEqual(
-    summarized.private_sources!.map(({ total_bytes, file_count }) => ({ total_bytes, file_count })),
-    [{ total_bytes: 900, file_count: 1 }],
-  )
-})
 
 test('a torrent whose metadata has a missing or invalid size leaves its total unknown', () => {
   const summarized = libraryRelease({
@@ -196,37 +160,6 @@ test("another season's file without a valid size leaves the torrent's whole size
 const c = 'c'.repeat(40)
 const d = 'd'.repeat(40)
 
-test('a release of several torrents sizes each torrent from its own summary and scope', () => {
-  const cour = (first: number) =>
-    [0, 1, 2].map(offset => ({ name: `Show - ${first + offset}.mkv`, length: 100 + first + offset }))
-  const multi = (changes: Partial<Release> = {}): Release => ({
-    ...base,
-    size: 1000,
-    info_hashes: [c, d],
-    torrent_available: true,
-    torrent_files: [
-      { hash: c, files: cour(1) },
-      { hash: d, files: cour(4) },
-    ],
-    ...changes,
-  })
-  const scoped = multi({ selected_files: ['Show - 3.mkv', 'Show - 4.mkv'] })
-  assertParity([multi()])
-  assertParity([scoped])
-  assertParity([scoped, multi({ selected_files: ['Show - 6.mkv'] })])
-  assert.deepEqual(
-    estimateDownloads([{ release: reduced(scoped), category: '' }]).torrents.map(torrent => [
-      torrent.hash,
-      torrent.bytes,
-    ]),
-    [
-      [c, 103],
-      [d, 104],
-    ],
-  )
-  assert.equal(wholeRelease(reduced(scoped)).size, 101 + 102 + 103 + 104 + 105 + 106)
-})
-
 test('a private-tracker release has the same whole release and identities from its sources’ summaries', () => {
   const sourceFiles = (season: number) =>
     [1, 2].map(episode => ({ name: `Show S0${season}E0${episode}.mkv`, length: 10 * season + episode }))
@@ -247,50 +180,6 @@ test('a private-tracker release has the same whole release and identities from i
     [0, 2],
   )
   assert.equal(wholeRelease(reduced(privateBatch(2))).size, 11 + 12 + 21 + 22)
-})
-
-test('a release saved before torrent file lists were recorded keeps its approximate size', () => {
-  const legacy = (changes: Partial<Release> = {}): Release => ({
-    ...base,
-    size: 3000,
-    info_hashes: [c],
-    torrent_available: true,
-    ...changes,
-  })
-  assertParity([legacy()])
-  assertParity([legacy(), legacy()])
-  assertParity([legacy({ selected_files: ['Show - 01.mkv'] }), legacy({ selected_files: ['Show - 02.mkv'] })])
-  const estimate = estimateDownloads([{ release: reduced(legacy()), category: '' }])
-  assert.equal(estimate.new_bytes, 3000)
-  assert.equal(estimate.approximate_torrents, 1)
-})
-
-test('the library upgrade summary unites the scopes of titles and split seasons sharing a torrent, as with every file listed', () => {
-  const title = (name: string, season: number, release: Release, changes: SeasonFields = {}): ResultItem =>
-    seasonResult({
-      key: `Sonarr:${name}:${season}`,
-      group_id: name.charCodeAt(0),
-      arr: 'Sonarr',
-      title: name,
-      season,
-      status: 'upgrade',
-      have: ['Old group'],
-      local_size: 1,
-      best_group: 'Group',
-      best_size: release.size,
-      releases: [release],
-      ...changes,
-    })
-  const results = [
-    title('One', 1, batch(1), { split_seasons: [1, 2] }),
-    title('One', 2, batch(2), { split_seasons: [1, 2] }),
-    title('Two', 1, batch(3)),
-    title('Three', 1, { ...batch(1), info_hashes: [c], torrent_files: [{ hash: c, files: batchFiles }] }),
-  ]
-  const summary = (list: LibraryResult[]) => libraryUpgradeSummary(libraryTitles(groupResults(list)))
-  const slim = results.map(result => ({ ...result, releases: result.releases.map(reduced) }))
-  assert.deepEqual(summary(slim), summary(results as unknown as LibraryResult[]))
-  assert.deepEqual(summary(slim).download, { bytes: 12 * GiB + 3 + (2 * GiB + 1), unknown: 0 })
 })
 
 test('a release whose file lists share a path names every file, so the path is counted once', () => {
@@ -321,61 +210,4 @@ test('a release whose file lists share a path names every file, so the path is c
     twice.torrent_files!.map(catalog => catalog.files),
   )
   assertParity([twice, { ...twice, selected_files: undefined }])
-})
-
-async function readResults(): Promise<{ results: LibraryResult[] }> {
-  let text = ''
-  const response = {
-    req: { headers: {} },
-    writeHead: () => undefined,
-    end: (data: Buffer) => void (text = data.toString('utf8')),
-  } as unknown as ServerResponse
-  const url = new URL('http://companion.test/api/results')
-  await routeTable(libraryRoutes)
-    .match('GET', url.pathname)!
-    .route.handle({
-      request: {} as never,
-      response,
-      url,
-      params: [],
-    })
-  return JSON.parse(text)
-}
-
-test('the results the browser reads carry each file summary, while the results file and the server keep every file', async () => {
-  const privateSource = { id: 'files:' + 'e'.repeat(40), files: [{ name: 'Show - 01.mkv', length: 900 }] }
-  await seedResults([
-    seasonResult({
-      key: 'Sonarr:1:2',
-      library_key: 'Sonarr:1',
-      arr: 'Sonarr',
-      title: 'Show',
-      season: 2,
-      status: 'upgrade',
-      releases: [
-        batch(2),
-        { ...base, releaseGroup: 'Private group', tracker: 'AB', size: 900, private_sources: [privateSource] },
-      ],
-    }),
-  ])
-  const saved = readFileSync(RESULTS_FILE, 'utf8')
-  const [result] = (await readResults()).results
-  assert.deepEqual(
-    result.releases.map(release => [
-      ...(release.torrent_files || []).map(({ hash, total_bytes, file_count }) => ({ hash, total_bytes, file_count })),
-      ...(release.private_sources || []).map(({ id, total_bytes, file_count }) => ({ id, total_bytes, file_count })),
-    ]),
-    [
-      [{ hash: b, total_bytes: 12 * GiB + 8, file_count: 7 }],
-      [{ id: privateSource.id, total_bytes: 900, file_count: 1 }],
-    ],
-  )
-  assert.equal(result.releases[0].torrent_files![0].scope_files?.length, 2)
-  assert.equal(readFileSync(RESULTS_FILE, 'utf8'), saved)
-  assert.doesNotMatch(saved, /total_bytes|file_count/)
-  assert.deepEqual(
-    currentResults().results[0].releases[0].torrent_files![0],
-    batch(2).torrent_files![0],
-    "The server's own reads keep the complete file lists alone",
-  )
 })

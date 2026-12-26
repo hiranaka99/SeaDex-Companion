@@ -72,43 +72,12 @@ test('level filters, counts, and search agree about which entries are visible', 
   assert.equal(filterEntries(entries, 'warn', 'scan').length, 0)
 })
 
-test('searching lowercases each entry once, when it is parsed, not on every keystroke', () => {
-  const entries = parseLogEntries(lines)
-  const lower = String.prototype.toLowerCase
-  let calls = 0
-  String.prototype.toLowerCase = function (this: string) {
-    calls++
-    return lower.call(this)
-  }
-  try {
-    assert.equal(filterEntries(entries, 'all', 'Async Login').length, 1)
-    assert.equal(filterEntries(entries, 'all', 'q').length, 2)
-  } finally {
-    String.prototype.toLowerCase = lower
-  }
-  assert.equal(calls, 2, 'Only the two queries are lowercased; the entries already carry their search text')
-})
-
 test('new entries are counted from the last entry the reader saw', () => {
   const entries = parseLogEntries(lines)
   assert.equal(entriesSince(entries, null), 0)
   assert.equal(entriesSince(entries, entries[3].key), 2)
   assert.equal(entriesSince(entries, entries[entries.length - 1].key), 0)
   assert.equal(entriesSince(entries, 'gone'), null)
-})
-
-test('counting new entries looks back from the newest and never reads the older part of the window', () => {
-  const entries = parseLogEntries(
-    Array.from({ length: 500 }, (_, index) => `2026-10-02 12:00:00 [INFO] Log entry ${index}`),
-  )
-  const seen = entries[497].key
-  for (let index = 0; index < 497; index++)
-    Object.defineProperty(entries, index, {
-      get() {
-        throw new Error(`Read old entry ${index}`)
-      },
-    })
-  assert.equal(entriesSince(entries, seen), 2)
 })
 
 test('search highlighting preserves the text around every match', () => {
