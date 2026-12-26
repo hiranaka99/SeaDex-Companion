@@ -429,43 +429,12 @@ describe('batch preflight refuses what bulk review does not offer', () => {
     }
   })
 
-  test('a bulk review of one row blocks it as a bulk review of several would', async () => {
-    const cleanup = installRouter({ calls: [] })
-    try {
-      const results = [
-        fixtureSeason([releaseFixture({ releaseGroup: 'One', ownership: 'named' })], {
-          parts: parts(['Cour 1'], { settled: ['Cour 1'] }),
-        }),
-      ]
-      const config = baseConfig({ download_mode: 'torrent_only' })
-      const { review, plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
-        results,
-        clients: downloadClients(config),
-        kind: 'bulk',
-      })
-      assert.deepEqual(
-        review.blocked.map(row => [row.release, row.code]),
-        [[0, 'owned']],
-      )
-      assert.deepEqual(plan.selections, [])
-      const single = await buildDownloadPlan(config, [{ key: 'show-1', release: 0 }], {
-        results,
-        clients: downloadClients(config),
-        kind: 'single',
-      })
-      assert.deepEqual(single.review.blocked, [])
-      assert.equal(single.plan.selections.length, 1)
-    } finally {
-      cleanup()
-    }
-  })
-
-  test('ignoring a season or a part keeps it out of bulk review, but a single review sends it', async () => {
+  test('a part that is ignored or settled stays out of bulk review, but a single review sends it', async () => {
     const cleanup = installRouter({ calls: [] })
     try {
       const hash = (digit: string) => digit.repeat(40)
       const config = baseConfig({ download_mode: 'torrent_only' })
-      const review = (kind: 'single' | 'bulk', ignored: SeasonFields, release: number) =>
+      const review = (kind: 'single' | 'bulk', left: SeasonFields, release: number) =>
         buildDownloadPlan(config, [{ key: 'show-1', release }], {
           kind,
           clients: downloadClients(config),
@@ -475,18 +444,19 @@ describe('batch preflight refuses what bulk review does not offer', () => {
                 releaseFixture({ releaseGroup: 'One', info_hashes: [hash('1')] }),
                 releaseFixture({ releaseGroup: 'Two', part: 'Cour 2', info_hashes: [hash('2')] }),
               ],
-              { parts: cours(), ...ignored },
+              { parts: cours(), ...left },
             ),
           ],
         })
-      for (const [ignored, release] of [
+      for (const [left, release] of [
         [{ excluded: true }, 0],
         [{ parts: cours({ ignored: ['Cour 2'] }) }, 1],
+        [{ parts: cours({ settled: ['Cour 1'] }) }, 0],
       ] as [SeasonFields, number][]) {
-        const bulk = await review('bulk', ignored, release)
-        assert.equal(bulk.review.blocked.length, 1, `bulk review blocks ${JSON.stringify(ignored)}`)
-        const single = await review('single', ignored, release)
-        assert.deepEqual(single.review.blocked, [], `a single review sends ${JSON.stringify(ignored)}`)
+        const bulk = await review('bulk', left, release)
+        assert.equal(bulk.review.blocked.length, 1, `bulk review blocks ${JSON.stringify(left)}`)
+        const single = await review('single', left, release)
+        assert.deepEqual(single.review.blocked, [], `a single review sends ${JSON.stringify(left)}`)
         assert.equal(single.plan.selections.length, 1)
       }
     } finally {

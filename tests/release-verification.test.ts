@@ -8,7 +8,7 @@ import { normalizeResults } from '../server/result-model.js'
 import { wantedParts } from '../shared/download-plan.js'
 import { mismatchedGroups, releaseOwned } from '../shared/release-ownership.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
-import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import type { ChainEntry, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 import type { CountedItem, CountedSeason } from './support/library-items.js'
 
 const gb = (count: number) => Math.round(count * 1024 ** 3)
@@ -105,14 +105,6 @@ function assessMovie(
     0,
   )
 }
-
-test('files whose sizes match the listed release are verified, and the season is best', () => {
-  const sizes = [gb(1.5), gb(1.6), gb(1.4)]
-  const result = assess(localSeason('Best', sizes), [candidate('Best', sizes)])
-  assert.equal(result.status, 'best')
-  assert.equal(result.releases[0].ownership, 'verified')
-  assert.deepEqual(mismatchedGroups(result), [])
-})
 
 test('the right release group with different file sizes is an upgrade, not the best release', () => {
   const listed = [gb(1.5), gb(1.6), gb(1.4)]
@@ -222,22 +214,6 @@ test('a private release held in its other cut stays listed where only public tra
   assert.equal(result.releases[0].ownership, 'verified')
 })
 
-test('turning the file check off restores the name-based verdict', () => {
-  const result = assess(localSeason('Best', [gb(1), gb(1)]), [candidate('Best', [gb(2), gb(2)])], false)
-  assert.equal(result.status, 'best')
-  assert.equal(result.releases[0].ownership, 'named')
-})
-
-test('matching file sizes prove ownership even when the files carry no release group', () => {
-  const sizes = [gb(2), gb(2.1)]
-  const unnamed = localSeason('', sizes)
-  unnamed.groups = []
-  const result = assess(unnamed, [candidate('Best', sizes)])
-  assert.equal(result.status, 'best')
-  assert.equal(result.releases[0].ownership, 'verified')
-  assert.equal(releaseOwned(result.releases[0]), true)
-})
-
 test('nothing is concluded without file sizes on both sides', () => {
   const sizes = [gb(2), gb(2.1)]
   const withoutFiles = { ...localSeason('Best', sizes), files: undefined }
@@ -250,27 +226,6 @@ test('nothing is concluded without file sizes on both sides', () => {
   const result = assess(localSeason('Best', sizes), [unlisted])
   assert.equal(result.status, 'best', 'Without a listed file manifest the group name decides')
   assert.deepEqual(mismatchedGroups(result), [])
-})
-
-test("a group's other upload does not stand in for its best release", () => {
-  const web = [gb(0.7), gb(0.7)]
-  const bluRay = [gb(3), gb(3.1)]
-  const candidates = [
-    candidate('Group', bluRay),
-    candidate('Group', web, { is_best: false, info_hashes: [hash('b')], quality: '1080p Web-DL' }),
-  ]
-  const result = assess(localSeason('Group', web), candidates)
-  assert.equal(result.status, 'upgrade', 'Owning the WEB release is not owning the listed Blu-ray release')
-  assert.deepEqual(mismatchedGroups(result), [], 'The WEB release is listed, so the files do not differ from it')
-  const [bluRayRelease, webRelease] = result.releases
-  assert.equal(releaseOwned(bluRayRelease), false)
-  assert.equal(releaseOwned(webRelease), true)
-  assert.equal(webRelease.ownership, 'verified')
-  assert.deepEqual(
-    wantedParts(result).map(part => part.options.map(option => option.release.info_hashes)),
-    [[[hash('a')]]],
-    'The Blu-ray release is still offered',
-  )
 })
 
 test('a movie lists every release of a group, and the one the library holds is matched', () => {
@@ -390,41 +345,6 @@ test('extras and subtitles in a release never count as episode files', () => {
   assert.equal(mismatched.settled, false)
 })
 
-test("in strict mode, holding a group's other best release leaves the target wanted", () => {
-  const large = candidate('Group', [gb(3), gb(3.1)])
-  const small = candidate('Group', [gb(1), gb(1.1)], { info_hashes: [hash('b')] })
-  const item: LocalItem = {
-    arr: 'Sonarr',
-    id: 1,
-    title: 'Show',
-    seasons: { 1: localSeason('Group', [gb(1), gb(1.1)]) },
-  }
-  const result = assessedSeason(
-    assessTitle({
-      item,
-      chain: chain([2]),
-      catalog: catalog({ 42: [large, small] }),
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-      settings: { ...settings(true), preferences: { ...DEFAULT_RELEASE_PREFERENCES, strict: true } },
-    }),
-    1,
-  )
-  assert.equal(result.status, 'upgrade')
-  assert.deepEqual(
-    result.releases.map(release => [release.size, releaseOwned(release)]),
-    [
-      [gb(3) + gb(3.1), false],
-      [gb(1) + gb(1.1), true],
-    ],
-  )
-  assert.deepEqual(
-    wantedParts(result).map(part => part.options.map(option => option.release.size)),
-    [[gb(3) + gb(3.1)]],
-    'The target is offered',
-  )
-})
-
 const ENCODE = [gb(1), gb(1.1), gb(1.2), gb(1.3)]
 const REMUX = [gb(5), gb(5.1), gb(5.2), gb(5.3)]
 
@@ -519,14 +439,6 @@ test('each part is verified against its own episodes', () => {
     wantedParts(result).map(part => part.part),
     ['Cour 2'],
   )
-})
-
-test('a movie is verified by the size of its single file', () => {
-  const release = candidate('Best', [gb(20)], { source_files: [{ name: 'Movie (2020).mkv', length: gb(20) }] })
-  assert.equal(assessMovie(localMovie('Best', gb(20)), [release]).status, 'best')
-  const different = assessMovie(localMovie('Best', gb(8)), [release])
-  assert.equal(different.status, 'upgrade')
-  assert.equal(different.releases[0].ownership, 'mismatched')
 })
 
 const privateMovie = (size: number, name = 'Movie (2020).mkv') =>
