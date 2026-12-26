@@ -385,91 +385,36 @@ test('saved picks survive closing the plan and an accepted job keeps its review 
   }
 })
 
-test('a batch with failures says what was sent and what failed', async () => {
-  const t = tab()
-  try {
-    const { started } = await startBatch(t)
-    await t.finish(job('job-1', { finished: true, added: [unit('a')], failures: [failure('b')] }))
-    await started
-    assert.deepEqual(t.toasts, ['info: Sent 1 download; 1 failed: b — b timed out'])
-  } finally {
-    t.stop()
-  }
-})
-
-test('a batch counts the downloads a client already had apart from those it sent', async () => {
-  const t = tab()
-  try {
-    const { started } = await startBatch(t)
-    await t.finish(job('job-1', { finished: true, added: [unit('a')], existing: [unit('b'), unit('c')] }))
-    await started
-    assert.deepEqual(t.toasts, ['success: Sent 1 download; 2 already in qBittorrent'])
-  } finally {
-    t.stop()
-  }
-})
-
-test('a batch a client already had all of says nothing new was sent', async () => {
-  const t = tab()
-  try {
-    const { started } = await startBatch(t)
-    await t.finish(job('job-1', { finished: true, existing: [unit('a'), unit('b')] }))
-    await started
-    assert.deepEqual(t.toasts, ['info: Nothing new was sent; 2 already in qBittorrent'])
-  } finally {
-    t.stop()
-  }
-})
-
-test('a batch that sent some, found some in the client and failed on others names all three and why they failed', async () => {
-  const t = tab()
-  try {
-    const { started } = await startBatch(t)
-    await t.finish(
-      job('job-1', { finished: true, added: [unit('a')], existing: [unit('b'), unit('c')], failures: [failure('d')] }),
-    )
-    await started
-    assert.deepEqual(t.toasts, ['info: Sent 1 download; 2 already in qBittorrent; 1 failed: d — d timed out'])
-  } finally {
-    t.stop()
-  }
-})
-
-test('a batch that sent nothing says so beside what the client had and what failed', async () => {
-  const t = tab()
-  try {
-    const { started } = await startBatch(t)
-    await t.finish(job('job-1', { finished: true, existing: [unit('a')], failures: [failure('b')] }))
-    await started
-    assert.deepEqual(t.toasts, ['error: Nothing new was sent; 1 already in qBittorrent; 1 failed: b — b timed out'])
-  } finally {
-    t.stop()
-  }
-})
-
-test('a batch with nothing new says the client already has the releases', async () => {
-  const t = tab()
-  try {
-    const { started } = await startBatch(t)
-    await t.finish(job('job-1', { finished: true }))
-    await started
-    assert.deepEqual(t.toasts, ['info: Selected releases are already in the download client or no longer upgradable'])
-  } finally {
-    t.stop()
-  }
-})
-
-test('a batch where every download failed says which could not be added', async () => {
-  const t = tab()
-  try {
-    const { started } = await startBatch(t)
-    await t.finish(job('job-1', { finished: true, failures: [failure('a'), failure('b')] }))
-    await started
-    assert.deepEqual(t.toasts, ['error: 2 downloads could not be added: a — a timed out; b — b timed out'])
-  } finally {
-    t.stop()
-  }
-})
+const OUTCOMES: [Partial<DownloadJobStatus>, string][] = [
+  [{ added: [unit('a')], failures: [failure('b')] }, 'info: Sent 1 download; 1 failed: b — b timed out'],
+  [{ added: [unit('a')], existing: [unit('b'), unit('c')] }, 'success: Sent 1 download; 2 already in qBittorrent'],
+  [{ existing: [unit('a'), unit('b')] }, 'info: Nothing new was sent; 2 already in qBittorrent'],
+  [
+    { added: [unit('a')], existing: [unit('b'), unit('c')], failures: [failure('d')] },
+    'info: Sent 1 download; 2 already in qBittorrent; 1 failed: d — d timed out',
+  ],
+  [
+    { existing: [unit('a')], failures: [failure('b')] },
+    'error: Nothing new was sent; 1 already in qBittorrent; 1 failed: b — b timed out',
+  ],
+  [{}, 'info: Selected releases are already in the download client or no longer upgradable'],
+  [
+    { failures: [failure('a'), failure('b')] },
+    'error: 2 downloads could not be added: a — a timed out; b — b timed out',
+  ],
+]
+for (const [outcome, toast] of OUTCOMES)
+  test(`a finished batch is told as "${toast}"`, async () => {
+    const t = tab()
+    try {
+      const { started } = await startBatch(t)
+      await t.finish(job('job-1', { finished: true, ...outcome }))
+      await started
+      assert.deepEqual(t.toasts, [toast])
+    } finally {
+      t.stop()
+    }
+  })
 
 test('a batch the server refuses to start says so, and the banner shows the error', async () => {
   const t = tab()
