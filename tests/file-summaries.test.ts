@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import type { ServerResponse } from 'node:http'
 import { test } from 'node:test'
 import type { LibraryRelease, LibraryResult, Release, ResultItem } from '../shared/contracts.js'
 import { libraryTitles, libraryUpgradeSummary } from '../frontend/src/library-view.js'
 import { groupResults } from '../frontend/src/utils.js'
 import { seasonResult, seedResults, type SeasonFields } from './support/results.js'
+import { callRoute } from './support/routes.js'
 import { currentResults } from '../server/current-results.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { RESULTS_FILE } from '../server/paths.js'
-import { routeTable } from '../server/router.js'
 import { libraryRelease } from '../server/results-view.js'
 import { estimateDownloads } from '../shared/download-estimate.js'
 import { planTorrents } from '../shared/download-plan.js'
@@ -323,24 +322,8 @@ test('a release whose file lists share a path names every file, so the path is c
   assertParity([twice, { ...twice, selected_files: undefined }])
 })
 
-async function readResults(): Promise<{ results: LibraryResult[] }> {
-  let text = ''
-  const response = {
-    req: { headers: {} },
-    writeHead: () => undefined,
-    end: (data: Buffer) => void (text = data.toString('utf8')),
-  } as unknown as ServerResponse
-  const url = new URL('http://companion.test/api/results')
-  await routeTable(libraryRoutes)
-    .match('GET', url.pathname)!
-    .route.handle({
-      request: {} as never,
-      response,
-      url,
-      params: [],
-    })
-  return JSON.parse(text)
-}
+const readResults = async (): Promise<{ results: LibraryResult[] }> =>
+  JSON.parse((await callRoute(libraryRoutes, 'GET', '/api/results')).text)
 
 test('the results the browser reads carry each file summary, while the results file and the server keep every file', async () => {
   const privateSource = { id: 'files:' + 'e'.repeat(40), files: [{ name: 'Show - 01.mkv', length: 900 }] }

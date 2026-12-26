@@ -351,14 +351,9 @@ describe('manual rules and scan history', () => {
 })
 
 describe('notifications and scheduling', () => {
-  test('does not count Discord HTTP errors as delivered', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async () => new Response('rejected', { status: 500 })
-    try {
-      assert.equal(await sendToDiscord('https://discord.example/webhook', [resultItem({ title: 'Example' })]), 0)
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+  test('does not count Discord HTTP errors as delivered', async t => {
+    t.mock.method(globalThis, 'fetch', async () => new Response('rejected', { status: 500 }))
+    assert.equal(await sendToDiscord('https://discord.example/webhook', [resultItem({ title: 'Example' })]), 0)
   })
 
   test('rejects invalid enabled scan schedules', () => {
@@ -418,9 +413,8 @@ describe('Sonarr and Radarr URL normalization', () => {
     )
   })
 
-  test('keeps TVDB episode numbers even when an episode has no file', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async (input: string | URL | Request) => {
+  test('keeps TVDB episode numbers even when an episode has no file', async t => {
+    t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
       const url = String(input)
       if (url.endsWith('/api')) return Response.json({ current: 'v3', deprecated: [] })
       let data: JsonObject[] = []
@@ -441,23 +435,18 @@ describe('Sonarr and Radarr URL normalization', () => {
         ]
       else if (url.includes('/episodefile?')) data = [{ id: 20, releaseGroup: 'IK', size: 100 }]
       return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    }
+    })
 
-    try {
-      const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
-      assert.deepEqual(
-        items[0].episodes?.filter(episode => episode.season === 1).map(episode => episode.episode),
-        [1, 2],
-      )
-      assert.deepEqual(items[0].seasons[1].groups_by_episode, { IK: [1] })
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
+    assert.deepEqual(
+      items[0].episodes?.filter(episode => episode.season === 1).map(episode => episode.episode),
+      [1, 2],
+    )
+    assert.deepEqual(items[0].seasons[1].groups_by_episode, { IK: [1] })
   })
 
-  test('includes newly added Sonarr series and Radarr movies before files exist', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async (input: string | URL | Request) => {
+  test('includes newly added Sonarr series and Radarr movies before files exist', async t => {
+    t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
       const url = String(input)
       if (url.endsWith('/api')) return Response.json({ current: 'v3', deprecated: [] })
       let data: JsonObject[] = []
@@ -491,34 +480,29 @@ describe('Sonarr and Radarr URL normalization', () => {
           },
         ]
       return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    }
-    try {
-      const { items } = await loadLocalLibrary({
-        ...DEFAULT_CONFIG,
-        sonarr_url: 'http://sonarr',
-        sonarr_key: 'key',
-        radarr_url: 'http://radarr',
-        radarr_key: 'key',
-      })
-      assert.equal(items.length, 2)
-      assert.deepEqual(items[0].seasons[1], {
-        groups: [],
-        size: 0,
-        missing_episode_count: 12,
-        groups_by_episode: {},
-        sizes_by_episode: {},
-        monitored: false,
-        every_episode_has_file: false,
-      })
-      assert.deepEqual(items[1].seasons[0], { groups: [], size: 0, monitored: false })
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    })
+    const { items } = await loadLocalLibrary({
+      ...DEFAULT_CONFIG,
+      sonarr_url: 'http://sonarr',
+      sonarr_key: 'key',
+      radarr_url: 'http://radarr',
+      radarr_key: 'key',
+    })
+    assert.equal(items.length, 2)
+    assert.deepEqual(items[0].seasons[1], {
+      groups: [],
+      size: 0,
+      missing_episode_count: 12,
+      groups_by_episode: {},
+      sizes_by_episode: {},
+      monitored: false,
+      every_episode_has_file: false,
+    })
+    assert.deepEqual(items[1].seasons[0], { groups: [], size: 0, monitored: false })
   })
 
-  test('hides unreleased Sonarr seasons and Radarr movies', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async (input: string | URL | Request) => {
+  test('hides unreleased Sonarr seasons and Radarr movies', async t => {
+    t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
       const url = String(input)
       if (url.endsWith('/api')) return Response.json({ current: 'v3', deprecated: [] })
       let data: JsonObject[] = []
@@ -570,35 +554,26 @@ describe('Sonarr and Radarr URL normalization', () => {
           },
         ]
       return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    }
+    })
 
-    try {
-      const { items } = await loadLocalLibrary({
-        ...DEFAULT_CONFIG,
-        sonarr_url: 'http://sonarr',
-        sonarr_key: 'key',
-        radarr_url: 'http://radarr',
-        radarr_key: 'key',
-      })
-      assert.equal(items.length, 2)
-      assert.deepEqual(Object.keys(items[0].seasons), ['1', '4'])
-      assert.equal(items[1].id, 21)
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    const { items } = await loadLocalLibrary({
+      ...DEFAULT_CONFIG,
+      sonarr_url: 'http://sonarr',
+      sonarr_key: 'key',
+      radarr_url: 'http://radarr',
+      radarr_key: 'key',
+    })
+    assert.equal(items.length, 2)
+    assert.deepEqual(Object.keys(items[0].seasons), ['1', '4'])
+    assert.equal(items[1].id, 21)
   })
 
-  test('fails the scan input when a configured library API is unavailable', async () => {
-    const originalFetch = globalThis.fetch
-    globalThis.fetch = async () => new Response('unavailable', { status: 503 })
-    try {
-      await assert.rejects(
-        () => loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' }),
-        /HTTP 503/,
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+  test('fails the scan input when a configured library API is unavailable', async t => {
+    t.mock.method(globalThis, 'fetch', async () => new Response('unavailable', { status: 503 }))
+    await assert.rejects(
+      () => loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' }),
+      /HTTP 503/,
+    )
   })
 })
 

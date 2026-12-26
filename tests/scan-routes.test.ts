@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
-import type { ServerResponse } from 'node:http'
-import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { HttpError } from '../server/http-error.js'
-import { routeTable } from '../server/router.js'
 import { createScanRoutes } from '../server/scan-routes.js'
 import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
 import type { ScanScope, ScanTrigger } from '../server/types.js'
 import { seasonResult, seedResults } from './support/results.js'
+import { callRoute } from './support/routes.js'
 import { addDownloadRecord, markDownloadRemoved, setDownloadPhase } from '../server/download-store.js'
 import { endInstallHold, holdForInstall } from '../server/lifecycle.js'
 import { downloadJobs } from '../server/download-jobs.js'
@@ -25,21 +23,11 @@ async function postScan(body?: unknown) {
     started.push({ trigger, scope })
   })
   const answer: { status: number; body?: unknown; error?: HttpError; running?: boolean } = { status: 0 }
-  const response = {
-    writeHead: (status: number) => {
-      answer.status = status
-    },
-    end: (data: Buffer) => {
-      answer.body = JSON.parse(data.toString('utf8'))
-    },
-  } as unknown as ServerResponse
-  const request = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
-  const url = new URL('http://companion.test/api/scan')
   createScanCoordinator()
   try {
-    await routeTable(routes)
-      .match('POST', url.pathname)!
-      .route.handle({ request: request as never, response, url, params: [] })
+    const { status, text } = await callRoute(routes, 'POST', '/api/scan', body)
+    answer.status = status
+    answer.body = JSON.parse(text)
   } catch (error) {
     if (!(error instanceof HttpError)) throw error
     answer.error = error
@@ -99,20 +87,8 @@ test('a manual scan request while an update installs is refused with that reason
   }
 })
 
-async function getStatus(): Promise<Status> {
-  let body: Status | undefined
-  const response = {
-    writeHead: () => {},
-    end: (data: Buffer) => {
-      body = JSON.parse(data.toString('utf8')) as Status
-    },
-  } as unknown as ServerResponse
-  const url = new URL('http://companion.test/api/status')
-  await routeTable(createScanRoutes())
-    .match('GET', url.pathname)!
-    .route.handle({ request: Readable.from([]) as never, response, url, params: [] })
-  return body!
-}
+const getStatus = async (): Promise<Status> =>
+  JSON.parse((await callRoute(createScanRoutes(), 'GET', '/api/status')).text) as Status
 
 test('the status reports how many downloads are active, a revision of the ledger, and one of finished downloads', async () => {
   const before = await getStatus()

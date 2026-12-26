@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import type { ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
@@ -11,7 +10,6 @@ import { onLogLine } from '../server/logging.js'
 import { addDownloadRecord, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { CONFIG_FILE, DATA_DIR, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
-import { routeTable } from '../server/router.js'
 import { createScanCoordinator } from '../server/scan-coordinator.js'
 import { filesSourceId } from '../server/source-files.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
@@ -20,6 +18,7 @@ import { SEARCH_PACING, searchSnapshot, searchSource } from '../server/usenet-se
 import { usenetParts, type UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { settleOnFakeClock } from './support/fake-clock.js'
 import { testAniListRuntime } from './support/anilist.js'
+import { callRoute } from './support/routes.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 
 const PROWLARR = 'http://prowlarr-sweep.test:9696'
@@ -634,23 +633,8 @@ test('clearing the scanned data stops the running sweep', async t => {
     'test',
   )
   await until(() => searchedTags(fake, TAGS).length === SWEEP_CONCURRENCY.sources)
-  const answer = { status: 0 }
-  const response = {
-    writeHead: (status: number) => {
-      answer.status = status
-    },
-    end: () => {},
-  } as unknown as ServerResponse
-  const url = new URL('http://companion.test/api/scanned-data')
-  await routeTable(libraryRoutes)
-    .match('DELETE', url.pathname)!
-    .route.handle({
-      request: {} as never,
-      response,
-      url,
-      params: [],
-    })
-  assert.equal(answer.status, 200)
+  const { status } = await callRoute(libraryRoutes, 'DELETE', '/api/scanned-data')
+  assert.equal(status, 200)
   assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
   hold.open()
   await idle()

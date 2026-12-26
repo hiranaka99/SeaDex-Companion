@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { loadConfig, saveConfig } from '../server/config.js'
@@ -17,9 +15,9 @@ import { downloadRecords, markDownloadRemoved, resetOwnedRuntime, setDownloadPha
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import { CONFIG_FILE, DATA_DIR, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
-import { routeTable } from '../server/router.js'
 import { createScanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
+import { callRoute } from './support/routes.js'
 import { filesSourceId, type SourceFile } from '../server/source-files.js'
 import type { Config, PrivateSource, ReleaseCandidate, ResultItem } from '../server/types.js'
 import { resolveUsenetHash } from '../server/usenet.js'
@@ -1144,23 +1142,7 @@ test('a changed Prowlarr key or address leaves no usable record and no stored NZ
   }
 })
 
-async function post(path: string, body: unknown): Promise<{ status: number; text: string }> {
-  const request = Readable.from([Buffer.from(JSON.stringify(body))]) as unknown as IncomingMessage
-  request.method = 'POST'
-  const answer = { status: 0, text: '' }
-  const response = {
-    req: { headers: {} },
-    writeHead: (status: number) => {
-      answer.status = status
-    },
-    end: (data: Buffer) => {
-      answer.text = data.toString('utf8')
-    },
-  } as unknown as ServerResponse
-  const url = new URL(`http://companion.test${path}`)
-  await routeTable(downloadRoutes).match('POST', url.pathname)!.route.handle({ request, response, url, params: [] })
-  return answer
-}
+const post = (path: string, body: unknown) => callRoute(downloadRoutes, 'POST', path, body)
 
 test('the availability response and the review carry no download reference, no key and no indexer address with a credential', async t => {
   const fake = setup(t)

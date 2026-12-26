@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
-import type { ServerResponse } from 'node:http'
-import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { currentResults, resultsRevision } from '../server/current-results.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { RELEASE_CHANGES_FILE, USER_RULES_FILE } from '../server/paths.js'
-import { routeTable } from '../server/router.js'
 import { loadUserRules } from '../server/user-rules.js'
 import { ignoreRuleOf } from './support/user-rules.js'
 import { withIgnoreRule } from '../frontend/src/ignore-rules.js'
@@ -14,6 +11,7 @@ import { releaseResultIdentity } from '../shared/release-changes.js'
 import { seasonPart, seasonParts } from '../shared/season-parts.js'
 import type { ReleaseChange, Release, ResultItem } from '../shared/contracts.js'
 import { seasonResult, seedResults } from './support/results.js'
+import { callRoute } from './support/routes.js'
 import { libraryResults } from '../server/results-view.js'
 
 const release = (part: string, hash: string): Release => ({
@@ -50,21 +48,8 @@ const change = (id: string, detectedAt = '2026-11-04T12:00:00.000Z'): ReleaseCha
 })
 
 async function post(path: string, body: unknown): Promise<{ status: number; body: unknown }> {
-  const answer = { status: 0, text: '' }
-  const response = {
-    writeHead: (status: number) => {
-      answer.status = status
-    },
-    end: (data: Buffer) => {
-      answer.text = data.toString('utf8')
-    },
-  } as unknown as ServerResponse
-  const url = new URL(`http://companion.test${path}`)
-  const request = Readable.from([Buffer.from(JSON.stringify(body))])
-  await routeTable(libraryRoutes)
-    .match('POST', url.pathname)!
-    .route.handle({ request: request as never, response, url, params: [] })
-  return { status: answer.status, body: JSON.parse(answer.text) }
+  const { status, text } = await callRoute(libraryRoutes, 'POST', path, body)
+  return { status, body: JSON.parse(text) }
 }
 
 async function readAfresh(): Promise<ResultItem[]> {
