@@ -87,7 +87,7 @@ test('ignoring a season shows at once, is busy until the server answers, and the
   assert.deepEqual([last().name, last().args], ['setExclusion', ['Sonarr:show', 1, '', true, 'always']])
   assert.deepEqual(notices, [])
 
-  last().answer({ ...ANSWERED, excluded: true })
+  last().answer(ANSWERED)
   await done
   assert.equal(edits.getSnapshot().ignoring, null)
   assert.deepEqual(notices, [{ message: 'S01 ignored', tone: 'success' }])
@@ -155,7 +155,7 @@ test('an ignore until SeaDex changes shows its kind at once, and says so once th
   const part = results()[0].parts?.find(record => record.label === 'Cour 1')
   assert.deepEqual([part?.ignored, part?.ignore_kind], [true, 'until_targets_change'], 'The kind shows at once')
   assert.deepEqual(last().args, ['Sonarr:show', 1, 'Cour 1', true, 'until_targets_change'])
-  last().answer({ ...ANSWERED, excluded: true })
+  last().answer(ANSWERED)
   await done
   assert.deepEqual(notices, [{ message: 'Cour 1 ignored until SeaDex changes', tone: 'success' }])
 })
@@ -205,7 +205,7 @@ test('changes marked reviewed leave at once, the library is busy until the serve
   assert.equal(results()[2], shown[2], 'A title with no reviewed change keeps its result')
   assert.equal(edits.getSnapshot().markingReviewed, true)
   assert.deepEqual([last().name, last().args], ['reviewReleaseChanges', [['a', 'c']]])
-  last().answer({ ...ANSWERED, reviewed: 2 })
+  last().answer(ANSWERED)
   await done
   assert.equal(edits.getSnapshot().markingReviewed, false)
   const [marked] = notices
@@ -228,7 +228,7 @@ test('changes marked reviewed leave at once, the library is busy until the serve
       ],
     ],
   )
-  last().answer({ ...ANSWERED, restored: 2 })
+  last().answer(ANSWERED)
   await settled()
   assert.equal(sent.length, 2)
   assert.deepEqual(notices.at(-1), { message: 'Changes are unseen again', tone: 'success' })

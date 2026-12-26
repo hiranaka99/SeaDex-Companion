@@ -275,10 +275,7 @@ test('account setup, authenticated access, revocation, and login throttling work
     await (await fetch(`${baseUrl}/api/status`, { headers: { Cookie: updatedCookie } })).json()
   ).results_revision
   const reviewed = await (await reviewChanges([change.id])).json()
-  assert.deepEqual(
-    [reviewed.ok, reviewed.reviewed, reviewed.previous_results_revision],
-    [true, 1, revisionBeforeReview],
-  )
+  assert.deepEqual([reviewed.ok, reviewed.previous_results_revision], [true, revisionBeforeReview])
   assert.deepEqual(
     (await readResults())[0].unseen_changes.map((entry: { id: string }) => entry.id),
     ['newer-change'],
@@ -308,7 +305,7 @@ test('account setup, authenticated access, revocation, and login throttling work
   assert.equal((await restoreChanges([{ key: changeKey, change: { ...change, kind: 'invented' } }])).status, 400)
   assert.equal((await restoreChanges([{ key: '', change }])).status, 400)
   const restored = await (await restoreChanges([{ key: changeKey, change }])).json()
-  assert.deepEqual([restored.ok, restored.restored, restored.previous_results_revision], [true, 1, revisionAfterReview])
+  assert.deepEqual([restored.ok, restored.previous_results_revision], [true, revisionAfterReview])
   assert.deepEqual(
     (await readResults())[0].unseen_changes.map((entry: { id: string }) => entry.id).sort(),
     ['newer-change', 'observed-change'],
