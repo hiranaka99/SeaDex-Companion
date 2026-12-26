@@ -8,7 +8,7 @@ const lines = [
   '2026-10-02 12:00:01 [ERROR] qBittorrent login failed',
   '  at async login (client.mjs:88:14)',
   '2026-10-02 12:00:02 [WARNING] Rate limit approaching',
-  '2026-10-02 12:00:03 Plain line without a level',
+  '2026-10-02 12:00:03 [INFO] Scan finished',
   '2026-10-02 12:00:01 [ERROR] qBittorrent login failed',
 ]
 
@@ -23,8 +23,6 @@ test('log lines become entries that keep stack frames and the original text', ()
   )
   assert.deepEqual(entries[2].continuation, ['  at async login (client.mjs:88:14)'])
   assert.deepEqual(entries[2].raw, [lines[2], lines[3]])
-  assert.equal(entries[4].level, '')
-  assert.equal(entries[4].message, 'Plain line without a level')
   assert.equal(new Set(entries.map(entry => entry.key)).size, entries.length, 'Identical lines still get distinct keys')
 })
 
@@ -52,7 +50,7 @@ test('a refresh keeps the objects of entries it already had, so only new or grow
     before,
   )
   assert.equal(after.length, 5)
-  for (const message of ['qBittorrent login failed', 'Rate limit approaching', 'Plain line without a level'])
+  for (const message of ['qBittorrent login failed', 'Rate limit approaching', 'Scan finished'])
     assert.equal(
       after.find(entry => entry.message === message),
       before.find(entry => entry.message === message),

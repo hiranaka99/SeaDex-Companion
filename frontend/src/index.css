@@ -1589,9 +1589,6 @@ details[open] > summary .disclosure-chevron {
   font-weight: 700;
   color: var(--color-muted-dim);
 }
-.log-level[data-empty] {
-  min-width: 10ch;
-}
 .log-entry[data-level='error'] .log-level {
   color: var(--color-bad);
 }
@@ -1634,9 +1631,6 @@ details[open] > summary .disclosure-chevron {
   }
   .log-level {
     min-width: 0;
-  }
-  .log-level[data-empty] {
-    display: none;
   }
   .log-message {
     display: block;

@@ -55,14 +55,7 @@ const LogRow = memo(function LogRow({ entry, search }: { entry: LogEntry; search
   const tone = isError(entry) ? 'error' : isWarning(entry) ? 'warn' : 'info'
   return (
     <span className="log-entry" data-level={tone}>
-      <span className="log-time">{entry.timestamp.slice(11)}</span>{' '}
-      {entry.level ? (
-        <>
-          <span className="log-level">[{entry.level}]</span>{' '}
-        </>
-      ) : (
-        <span className="log-level" data-empty="true" />
-      )}
+      <span className="log-time">{entry.timestamp.slice(11)}</span> <span className="log-level">[{entry.level}]</span>{' '}
       <span className="log-message">
         <Highlight text={entry.message} search={search} />
       </span>
