@@ -2,9 +2,13 @@
 
 ## The module
 
-`server/season-scope.ts` owns the **season scope** (see `GLOSSARY.md`): which files of a listed release a season, part or split season takes. Its interface is two functions. `scopeTitle` takes a title's library item, the catalog, Sonarr's episodes and the season layout, and gives each part of every matched season its releases as `ScopedCandidate`s (`server/types.ts`), in the order of the part's SeaDex entry and null where the part does not list one: the release as the part lists it (`release`), what the pick compares it on (`facts`: the size and episode count of the part's files, whether it holds every episode of the part, and the size of one episode) and what the part takes of it (`scope`).
+`server/season-scope.ts` owns the **season scope** (see `GLOSSARY.md`): which files of a listed release a season, part or split season takes. `scopeTitle` takes a title's library item, the catalog, Sonarr's episodes and the season layout, and gives each part of every matched season its releases as `ScopedCandidate`s (`server/types.ts`), in the order of the part's SeaDex entry and null where the part does not list one: the release as the part lists it (`release`), what the pick compares it on (`facts`: the size and episode count of the part's files, whether it holds every episode of the part, and the size of one episode) and what the part takes of it (`scope`).
 
-`listedRelease` turns a picked target or an alternative into the release the part lists, with its files and bundled specials, keeping what the assessment added to it. Everything else is private to the module: the episode map's input, the evidence of a multi-season batch, which file of a release is a movie's and the bundled specials given out across the title. So the title assessment and the catalog audit read the season scope one way, and the pick never falls back on fields of the release. The file-name reading the catalog needs (`labelledEpisodes`) lives in the episode map.
+`listedRelease` turns a picked target or an alternative into the release the part lists, with its files and bundled specials, keeping what the assessment added to it.
+
+`scopeHashes` names the torrents a scope takes files of. The part pick's release rows store them as `info_hashes`, and `normalizeResults` applies the same rule to saved results. A changed file selection changes the identity used to recheck downloads. Scan comparisons use the size and hashes of the SeaDex listing (see [scans.md](scans.md#what-changed-on-seadex)), so a selection that shrinks or grows is no SeaDex change.
+
+How a season is scoped is private to the module, so the title assessment and the catalog audit read the season scope one way, and the pick never falls back on fields of the release. The file-name reading the catalog needs (`labelledEpisodes`) lives in the episode map.
 
 ## Catalog entries
 
@@ -16,9 +20,9 @@ The candidates of every part are its entry's whole release list: the episode map
 
 For a Sonarr season every candidate carries its season scope (`scope`) before the pick, which its facts are read from: the files the part takes, their size, and the part's episodes no file lands on (`missing_episodes`); its size of one episode is the size of the part's files over the episodes they are placed on, except for a release the part takes whole or a misfit, which use the count-based `episodeBytes`.
 
-`pickBest` compares candidates on those facts: after filtering for eligibility, it prefers dual audio when requested (an alternative's where no eligible best release has it), then a complete release, a best flag, a public torrent and finally the preferred size of the part's files, with a smaller accepted alternative competing with the best releases when the smallest is preferred, so a whole-season batch on a part competes with part-sized uploads on the part's own files, and a release with one numbered file more than the part competes equally with one holding exactly its episodes.
+[The part pick](assessment.md#stretches-of-episodes) compares candidates on those facts. A whole-season batch on a part therefore competes with part-sized uploads on the part's own files, and a release with one numbered file more than the part competes equally with one holding exactly its episodes.
 
-A leading episode's file is placed on a special, so it neither fills nor misses an episode of the part, and a download of some of the part's episodes takes it only with the season's first one ([ADR 0003](../adr/0003-parts-settled-and-targeted-per-episode.md)). A part's **bundled specials** (see `GLOSSARY.md`) ride beside its scope (`bundled_specials`), outside the size, files and missing episodes the pick and the per-episode size limit read. A release taken whole, whose episodes cannot be read or land on none the series has, has nothing to look up: it is compared by its video file count against the part's episodes and at its full size.
+A leading episode's file is placed on a special, so it neither fills nor misses an episode of the part. A part's **bundled specials** (see `GLOSSARY.md`) ride beside its scope (`bundled_specials`), outside the size, files and missing episodes the pick and the per-episode size limit read. A release taken whole, whose episodes cannot be read or land on none the series has, has nothing to look up: it is compared by its video file count against the part's episodes and at its full size.
 
 ## What a listed release takes
 
@@ -42,9 +46,7 @@ A number the files carry in their own series title or season label (`countsSerie
 
 ## Multi-season batches
 
-A **multi-season batch** (see `GLOSSARY.md`) numbers several of a title's seasons in one run, as "01"–"24" or `S01E01`–`S01E24` does for two Sonarr seasons of 12. Nothing in its names says where a season starts, so the episode map reads it against Sonarr's episodes of the series: its labels or count run on past a season's end into the title's other seasons whose SeaDex entries list the same source, a torrent or a private tracker's file list (`sameSource`), which the season scope hands the map as `alsoListedFor`, looking up the SeaDex entries of the season layout's other seasons.
-
-Each season then takes the files placed on its own episodes, so 24 episodes labelled `S01` give two seasons of 12 their own twelve when both list the batch. Without another season listing it, a batch labelled past its season's end does not fit the episode order, and an unlabelled one longer than the season keeps the season's own episodes.
+A **multi-season batch** (see `GLOSSARY.md`) numbers several of a title's seasons in one run, and nothing in its names says where a season starts. The season scope hands the episode map the title's other seasons whose SeaDex entries list the same source (`alsoListedFor`), and each season takes the files placed on its own episodes ([episode-map.md](episode-map.md#how-a-release-numbers-its-episodes)).
 
 ## Bundled specials
 
