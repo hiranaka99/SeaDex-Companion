@@ -6826,8 +6826,10 @@ try {
       assert.ok(!(await evaluate<string>(logFooter)).includes('refreshed every 3s'))
 
       await evaluate(`location.hash = 'anime'`)
-      await until(() => !logEventStreams.size, 'With no Log page open, the stream asks for no log lines')
-      assert.equal(eventStreams.size, 1, 'and stays open for the status')
+      await until(
+        () => logEventStreams.size === 0 && eventStreams.size === 1,
+        'Leaving the Log page keeps one status stream without log lines',
+      )
       await evaluate(`location.hash = 'log'`)
       await until(() => logEventStreams.size, 'The Log page opened again asks for log lines')
 
