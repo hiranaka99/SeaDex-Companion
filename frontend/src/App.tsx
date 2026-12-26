@@ -16,6 +16,7 @@ import { useLibraryData } from './useLibraryData'
 import { getStatusUpdatedAt, subscribeStatusUpdatedAt } from './status-store'
 import { useProwlarrCoverage } from './useProwlarrCoverage'
 import { useSidebar } from './useSidebar'
+import { useStableCallback } from './useStable'
 import { useMobileLayout } from './useMediaQuery'
 import { whenIdle } from './deferred'
 import { AuthPage, ConfigTab, DEFERRED_PAGES, HistoryTab, LogTab, preloadLikelyParts } from './deferred-parts'
@@ -78,23 +79,16 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     [changeTab],
   )
 
-  const latest = useRef({ busy, scanning: status.running })
-  useEffect(() => {
-    latest.current = { busy, scanning: status.running }
-  }, [busy, status.running])
   const { startScan } = library
-  const runScan = useCallback(() => {
-    if (latest.current.busy) return
+  const runScan = useStableCallback(() => {
+    if (busy) return
     startScan().catch((error: unknown) => toast.show('Could not start scan: ' + errorMessage(error), 'error'))
-  }, [startScan, toast])
-  const rescanTitle = useCallback(
-    async (libraryKey: string) => {
-      if (latest.current.scanning) return false
-      await startScan(libraryKey)
-      return true
-    },
-    [startScan],
-  )
+  })
+  const rescanTitle = useStableCallback(async (libraryKey: string) => {
+    if (status.running) return false
+    await startScan(libraryKey)
+    return true
+  })
 
   const cancelScan = useCallback(() => {
     api.cancelScan().then(

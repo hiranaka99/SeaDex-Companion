@@ -38,7 +38,7 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
       if (!parts.length) continue
       wantedPartCount += parts.length
       growth = addGrowth(growth, seasonGrowth(season))
-      for (const part of parts) if (part.options[0]) selections.push({ release: part.options[0].release, category: '' })
+      for (const part of parts) selections.push({ release: part.options[0].release, category: '' })
     }
     const title = {
       group,

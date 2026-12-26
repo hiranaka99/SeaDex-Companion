@@ -21,7 +21,7 @@ export function usenetPauseText(
   return `${names} ${paused.length > 1 ? 'are' : 'is'} ${cause}. Resuming in about ${wait}.`
 }
 
-export const PROVIDER_LABEL: Record<string, string> = {
+const PROVIDER_LABEL: Record<string, string> = {
   animetosho: 'AnimeTosho',
   amenzb: 'AmeNZB',
   prowlarr: 'Prowlarr',

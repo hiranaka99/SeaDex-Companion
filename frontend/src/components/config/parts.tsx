@@ -44,11 +44,6 @@ export interface FieldProps<Name extends StringField> {
   set: (name: StringField, value: string) => void
 }
 export type ConnectionState = { phase: 'idle' | 'testing' | 'success' | 'error'; message?: string }
-export type StatusTone = 'good' | 'bad' | 'busy' | 'muted' | 'dim'
-export interface ServiceStatus {
-  word: string
-  tone: StatusTone
-}
 export const downloadModes: [DownloadMode, string][] = [
   ['torrent_only', 'Torrents only (qBittorrent)'],
   ['usenet_only', 'Usenet only (SABnzbd)'],

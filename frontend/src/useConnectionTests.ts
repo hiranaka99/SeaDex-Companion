@@ -1,16 +1,8 @@
 import { useRef, useState } from 'react'
 import * as api from './api'
 import { useToast } from './components/Toast'
-import type { ConnectionState, ServiceStatus } from './components/config/parts'
-import {
-  instanceConfigured,
-  instanceOfService,
-  serviceLabel,
-  SERVICES,
-  type ConfigDraft,
-  type IntegrationService,
-  type Service,
-} from './config-services'
+import type { ConnectionState } from './components/config/parts'
+import { serviceLabel, type ConfigDraft, type IntegrationService } from './config-services'
 import { useStableCallback } from './useStable'
 import type { SecretConfigKey } from '../../shared/contracts.js'
 import { errorMessage } from '../../shared/errors.js'
@@ -58,10 +50,6 @@ export function useConnectionTests(form: ConfigDraft, cleared: readonly SecretCo
   })
 
   const testAll = useStableCallback(async (services: IntegrationService[]) => {
-    if (!services.length) {
-      toast.show('Configure at least one integration before testing connections', 'info')
-      return
-    }
     setTestingAll(true)
     const outcomes = await Promise.all(services.map(service => test(service, true)))
     const passed = outcomes.filter(Boolean).length
@@ -72,23 +60,7 @@ export function useConnectionTests(form: ConfigDraft, cleared: readonly SecretCo
     setTestingAll(false)
   })
 
-  const describe = (service: IntegrationService): ServiceStatus => {
-    const { phase } = connection(service)
-    if (phase === 'success') return { word: 'Connected', tone: 'good' }
-    if (phase === 'error') return { word: 'Failed', tone: 'bad' }
-    if (phase === 'testing') return { word: 'Testing…', tone: 'busy' }
-    if (service.startsWith('arr:')) {
-      const instance = instanceOfService(form, service)
-      return instance && instanceConfigured(instance)
-        ? { word: 'Not tested', tone: 'muted' }
-        : { word: 'Not configured', tone: 'dim' }
-    }
-    const { enabledBy, configured } = SERVICES[service as Service]
-    if (enabledBy && !form[enabledBy]) return { word: 'Disabled', tone: 'dim' }
-    return configured(form) ? { word: 'Not tested', tone: 'muted' } : { word: 'Not configured', tone: 'dim' }
-  }
-
   const failed = (services: IntegrationService[]) => services.some(service => connection(service).phase === 'error')
 
-  return { connections, connection, testingAll, invalidate, test, testAll, describe, failed }
+  return { connections, connection, testingAll, invalidate, test, testAll, failed }
 }

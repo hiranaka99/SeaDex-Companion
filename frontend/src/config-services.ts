@@ -20,7 +20,6 @@ interface ServiceDefinition {
   label: string
   fieldPrefix: string
   protocol?: DownloadProtocol
-  enabledBy?: 'animetosho_enabled' | 'amenzb_enabled' | 'prowlarr_enabled'
   configured: (form: ConfigDraft) => boolean
 }
 
@@ -66,20 +65,17 @@ export const SERVICES: Record<Service, ServiceDefinition> = {
     label: 'AnimeTosho',
     fieldPrefix: 'animetosho',
     protocol: 'usenet',
-    enabledBy: 'animetosho_enabled',
     configured: form => Boolean(form.animetosho_enabled) && filled(form, 'animetosho_url'),
   },
   amenzb: {
     label: 'AmeNZB',
     fieldPrefix: 'amenzb',
     protocol: 'usenet',
-    enabledBy: 'amenzb_enabled',
     configured: form => Boolean(form.amenzb_enabled) && filled(form, 'amenzb_url') && hasSecret(form, 'amenzb_key'),
   },
   prowlarr: {
     label: 'Prowlarr',
     fieldPrefix: 'prowlarr',
-    enabledBy: 'prowlarr_enabled',
     configured: form =>
       Boolean(form.prowlarr_enabled) && filled(form, 'prowlarr_url') && hasSecret(form, 'prowlarr_key'),
   },
@@ -110,7 +106,7 @@ export const instanceService = (instance: Pick<PublicArrInstance, 'id'>): Integr
 export const instanceConfigured = (instance: PublicArrInstance): boolean =>
   Boolean(instance.url.trim() && (instance.key.trim() || instance.key_configured))
 
-export function instanceOfService(form: ConfigDraft, service: IntegrationService): PublicArrInstance | undefined {
+function instanceOfService(form: ConfigDraft, service: IntegrationService): PublicArrInstance | undefined {
   return service.startsWith('arr:')
     ? (form.arr_instances || []).find(instance => instanceService(instance) === service)
     : undefined
