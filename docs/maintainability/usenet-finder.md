@@ -24,9 +24,9 @@ Prowlarr failures carry a `scope`. `indexer` (429 with `Retry-After`, 410, 5xx, 
 
 ## Indexer list and private torrent lookup
 
-`ProwlarrIndexerList.read` keeps one read under way per connection (`prowlarrFingerprint`): callers that ask through the runtime's fetch while the list is being read share that request and its answer, a failure included, and a failure is not kept, so the next read asks again.
+`ProwlarrIndexerList.read` keeps one read under way per connection (`prowlarrFingerprint`): callers that ask while the list is being read share that request and its answer, a failure included, and a failure is not kept, so the next read asks again.
 
-The read belongs to none of them: a caller whose signal is cancelled, such as a scan, only stops waiting, and the request itself is cancelled once nobody waits for it any more, after which the next read sends its own. A read through another fetch, as a connection test may pass, sends its own request. `forget` drops the reads under way with the lists, and a read started before it caches nothing.
+The read belongs to none of them: a caller whose signal is cancelled, such as a scan, only stops waiting, and the request itself is cancelled once nobody waits for it any more, after which the next read sends its own. `forget` drops the reads under way with the lists, and a read started before it caches nothing.
 
 `resolvePrivateTorrent` (`private-sources.ts`) runs at most four lookups at once (`SEARCH_CONCURRENCY` in `PrivateTorrentCache`). An answer is kept, and a lookup under way shared, per Prowlarr connection, file list, tracker and torrent page, because two trackers can list the same files and each has to be asked.
 
@@ -40,7 +40,7 @@ Each indexer gets at most four queries per source: A, the group and the first ti
 
 A result is plausible when its size is unknown or 0.97 to 1.35 times the listed total, and its title names the group as whole tokens (the group's tokens in a row, or the group without punctuation equal to one token or up to three adjacent tokens joined) or carries at least 60% of the common tokens. A strong candidate is plausible with a known size of 1.0 to 1.25 times the total.
 
-Candidates rank by group match, name coverage, closeness to 1.08 times the total, then a reported file count that can hold every listed file, then a non-zero grab count; the file count never rejects. A record keeps 20 unchecked candidates at most, beside the checked and rejected ones, which it never drops. When an indexer has left Prowlarr's list, the next search drops its unchecked candidates, and with them those whose fetch failed; one whose NZB was unusable counts as checked until it may be fetched again.
+Candidates rank by group match, name coverage, closeness to 1.08 times the total, then a reported file count that can hold every listed file; the file count never rejects. A record keeps 20 unchecked candidates at most, beside the checked and rejected ones, which it never drops. When an indexer has left Prowlarr's list, the next search drops its unchecked candidates, and with them those whose fetch failed; one whose NZB was unusable counts as checked until it may be fetched again.
 
 ## Proof levels
 
@@ -48,7 +48,7 @@ The NZB step's file list (`nzbFiles` for a stored NZB) gives every `<file>` of a
 
 | Level | Rule | Sent |
 | --- | --- | --- |
-| `exact` | Every listed video file appears with its base name and exact size in a subject (`nzbHasFiles`) | Automatically |
+| `exact` | Every listed video file appears with its base name and exact size in a subject | Automatically |
 | `near_exact` | Every video file's base name appears, each ratio is within 1.005 to 1.06, and the ratios of video files of 64 MiB or more differ by at most 0.005 | Automatically, labelled near-exact |
 | `probable` | At least three video files, and one ratio within 1.005 to 1.06, fixed by a partner of the largest video (at most 64 trials), gives every listed video size its own NZB file within 0.005 | Only when chosen and confirmed |
 | `size_only` | All segment bytes divided by the total of all listed files is within 1.005 to 1.35 | Only when chosen and confirmed |
@@ -91,7 +91,7 @@ An `invalid_response`, whoever reported it, is the candidate's own fault: it is 
 
 | Stored result | State | Fresh for |
 | --- | --- | --- |
-| A candidate proven (`exact`, `near_exact`) and not rejected | `available`, with `proof` | 30 days |
+| A candidate proven (`exact`, `near_exact`) and not rejected | `available` | 30 days |
 | A candidate whose fetch failed and may not be retried yet, none proven | `lookup_failed`, naming the indexer | 7 days; the candidate counts as unchecked again at its retry time |
 | Candidates graded or rejected, none proven | `no_match`, with the candidates | 7 days |
 | Candidates, none checked | `unverified` | 7 days |
@@ -113,7 +113,7 @@ Records of 3.5.3 and earlier have no `absences` and no `retry_at` per indexer; t
 
 The store counts searches and fetches per Prowlarr fingerprint and indexer in hourly buckets; an hour leaves the window 24 hours after it ends. Only background searches are counted, read with the slot in hand; their limit is `prowlarr_search_limit`, or half of the indexer's own query limit in Prowlarr when that is lower, and with `prowlarr_search_limit` at 0 that half alone. Every NZB fetch is counted, including a re-fetch for a submission, and the count is written before the request is sent; the limit is `prowlarr_fetch_limit`. 0 means no limit from Companion.
 
-Prowlarr's limits are read from `baseSettings.queryLimit`, `grabLimit` and `limitsUnit` (Day = 0, Hour = 1 assumed from Prowlarr's source; an hourly figure counts 24 times). The grab limit is read but does not cap fetches; Prowlarr's own 429 pauses the channel. Changing the search limit, the background toggle or the tracker mode restarts the sweep; a changed fetch limit applies to the next fetch. Neither invalidates anything.
+Prowlarr's query limit is read from `baseSettings.queryLimit` and `limitsUnit` (Day = 0, Hour = 1 assumed from Prowlarr's source; an hourly figure counts 24 times). Its grab limit is not read; Prowlarr's own 429 pauses the channel. Changing the search limit, the background toggle or the tracker mode restarts the sweep; a changed fetch limit applies to the next fetch. Neither invalidates anything.
 
 ## Background search sweep
 
@@ -133,25 +133,21 @@ A mismatch rejects the candidate (`rejectSearchCandidate`, written at once), set
 
 ## Stored searches
 
-`server/usenet-search-store.ts` owns `DATA_DIR/usenet_search.json` (version 1, mode `0600`, written beside its final name and renamed) and its journal `DATA_DIR/usenet_search.journal.jsonl` (mode `0600`): one search record per Prowlarr fingerprint and source, and the hourly usage counters.
+`server/usenet-search-store.ts` owns `DATA_DIR/usenet_search.json` (version 1, mode `0600`, written beside its final name and renamed): one search record per Prowlarr fingerprint and source, and the hourly usage counters.
 
 A candidate's download reference is only the `link` and `file` parameters of Prowlarr's download link; the path is rebuilt in memory with the configured key for each fetch, and a stored value that looks like it carries a key is refused. `link` is Prowlarr's encrypted form of the indexer's address and never reaches the browser or a log. The file is read on first use and validated field by field; invalid records and entries are dropped with a warning, and no parser message is logged, because it could quote part of a link.
 
-A check, a rejection (`put` with `durable`), a counted fetch (`countFetch`, before the request is sent) and a removal of another connection's data are persisted before the call returns, so a fetch is never spent twice after a crash: each is appended to the journal as one JSON line instead of rewriting the snapshot, which runs to several megabytes. Each line carries a sequence number, and the snapshot records the last one it absorbed (`journal_seq`).
+A check, a rejection (`put` with `durable`) and a counted fetch (`countFetch`, before the request is sent) write the whole file before the call returns, so a fetch is never spent twice after a crash. Everything else, such as search results, search counters and pruning, reaches disk with the next rewrite, which follows the same rules as the [cache of provider answers](usenet-lookups.md#the-cache-of-provider-answers). A failed flush on graceful shutdown makes the process exit with code 1.
 
-The snapshot is rewritten in the background at most every 30 seconds (a failed write retries after a minute), and synchronously by the runtime's `flush()` on graceful shutdown, together with the hash-indexer cache; a failed flush makes the process exit with code 1. The background rewrite writes and renames the file off the event loop (`replaceFileOffLoop` in `server/persistence.ts`, shared with the hash-indexer cache), but the snapshot is still turned into JSON in one synchronous `JSON.stringify` of the whole store on the timer; with a store of several megabytes that pause is the remaining event-loop cost of a rewrite. Each rewrite removes the journal it absorbed, except that a background rewrite keeps a journal appended to while it ran, for the next rewrite; a background rewrite that a synchronous flush overtook is dropped.
+3.7.0 and earlier kept those writes in a journal, `usenet_search.journal.jsonl`, until the next rewrite. A journal left behind by a crash is read once on load: the lines the file does not hold yet (`journal_seq`) are applied, the file is written, and the journal is removed.
 
-On load, the journal replays over the snapshot in order, skipping lines the snapshot already absorbed, so a journal left behind by an interrupted rewrite never rolls back newer state, and a line that does not parse, such as the torn last line of a killed process, is skipped. If an append fails, the snapshot is written at once instead.
-
-Search-only updates and search counters are not journaled; they reach disk with the next rewrite. Versions before the journal ignore it, so returning to one after a crash loses what was journaled since the last rewrite; a graceful shutdown leaves no journal.
-
-`get` and `records` hand out copies for a caller that changes a record and puts it back; `peek` hands out the stored record itself, typed read-only (`PeekedRecord`), for a caller that only reads it. The search snapshot behind availability rows, the verify walk, the check whether a candidate may be sent, and the check whether a record holds a grade of an older grader all read through `peek`, so a status read copies no record. The store never changes a record in place: `put` and a replayed journal line each store a new one, so a record read earlier keeps what it said.
+`get` hands out copies for a caller that changes a record and puts it back; `peek` hands out the stored record itself, typed read-only (`PeekedRecord`), for a caller that only reads it. The search snapshot behind availability rows, the verify walk, the check whether a candidate may be sent, and the check whether a record holds a grade of an older grader all read through `peek`, so a status read copies no record. The store never changes a record in place: `put` stores a new one, so a record read earlier keeps what it said.
 
 ## Stored NZBs
 
 Fetched NZBs live in `DATA_DIR/nzb_store/<sha256>.nzb.gz` (directory `0700`, files `0600`), gzipped at level 1 and named by the SHA-256 of the uncompressed bytes, written beside their final name and renamed. `storeNzb` compresses and writes off the event loop and resolves to the hash once the file is in place; it never rejects, and an NZB it could not write counts as evicted. The hash is computed once per stored NZB: a caller that already hashed the bytes passes the hash in. The same NZB stored twice at once is written once. Every graded NZB is stored, proven or not, so a candidate chosen later costs no second fetch. The store looks up file sizes on the first prune that needs them, after removing unreferenced files. Submission reads and inflates stored bytes asynchronously, then rechecks the connection and the selected proof. Regrading reads synchronously.
 
-A read checks the hash and removes a file that fails; leftover temporary files are removed. A file no candidate names is removed after a 10-minute grace. Above the 256 MB budget, NZBs go oldest first by the latest check that names them, but one checked in the last 24 hours goes only above the 512 MB hard limit.
+A read checks the hash and removes a file that fails; leftover temporary files are removed. A file no candidate names is removed after a 10-minute grace. Above 512 MB, NZBs go oldest first by the latest check that names them.
 
 An evicted candidate keeps its check; submission (`searchNzbBytes`) then fetches it once more within the fetch limit and sends it only when it has the same SHA-256 or grades to the same proof against the source's file list. Otherwise the check is replaced, or dropped when nothing can be compared, and the review has to be run again.
 

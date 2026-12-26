@@ -65,8 +65,7 @@ export class HashLookupParts {
     this.fetch = options.fetch
     this.cache = new PersistentUsenetCache(options.cacheFile)
     this.scheduler = new LookupScheduler({ ...HASH_LOOKUP_PACING, ...options.pacing }, this.now)
-    for (const provider of USENET_PROVIDER_IDS)
-      this.scheduler.describe(provider, { label: USENET_PROVIDERS[provider].label })
+    for (const provider of USENET_PROVIDER_IDS) this.scheduler.describe(provider, USENET_PROVIDERS[provider].label)
   }
 
   invalidate(previous: Config | undefined, config: Config): void {

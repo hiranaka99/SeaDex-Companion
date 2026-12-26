@@ -109,7 +109,7 @@ export async function testIntegration(config: Config, service: string): Promise<
   }
   if (service === 'prowlarr') {
     if (!config.prowlarr_url || !config.prowlarr_key) throw new Error('Prowlarr URL and API key are required')
-    return await testProwlarr({ baseUrl: config.prowlarr_url, apiKey: config.prowlarr_key }, usenetParts().fetch)
+    return await testProwlarr({ baseUrl: config.prowlarr_url, apiKey: config.prowlarr_key })
   }
   if (service === 'discord') {
     if (!config.webhook) throw new Error('Discord webhook URL is required')

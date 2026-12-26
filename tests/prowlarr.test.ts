@@ -429,10 +429,7 @@ test('Prowlarr search re-roots download links on the configured origin and recog
   const restore = install(state)
   try {
     const settings = { baseUrl: `${PROWLARR}/`, apiKey: KEY }
-    assert.match(
-      await testProwlarr(settings, restore.prowlarr),
-      /Prowlarr 1\.30\.2 · 1 Usenet indexer, 1 private torrent indexer/,
-    )
+    assert.match(await testProwlarr(settings), /Prowlarr 1\.30\.2 · 1 Usenet indexer, 1 private torrent indexer/)
     const [found, other] = await searchProwlarr(settings, 'Show', [1], restore.prowlarr)
     assert.equal(found.download_path, `/1/download?apikey=${KEY}&link=real&file=Show`)
     assert.equal(other.download_path, '/other')
@@ -455,7 +452,7 @@ test('Prowlarr search re-roots download links on the configured origin and recog
     )
     assert.deepEqual(trackerIndexers(indexers, 'Nyaa'), [], 'public trackers are never private-tracker indexers')
     assert.equal(trackerTorrentId(source.page), '951508')
-    await assert.rejects(testProwlarr({ baseUrl: PROWLARR, apiKey: 'wrong' }, restore.prowlarr), /API key/)
+    await assert.rejects(testProwlarr({ baseUrl: PROWLARR, apiKey: 'wrong' }), /API key/)
   } finally {
     restore()
   }
@@ -1035,10 +1032,6 @@ test('Usenet searches ask each Usenet indexer by title and by release group, and
       [asked[0].get('minsize'), asked[0].get('maxsize')],
       [String(Math.floor(TOTAL * 0.97)), String(Math.ceil(TOTAL * 1.35))],
     )
-    for (const query of asked) {
-      assert.equal(query.has('cat'), false)
-      assert.equal(query.has('categories'), false)
-    }
     assert.equal(state.calls.filter(call => /\/\d+\/api\?/.test(call)).length, asked.length)
     assert.equal(state.calls.filter(call => call.includes('/api/v1/search')).length, 0)
   } finally {
@@ -1051,7 +1044,7 @@ test('private-tracker downloads are offered only for trackers Prowlarr has an in
   const restore = install(state)
   try {
     const settings = { baseUrl: PROWLARR, apiKey: KEY }
-    assert.deepEqual(await prowlarrCoverage(settings, ['AB', 'BeyondHD', 'Nyaa'], restore.prowlarr), {
+    assert.deepEqual(await prowlarrCoverage(settings, ['AB', 'BeyondHD', 'Nyaa']), {
       trackers: ['AB'],
       usenet: true,
     })
@@ -1070,7 +1063,7 @@ test('private-tracker downloads are offered only for trackers Prowlarr has an in
     assert.equal(viaProwlarr({ trackers: ['ab'], usenet: true }), true)
 
     state.indexers = INDEXERS.filter(indexer => indexer.protocol !== 'usenet')
-    await prowlarrIndexers(settings, undefined, true)
+    await prowlarrIndexers(settings, true)
     const results = privateResults()
     const selections = [{ key: 'show-1', release: 0 }]
     const [row] = await usenetAvailability(prowlarrConfig({ download_mode: 'usenet_only' }), selections, results, {
@@ -1403,7 +1396,7 @@ test('cancelling a scan leaves a search and a private-tracker lookup waiting for
     const config = prowlarrConfig()
     const terms = { titles: ['Show'], releaseGroup: 'Vault', tracker: 'AB' }
     const scan = new AbortController()
-    const scanned = prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY, signal: scan.signal }, undefined, true)
+    const scanned = prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY, signal: scan.signal }, true)
     const searched = resolveSource(config, source, terms, { limit: 3 })
     const looked = resolvePrivateTorrent(config, source, terms)
     await until(() => indexerReads() === 1, 'read the indexer list')

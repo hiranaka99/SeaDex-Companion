@@ -10,7 +10,7 @@ import { prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
 import { filesSourceId, type SourceFile } from '../server/source-files.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
 import { resolveUsenetHash } from '../server/usenet.js'
-import type { UsenetRuntimeOptions } from '../server/usenet-runtime.js'
+import { usenetParts, type UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { LookupScheduler, ProviderPausedError, type LookupPacing } from '../server/usenet-scheduler.js'
 import { recordOutcomes, searchRecordState, type IndexerOutcome } from '../server/usenet-search-state.js'
 import type { SearchRecord, StoredCandidate, StoredCheck } from '../server/usenet-search-store.js'
@@ -134,7 +134,6 @@ interface Post {
   link: string
   size?: number
   files?: number
-  grabs?: number
 }
 
 const escapeXml = (value: string) =>
@@ -154,7 +153,6 @@ function feed(indexerId: number, posts: Post[] = []): Response {
       `<enclosure url="${proxy}" type="application/x-nzb" />`,
       attr('size', post.size === undefined ? undefined : Math.round(TOTAL * post.size)),
       attr('files', post.files),
-      attr('grabs', post.grabs),
       '</item>',
     ].join('')
   })
@@ -209,7 +207,7 @@ function setup(
 }
 
 async function relist(): Promise<void> {
-  await prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY }, undefined, true)
+  await prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY }, true)
 }
 
 const searches = (fake: Fake, indexerId?: number) =>
@@ -219,7 +217,7 @@ const searches = (fake: Fake, indexerId?: number) =>
 const downloads = (fake: Fake) =>
   fake.calls.filter(call => /^\/\d+\/download$/.test(call.url.pathname)).map(call => call.url.searchParams.get('link'))
 
-const record = (source = SOURCE) => usenet.runtime.searchStore.get(FINGERPRINT, source.id)
+const record = (source = SOURCE) => usenetParts().search.store.get(FINGERPRINT, source.id)
 const entryOf = (link: string, indexerId = 2) =>
   candidateEntryId(indexerId, `https://indexer${indexerId}.test/details/${link}`)
 
@@ -351,7 +349,7 @@ test('a candidate is plausible by group or by name, within the size a post can h
   assert.equal(isStrong(listing('Show.720p', 1.08), facts), false)
 })
 
-test('candidates rank by group, then name coverage, then size, and file and grab counts only break ties', () => {
+test('candidates rank by group, then name coverage, then size, and file counts only break ties', () => {
   const facts = sourceFacts(EPISODES, 'Vault')
   const size = (factor: number) => Math.round(TOTAL * factor)
   const ranked = rankCandidates(
@@ -360,29 +358,22 @@ test('candidates rank by group, then name coverage, then size, and file and grab
       { title: '[Vault] Show', size: size(1.2) },
       { title: '[Vault] Show', size: null },
       { title: '[Vault] Show BD 1080p', size: size(1.3) },
-      { title: '[Vault] Show', size: size(1.1), files: 2, grabs: 9 },
+      { title: '[Vault] Show', size: size(1.1), files: 2 },
       { title: '[Vault] Show', size: size(1.1), files: 40 },
-      { title: '[Vault] Show', size: size(1.1), files: 40, grabs: 1 },
       { title: '[Vault] Show', size: size(1.07) },
     ],
     facts,
   )
   assert.deepEqual(
-    ranked.map(listing => [
-      listing.title,
-      listing.size === null ? null : listing.size / TOTAL,
-      listing.files,
-      listing.grabs,
-    ]),
+    ranked.map(listing => [listing.title, listing.size === null ? null : listing.size / TOTAL, listing.files]),
     [
-      ['[Vault] Show BD 1080p', size(1.3) / TOTAL, undefined, undefined],
-      ['[Vault] Show', size(1.07) / TOTAL, undefined, undefined],
-      ['[Vault] Show', size(1.1) / TOTAL, 40, 1],
-      ['[Vault] Show', size(1.1) / TOTAL, 40, undefined],
-      ['[Vault] Show', size(1.1) / TOTAL, 2, 9],
-      ['[Vault] Show', size(1.2) / TOTAL, undefined, undefined],
-      ['[Vault] Show', null, undefined, undefined],
-      ['Show.BD.1080p', size(1.08) / TOTAL, undefined, undefined],
+      ['[Vault] Show BD 1080p', size(1.3) / TOTAL, undefined],
+      ['[Vault] Show', size(1.07) / TOTAL, undefined],
+      ['[Vault] Show', size(1.1) / TOTAL, 40],
+      ['[Vault] Show', size(1.1) / TOTAL, 2],
+      ['[Vault] Show', size(1.2) / TOTAL, undefined],
+      ['[Vault] Show', null, undefined],
+      ['Show.BD.1080p', size(1.08) / TOTAL, undefined],
     ],
   )
   assert.equal(
@@ -432,31 +423,37 @@ function searched(candidates: StoredCandidate[], overrides: Partial<SearchRecord
 
 test('a record gives the state and freshness of its source', () => {
   const state = (entry: SearchRecord | undefined, after = 0) => searchRecordState(entry, AT + after, [GEEK])
-  assert.deepEqual(state(undefined), { state: 'not_checked', fresh_until: 0, stale: true, ask: [2] })
+  assert.deepEqual(state(undefined), { state: 'not_checked', stale: true, ask: [2] })
 
   const exact = stored(2, 'a', { check: graded('exact') })
   const proven = searched([stored(2, 'b', { check: graded('unverified') }), exact, stored(2, 'c')])
   assert.deepEqual(state(proven), {
     state: 'available',
     entry_id: exact.entry_id,
-    proof: 'exact',
-    fresh_until: AT + 30 * DAY,
     stale: false,
     ask: [],
   })
   assert.ok(!JSON.stringify(state(proven)).includes('link'), 'a state names a candidate without its reference')
-  assert.equal(state(searched([stored(2, 'a', { check: graded('near_exact') })])).proof, 'near_exact')
+  assert.equal(state(searched([stored(2, 'a', { check: graded('near_exact') })])).state, 'available')
   assert.equal(state(proven, 30 * DAY - 1).stale, false)
   assert.deepEqual(state(proven, 30 * DAY).ask, [2])
   assert.equal(state(proven, 30 * DAY).state, 'available', 'an aged result is still what is known')
 
-  const unverified = state(searched([stored(2, 'a'), stored(2, 'b')]))
-  assert.deepEqual(unverified, { state: 'unverified', fresh_until: AT + 7 * DAY, stale: false, ask: [] })
+  const unverified = searched([stored(2, 'a'), stored(2, 'b')])
+  assert.deepEqual(state(unverified), { state: 'unverified', stale: false, ask: [] })
+  assert.deepEqual(
+    [7 * DAY - 1, 7 * DAY].map(after => state(unverified, after).stale),
+    [false, true],
+  )
 
   for (const proof of ['probable', 'size_only', 'unverified'] as const)
     assert.equal(state(searched([stored(2, 'a', { check: graded(proof) }), stored(2, 'b')])).state, 'no_match', proof)
   const checkedLater = searched([stored(2, 'a', { check: graded('probable', AT + DAY) })])
-  assert.equal(state(checkedLater).fresh_until, AT + 8 * DAY, 'a check renews the 7 days')
+  assert.deepEqual(
+    [8 * DAY - 1, 8 * DAY].map(after => state(checkedLater, after).stale),
+    [false, true],
+    'a check renews the 7 days',
+  )
 
   const rejected = stored(2, 'd', { check: graded('near_exact'), rejected: { at: AT, reason: 'import_mismatch' } })
   assert.equal(state(searched([rejected, stored(2, 'b')])).state, 'no_match')
@@ -507,7 +504,6 @@ test('a failed fetch or a silent indexer is a failed lookup until its retry time
   assert.deepEqual(state(silent), {
     state: 'lookup_failed',
     failed: { indexer_id: 5, indexer: 'Slug', retry_at: AT + HOUR },
-    fresh_until: AT + HOUR,
     stale: false,
     ask: [],
   })
@@ -540,11 +536,20 @@ test('each indexer that did not answer is asked again at its own retry time, apa
 })
 
 test('an absence stays fresh for 1, 3, 7 and then 30 days as it repeats', () => {
-  const fresh = (negative_streak: number | undefined) =>
-    (searchRecordState(searched([], negative_streak ? { negative_streak } : {}), AT, [GEEK]).fresh_until - AT) / DAY
-  assert.deepEqual([undefined, 1, 2, 3, 4, 5, 40].map(fresh), [1, 1, 3, 7, 30, 30, 30])
-  const absent = searchRecordState(searched([], { negative_streak: 2 }), AT + 3 * DAY, [GEEK])
-  assert.deepEqual(absent, { state: 'no_match', fresh_until: AT + 3 * DAY, stale: true, ask: [2] })
+  for (const [negative_streak, days] of [
+    [undefined, 1],
+    [1, 1],
+    [2, 3],
+    [3, 7],
+    [4, 30],
+    [5, 30],
+    [40, 30],
+  ] as const) {
+    const absent = searched([], negative_streak ? { negative_streak } : {})
+    const state = (now: number) => searchRecordState(absent, now, [GEEK])
+    assert.deepEqual(state(AT + days * DAY - 1), { state: 'no_match', stale: false, ask: [] })
+    assert.deepEqual(state(AT + days * DAY), { state: 'no_match', stale: true, ask: [2] })
+  }
   assert.equal(searchRecordState(searched([], { indexers: [] }), AT, [GEEK]).state, 'not_checked')
 })
 
@@ -586,11 +591,7 @@ test('the first query that finds a strong candidate ends the search, with one qu
     ['Vault Show', 'Show', 'Vault Other Name', 'Vault Third'],
   )
   assert.equal(searches(fake, 5).length, 4)
-  for (const { url } of fake.calls) {
-    assert.equal(url.searchParams.has('cat'), false)
-    assert.equal(url.searchParams.has('categories'), false)
-    assert.ok(!url.href.includes(KEY), 'the key travels in a header only')
-  }
+  for (const { url } of fake.calls) assert.ok(!url.href.includes(KEY), 'the key travels in a header only')
 })
 
 test('a release whose file names lack the group is found by the title alone, within its size', async t => {
@@ -615,7 +616,7 @@ test('search results become ranked candidates that never show their download ref
     search: indexerId =>
       feed(indexerId, [
         { title: 'Show 720p', link: 'small', size: 0.5 },
-        { title: '[Vault] Show <b>v2</b>', link: 'second', size: 1.2, files: 14, grabs: 3 },
+        { title: '[Vault] Show <b>v2</b>', link: 'second', size: 1.2, files: 14 },
         { title: 'Unrelated', link: 'unrelated', size: 1.08 },
         { title: '[Vault] Show (BD 1080p)', link: 'first', size: 1.08, files: 14 },
       ]),
@@ -794,7 +795,7 @@ test('a paused indexer fails a waiting search fast and makes a background search
     { pauseBaseMs: 300 },
   )
   await searchSource(config(), release('First'), terms('First'))
-  const until = usenet.runtime.searchScheduler.pausedUntil('prowlarr:2')
+  const until = usenetParts().search.scheduler.pausedUntil('prowlarr:2')
   assert.ok(until > Date.now(), 'rate limiting paused the indexer')
   assert.equal(searches(fake).length, 1)
 
@@ -824,7 +825,7 @@ test('an indexer Prowlarr disabled is not searched, and its channel is paused un
     [['Geek', Date.parse(disabledTill), 'server']],
   )
   assert.equal(
-    usenet.runtime.searchScheduler.interval('prowlarr:2'),
+    usenetParts().search.scheduler.interval('prowlarr:2'),
     0,
     'a pause Prowlarr reports does not widen the spacing',
   )
@@ -890,7 +891,8 @@ test('an indexer added before the others are due again counts the same absences 
   await relist()
   await searchSource(config(), SOURCE, TERMS)
   assert.equal(record()?.negative_streak, 2)
-  assert.equal(searchRecordState(record(), now, [GEEK, SLUG]).fresh_until, now + 3 * DAY)
+  const stale = (after: number) => searchRecordState(record(), now + after, [GEEK, SLUG]).stale
+  assert.deepEqual([stale(3 * DAY - 1), stale(3 * DAY)], [false, true])
 })
 
 test('the background search limit holds background searches back and never a search someone waits for', async t => {
@@ -904,7 +906,6 @@ test('the background search limit holds background searches back and never a sea
   const second = release('Second')
   const refused = await searchSource(limited, second, terms('Second'), { background: true })
   assert.equal(refused.deferred, true)
-  assert.ok((refused.deferredUntil ?? 0) > Date.now() + 23 * HOUR)
   assert.equal(refused.availability.state, 'not_checked', 'a deferred source is not a failed one')
   assert.equal(record(second), undefined)
   assert.equal(searches(fake).length, 1)
@@ -912,7 +913,7 @@ test('the background search limit holds background searches back and never a sea
   const waited = await searchSource(limited, second, terms('Second'))
   assert.deepEqual([waited.availability.state, waited.deferred, searches(fake).length], ['unverified', false, 2])
   assert.equal(
-    usenet.runtime.searchStore.usage(FINGERPRINT, 2).searches,
+    usenetParts().search.store.usage(FINGERPRINT, 2).searches,
     1,
     'a search someone waits for is not counted',
   )
@@ -1009,7 +1010,7 @@ test('two callers at once share one search and one check', async t => {
   assert.equal(searches(fake).length, 1)
   assert.deepEqual(downloads(fake), ['post'])
   assert.equal(searchSnapshot(config(), SOURCE.id).running, false)
-  assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).fetches, 1)
+  assert.equal(usenetParts().search.store.usage(FINGERPRINT, 2).fetches, 1)
 })
 
 test('a caller that starts waiting promotes a background search of the same source', async t => {
@@ -1035,7 +1036,7 @@ test('a caller that starts waiting promotes a background search of the same sour
     ['Vault Alpha', 'Vault Beta', 'Vault Gamma', 'Vault Delta', 'Vault Show'],
   )
   assert.deepEqual((await background).availability, waited.availability)
-  assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).searches, 4)
+  assert.equal(usenetParts().search.store.usage(FINGERPRINT, 2).searches, 4)
   hang.open()
   await Promise.all(queued)
   assert.equal(searches(fake).length, 5, 'one set of requests for the shared source')
@@ -1087,14 +1088,13 @@ for (const [name, refusal, retryAfter] of refusals)
       ],
     )
     assert.equal(chosenSearchCandidate(config(), SOURCE.id, first.entry_id), undefined)
-    assert.ok(usenet.runtime.searchScheduler.isPaused('prowlarr:2'), 'the indexer is paused for everyone')
+    assert.ok(usenetParts().search.scheduler.isPaused('prowlarr:2'), 'the indexer is paused for everyone')
     const [usage] = prowlarrIndexerUsage(config())
     assert.deepEqual([usage.indexer, usage.fetches_left], ['Geek', 19])
     assert.ok(usage.paused_seconds! > 0 && usage.paused_seconds! <= Math.max(30, retryAfter / 1000))
 
     await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
-    const waiting = await verifySource(config(), SOURCE, { limit: 3 })
-    assert.match(waiting.reason ?? '', /^Geek is rate limiting lookups; retrying in about /)
+    await verifySource(config(), SOURCE, { limit: 3 })
     await resolveSource(config(), SOURCE, TERMS, { limit: 3, refresh: true })
     assert.deepEqual(downloads(fake), ['first'])
     assert.equal(searches(fake).length, 1, 'and a paused indexer is not searched either')
@@ -1112,7 +1112,7 @@ test('a body that is no NZB marks its candidate only, and the next candidate is 
   assert.equal(outcome.fetched, 2)
   assert.deepEqual(downloads(fake), ['first', 'second'])
   assert.equal(record()?.candidates[0].check?.unavailable?.code, 'invalid_response')
-  assert.equal(usenet.runtime.searchScheduler.isPaused('prowlarr:2'), false)
+  assert.equal(usenetParts().search.scheduler.isPaused('prowlarr:2'), false)
 
   fake.search = indexerId => feed(indexerId, TWO_POSTS.slice(0, 1))
   const other = release('Solo')
@@ -1240,7 +1240,7 @@ test('probable, size-only and unverified NZBs leave the source without a match, 
   assert.equal(downloads(fake).length, 3)
 })
 
-test('checking three candidates journals each grab and check without rewriting the store, and a crash keeps them', async t => {
+test('checking three candidates saves each grab and check at once, and a crash keeps them', async t => {
   const posts = ['probable', 'size_only', 'unverified'].map((link, index) => ({
     title: `[Vault] Show ${index + 1}`,
     link,
@@ -1257,7 +1257,6 @@ test('checking three candidates journals each grab and check without rewriting t
   })
   const outcome = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
   assert.equal(outcome.fetched, 3)
-  assert.equal(fs.existsSync(usenet.paths.search), false, 'the request path rewrites no snapshot')
 
   usenet.restart()
   fake.calls.length = 0
@@ -1269,8 +1268,6 @@ test('checking three candidates journals each grab and check without rewriting t
   assert.deepEqual(downloads(fake), [])
   assert.deepEqual(prowlarrIndexerUsage(config()), [{ indexer: 'Geek', fetches_left: 17 }], 'every grab is counted')
 
-  assert.equal(usenet.runtime.flush(), true)
-  assert.equal(fs.existsSync(usenet.paths.search), true)
   const blocked = `${usenet.paths.search}.blocked`
   fs.writeFileSync(blocked, '')
   const unwritable = usenet.restart({ paths: { search: `${blocked}/usenet_search.json` } })
@@ -1316,12 +1313,11 @@ test('the fetch limit refuses a fetch without an error and says when the next on
   assert.equal(refused.availability.state, 'unverified')
   assert.equal(refused.fetched, 0)
   assert.match(
-    refused.reason ?? '',
+    refused.availability.error ?? '',
     /^Daily NZB check limit reached for Geek\. Next check at \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.$/,
   )
-  assert.equal(refused.availability.error, refused.reason)
   assert.equal(refused.availability.error_code, undefined, 'a reached limit is no failure')
-  assert.equal(searchSnapshot(limited, other.id).availability.error, refused.reason)
+  assert.equal(searchSnapshot(limited, other.id).availability.error, refused.availability.error)
   assert.equal(downloads(fake).length, 1)
   const [usage] = prowlarrIndexerUsage(limited)
   assert.deepEqual([usage.indexer, usage.fetches_left], ['Geek', 0])
@@ -1457,7 +1453,7 @@ test('a cancelled check is dropped while it waits, finishes once it fetches, and
     ['Vault Alpha', 'Vault Beta', 'Vault Gamma', 'Vault Epsilon'],
     'a search nobody else waited for was never sent',
   )
-  assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).fetches, 2)
+  assert.equal(usenetParts().search.store.usage(FINGERPRINT, 2).fetches, 2)
   for (const source of sources) assert.equal(searchSnapshot(config(), source.id).running, false)
 
   assert.equal((await check(beta, 'Beta')).availability.proof, 'exact')
@@ -1567,7 +1563,7 @@ test('a check an older grader made is graded again from its kept NZB, without a 
   delete old.grader
   stored.candidates[0].check = old
   stored.candidates[1].check = { ...old, nzb_sha256: 'f'.repeat(64) }
-  usenet.runtime.searchStore.put(stored, { durable: true })
+  usenetParts().search.store.put(stored, { durable: true })
   usenet.restart()
   fake.calls.length = 0
   assert.equal(searchSnapshot(config(), SOURCE.id).availability.state, 'no_match')
@@ -1579,6 +1575,7 @@ test('a check an older grader made is graded again from its kept NZB, without a 
   assert.deepEqual(record()!.candidates[1].check, { ...old, nzb_sha256: 'f'.repeat(64) }, 'nothing to grade again')
   assert.equal(fake.calls.length, 0)
 
+  assert.equal(usenet.runtime.flush(), true)
   usenet.restart()
   assert.equal(searchSnapshot(config(), SOURCE.id).availability.proof, 'near_exact')
 })
@@ -1589,7 +1586,7 @@ test('a stored NZB that writes quotation marks as numbers is graded again after 
   await resolveSource(config(), SOURCE, TERMS, { limit: 1 })
   const stored = record()!
   stored.candidates[0].check = { ...stored.candidates[0].check!, proof: 'probable', names_matched: 0, grader: 2 }
-  usenet.runtime.searchStore.put(stored, { durable: true })
+  usenetParts().search.store.put(stored, { durable: true })
   usenet.restart()
   fake.calls.length = 0
 
@@ -1611,13 +1608,13 @@ test('an evicted NZB is fetched again for a submission and sent only when it is 
   evict()
   assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entry), EXACT_NZB)
   assert.deepEqual(downloads(fake), ['first', 'first'])
-  assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).fetches, 2)
+  assert.equal(usenetParts().search.store.usage(FINGERPRINT, 2).fetches, 2)
   assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entry), EXACT_NZB)
   assert.equal(downloads(fake).length, 2)
 
   evict()
   body = new TextEncoder().encode(`${new TextDecoder().decode(EXACT_NZB)}<!-- served by Geek -->`)
-  assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entry), body)
+  assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entry, SOURCE.files), body)
   assert.equal(record()?.candidates[0].check?.nzb_sha256, sha256(body))
 
   evict()
@@ -1629,7 +1626,7 @@ test('an evicted NZB is fetched again for a submission and sent only when it is 
 
   body = OTHER_NZB
   await assert.rejects(
-    searchNzbBytes(config(), SOURCE.id, entry),
+    searchNzbBytes(config(), SOURCE.id, entry, SOURCE.files),
     /The NZB changed since it was checked\. Re-run the review/,
   )
   assert.equal(record()?.candidates[0].check?.proof, 'unverified')
@@ -1694,13 +1691,13 @@ test('a changed Prowlarr connection leaves no record, no stored NZB and no runni
   assert.equal(record(), undefined)
   assert.equal(record(other), undefined)
   assert.deepEqual(fs.readdirSync(usenet.paths.nzbs), [])
-  assert.equal(usenet.runtime.searchStore.usage(FINGERPRINT, 2).fetches, 0)
+  assert.equal(usenetParts().search.store.usage(FINGERPRINT, 2).fetches, 0)
   assert.equal(searchSnapshot(changed, SOURCE.id).availability.state, 'not_checked')
   await assert.rejects(searchNzbBytes(changed, SOURCE.id, entryOf('first')), /no longer known/)
 })
 
 function restartWhileStoring(): void {
-  const store = usenet.runtime.searchStore
+  const store = usenetParts().search.store
   const storeNzb = store.storeNzb.bind(store)
   store.storeNzb = (bytes, sha) => {
     const stored = storeNzb(bytes, sha)
@@ -1761,7 +1758,7 @@ test('records of sources that left the results are pruned with their NZBs', asyn
 
 test('the finder runs six indexer requests at once and keeps two of them for foreground work', async t => {
   setup(t, {}, SEARCH_PACING)
-  const scheduler = usenet.runtime.searchScheduler
+  const scheduler = usenetParts().search.scheduler
   const background = [10, 11, 12, 13, 14, 15].map(id => holdJob(scheduler, `prowlarr:${id}`, { background: true }))
   await nextTurn()
   assert.deepEqual(
@@ -1806,7 +1803,7 @@ test('a Find on Usenet that checks three NZBs on one healthy indexer asks it 200
     },
     SEARCH_PACING,
   )
-  const store = usenet.runtime.searchStore
+  const store = usenetParts().search.store
   const storeNzb = store.storeNzb.bind(store)
   let storing = 0
   t.mock.method(store, 'storeNzb', async (...args: Parameters<typeof storeNzb>) => {
@@ -1831,7 +1828,7 @@ test('a Find on Usenet that checks three NZBs on one healthy indexer asks it 200
 
 test('a pause set from outside holds a channel back without widening its spacing or its next backoff', async () => {
   const scheduler = new LookupScheduler({ backgroundMinIntervalMs: 2_000, pauseBaseMs: 30_000 })
-  scheduler.describe('prowlarr:7', { label: 'Indexer Seven' })
+  scheduler.describe('prowlarr:7', 'Indexer Seven')
   const until = Date.now() + 5_000
   scheduler.pause('prowlarr:7', until, 'server')
   assert.deepEqual(scheduler.pauses(), [{ channel: 'prowlarr:7', label: 'Indexer Seven', until, reason: 'server' }])
@@ -1960,7 +1957,7 @@ test('a search someone waits for also asks the indexer that the background searc
     },
     download: () => new Response(EXACT_NZB),
   })
-  usenet.runtime.searchStore.countSearch(FINGERPRINT, 2)
+  usenetParts().search.store.countSearch(FINGERPRINT, 2)
   const background = searchSource(config(), SOURCE, TERMS, { background: true })
   await until(() => searches(fake, 5).length === 1)
   const waiting = resolveSource(config(), SOURCE, TERMS, { limit: 3 })
@@ -1979,7 +1976,7 @@ test('the held-back indexer is asked although the joined search found a poor pos
   await searchSource(config(), SOURCE, TERMS)
   now += 2 * DAY
   fake.calls.length = 0
-  usenet.runtime.searchStore.countSearch(FINGERPRINT, 2)
+  usenetParts().search.store.countSearch(FINGERPRINT, 2)
   const answered = gate()
   fake.search = async indexerId => {
     if (indexerId === 2) return feed(2, [{ title: '[Vault] Show', link: 'post', size: 1.08 }])
@@ -2048,7 +2045,7 @@ test('an indexer held back by its daily limit is searched the next day, also aft
   await searchSource(config(), SOURCE, TERMS)
   now += 2 * DAY
   fake.calls.length = 0
-  usenet.runtime.searchStore.countSearch(FINGERPRINT, 2)
+  usenetParts().search.store.countSearch(FINGERPRINT, 2)
   fake.search = () =>
     searches(fake, 5).length > 1
       ? new Response('', { status: 500 })

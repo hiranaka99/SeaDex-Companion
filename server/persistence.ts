@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { fileVersion, type StampedFile } from './file-version.js'
 import { log } from './logging.js'
 
@@ -25,17 +25,13 @@ export function readJson<T>(file: string, fallback: T, warning?: string): T {
   }
 }
 
-export function loadStringSet(
-  file: string,
-  warning: string,
-  normalize: (value: unknown) => string | null = value => (typeof value === 'string' && value ? value : null),
-): Set<string> {
+export function loadStringSet(file: string, warning: string): Set<string> {
   const stored = readJson<unknown>(file, [], warning)
   if (!Array.isArray(stored)) {
     log('WARNING', `${warning} (expected a JSON array), using defaults`)
     return new Set()
   }
-  return new Set(stored.map(normalize).filter((value): value is string => value !== null))
+  return new Set(stored.filter((value): value is string => typeof value === 'string' && value !== ''))
 }
 
 const ensuredDirectories = new Set<string>()
@@ -82,13 +78,17 @@ async function inDirectoryOffLoop<T>(file: string, write: () => Promise<T>): Pro
 
 const synchronousWrites = new Map<string, number>()
 
+function overtakeBackgroundWrites(file: string): void {
+  const key = resolve(file)
+  synchronousWrites.set(key, (synchronousWrites.get(key) ?? 0) + 1)
+}
+
 /**
  * For writes a crash right after the call must not lose. Overtakes every background write to `file` asked for before
  * it: none of them lands afterwards.
  */
 export function writeJsonAtomic(file: string, value: unknown, pretty = false, mode?: number): void {
-  const key = resolve(file)
-  synchronousWrites.set(key, (synchronousWrites.get(key) ?? 0) + 1)
+  overtakeBackgroundWrites(file)
   const temporary = `${file}.tmp`
   inDirectory(file, () => {
     writeFileSync(temporary, JSON.stringify(value, null, pretty ? 2 : undefined), { encoding: 'utf8', mode })
@@ -213,5 +213,85 @@ export async function replaceFileOffLoop(file: string, text: string, current: ()
   } catch (error) {
     await discard()
     throw error
+  }
+}
+
+export function removeLeftoverFile(file: string): void {
+  try {
+    rmSync(file, { force: true })
+  } catch (error) {
+    log('WARNING', `${basename(file)} could not be removed: ${errorMessage(error)}`)
+  }
+}
+
+const SAVE_DELAY_MS = 30_000
+const SAVE_RETRY_MS = 60_000
+
+/** A private file rewritten off the event loop at most every 30 seconds, and at once by `flush`. */
+export class DelayedFile {
+  private changes = 0
+  private saved = 0
+  private timer?: NodeJS.Timeout
+
+  constructor(
+    private readonly file: string,
+    private readonly label: string,
+    private readonly snapshot: () => unknown,
+  ) {}
+
+  changed(): void {
+    this.changes++
+    this.schedule(SAVE_DELAY_MS)
+  }
+
+  flush(): boolean {
+    this.unschedule()
+    if (this.saved === this.changes) return true
+    try {
+      writeJsonAtomic(this.file, this.snapshot(), false, 0o600)
+    } catch (error) {
+      this.failed(error)
+      return false
+    }
+    this.saved = this.changes
+    return true
+  }
+
+  /** Forgets what is not saved yet; a background write under way does not land. */
+  cancel(): void {
+    this.unschedule()
+    this.saved = this.changes
+    overtakeBackgroundWrites(this.file)
+  }
+
+  private async save(): Promise<void> {
+    const { changes } = this
+    if (changes === this.saved) return
+    try {
+      // Saved only once it has landed, so that a flush meanwhile still writes.
+      const landed = await writeJsonAtomicAsync(this.file, this.snapshot(), { mode: 0o600 })
+      if (landed !== null) this.saved = Math.max(this.saved, changes)
+    } catch (error) {
+      if (this.saved < changes) this.failed(error)
+    }
+  }
+
+  private failed(error: unknown): void {
+    log('ERROR', `${this.label} could not be persisted: ${errorMessage(error)}`)
+    this.schedule(SAVE_RETRY_MS)
+  }
+
+  private schedule(delay: number): void {
+    if (this.timer) return
+    this.timer = setTimeout(() => {
+      this.timer = undefined
+      void this.save()
+    }, delay)
+    this.timer.unref?.()
+  }
+
+  private unschedule(): void {
+    clearTimeout(this.timer)
+    this.timer = undefined
   }
 }

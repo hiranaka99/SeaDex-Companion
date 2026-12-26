@@ -34,9 +34,7 @@ export type SearchState = 'available' | 'unverified' | 'no_match' | 'lookup_fail
 export interface SearchRecordState {
   state: SearchState
   entry_id?: string
-  proof?: UsenetProof
   failed?: { indexer_id: number; indexer: string; code?: UsenetFailureCode; retry_at: number }
-  fresh_until: number
   stale: boolean
   ask: number[]
 }
@@ -118,7 +116,7 @@ export function searchRecordState(
   enabled?: readonly { id: number }[],
 ): SearchRecordState {
   const everyone = (enabled ?? []).map(indexer => indexer.id)
-  if (!record) return { state: 'not_checked', fresh_until: 0, stale: true, ask: everyone }
+  if (!record) return { state: 'not_checked', stale: true, ask: everyone }
   const wanted = enabled && new Set(everyone)
   const listed = record.indexers.filter(indexer => !wanted || wanted.has(indexer.id))
   const due = dueTimes(record, listed, now)
@@ -149,9 +147,8 @@ export function searchRecordState(
   ]
   return {
     state,
-    ...(proven ? { entry_id: proven.entry_id, proof: proven.check!.proof } : {}),
+    ...(proven ? { entry_id: proven.entry_id } : {}),
     ...(failed ? { failed } : {}),
-    fresh_until: due.length ? Math.min(...due) : 0,
     stale: ask.length > 0 || !due.length,
     ask,
   }

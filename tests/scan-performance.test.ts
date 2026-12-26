@@ -347,8 +347,6 @@ const ANIMEBYTES: ProwlarrIndexer = {
   protocol: 'torrent',
   privacy: 'private',
   aliases: ['animebytes'],
-  tvSearchParams: [],
-  movieSearchParams: [],
 }
 const privateCatalog = () =>
   new Map([

@@ -17,7 +17,7 @@ import { filesSourceId } from '../server/source-files.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
 import { SWEEP_CONCURRENCY, usenetPrefetchProgress } from '../server/usenet-prefetch.js'
 import { SEARCH_PACING, searchSnapshot, searchSource } from '../server/usenet-search.js'
-import type { UsenetRuntimeOptions } from '../server/usenet-runtime.js'
+import { usenetParts, type UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { settleOnFakeClock } from './support/fake-clock.js'
 import { testAniListRuntime } from './support/anilist.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
@@ -235,7 +235,7 @@ const daysAsked = (fake: Fake, indexer: { id: number }) => [
 
 const askedTags = (fake: Fake) =>
   [...new Set(fake.asked.map(call => `${TAGS.find(tag => call.query.includes(tag))} ${call.indexer}`))].sort()
-const storedSearch = (tag: string) => usenet.runtime.searchStore.get(FINGERPRINT, show(tag).id)!
+const storedSearch = (tag: string) => usenetParts().search.store.get(FINGERPRINT, show(tag).id)!
 
 function gate() {
   const { promise, resolve } = Promise.withResolvers<void>()
@@ -476,7 +476,7 @@ const LIMITED_GEEK = { ...GEEK, fields: [{ name: 'baseSettings.queryLimit', valu
 
 /** Other releases take the background searches Geek may get; what they spend still counts a day later. */
 function spendGeek(): void {
-  for (let search = 0; search < 4; search++) usenet.runtime.searchStore.countSearch(FINGERPRINT, GEEK.id)
+  for (let search = 0; search < 4; search++) usenetParts().search.store.countSearch(FINGERPRINT, GEEK.id)
 }
 
 test('an indexer skipped for its daily limit stays due and is asked at the first sweep its limit allows', async t => {
@@ -671,7 +671,7 @@ test('pruning drops search records no result references and keeps those an activ
   const publicSource = { id: hash, files: fallback.files }
   for (const source of [kept, gone, downloading, imported, publicSource])
     await searchSource(config(), source, { titles: ['Show'], releaseGroup: 'Vault' })
-  const record = (source: PrivateSource) => usenet.runtime.searchStore.get(FINGERPRINT, source.id)
+  const record = (source: PrivateSource) => usenetParts().search.store.get(FINGERPRINT, source.id)
   assert.ok([kept, gone, downloading, imported, publicSource].every(source => record(source)))
 
   const sent = (source: PrivateSource) =>

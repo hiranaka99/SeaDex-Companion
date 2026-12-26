@@ -74,15 +74,12 @@ interface ItemFixture {
   comments?: string
   pubDate?: string
   size?: number
-  categories?: number[]
   files?: number
-  grabs?: number
   plain?: boolean
 }
 
 function itemXml(item: ItemFixture): string {
   const attr = (name: string, value: number) => `<newznab:attr name="${name}" value="${value}" />`
-  const categories = item.categories ?? []
   return [
     '<item>',
     `<title>${escapeXml(item.title)}</title>`,
@@ -93,12 +90,9 @@ function itemXml(item: ItemFixture): string {
     `<pubDate>${item.pubDate ?? 'Tue, 24 Nov 2026 18:03:11 +0100'}</pubDate>`,
     item.size === undefined ? '<size />' : `<size>${item.size}</size>`,
     `<link>${escapeXml(item.link)}</link>`,
-    ...categories.map(category => `<category>${category}</category>`),
     `<enclosure url="${escapeXml(item.link)}"${item.size === undefined ? '' : ` length="${item.size}"`} type="application/x-nzb" />`,
-    ...(item.plain ? [] : categories.map(category => attr('category', category))),
     item.plain || item.size === undefined ? '' : attr('size', item.size),
     item.plain || item.files === undefined ? '' : attr('files', item.files),
-    item.plain || item.grabs === undefined ? '' : attr('grabs', item.grabs),
     '</item>',
   ].join('')
 }
@@ -141,10 +135,7 @@ test('A search asks one indexer through its Newznab endpoint, with the key in a 
   assert.equal(calls[1].url.searchParams.get('maxsize'), '2001')
   assert.equal(calls[2].url.searchParams.has('minsize'), false)
   assert.equal(calls[2].url.searchParams.get('maxsize'), '5000')
-  for (const { url } of calls) {
-    assert.equal(url.searchParams.has('cat'), false)
-    assert.equal(url.searchParams.has('apikey'), false)
-  }
+  for (const { url } of calls) assert.equal(url.searchParams.has('apikey'), false)
 })
 
 test('A search keeps the URL base Prowlarr is served under', async () => {
@@ -154,7 +145,7 @@ test('A search keeps the URL base Prowlarr is served under', async () => {
   assert.equal(calls[0].url.searchParams.get('t'), 'search')
 })
 
-test('Search results carry files, grabs, the post date and categories, and a download link on the configured origin', async () => {
+test('Search results carry the file count, the post date and a download link on the configured origin', async () => {
   const link = proxyLink(2, 'ZW5jcnlwdGVk+bGluaw/x==', '[Vault] Show (BD 1080p)')
   const body = rss(
     itemXml({
@@ -163,9 +154,7 @@ test('Search results carry files, grabs, the post date and categories, and a dow
       comments: 'https://geek.test/details/abc123#comments',
       link,
       size: 3_000_000_000,
-      categories: [5070, 5000],
       files: 14,
-      grabs: 3,
     }),
   )
   const [result, ...rest] = await searchIndexer(
@@ -178,17 +167,12 @@ test('Search results carry files, grabs, the post date and categories, and a dow
   assert.deepEqual(result, {
     guid: 'https://geek.test/details/abc123',
     indexer_id: 2,
-    indexer: 'Geek',
     title: '[Vault] Show (BD 1080p) & Extras',
     size: 3_000_000_000,
-    protocol: 'usenet',
     download_path: link.slice('http://localhost:9696'.length),
-    links: ['https://geek.test/details/abc123', 'https://geek.test/details/abc123#comments', link],
     info_url: 'https://geek.test/details/abc123#comments',
     files: 14,
-    grabs: 3,
     posted_at: Date.UTC(2026, 10, 24, 17, 3, 11),
-    categories: [5070, 5000],
   })
 })
 
@@ -209,7 +193,6 @@ test('A result page link is never a download link and never carries a key', asyn
         link: proxyLink(2, 'plain', 'Plain'),
         pubDate: 'not a date',
         size: 4096,
-        categories: [5070],
         plain: true,
       }),
       itemXml({ title: 'Linkless', guid: 'https://geek.test/details/linkless', link: '' }),
@@ -233,8 +216,7 @@ test('A result page link is never a download link and never carries a key', asyn
   assert.equal(proxyOnly.size, null)
   assert.equal(plain.info_url, 'https://geek.test/details/plain')
   assert.equal(plain.size, 4096)
-  assert.deepEqual(plain.categories, [5070])
-  assert.equal('files' in plain || 'grabs' in plain || 'posted_at' in plain, false)
+  assert.equal('files' in plain || 'posted_at' in plain, false)
   assert.match(nameless.guid, /^[0-9a-f]{40}$/)
   for (const result of results) {
     assert.ok(!result.info_url?.includes(KEY) && !result.info_url?.includes(INDEXER_KEY))
@@ -259,15 +241,6 @@ test('A result page link is never a download link and never carries a key', asyn
     based.map(result => [result.title, result.download_path]),
     [['Inside', `/2/download?apikey=${KEY}&link=in&file=In`]],
   )
-})
-
-test('An indexer without a usable ID is never asked', async () => {
-  const { calls, fetchImpl } = recorder(() => xmlResponse(rss()))
-  for (const id of [0, -1, 1.5, Number.NaN]) {
-    const error = await failureOf(searchIndexer(SETTINGS, { id, name: 'Geek' }, { q: 'x' }, fetchImpl))
-    assert.deepEqual([error.code, error.scope], ['invalid_config', 'indexer'])
-  }
-  assert.equal(calls.length, 0)
 })
 
 test("A failed search throws the search step's failure as a ProwlarrError, scope and retry time kept", async () => {
@@ -519,7 +492,6 @@ test('A download link of another form has no reference', () => {
     assert.equal(downloadRef({ download_path, indexer_id: 7 }), null, download_path)
   }
   assert.equal(downloadRef({ download_path: '/8/download?link=abc&file=x', indexer_id: 7 }), null)
-  assert.throws(() => downloadPathFromRef(SETTINGS, { indexer_id: Number.NaN, link: 'abc', file: 'x' }), ProwlarrError)
 })
 
 function indexerResource(id: number, overrides: Record<string, unknown> = {}, limits: Record<string, unknown> = {}) {
@@ -532,12 +504,6 @@ function indexerResource(id: number, overrides: Record<string, unknown> = {}, li
     enable: true,
     protocol: 'usenet',
     privacy: 'private',
-    capabilities: {
-      supportsRawSearch: true,
-      searchParams: ['q'],
-      tvSearchParams: ['q', 'season', 'ep', 'tvdbId', 'imdbId'],
-      movieSearchParams: ['q', 'imdbId', 'tmdbId'],
-    },
     fields: [
       { order: 0, name: 'baseUrl', label: 'URL', value: 'https://geek.test', type: 'textbox' },
       { order: 1, name: 'apiKey', label: 'API Key', value: '********', type: 'textbox' },
@@ -551,43 +517,35 @@ function indexerResource(id: number, overrides: Record<string, unknown> = {}, li
   }
 }
 
-test('The indexer list carries search parameters, the disabled time and the limits per day', async t => {
+test('The indexer list carries the disabled time and the query limit per day', async t => {
   const body = [
     indexerResource(
       1,
       { status: { indexerId: 1, disabledTill: '2026-11-26T12:30:00Z', mostRecentFailure: '2026-11-26T12:00:00Z' } },
-      { queryLimit: 100, grabLimit: 10, limitsUnit: 0 },
+      { queryLimit: 100, limitsUnit: 0 },
     ),
-    indexerResource(2, {}, { queryLimit: 5, grabLimit: 2, limitsUnit: 1 }),
-    indexerResource(3, { status: { disabledTill: 'soon' } }, { queryLimit: '4', grabLimit: 0, limitsUnit: 'Hour' }),
-    indexerResource(4, { status: null }, { queryLimit: -1, grabLimit: null, limitsUnit: 'day' }),
+    indexerResource(2, {}, { queryLimit: 5, limitsUnit: 1 }),
+    indexerResource(3, { status: { disabledTill: 'soon' } }, { queryLimit: '4', limitsUnit: 'Hour' }),
+    indexerResource(4, { status: null }, { queryLimit: 0, limitsUnit: 'day' }),
     indexerResource(5, {}, { queryLimit: 50, limitsUnit: 7 }),
-    indexerResource(6, { protocol: 'torrent', capabilities: undefined, fields: undefined }),
+    indexerResource(6, { protocol: 'torrent', fields: undefined }),
   ]
   const { fetchImpl } = recorder(() => Response.json(body))
-  testUsenetRuntime(t)
-  const [daily, hourly, mixed, unlimited, unknownUnit, bare] = await prowlarrIndexers(SETTINGS, fetchImpl, true)
+  testUsenetRuntime(t, { fetch: fetchImpl })
+  const [daily, hourly, mixed, unlimited, unknownUnit, bare] = await prowlarrIndexers(SETTINGS)
 
-  assert.deepEqual(daily.tvSearchParams, ['q', 'season', 'ep', 'tvdbid', 'imdbid'])
-  assert.deepEqual(daily.movieSearchParams, ['q', 'imdbid', 'tmdbid'])
   assert.equal(daily.disabledTill, Date.UTC(2026, 10, 26, 12, 30))
   assert.equal(daily.queryLimitPerDay, 100)
-  assert.equal(daily.grabLimitPerDay, 10)
 
   assert.equal(hourly.queryLimitPerDay, 120)
-  assert.equal(hourly.grabLimitPerDay, 48)
   assert.equal('disabledTill' in hourly, false)
 
   assert.equal(mixed.queryLimitPerDay, 96)
-  assert.equal('grabLimitPerDay' in mixed, false, 'zero is no limit')
   assert.equal('disabledTill' in mixed, false, 'an unreadable date is no date')
 
-  assert.equal('queryLimitPerDay' in unlimited || 'grabLimitPerDay' in unlimited, false)
+  assert.equal('queryLimitPerDay' in unlimited, false, 'zero is no limit')
   assert.equal(unknownUnit.queryLimitPerDay, 50, 'an unknown unit counts as per day')
-  assert.equal('grabLimitPerDay' in unknownUnit, false)
-
-  assert.deepEqual([bare.tvSearchParams, bare.movieSearchParams], [[], []])
-  assert.equal('queryLimitPerDay' in bare || 'grabLimitPerDay' in bare || 'disabledTill' in bare, false)
+  assert.equal('queryLimitPerDay' in bare || 'disabledTill' in bare, false)
 })
 
 test('Private-tracker searches use Prowlarr in every tracker mode but the public one', () => {
@@ -641,7 +599,7 @@ test('a cancelled scan leaves a shared indexer read without stopping its origina
   testUsenetRuntime(t, { fetch: fetchImpl })
   const background = prowlarrIndexers(SETTINGS)
   const controller = new AbortController()
-  const scan = prowlarrIndexers({ ...SETTINGS, signal: controller.signal }, undefined, true)
+  const scan = prowlarrIndexers({ ...SETTINGS, signal: controller.signal }, true)
   controller.abort()
   await assert.rejects(scan, { name: 'AbortError' })
   pending.release(Response.json([indexerResource(1)]))
@@ -661,7 +619,7 @@ test('an indexer list read is cancelled once everyone waiting for it has left, a
   })
   testUsenetRuntime(t, { fetch: fetchImpl })
   const readers = [new AbortController(), new AbortController()]
-  const reads = readers.map(({ signal }) => prowlarrIndexers({ ...SETTINGS, signal }, undefined, true))
+  const reads = readers.map(({ signal }) => prowlarrIndexers({ ...SETTINGS, signal }, true))
   readers[0].abort()
   await assert.rejects(reads[0], { name: 'AbortError' })
   assert.equal(calls[0].signal?.aborted, false, 'someone still waits for the read')

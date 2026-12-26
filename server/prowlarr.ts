@@ -7,8 +7,9 @@ import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
 import type { ProwlarrCoverage } from '../shared/contracts.js'
 import { isRecord } from '../shared/guards.js'
 import { sendReadiness } from '../shared/send-routes.js'
-import { elementText, listOf, newznabAttributeValues, safeByteSize, text, type NzbFile } from './newznab-xml.js'
+import { elementText, listOf, newznabAttributes, safeByteSize, text, type NzbFile } from './newznab-xml.js'
 import {
+  CREDENTIAL_PARAMS,
   decodeText,
   originRequest,
   readResponseCapped,
@@ -22,7 +23,6 @@ import type { NewznabFailureScope, NewznabSource } from './usenet-provider-types
 import { usenetParts } from './usenet-runtime.js'
 import { settleAll } from './concurrency.js'
 import { untilCancelled } from './http.js'
-import { connectionSha256 } from './fingerprint-memo.js'
 
 export interface ProwlarrSettings {
   baseUrl: string
@@ -36,11 +36,8 @@ export interface ProwlarrIndexer {
   protocol: 'torrent' | 'usenet'
   privacy: string
   aliases: string[]
-  tvSearchParams: string[]
-  movieSearchParams: string[]
   disabledTill?: number
   queryLimitPerDay?: number
-  grabLimitPerDay?: number
 }
 
 export interface ProwlarrRelease {
@@ -52,14 +49,17 @@ export interface ProwlarrRelease {
   protocol: 'torrent' | 'usenet'
   download_path: string
   links: string[]
-  info_url?: string
 }
 
-export interface ProwlarrSearchResult extends ProwlarrRelease {
+export interface ProwlarrSearchResult {
+  guid: string
+  indexer_id: number
+  title: string
+  size: number | null
+  download_path: string
+  info_url?: string
   files?: number
-  grabs?: number
   posted_at?: number
-  categories: number[]
 }
 
 export interface IndexerSearchParams {
@@ -115,7 +115,7 @@ export function privateSearchSettings(config: Config): ProwlarrSettings | null {
 }
 
 export function prowlarrFingerprint(settings: ProwlarrSettings): string {
-  return connectionSha256(`${settings.baseUrl}\u0000${settings.apiKey}`).slice(0, 24)
+  return createHash('sha256').update(`${settings.baseUrl}\u0000${settings.apiKey}`).digest('hex').slice(0, 24)
 }
 
 function failureFromStatus(response: Response): ProwlarrError {
@@ -192,13 +192,6 @@ async function getJson(
 const alias = (value: unknown): string =>
   typeof value === 'string' ? value.toLowerCase().replace(/[^a-z0-9]+/g, '') : ''
 
-function capabilityParams(value: unknown): string[] {
-  const names = listOf(value)
-    .filter((name): name is string => typeof name === 'string')
-    .map(name => name.trim().toLowerCase())
-  return [...new Set(names.filter(Boolean))]
-}
-
 /**
  * `unit` is Prowlarr's `IndexerLimitsUnit` (Day = 0, Hour = 1), read from its source and not confirmed against a
  * running instance.
@@ -218,7 +211,6 @@ function parseIndexer(value: unknown): ProwlarrIndexer | null {
   const protocol = value.protocol
   if (!Number.isSafeInteger(id) || id <= 0 || (protocol !== 'torrent' && protocol !== 'usenet')) return null
   const name = typeof value.name === 'string' ? value.name : `Indexer ${id}`
-  const capabilities = isRecord(value.capabilities) ? value.capabilities : {}
   const status = isRecord(value.status) ? value.status : {}
   const disabledTill = typeof status.disabledTill === 'string' ? Date.parse(status.disabledTill) : Number.NaN
   const fields = new Map<string, unknown>()
@@ -226,7 +218,6 @@ function parseIndexer(value: unknown): ProwlarrIndexer | null {
     if (isRecord(field) && typeof field.name === 'string') fields.set(field.name, field.value)
   const unit = fields.get('baseSettings.limitsUnit')
   const queryLimit = limitPerDay(fields.get('baseSettings.queryLimit'), unit)
-  const grabLimit = limitPerDay(fields.get('baseSettings.grabLimit'), unit)
   return {
     id,
     name,
@@ -237,11 +228,8 @@ function parseIndexer(value: unknown): ProwlarrIndexer | null {
         [value.name, value.definitionName, value.implementationName, value.implementation].map(alias).filter(Boolean),
       ),
     ],
-    tvSearchParams: capabilityParams(capabilities.tvSearchParams),
-    movieSearchParams: capabilityParams(capabilities.movieSearchParams),
     ...(Number.isFinite(disabledTill) ? { disabledTill } : {}),
     ...(queryLimit ? { queryLimitPerDay: queryLimit } : {}),
-    ...(grabLimit ? { grabLimitPerDay: grabLimit } : {}),
   }
 }
 
@@ -264,15 +252,10 @@ export class ProwlarrIndexerList {
     this.fetch = options.fetch
   }
 
-  async read(
-    settings: ProwlarrSettings,
-    fresh = false,
-    fetchImpl: typeof fetch = this.fetch,
-  ): Promise<ProwlarrIndexer[]> {
+  async read(settings: ProwlarrSettings, fresh = false): Promise<ProwlarrIndexer[]> {
     const key = prowlarrFingerprint(settings)
     const cached = this.lists.get(key)
     if (!fresh && cached && this.isRecent(cached.at)) return cached.indexers
-    if (fetchImpl !== this.fetch) return await this.request(settings, key, fetchImpl)
     const { signal } = settings
     signal?.throwIfAborted()
     const read = this.reading.get(key) ?? this.startReading(settings, key)
@@ -289,9 +272,7 @@ export class ProwlarrIndexerList {
 
   private startReading(settings: ProwlarrSettings, key: string): IndexerListRead {
     const stop = new AbortController()
-    const list = this.request({ ...settings, signal: stop.signal }, key, this.fetch).finally(() =>
-      this.stopReading(key, read),
-    )
+    const list = this.request({ ...settings, signal: stop.signal }, key).finally(() => this.stopReading(key, read))
     const read: IndexerListRead = { list, waiting: 0, stop }
     this.reading.set(key, read)
     return read
@@ -301,9 +282,9 @@ export class ProwlarrIndexerList {
     if (this.reading.get(key) === read) this.reading.delete(key)
   }
 
-  private async request(settings: ProwlarrSettings, key: string, fetchImpl: typeof fetch): Promise<ProwlarrIndexer[]> {
+  private async request(settings: ProwlarrSettings, key: string): Promise<ProwlarrIndexer[]> {
     const epoch = this.epoch
-    const body = await getJson(settings, '/api/v1/indexer', API_TIMEOUT_MS, 'indexer list', fetchImpl)
+    const body = await getJson(settings, '/api/v1/indexer', API_TIMEOUT_MS, 'indexer list', this.fetch)
     if (!Array.isArray(body)) throw new ProwlarrError('invalid_response', 'Prowlarr indexer list was not a list')
     const indexers = body.map(parseIndexer).filter((indexer): indexer is ProwlarrIndexer => indexer !== null)
     if (epoch === this.epoch) this.lists.set(key, { at: this.now(), indexers })
@@ -336,12 +317,8 @@ export class ProwlarrIndexerList {
   }
 }
 
-export async function prowlarrIndexers(
-  settings: ProwlarrSettings,
-  fetchImpl?: typeof fetch,
-  fresh = false,
-): Promise<ProwlarrIndexer[]> {
-  return await usenetParts().indexers.read(settings, fresh, fetchImpl)
+export async function prowlarrIndexers(settings: ProwlarrSettings, fresh = false): Promise<ProwlarrIndexer[]> {
+  return await usenetParts().indexers.read(settings, fresh)
 }
 
 export function knownProwlarrIndexers(settings: ProwlarrSettings): ProwlarrIndexer[] | undefined {
@@ -350,14 +327,10 @@ export function knownProwlarrIndexers(settings: ProwlarrSettings): ProwlarrIndex
 
 const TRACKER_ALIASES: Record<string, string[]> = {
   ab: ['animebytes'],
-  animebytes: ['animebytes'],
   beyondhd: ['beyondhd', 'bhd'],
   bhd: ['beyondhd', 'bhd'],
   passthepopcorn: ['passthepopcorn', 'ptp'],
   broadcastthenet: ['broadcastthenet', 'btn'],
-  hdbits: ['hdbits'],
-  blutopia: ['blutopia'],
-  aither: ['aither'],
 }
 
 export function trackerIndexers(indexers: ProwlarrIndexer[], tracker: string): ProwlarrIndexer[] {
@@ -371,12 +344,8 @@ export function trackerIndexers(indexers: ProwlarrIndexer[], tracker: string): P
   )
 }
 
-export async function prowlarrCoverage(
-  settings: ProwlarrSettings,
-  trackers: string[],
-  fetchImpl?: typeof fetch,
-): Promise<ProwlarrCoverage> {
-  const indexers = await prowlarrIndexers(settings, fetchImpl)
+export async function prowlarrCoverage(settings: ProwlarrSettings, trackers: string[]): Promise<ProwlarrCoverage> {
+  const indexers = await prowlarrIndexers(settings)
   return {
     trackers: [...new Set(trackers)].filter(tracker => trackerIndexers(indexers, tracker).length > 0),
     usenet: indexers.some(indexer => indexer.protocol === 'usenet'),
@@ -398,16 +367,9 @@ function downloadPath(settings: ProwlarrSettings, value: unknown): string | null
   return `${link.pathname.slice(prefix.length)}${link.search}`
 }
 
-const CREDENTIAL_PARAMS = /^(?:api_?key|apikey|key|passkey|token|auth|r|i)$/i
-
 /** Download links and any address with a credential-like parameter or the Prowlarr key are left out. */
 function infoUrl(settings: ProwlarrSettings, ...candidates: unknown[]): string | undefined {
-  let prowlarr = ''
-  try {
-    prowlarr = new URL(settings.baseUrl).origin
-  } catch {
-    /* an invalid base URL never produces results */
-  }
+  const prowlarr = new URL(settings.baseUrl).origin
   for (const candidate of candidates) {
     if (typeof candidate !== 'string' || !candidate) continue
     let url: URL
@@ -443,9 +405,6 @@ function parseRelease(settings: ProwlarrSettings, value: unknown): ProwlarrRelea
     links: [value.guid, value.infoUrl, value.commentUrl, value.downloadUrl].filter(
       (link): link is string => typeof link === 'string' && Boolean(link),
     ),
-    ...(infoUrl(settings, value.infoUrl, value.commentUrl, value.guid)
-      ? { info_url: infoUrl(settings, value.infoUrl, value.commentUrl, value.guid) }
-      : {}),
   }
 }
 
@@ -454,12 +413,10 @@ export async function searchProwlarr(
   query: string,
   indexerIds: number[],
   fetchImpl: typeof fetch,
-  categories: number[] = [],
 ): Promise<ProwlarrRelease[]> {
   if (!indexerIds.length) return []
   const params = new URLSearchParams({ query, type: 'search', limit: '100', offset: '0' })
   for (const id of indexerIds) params.append('indexerIds', String(id))
-  for (const category of categories) params.append('categories', String(category))
   const body = await getJson(settings, `/api/v1/search?${params}`, SEARCH_TIMEOUT_MS, 'search', fetchImpl)
   if (!Array.isArray(body)) throw new ProwlarrError('invalid_response', 'Prowlarr search did not return a list')
   return body.map(item => parseRelease(settings, item)).filter((item): item is ProwlarrRelease => item !== null)
@@ -467,7 +424,7 @@ export async function searchProwlarr(
 
 const DOWNLOAD_SOURCE: NewznabSource = { indexer: 'The indexer', viaProwlarr: true }
 
-function indexerLabel(indexer: { id: number; name: string }): string {
+export function indexerLabel(indexer: { id: number; name: string }): string {
   return safeText(indexer.name, INDEXER_NAME_LIMIT) || `Indexer ${indexer.id}`
 }
 
@@ -489,43 +446,29 @@ function linkDigest(path: string): string {
     .digest('hex')
 }
 
-function parseSearchItem(
-  settings: ProwlarrSettings,
-  indexer: { id: number; name: string },
-  value: unknown,
-): ProwlarrSearchResult | null {
+function parseSearchItem(settings: ProwlarrSettings, indexerId: number, value: unknown): ProwlarrSearchResult | null {
   if (!isRecord(value)) return null
   const enclosure = isRecord(value.enclosure) ? value.enclosure : {}
-  const enclosureUrl = text(enclosure['@_url'])
-  const link = elementText(value.link)
-  const path = downloadPath(settings, enclosureUrl) ?? downloadPath(settings, link)
+  const path = downloadPath(settings, text(enclosure['@_url'])) ?? downloadPath(settings, elementText(value.link))
   if (!path?.startsWith('/')) return null
-  const attributes = newznabAttributeValues(value)
-  const attribute = (name: string) => attributes.get(name)?.[0]
+  const attributes = newznabAttributes(value)
   const guid = elementText(value.guid)
-  const comments = elementText(value.comments)
-  const info = infoUrl(settings, comments, guid)
-  const files = safeByteSize(attribute('files'))
-  const grabs = safeByteSize(attribute('grabs'))
+  const info = infoUrl(settings, elementText(value.comments), guid)
+  const files = safeByteSize(attributes.get('files'))
   const posted = Date.parse(elementText(value.pubDate) ?? '')
-  const categories = [...(attributes.get('category') ?? []), ...listOf(value.category).map(elementText)]
-    .map(Number)
-    .filter(category => Number.isSafeInteger(category) && category > 0)
   return {
     guid: guid ?? linkDigest(path),
-    indexer_id: indexer.id,
-    indexer: indexer.name,
+    indexer_id: indexerId,
     title: elementText(value.title) ?? '',
     size:
-      knownSize(attribute('size')) ?? knownSize(elementText(value.size)) ?? knownSize(enclosure['@_length']) ?? null,
-    protocol: 'usenet',
+      knownSize(attributes.get('size')) ??
+      knownSize(elementText(value.size)) ??
+      knownSize(enclosure['@_length']) ??
+      null,
     download_path: path,
-    links: [...new Set([guid, comments, link, enclosureUrl].filter((entry): entry is string => Boolean(entry)))],
     ...(info ? { info_url: info } : {}),
     ...(files !== undefined ? { files } : {}),
-    ...(grabs !== undefined ? { grabs } : {}),
     ...(Number.isFinite(posted) ? { posted_at: posted } : {}),
-    categories: [...new Set(categories)],
   }
 }
 
@@ -540,9 +483,6 @@ export async function searchIndexer(
   fetchImpl: typeof fetch,
 ): Promise<ProwlarrSearchResult[]> {
   const name = indexerLabel(indexer)
-  // The ID becomes a path segment, so it is never anything but a number.
-  if (!Number.isSafeInteger(indexer.id) || indexer.id <= 0)
-    throw new ProwlarrError('invalid_config', 'The Prowlarr indexer has no usable ID', undefined, 'indexer')
   const query = new URLSearchParams({ t: 'search', q: params.q, limit: String(INDEXER_SEARCH_LIMIT), extended: '1' })
   const minSize = byteBound(params.minSize, Math.floor)
   const maxSize = byteBound(params.maxSize, Math.ceil)
@@ -563,7 +503,7 @@ export async function searchIndexer(
   )
   if (answer.kind === 'failed') throw prowlarrError(answer.failure)
   return answer.items
-    .map(item => parseSearchItem(settings, indexer, item))
+    .map(item => parseSearchItem(settings, indexer.id, item))
     .filter((item): item is ProwlarrSearchResult => item !== null)
 }
 
@@ -581,8 +521,6 @@ export function downloadRef(
 }
 
 export function downloadPathFromRef(settings: ProwlarrSettings, ref: ProwlarrDownloadRef): string {
-  if (!Number.isSafeInteger(ref.indexer_id) || ref.indexer_id <= 0)
-    throw new ProwlarrError('invalid_response', 'The stored download reference is not usable', undefined, 'indexer')
   const query = new URLSearchParams({ apikey: settings.apiKey, link: ref.link, file: ref.file })
   return `/${ref.indexer_id}/download?${query}`
 }
@@ -698,10 +636,10 @@ export async function prowlarrGrabNzb(
   })
 }
 
-export async function testProwlarr(settings: ProwlarrSettings, fetchImpl: typeof fetch): Promise<string> {
+export async function testProwlarr(settings: ProwlarrSettings): Promise<string> {
   const [statusRead, indexersRead] = await settleAll([
-    getJson(settings, '/api/v1/system/status', API_TIMEOUT_MS, 'status check', fetchImpl),
-    prowlarrIndexers(settings, fetchImpl, true),
+    getJson(settings, '/api/v1/system/status', API_TIMEOUT_MS, 'status check', usenetParts().fetch),
+    prowlarrIndexers(settings, true),
   ])
   const status = statusRead()
   if (!isRecord(status) || typeof status.version !== 'string')
