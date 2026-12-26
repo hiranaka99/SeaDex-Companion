@@ -504,15 +504,16 @@ test('complementary uploads become one release of the entry, even across seasons
       release.size,
       release.file_count,
       release.source_files?.length,
+      release.torrent_files?.length,
     ])
   assert.deepEqual(
     releases.sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
     [
-      ['0', 100, 1, 1],
-      ['ab', 400, 4, 4],
-      ['c', 200, 2, 2],
-      ['de', 200, 2, 2],
-      ['f', 100, 1, 1],
+      ['0', 100, 1, 1, 1],
+      ['ab', 400, 4, 4, 2],
+      ['c', 200, 2, 2, 1],
+      ['de', 200, 2, 2, 2],
+      ['f', 100, 1, 1, 1],
     ],
   )
 })

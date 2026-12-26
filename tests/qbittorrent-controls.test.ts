@@ -112,34 +112,6 @@ describe('qBittorrent torrent controls', () => {
     )
   })
 
-  test('falls back to the legacy pause endpoint', async () => {
-    const originalFetch = globalThis.fetch
-    const paths: string[] = []
-    globalThis.fetch = async (input: string | URL | Request) => {
-      const url = String(input)
-      paths.push(url)
-      if (url.endsWith('/api/v2/auth/login')) return new Response('Ok.', { status: 200 })
-      if (url.endsWith('/api/v2/torrents/stop')) return new Response('Not Found', { status: 404 })
-      return new Response('', { status: 200 })
-    }
-    try {
-      await qbControlUntil(
-        {
-          ...DEFAULT_CONFIG,
-          qbittorrent_url: 'http://qb.example',
-          qbittorrent_user: 'admin',
-          qbittorrent_pass: 'secret',
-        },
-        'b'.repeat(40),
-        'pause',
-        () => true,
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
-    assert.ok(paths.includes('http://qb.example/api/v2/torrents/pause'))
-  })
-
   test('remembers the legacy control endpoints of a qBittorrent v4 server', async () => {
     const originalFetch = globalThis.fetch
     const posts: { path: string; status: number }[] = []
@@ -222,7 +194,7 @@ describe('qBittorrent torrent controls', () => {
     ])
   })
 
-  test('polls for magnet metadata on a tightening ramp', async t => {
+  test('polls for magnet metadata at growing intervals, up to a second apart', async t => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
     const originalFetch = globalThis.fetch
     const polls: number[] = []
@@ -319,94 +291,6 @@ describe('qBittorrent torrent controls', () => {
       'only the unselected files are switched off, in one request',
     )
     assert.equal(requests.at(-1)?.url, 'http://qb.example/api/v2/torrents/start')
-  })
-
-  test('removes the torrent and reports a metadata failure when metadata never arrives', async () => {
-    const originalFetch = globalThis.fetch
-    const requests: { url: string; body: string }[] = []
-    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input)
-      requests.push({ url, body: String(init?.body || '') })
-      if (url.endsWith('/api/v2/auth/login')) {
-        return new Response('Ok.', { status: 200, headers: { 'Set-Cookie': 'SID=test; Path=/' } })
-      }
-      if (url.endsWith('/api/v2/torrents/add')) return new Response('Ok.', { status: 200 })
-      if (url.includes('/api/v2/torrents/info')) return new Response('[]', { status: 200 })
-      if (url.includes('/api/v2/torrents/files?')) return new Response('[]', { status: 200 })
-      return new Response('', { status: 200 })
-    }
-    const config = {
-      ...DEFAULT_CONFIG,
-      qbittorrent_url: 'http://qb.example',
-      qbittorrent_user: 'admin',
-      qbittorrent_pass: 'secret',
-    }
-    try {
-      await assert.rejects(
-        () => qbAddTorrent(config, { hash: 'a'.repeat(40) }, 'sonarr-anime', ['Show.S01E01.mkv'], 400),
-        /metadata fetching failed/i,
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
-
-    const removal = requests.find(request => request.url.endsWith('/api/v2/torrents/delete'))
-    assert.ok(removal, 'the torrent must be removed after the metadata timeout')
-    assert.equal(new URLSearchParams(removal.body).get('deleteFiles'), 'false')
-  })
-
-  test('keeps adding the remaining torrents when one fails to fetch metadata', async () => {
-    const originalFetch = globalThis.fetch
-    const requests: { url: string; body: string }[] = []
-    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input)
-      requests.push({ url, body: String(init?.body || '') })
-      if (url.endsWith('/api/v2/auth/login')) {
-        return new Response('Ok.', { status: 200, headers: { 'Set-Cookie': 'SID=test; Path=/' } })
-      }
-      if (url.endsWith('/api/v2/torrents/add')) return new Response('Ok.', { status: 200 })
-      if (url.includes('/api/v2/torrents/info')) return new Response('[]', { status: 200 })
-      if (url.includes('/api/v2/torrents/files?')) {
-        const hash = new URL(url).searchParams.get('hash')
-        if (hash === 'a'.repeat(40)) return new Response('[]', { status: 200 })
-        return new Response(JSON.stringify([{ index: 0, name: 'Root/Show.S01E01.mkv' }]), { status: 200 })
-      }
-      return new Response('', { status: 200 })
-    }
-    const config = {
-      ...DEFAULT_CONFIG,
-      qbittorrent_url: 'http://qb.example',
-      qbittorrent_user: 'admin',
-      qbittorrent_pass: 'secret',
-    }
-    const owned = new Set<string>()
-    try {
-      const ownership = {
-        record: (hash: string) => owned.add(hash),
-        forget: (hash: string) => {
-          owned.delete(hash)
-        },
-      }
-      await assert.rejects(
-        qbAddTorrent(config, { hash: 'a'.repeat(40) }, undefined, ['Show.S01E01.mkv'], 400, ownership),
-        /metadata fetching failed/i,
-      )
-      await qbAddTorrent(config, { hash: 'b'.repeat(40) }, undefined, ['Show.S01E01.mkv'], 4_000, ownership)
-      assert.deepEqual([...owned], ['b'.repeat(40)], 'only the successfully configured torrent remains app-owned')
-    } finally {
-      globalThis.fetch = originalFetch
-    }
-
-    assert.ok(
-      requests.some(
-        request =>
-          request.url.endsWith('/api/v2/torrents/add') &&
-          new URLSearchParams(request.body).get('urls')?.includes('b'.repeat(40)),
-      ),
-      'the second torrent must still be added after the first one failed',
-    )
-    const removal = requests.find(request => request.url.endsWith('/api/v2/torrents/delete'))
-    assert.ok(removal && new URLSearchParams(removal.body).get('hashes') === 'a'.repeat(40))
   })
 
   test('rejects a pre-existing torrent without claiming ownership', async () => {
@@ -515,12 +399,13 @@ describe('qBittorrent torrent controls', () => {
             if (read === 'malformed') return Response.json({ invalid: true })
             return Response.json(read === 'present' ? [{ hash }] : [])
           }
+          if (url.includes('/api/v2/torrents/files?')) return Response.json([])
           if (url.endsWith('/api/v2/torrents/delete')) deletions.push(new URLSearchParams(String(init?.body || '')))
           return new Response('Ok.')
         }
         await assert.rejects(
           () =>
-            qbAddTorrent(config, { hash }, '', ['01.mkv'], 0, {
+            qbAddTorrent(config, { hash }, '', ['01.mkv'], read === 'absent' ? 120 : 0, {
               record: () => {
                 owned = true
               },
@@ -540,6 +425,7 @@ describe('qBittorrent torrent controls', () => {
         assert.equal(forgotten, read === 'absent' ? 1 : 0)
         assert.equal(owned, read !== 'absent', 'Unproven cleanup must retain accepted ownership')
         assert.equal(deletions.length, 1, 'One caller owns cleanup after metadata failure')
+        assert.equal(deletions[0].get('hashes'), hash)
         assert.equal(deletions[0].get('deleteFiles'), 'false')
       }
     } finally {

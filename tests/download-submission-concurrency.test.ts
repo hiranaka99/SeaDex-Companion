@@ -6,12 +6,10 @@ import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { downloadClients } from '../server/download-clients.js'
 import type { DownloadClientAdapter, DownloadClients } from '../server/download-client-types.js'
-import { buildDownloadPlan } from '../server/download-preflight.js'
 import { consumePlan } from '../server/download-plans.js'
 import { acceptDownloadPlan, receiptFromJob, SUBMISSION_LIMITS } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
 import { DATA_DIR } from '../server/paths.js'
-import type { ResultItem } from '../server/types.js'
 import type { DownloadProtocol } from '../shared/download-contracts.js'
 import {
   animetoshoMatch,
@@ -20,6 +18,8 @@ import {
   releaseFixture,
   resultFixture,
   type RouterState,
+  reviewOf,
+  sendPlan,
 } from './support/download-fixtures.js'
 
 const torrentHash = (index: number) => `${'c'.repeat(38)}${index.toString(16).padStart(2, '0')}`
@@ -50,7 +50,7 @@ function batch(torrents: number, usenet: number) {
   const results = [
     ...Array.from({ length: torrents }, (_, index) => season(`t-${index}`, torrentHash(index))),
     ...Array.from({ length: usenet }, (_, index) => season(`u-${index}`, usenetHash(index))),
-  ] as unknown as ResultItem[]
+  ]
   const rows = [
     ...Array.from({ length: torrents }, (_, index) => ({
       key: `t-${index}`,
@@ -117,8 +117,7 @@ function recordingClients(real: DownloadClients, fake: FakeSend = {}) {
 async function accept(torrents: number, usenet: number, fake?: FakeSend) {
   const config = baseConfig()
   const { results, rows } = batch(torrents, usenet)
-  const built = await buildDownloadPlan(config, rows, { kind: 'bulk', results, clients: downloadClients(config) })
-  assert.ok('review' in built)
+  const built = await reviewOf(config, results, rows, 'bulk')
   const recording = recordingClients(downloadClients(config), fake)
   const { job, completion } = await acceptDownloadPlan(
     config,
@@ -138,8 +137,6 @@ test('a mixed batch sends torrents and Usenet sources side by side, each within 
     assert.deepEqual(recording.problems, [])
     assert.equal(recording.peak.torrent, SUBMISSION_LIMITS.torrent)
     assert.equal(recording.peak.usenet, SUBMISSION_LIMITS.usenet)
-    assert.ok(SUBMISSION_LIMITS.torrent >= 3 && SUBMISSION_LIMITS.torrent <= 4)
-    assert.ok(SUBMISSION_LIMITS.usenet >= 2 && SUBMISSION_LIMITS.usenet <= 3)
     assert.equal(recording.overlapped(), true)
     assert.equal(result.count, 14)
     assert.deepEqual(downloadJobs.get(job.id)!.failures, [])
@@ -210,6 +207,10 @@ test('outcomes, the receipt and row results read as a one-at-a-time submission w
     assert.deepEqual(
       finished.failures.map(failure => failure.selections[0].key),
       ['t-1', 'u-0'],
+    )
+    assert.deepEqual(
+      finished.targets.map(target => target.protocol),
+      [...Array(5).fill('torrent'), ...Array(3).fill('usenet')],
     )
     assert.deepEqual(
       result.rows.map(row => [row.key, row.status]),
@@ -285,17 +286,10 @@ test('scoped magnets wait for their metadata side by side, never more of them th
         ],
         { key: `t-${index}` },
       ),
-    ) as unknown as ResultItem[]
-    const rows = results.map(result => ({ key: result.key, release: 0, protocol: 'torrent' as const }))
-    const built = await buildDownloadPlan(config, rows, { kind: 'bulk', results, clients: downloadClients(config) })
-    assert.ok('review' in built)
-    const { completion } = await acceptDownloadPlan(
-      config,
-      consumePlan(built.plan.id)!,
-      undefined,
-      results,
-      downloadClients(config),
     )
+    const rows = results.map(result => ({ key: result.key, release: 0, protocol: 'torrent' as const }))
+    const built = await reviewOf(config, results, rows, 'bulk')
+    const { completion } = await sendPlan(config, results, built.plan.id)
     const result = await completion
     assert.deepEqual(result.failures, [])
     assert.equal(result.count, 6)

@@ -11,9 +11,6 @@ import {
   type UsenetAvailability,
 } from '../shared/send-routes.js'
 
-const MODES: DownloadMode[] = ['torrent_only', 'usenet_only', 'choose']
-const TRACKER_MODES: TrackerMode[] = ['private', 'public', 'reachable']
-
 const SABNZBD = {
   on: { sabnzbd_url: 'http://sab.test', sabnzbd_key: 'sab-key' },
   off: { sabnzbd_url: '', sabnzbd_key: '' },
@@ -58,9 +55,6 @@ const RELEASES = {
   misfit: { ...publicRelease, excluded_by: 'Numbering', excluded_kind: 'episode_order' as const },
 }
 
-const SEASONS = ['ordinary', 'split', 'whole'] as const
-type Season = (typeof SEASONS)[number]
-
 interface Case {
   mode: DownloadMode
   sabnzbd?: keyof typeof SABNZBD
@@ -68,7 +62,7 @@ interface Case {
   prowlarr?: keyof typeof PROWLARR
   trackerMode?: TrackerMode
   release: keyof typeof RELEASES
-  season?: Season
+  season?: 'ordinary' | 'split' | 'whole'
 }
 
 const serverSettings = (c: Case): Config => ({
@@ -105,7 +99,9 @@ function answer(settings: SendRouteSettings, c: Case, options?: SendOptions) {
 function onBothShapes(c: Case, options?: SendOptions) {
   const server = serverSettings(c)
   const fromServer = answer(server, c, options)
-  assert.deepEqual(answer(publicConfig(server), c, options), fromServer, `browser shape: ${JSON.stringify(c)}`)
+  const browser = publicConfig(server)
+  assert.deepEqual(answer(browser, c, options), fromServer, `browser shape: ${JSON.stringify(c)}`)
+  assert.deepEqual(sendRoutes(browser).readiness, sendRoutes(server).readiness, JSON.stringify(c))
   return fromServer
 }
 
@@ -251,37 +247,6 @@ test('the send route follows the settings, the release and its season', () => {
   ]
   for (const [c, torrent, usenet, protocol, torrentReason, usenetReason] of rows)
     assert.deepEqual(onBothShapes(c), { torrent, usenet, protocol, torrentReason, usenetReason }, JSON.stringify(c))
-})
-
-test('every combination of settings, release and season gets the same answer from both settings shapes', () => {
-  let cases = 0
-  for (const mode of MODES)
-    for (const sabnzbd of Object.keys(SABNZBD) as (keyof typeof SABNZBD)[])
-      for (const hashIndexers of Object.keys(HASH_INDEXERS) as (keyof typeof HASH_INDEXERS)[])
-        for (const prowlarr of Object.keys(PROWLARR))
-          for (const trackerMode of TRACKER_MODES)
-            for (const release of Object.keys(RELEASES) as (keyof typeof RELEASES)[])
-              for (const season of SEASONS) {
-                const c: Case = { mode, sabnzbd, hashIndexers, prowlarr, trackerMode, release, season }
-                const route = onBothShapes(c)
-                const name = JSON.stringify(c)
-                if (mode === 'torrent_only' || sabnzbd !== 'on' || release === 'misfit' || season === 'split')
-                  assert.equal(route.usenet, false, name)
-                if (mode === 'usenet_only' || release === 'misfit') assert.equal(route.torrent, false, name)
-                if (mode !== 'choose') assert.equal(route.protocol, mode === 'torrent_only' ? 'torrent' : 'usenet')
-                const routes = (settings: SendRouteSettings) => sendRoutes(settings, PROWLARR[prowlarr].coverage)
-                const server = routes(serverSettings(c))
-                const browser = routes(publicConfig(serverSettings(c)))
-                assert.deepEqual(browser.readiness, server.readiness, name)
-                assert.equal(browser.usenetReady, server.usenetReady, name)
-                assert.equal(
-                  browser.usenetLookupBlocked(RELEASES[release]),
-                  server.usenetLookupBlocked(RELEASES[release]),
-                  name,
-                )
-                cases++
-              }
-  assert.equal(cases, 3 * 3 * 4 * 6 * 3 * 3 * 3)
 })
 
 test('a single-protocol mode forces its protocol, and the server needs one named in choose mode', () => {

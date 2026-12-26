@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { estimateDownloads, estimatePlannedDownloads, type EstimatableRelease } from '../shared/download-estimate.js'
 import type { TorrentFiles } from '../shared/file-summaries.js'
 import { planTorrents } from '../shared/download-plan.js'
-import { mergeComplementaryCandidates } from '../server/catalog.js'
 
 const a = 'a'.repeat(40)
 const b = 'b'.repeat(40)
@@ -77,38 +76,4 @@ test('invalid file lengths and unmatched selections cannot produce a verified es
     1,
   )
   assert.deepEqual(estimateDownloads([]).torrents, [])
-})
-
-test('complementary merges preserve the complete per-torrent file catalog', () => {
-  const candidate = {
-    ...release,
-    releaseGroup: 'Group',
-    tracker: 'Nyaa',
-    quality: '1080p',
-    tags: [],
-    size: 350,
-    file_count: 2,
-    is_best: true,
-    source_files: files,
-  }
-  const second = {
-    ...candidate,
-    info_hashes: [b],
-    source_files: [{ name: 'Show.S01E03.mkv', length: 400 }],
-    torrent_files: [{ hash: b, files: [{ name: 'Show.S01E03.mkv', length: 400 }] }],
-  }
-  const merged = mergeComplementaryCandidates([candidate, second])[0]
-  assert.equal(merged.torrent_files!.length, 2)
-})
-
-test('torrents planned once estimate exactly as planning from the selections', () => {
-  const selections = [
-    select({ ...release, selected_files: [files[0].name] }),
-    select({ ...release, info_hashes: [a, b], size: 900, selected_files: [files[1].name] }),
-    select({ info_hashes: [b], size: 500 }),
-    select({ ...release, size: 0, selected_files: ['missing.mkv'] }),
-  ]
-  const planned = planTorrents(selections)
-  assert.deepEqual(estimatePlannedDownloads(planned), estimateDownloads(selections))
-  assert.deepEqual(estimatePlannedDownloads([]), estimateDownloads([]))
 })

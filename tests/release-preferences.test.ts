@@ -778,7 +778,6 @@ test('bulk review refuses a release Prowlarr cannot reach and says why, while a 
     ],
     clients: downloadClients(config),
   })
-  assert.ok('review' in bulk)
   assert.deepEqual(
     bulk.review.blocked.map(row => [row.key, row.code, row.reason]),
     [
@@ -791,7 +790,6 @@ test('bulk review refuses a release Prowlarr cannot reach and says why, while a 
     results: [{ ...result, key: 'row' }],
     clients: downloadClients(config),
   })
-  assert.ok('review' in single)
   assert.equal(
     single.review.blocked.some(row => row.code === 'invalid'),
     false,
@@ -1004,7 +1002,6 @@ test('bulk review refuses a release the preferences exclude, while a single down
     results: [result, other],
     clients: downloadClients(config),
   })
-  assert.ok('review' in bulk)
   assert.deepEqual(
     bulk.review.blocked.map(row => [row.key, row.code, row.reason]),
     [
@@ -1017,7 +1014,6 @@ test('bulk review refuses a release the preferences exclude, while a single down
     results: [result],
     clients: downloadClients(config),
   })
-  assert.ok('review' in single)
   assert.equal(
     single.review.blocked.some(row => row.code === 'invalid'),
     false,

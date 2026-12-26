@@ -14,7 +14,7 @@ import {
 } from '../server/download-store.js'
 import { settleImports } from '../server/import-follow.js'
 import type { LiveJob, SelectableFile } from '../server/download-client-types.js'
-import type { Config, ResultItem } from '../server/types.js'
+import type { Config, ResultItem, Release } from '../server/types.js'
 import type { DownloadPhase, DownloadProtocol } from '../shared/download-contracts.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 import {
@@ -25,6 +25,7 @@ import {
   releaseFixture,
   resultFixture,
 } from './support/download-fixtures.js'
+import { type ListedFile } from '../shared/file-summaries.js'
 
 const COUR_1 = 'Show - 01.mkv'
 const COUR_2 = 'Show - 02.mkv'
@@ -33,28 +34,27 @@ const LISTED = 'files:' + 'b'.repeat(40)
 const QBITTORRENT = 'memory://qbittorrent'
 const SABNZBD = 'memory://sabnzbd'
 
-const cour = (number: 1 | 2, overrides: Record<string, unknown> = {}) =>
+const cour = (number: 1 | 2, overrides: Partial<Release> = {}) =>
   releaseFixture({
     part: `Cour ${number}`,
     torrent_files: [{ hash: HASH, files: FILES }],
     selected_files: [number === 1 ? COUR_1 : COUR_2],
     ...overrides,
   })
-const publicSeason = () => [resultFixture([cour(1), cour(2)])] as unknown as ResultItem[]
-const privateSeason = () =>
-  [
-    resultFixture(
-      [1, 2].map(number =>
-        cour(number as 1 | 2, {
-          tracker: 'AB',
-          info_hashes: [],
-          torrent_files: [],
-          torrent_available: false,
-          private_sources: [{ id: LISTED, files: FILES }],
-        }),
-      ),
+const publicSeason = () => [resultFixture([cour(1), cour(2)])]
+const privateSeason = () => [
+  resultFixture(
+    [1, 2].map(number =>
+      cour(number as 1 | 2, {
+        tracker: 'AB',
+        info_hashes: [],
+        torrent_files: [],
+        torrent_available: false,
+        private_sources: [{ id: LISTED, files: FILES }],
+      }),
     ),
-  ] as unknown as ResultItem[]
+  ),
+]
 
 const torrent = (changes: Partial<NewDownloadRecord> = {}): NewDownloadRecord => ({
   protocol: 'torrent',
@@ -350,26 +350,26 @@ const COUR_1_ON = files({ [COUR_1]: true, [COUR_2]: false })
 const ALL_ON = files({ [COUR_1]: true, [COUR_2]: true })
 const ALL_OFF = files({ [COUR_1]: false, [COUR_2]: false })
 const OTHER_CUT = 'Show - 02 (Director).mkv'
-const withCut = () =>
-  [
-    resultFixture([
-      cour(1),
-      cour(2, {
-        torrent_files: [{ hash: HASH, files: [...FILES, { name: OTHER_CUT, length: 1_000_000 }] }],
-        cuts: [
-          {
-            episode: 2,
-            cuts: [
-              { file: COUR_2, size: 1_000_000, label: 'TV' },
-              { file: OTHER_CUT, size: 1_000_000, label: 'Director' },
-            ],
-          },
-        ],
-      }),
-    ]),
-  ] as unknown as ResultItem[]
-const wholeListedAs = (listed: unknown[]) =>
-  [resultFixture([releaseFixture({ torrent_files: [{ hash: HASH, files: listed }] })])] as unknown as ResultItem[]
+const withCut = () => [
+  resultFixture([
+    cour(1),
+    cour(2, {
+      torrent_files: [{ hash: HASH, files: [...FILES, { name: OTHER_CUT, length: 1_000_000 }] }],
+      cuts: [
+        {
+          episodes: [2],
+          cuts: [
+            { file: COUR_2, size: 1_000_000, label: 'TV' },
+            { file: OTHER_CUT, size: 1_000_000, label: 'Director' },
+          ],
+        },
+      ],
+    }),
+  ]),
+]
+const wholeListedAs = (listed: ListedFile[]) => [
+  resultFixture([releaseFixture({ torrent_files: [{ hash: HASH, files: listed }] })]),
+]
 
 const eitherWay = (name: string, given: Omit<Situation, 'ask'>, part: 1 | 2, asTorrent: string, overUsenet: string) =>
   (['torrent', 'usenet'] as const).map(protocol => ({
@@ -661,7 +661,7 @@ test('a Usenet send fetches only the sources of a release that no untracked torr
           ],
         }),
       ]),
-    ] as unknown as ResultItem[]
+    ]
     const memory = memoryDownloadClients({
       config,
       torrent: { jobs: new Map([[HASH, running]]), files: new Map([[HASH, files({ [COUR_1]: true })]]) },
@@ -733,8 +733,7 @@ test('Cour 2 fetched over Usenet is tracked beside the torrent of Cour 1', async
 })
 
 const LIBRARY_KEY = 'Sonarr:item1'
-const season = (library_key = LIBRARY_KEY) =>
-  [resultFixture([cour(1), cour(2)], { library_key })] as unknown as ResultItem[]
+const season = (library_key = LIBRARY_KEY) => [resultFixture([cour(1), cour(2)], { library_key })]
 const target = (part: string, key = LIBRARY_KEY) => ({ key, season: 1, part, group: 'Group' })
 const sentForCour1 = (changes: Partial<NewDownloadRecord> = {}) =>
   torrent({ rows: [{ key: 'show-1', release: 0 }], library: [target('Cour 1')], ...changes })
@@ -931,16 +930,15 @@ test('parts covered by different downloads are each linked to their own', async 
 })
 
 const FOUR_K_KEY = 'Sonarr@uhd4k:item9'
-const inBothInstances = () =>
-  [
-    ...season(),
-    resultFixture([cour(1), cour(2)], {
-      key: 'show-4k',
-      library_key: FOUR_K_KEY,
-      instance: 'uhd4k',
-      instance_name: 'Sonarr 4K',
-    }),
-  ] as unknown as ResultItem[]
+const inBothInstances = () => [
+  ...season(),
+  resultFixture([cour(1), cour(2)], {
+    key: 'show-4k',
+    library_key: FOUR_K_KEY,
+    instance: 'uhd4k',
+    instance_name: 'Sonarr 4K',
+  }),
+]
 const cour2OfBoth = ['show-1', 'show-4k'].map(key => ({ key, release: 1, protocol: 'torrent' as const }))
 const followed = () => downloadRecords()[0].library?.map(({ key, part }) => [key, part])
 
@@ -1235,7 +1233,7 @@ test('a torrent asked for in two library instances is sent, shown and followed o
 
     setDownloadPhase(record.id, 'complete')
     const imported = resultFixture([cour(1), cour(2, { ownership: 'named' })], { library_key: LIBRARY_KEY })
-    settleImports([imported, results[1]] as unknown as ResultItem[])
+    settleImports([imported, results[1]])
     assert.equal(downloadRecords()[0].import?.state, 'imported')
   })
 })

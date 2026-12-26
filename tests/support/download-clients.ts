@@ -6,7 +6,6 @@ import {
   type ClientSnapshot,
   type DownloadClientAdapter,
   type DownloadClients,
-  type DownloadSpaceLocation,
   type LiveJob,
   type SelectableFile,
   type SubmissionOwnership,
@@ -17,7 +16,6 @@ import {
   type UnitRow,
   type UsenetSend,
 } from '../../server/download-client-types.js'
-import type { OwnedDownloadRecord } from '../../server/download-store.js'
 import type { Config } from '../../server/types.js'
 import { DEFAULT_CONFIG } from '../../server/config.js'
 import { planTorrentUnits } from '../../server/torrent-units.js'
@@ -32,15 +30,8 @@ export interface MemoryClientOptions {
   files?: Map<string, SelectableFile[] | null>
   readComplete?: boolean
   freeBytes?: number | null
-  missingCategories?: string[] | null
-  spaceLocations?: DownloadSpaceLocation[]
   submit?: (unit: SubmissionUnit, ownership: SubmissionOwnership) => Promise<string> | string
-  ambiguity?: (error: unknown) => string | null
   diskChecks?: (units: SubmissionUnit[]) => Promise<DiskSpaceCheck[]> | DiskSpaceCheck[]
-  freeSpace?: (categories: string[]) => Promise<DownloadSpaceLocation[]> | DownloadSpaceLocation[]
-  control?: (nativeId: string, action: 'pause' | 'resume') => Promise<void> | void
-  adoptUnconfirmed?: (records: OwnedDownloadRecord[]) => Promise<boolean> | boolean
-  forgotten?: (recordId: string) => void
 }
 
 export interface MemoryClientState {
@@ -56,8 +47,6 @@ export interface MemoryClientState {
   presenceComplete: boolean
   readComplete: boolean
   freeBytes: number | null
-  missingCategories: string[] | null
-  spaceLocations?: DownloadSpaceLocation[]
 }
 
 const CLIENT_DEFAULTS: Record<
@@ -109,8 +98,6 @@ function createMemoryClient(
     presenceComplete: options.presenceComplete ?? true,
     readComplete: options.readComplete ?? true,
     freeBytes: options.freeBytes === undefined ? 500_000_000_000 : options.freeBytes,
-    missingCategories: options.missingCategories === undefined ? [] : options.missingCategories,
-    ...(options.spaceLocations ? { spaceLocations: options.spaceLocations } : {}),
   }
 
   state.adapter = {
@@ -166,13 +153,9 @@ function createMemoryClient(
       })
       return nativeId
     },
-    ambiguity: error => (options.ambiguity ? options.ambiguity(error) : null),
+    ambiguity: () => null,
     async control(nativeId, action) {
       state.controls.push({ nativeId, action })
-      if (options.control) {
-        await options.control(nativeId, action)
-        return
-      }
       const existing = state.jobs.get(nativeId)
       if (existing) {
         state.jobs.set(nativeId, {
@@ -208,22 +191,11 @@ function createMemoryClient(
     },
     async freeSpace(categories) {
       state.freeSpaceCalls.push(categories)
-      if (options.freeSpace) return await options.freeSpace(categories)
-      if (!state.adapter.endpointId) return []
-      if (state.spaceLocations) return state.spaceLocations
       return [{ client: meta.client, label: `${meta.label} storage`, free_bytes: state.freeBytes }]
     },
-    async unknownCategories(categories) {
-      if (state.missingCategories === null) return null
-      const missing = new Set(state.missingCategories)
-      return [...new Set(categories.map(category => category.trim()).filter(category => missing.has(category)))]
-    },
-    ...(options.adoptUnconfirmed
-      ? { adoptUnconfirmed: (records: OwnedDownloadRecord[]) => Promise.resolve(options.adoptUnconfirmed!(records)) }
-      : {}),
+    unknownCategories: () => Promise.resolve([]),
     forgotten: recordId => {
       state.forgotten.push(recordId)
-      options.forgotten?.(recordId)
     },
   }
 

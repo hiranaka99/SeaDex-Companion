@@ -3,10 +3,15 @@ import { downloadJobs } from '../../server/download-jobs.js'
 import { resetOwnedRuntime } from '../../server/download-store.js'
 import { resetQbRuntime } from '../../server/qbittorrent.js'
 import { invalidateSabCategories } from '../../server/sabnzbd-adapter.js'
-import { type Config, type Release } from '../../server/types.js'
+import type { Config, Release, ResultItem } from '../../server/types.js'
 import type { UsenetRuntimeOptions } from '../../server/usenet-runtime.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './usenet-runtime.js'
-import { seasonResult } from './season-result.js'
+import type { DownloadProtocol, DownloadSelection, ReviewKind } from '../../shared/download-contracts.js'
+import { downloadClients } from '../../server/download-clients.js'
+import { consumePlan } from '../../server/download-plans.js'
+import { buildDownloadPlan } from '../../server/download-preflight.js'
+import { acceptDownloadPlan, type AcknowledgeFlags } from '../../server/download-submit.js'
+import { seasonResult, type SeasonFields } from './season-result.js'
 
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -31,11 +36,13 @@ export function baseConfig(overrides: Partial<Config> = {}): Config {
   }
 }
 
-export function releaseFixture(overrides: Record<string, unknown> = {}) {
+export function releaseFixture(overrides: Partial<Release> = {}): Release {
   return {
     kind: 'best',
     releaseGroup: 'Group',
     tracker: 'Nyaa',
+    quality: '1080p',
+    tags: [],
     torrent_available: true,
     info_hashes: [HASH],
     size: 1_000_000,
@@ -45,29 +52,29 @@ export function releaseFixture(overrides: Record<string, unknown> = {}) {
   }
 }
 
-export function resultFixture(releases: unknown[], overrides: Record<string, unknown> = {}) {
-  return {
-    key: 'show-1',
-    library_key: 'Sonarr:item1',
-    arr: 'Sonarr',
-    title: 'Show',
-    season: 1,
-    status: 'upgrade',
-    upgrade_available: true,
-    excluded: false,
-    precise_part_ownership: false,
-    have: [],
-    parts: seasonResult({ releases: releases as Release[] }).parts,
-    releases,
-    ...overrides,
-  }
-}
+export const resultFixture = (releases: Release[], overrides: SeasonFields = {}): ResultItem =>
+  seasonResult({ key: 'show-1', arr: 'Sonarr', title: 'Show', season: 1, releases, ...overrides })
+
+/** The review of one release over one protocol, or of the given selections. */
+export const reviewOf = (
+  config: Config,
+  results: ResultItem[],
+  asked: DownloadProtocol | DownloadSelection[] = 'torrent',
+  kind: ReviewKind = 'single',
+) =>
+  buildDownloadPlan(config, typeof asked === 'string' ? [{ key: 'show-1', release: 0, protocol: asked }] : asked, {
+    kind,
+    results,
+    clients: downloadClients(config),
+  })
+
+export const sendPlan = (config: Config, results: ResultItem[], planId: string, acknowledge?: AcknowledgeFlags) =>
+  acceptDownloadPlan(config, consumePlan(planId)!, acknowledge, results, downloadClients(config))
 
 export interface RouterState {
   calls: string[]
   qbTorrents?: { hash?: string; state?: string; progress?: number; size?: number; dlspeed?: number }[]
   qbAddStatus?: number
-  qbAddBody?: string
   sabQueue?: Record<string, unknown>[]
   sabHistory?: Record<string, unknown>[]
   sabAddResult?: () => Response | Promise<Response>
@@ -114,7 +121,6 @@ export function installRouter(state: RouterState, usenet: UsenetRuntimeOptions =
     if (url.startsWith(QB)) {
       if (url.includes('/auth/login')) return new Response('Ok.', { status: 200 })
       if (url.includes('/torrents/info?hashes=')) {
-        if (!state.qbAddBody && body) state.qbAddBody = body
         const wanted = decodeURIComponent(url.split('hashes=')[1] || '').split('|')
         const matches = (state.qbTorrents || []).filter((torrent: { hash?: string }) =>
           wanted.includes(String(torrent.hash || '')),
@@ -122,7 +128,6 @@ export function installRouter(state: RouterState, usenet: UsenetRuntimeOptions =
         return Response.json(matches)
       }
       if (url.includes('/torrents/add')) {
-        state.qbAddBody = body
         if (state.qbAddStatus === 200 || state.qbAddStatus === undefined) {
           const hash = new URLSearchParams(body).get('urls')?.match(/btih:([a-f0-9]{40})/)?.[1]
           if (hash) state.qbTorrents = [...(state.qbTorrents || []), { hash, state: 'downloading' }]

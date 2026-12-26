@@ -2,10 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { downloadClients } from '../server/download-clients.js'
 import { consumePlan } from '../server/download-plans.js'
-import { buildDownloadPlan } from '../server/download-preflight.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import { qbittorrentAdapter } from '../server/qbittorrent-adapter.js'
-import { type ResultItem } from '../server/types.js'
 import {
   HASH,
   QB,
@@ -15,6 +13,7 @@ import {
   releaseFixture,
   resultFixture,
   type RouterState,
+  reviewOf,
 } from './support/download-fixtures.js'
 
 const OTHER = 'b'.repeat(40)
@@ -45,13 +44,10 @@ test('a single review asks qBittorrent about its own torrent only, and still fin
   const cleanup = installRouter(state)
   try {
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
+    const results = [resultFixture([releaseFixture()])]
+    const built = await reviewOf(config, results)
     assert.equal(built.review.units[0].status, 'existing')
+    assert.deepEqual([built.review.existing_units, built.review.new_torrents], [1, 0])
     assert.deepEqual(targetedReads(state), [[HASH]])
     assert.deepEqual(fullListReads(state), [])
   } finally {
@@ -67,17 +63,15 @@ test('a bulk review asks qBittorrent about all its torrents in one targeted read
   const cleanup = installRouter(state)
   try {
     const config = baseConfig()
-    const results = [
-      resultFixture([releaseFixture()]),
-      resultFixture([otherRelease()], { key: 'show-2' }),
-    ] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(
+    const results = [resultFixture([releaseFixture()]), resultFixture([otherRelease()], { key: 'show-2' })]
+    const built = await reviewOf(
       config,
+      results,
       [
         { key: 'show-1', release: 0, protocol: 'torrent' },
         { key: 'show-2', release: 0, protocol: 'torrent' },
       ],
-      { kind: 'bulk', results, clients: downloadClients(config) },
+      'bulk',
     )
     assert.deepEqual(Object.fromEntries(built.review.units.map(unit => [unit.source_hash, unit.status])), {
       [HASH]: 'new',
@@ -95,12 +89,8 @@ test('accepting a review re-checks only its own torrents before sending them', a
   const cleanup = installRouter(state)
   try {
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const built = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
+    const results = [resultFixture([releaseFixture()])]
+    const built = await reviewOf(config, results)
     const plan = consumePlan(built.review.plan_id)!
     state.calls.length = 0
     const { completion } = await acceptDownloadPlan(config, plan, undefined, results, downloadClients(config))
@@ -134,9 +124,13 @@ test('presence reads the whole torrent list only for more than 100 unique hashes
     state.calls.length = 0
     const many = await adapter.presence([], [...hashes(100), SEEDING[0].hash])
     assert.equal(many.complete, true)
-    assert.ok(many.ids.has(SEEDING[0].hash))
+    assert.deepEqual([...many.ids], [SEEDING[0].hash])
     assert.deepEqual(targetedReads(state), [])
     assert.deepEqual(fullListReads(state), [FULL_LIST])
+
+    state.calls.length = 0
+    assert.equal((await adapter.presence([], [])).complete, true)
+    assert.deepEqual(state.calls, [], 'No wanted hash asks for nothing')
   } finally {
     cleanup()
   }
@@ -147,12 +141,8 @@ const filesReads = (state: RouterState) => state.calls.filter(call => call.inclu
 async function reviewOverUsenet(state: RouterState, config = baseConfig(), release = releaseFixture()) {
   const cleanup = installRouter({ ...state, animetosho: () => animetoshoMatch() })
   try {
-    const results = [resultFixture([release])] as unknown as ResultItem[]
-    const { review } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
+    const results = [resultFixture([release])]
+    const { review } = await reviewOf(config, results, 'usenet')
     return review.units.map(unit => unit.status)
   } finally {
     cleanup()

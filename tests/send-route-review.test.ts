@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { downloadClients } from '../server/download-clients.js'
-import { buildDownloadPlan } from '../server/download-preflight.js'
 import { usenetPrefetchEligible, usenetSearchSweepEligible } from '../server/usenet-prefetch.js'
 import type { DownloadMode, DownloadSelection } from '../shared/download-contracts.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
@@ -12,21 +10,10 @@ import {
   installRouter,
   releaseFixture,
   resultFixture,
+  reviewOf,
 } from './support/download-fixtures.js'
 
 const NZB = '7-0123456789abcdef0123'
-
-const splitSeason = () =>
-  resultFixture(
-    [
-      releaseFixture({
-        part: undefined,
-        selected_files: ['Show - 01.mkv'],
-        whole_release: { seasons: [1, 2], held: [] },
-      }),
-    ],
-    { split_seasons: [1, 2] },
-  )
 
 async function blocked(
   config: Config,
@@ -35,11 +22,7 @@ async function blocked(
 ): Promise<[string, string][]> {
   const cleanup = installRouter({ calls: [], animetosho: () => animetoshoMatch() })
   try {
-    const { review } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, ...selection }], {
-      kind: 'single',
-      results: results as ResultItem[],
-      clients: downloadClients(config),
-    })
+    const { review } = await reviewOf(config, results as ResultItem[], [{ key: 'show-1', release: 0, ...selection }])
     return review.blocked.map(row => [row.code, row.reason])
   } finally {
     cleanup()
@@ -71,15 +54,6 @@ test('a public release with no hash indexer is unconfigured for Usenet, and says
   assert.deepEqual(await blocked(baseConfig({ animetosho_enabled: false }), { protocol: 'usenet' }), [
     ['usenet_unconfigured', sendRouteSentence('hash_indexer_missing')],
   ])
-})
-
-test("a split season's own files are refused over Usenet but go by torrent or as the whole release", async () => {
-  const config = baseConfig()
-  assert.deepEqual(await blocked(config, { protocol: 'usenet' }, [splitSeason()]), [
-    ['split_season', sendRouteSentence('split_season')],
-  ])
-  assert.deepEqual(await blocked(config, { protocol: 'torrent' }, [splitSeason()]), [])
-  assert.deepEqual(await blocked(config, { protocol: 'usenet', whole_release: true }, [splitSeason()]), [])
 })
 
 test('an inseparable selection is blocked over either protocol, and points to the whole release only where one is offered', async () => {

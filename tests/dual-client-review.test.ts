@@ -10,14 +10,12 @@ import type {
   UnitReview,
   UnitRow,
 } from '../server/download-client-types.js'
-import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { downloadSpace } from '../server/download-space.js'
 import { addDownloadRecord } from '../server/download-store.js'
 import { testIntegration } from '../server/integration-tests.js'
 import { testProwlarr } from '../server/prowlarr.js'
 import { sabnzbdAdapter } from '../server/sabnzbd-adapter.js'
-import type { ResultItem } from '../server/types.js'
 import type { DownloadProtocol } from '../shared/download-contracts.js'
 import { memoryDownloadClients } from './support/download-clients.js'
 import {
@@ -28,6 +26,7 @@ import {
   releaseFixture,
   resultFixture,
   type RouterState,
+  reviewOf,
 } from './support/download-fixtures.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 
@@ -130,7 +129,7 @@ function planner(protocol: DownloadProtocol) {
 
 const reviewResults = ['t-1', 't-held', 'u-1', 'u-held'].map(key =>
   resultFixture([releaseFixture()], { key, title: key }),
-) as unknown as ResultItem[]
+)
 const reviewSelections = [
   { key: 'u-1', release: 0, protocol: 'usenet' as const },
   { key: 'u-held', release: 0, protocol: 'usenet' as const },
@@ -257,12 +256,8 @@ test('a SABnzbd review sizes against the free space its queue read reported, wit
       labels: ['Show'],
       rows: [],
     })
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
-    const { review } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results,
-      clients: downloadClients(config),
-    })
+    const results = [resultFixture([releaseFixture()])]
+    const { review } = await reviewOf(config, results, 'usenet')
     assert.equal(review.units[0]?.status, 'new')
     assert.deepEqual(
       review.disk_space.map(check => [check.label, check.free_bytes]),

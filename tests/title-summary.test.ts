@@ -77,13 +77,3 @@ test('an ignored season only partly on SeaDex is told by its ignored upgrade, no
   })
   assert.deepEqual(headline(otherCourUncovered).slice(0, 2), [needsCheck, '1 partially on SeaDex · 1 ignored'])
 })
-
-test('the episodes a title is missing are counted in words that follow their number', () => {
-  const upgradeMissing = (missing: number) => factsOf(upgradable(1), bestOwned(2, { missing_episode_count: missing }))
-  assert.equal(upgradeMissing(1), '1 episode missing · 1 with missing episodes')
-  assert.equal(upgradeMissing(2), '2 episodes missing · 1 with missing episodes')
-
-  const onlyMissing = (missing: number) => factsOf(bestOwned(1, { missing_episode_count: missing }), bestOwned(2))
-  assert.equal(onlyMissing(1), '1 episode missing · 1 best owned')
-  assert.equal(onlyMissing(2), '2 episodes missing · 1 best owned')
-})

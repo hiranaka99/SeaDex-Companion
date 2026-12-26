@@ -6,62 +6,56 @@ import { settleImports } from '../server/import-follow.js'
 import { resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan, parseSelections } from '../server/download-preflight.js'
-import { consumePlan } from '../server/download-plans.js'
-import { acceptDownloadPlan } from '../server/download-submit.js'
 import { HttpError } from '../server/http-error.js'
 import { collectDownloadProgress } from '../server/download-progress.js'
 import { currentDownloadAssociations } from '../frontend/src/download-store.js'
 import type { DownloadSelection, ReviewKind } from '../shared/download-contracts.js'
 import { findTorrentRecord } from './support/ledger.js'
-import type { ResultItem } from '../server/types.js'
-import { HASH, animetoshoMatch, baseConfig, installRouter, type RouterState } from './support/download-fixtures.js'
-import { partRecord } from './support/results.js'
+import type { ResultItem, Release } from '../server/types.js'
+import {
+  HASH,
+  animetoshoMatch,
+  baseConfig,
+  installRouter,
+  type RouterState,
+  reviewOf,
+  releaseFixture,
+  resultFixture,
+  sendPlan,
+} from './support/download-fixtures.js'
 import { libraryResults } from '../server/results-view.js'
 
 const episode = (number: number) => ({ name: `Bleach - ${String(number).padStart(3, '0')}.mkv`, length: 1_000 })
 const FILES = [1, 2, 3, 4, 5, 6].map(episode)
 const seasonFiles = (season: number) => FILES.slice((season - 1) * 2, season * 2).map(file => file.name)
 
-const splitRelease = (season: number) => ({
-  kind: 'best',
-  releaseGroup: 'Group',
-  tracker: 'Nyaa',
-  quality: '1080p',
-  tags: [],
-  torrent_available: true,
-  info_hashes: [HASH],
-  size: 2_000,
-  selected_files: seasonFiles(season),
-  torrent_files: [{ hash: HASH, files: FILES }],
-  whole_release: { seasons: [1, 2, 3], held: [] },
-})
+const splitRelease = (season: number, changes: Partial<Release> = {}) =>
+  releaseFixture({
+    size: 2_000,
+    part: undefined,
+    selected_files: seasonFiles(season),
+    torrent_files: [{ hash: HASH, files: FILES }],
+    whole_release: { seasons: [1, 2, 3], held: [] },
+    ...changes,
+  })
 
-const splitSeason = (season: number, changes: Record<string, unknown> = {}) => ({
-  key: `bleach-${season}`,
-  arr: 'Sonarr',
-  title: 'Bleach',
-  season,
-  split_seasons: [1, 2, 3],
-  library_key: 'Sonarr:item30',
-  status: 'upgrade',
-  have: [],
-  local_size: 0,
-  parts: [partRecord({}, 0)],
-  releases: [splitRelease(season)],
-  ...changes,
-})
+const splitSeason = (season: number, release: Partial<Release> = {}) =>
+  resultFixture([splitRelease(season, release)], {
+    key: `bleach-${season}`,
+    title: 'Bleach',
+    season,
+    split_seasons: [1, 2, 3],
+  })
 
-const splitResults = () => [1, 2, 3].map(season => splitSeason(season)) as unknown as ResultItem[]
+const splitResults = () => [1, 2, 3].map(season => splitSeason(season))
 
 test('a whole-release selection is one whole-source torrent with the whole size', async () => {
   const cleanup = installRouter({ calls: [] })
   try {
     const config = baseConfig()
-    const { review } = await buildDownloadPlan(
-      config,
-      [{ key: 'bleach-2', release: 0, protocol: 'torrent', whole_release: true }],
-      { kind: 'single', results: splitResults(), clients: downloadClients(config) },
-    )
+    const { review } = await reviewOf(config, splitResults(), [
+      { key: 'bleach-2', release: 0, protocol: 'torrent', whole_release: true },
+    ])
     assert.deepEqual(review.blocked, [])
     assert.equal(review.units.length, 1)
     const [unit] = review.units
@@ -81,15 +75,9 @@ test('a whole-release request for a row that offers none asks for the review to 
     const changed = (error: unknown) =>
       error instanceof HttpError && error.status === 409 && error.message.includes('Reopen the review')
     const whole: DownloadSelection = { key: 'bleach-1', release: 0, protocol: 'torrent', whole_release: true }
-    const ordinary = [splitSeason(1, { split_seasons: undefined })] as unknown as ResultItem[]
-    const narrowed = [
-      splitSeason(1, { releases: [{ ...splitRelease(1), whole_release: undefined }] }),
-    ] as unknown as ResultItem[]
-    for (const results of [ordinary, narrowed])
-      await assert.rejects(
-        buildDownloadPlan(config, [whole], { kind: 'single', results, clients: downloadClients(config) }),
-        changed,
-      )
+    const ordinary = [{ ...splitSeason(1), split_seasons: undefined }]
+    const narrowed = [splitSeason(1, { whole_release: undefined })]
+    for (const results of [ordinary, narrowed]) await assert.rejects(reviewOf(config, results, [whole]), changed)
     assert.throws(
       () => parseSelections([{ key: 'bleach-1', release: 0, whole_release: 'yes' }]),
       (error: unknown) => error instanceof HttpError && error.status === 400,
@@ -107,15 +95,8 @@ async function send(
   kind: ReviewKind,
   selections: DownloadSelection[],
 ) {
-  const { review } = await buildDownloadPlan(config, selections, { results, clients: downloadClients(config), kind })
-  const plan = consumePlan(review.plan_id)!
-  const { completion } = await acceptDownloadPlan(
-    config,
-    plan,
-    { whole_source: true, disk_space: true },
-    results,
-    downloadClients(config),
-  )
+  const { review } = await reviewOf(config, results, selections, kind)
+  const { completion } = await sendPlan(config, results, review.plan_id, { whole_source: true, disk_space: true })
   return { review, result: await completion }
 }
 
@@ -358,11 +339,9 @@ test('a whole-release Usenet send needs no acknowledgement of extra or unknown f
   try {
     const config = baseConfig()
     const results = splitResults()
-    const { review } = await buildDownloadPlan(
-      config,
-      [{ key: 'bleach-2', release: 0, protocol: 'usenet', whole_release: true }],
-      { kind: 'single', results, clients: downloadClients(config) },
-    )
+    const { review } = await reviewOf(config, results, [
+      { key: 'bleach-2', release: 0, protocol: 'usenet', whole_release: true },
+    ])
     assert.deepEqual(review.blocked, [])
     const [unit] = review.units
     assert.equal(unit.protocol, 'usenet')
@@ -379,13 +358,14 @@ test('a season-only Usenet send of a split season is refused and points to the w
   try {
     const config = baseConfig()
     const results = splitResults()
-    const { review } = await buildDownloadPlan(
+    const { review } = await reviewOf(
       config,
+      results,
       [
         { key: 'bleach-1', release: 0, protocol: 'usenet' },
         { key: 'bleach-2', release: 0, protocol: 'usenet' },
       ],
-      { kind: 'bulk', results, clients: downloadClients(config) },
+      'bulk',
     )
     assert.deepEqual(
       review.blocked.map(row => [row.key, row.code]),
@@ -396,14 +376,8 @@ test('a season-only Usenet send of a split season is refused and points to the w
     )
     assert.match(review.blocked[0].reason, /whole release/)
     assert.equal(review.units.length, 0)
-    const alone = [
-      splitSeason(1, { releases: [{ ...splitRelease(1), whole_release: undefined }] }),
-    ] as unknown as ResultItem[]
-    const single = await buildDownloadPlan(config, [{ key: 'bleach-1', release: 0, protocol: 'usenet' }], {
-      kind: 'single',
-      results: alone,
-      clients: downloadClients(config),
-    })
+    const alone = [splitSeason(1, { whole_release: undefined })]
+    const single = await reviewOf(config, alone, [{ key: 'bleach-1', release: 0, protocol: 'usenet' }])
     assert.deepEqual(single.review.blocked, [])
   } finally {
     cleanup()
@@ -499,11 +473,9 @@ test('preflight refuses a whole torrent when a sibling has incompatible episode 
   const cleanup = installRouter({ calls: [] })
   try {
     await assert.rejects(
-      buildDownloadPlan(config, [{ key: results[0].key, release: 0, protocol: 'torrent', whole_release: true }], {
-        kind: 'single',
-        results: linkSplitSeasons(results),
-        clients: downloadClients(config),
-      }),
+      reviewOf(config, linkSplitSeasons(results), [
+        { key: results[0].key, release: 0, protocol: 'torrent', whole_release: true },
+      ]),
       (error: unknown) => error instanceof HttpError && error.status === 409,
     )
   } finally {

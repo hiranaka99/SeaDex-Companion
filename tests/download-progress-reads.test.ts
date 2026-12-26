@@ -12,7 +12,6 @@ import {
   progressSnapshot,
 } from '../server/download-progress.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
-import type { ResultItem } from '../server/types.js'
 import {
   addDownloadRecord,
   downloadRecords,
@@ -185,7 +184,7 @@ test('a control or a cancellation drops the snapshot, so the next progress reque
 test('a submission drops the snapshot, so the next progress request lists the new download', async () => {
   await withLedger(async () => {
     const config = baseConfig()
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+    const results = [resultFixture([releaseFixture()])]
     const memory = memoryDownloadClients()
     assert.deepEqual((await progressSnapshot(config, memory.clients)).downloads, {})
 
@@ -258,7 +257,7 @@ test('a torrent sent again while SABnzbd is slow to answer a progress read stays
     }
     const poll = collectDownloadProgress(config, memory.clients)
     t.mock.timers.tick(1_000)
-    const results = [resultFixture([releaseFixture()])] as unknown as ResultItem[]
+    const results = [resultFixture([releaseFixture()])]
     const { plan } = await buildDownloadPlan(config, [{ key: 'show-1', release: 0, protocol: 'torrent' }], {
       kind: 'single',
       results,
