@@ -89,9 +89,7 @@ function newBestGroups(targets: Release[], newlyBest: string[], mismatched: stri
 const CHANGE_LINES = 6
 
 function changeLines({ releaseChanges, libraryChanges }: SeasonComparison): string[] {
-  const listed = releaseChanges.map(({ part, description }) =>
-    part && !description.startsWith(part) ? `${part} · ${description}` : description,
-  )
+  const listed = releaseChanges.map(({ part, description }) => (part ? `${part} · ${description}` : description))
   return [...listed, ...libraryChanges].slice(0, CHANGE_LINES)
 }
 

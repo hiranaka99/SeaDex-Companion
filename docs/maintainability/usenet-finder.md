@@ -121,7 +121,7 @@ Prowlarr's limits are read from `baseSettings.queryLimit`, `grabLimit` and `limi
 
 The sweep walks the sources of the `prefetchPlan` order that qualify (`fileListSources`: private-tracker sources where the send routes' `lookupBlocked.file_list` allows them, and hashes the sweep found `no_match`), skips fresh or running ones, searches them at background priority, three at a time in that order, and starts no further source once every indexer has spent its searches; the sources left unstarted count as deferred. Sources searched at once never overspend an indexer, because each search is counted with the indexer's slot in hand.
 
-The sweep never fetches. Progress is `usenet_prefetch.search` in `/api/status`. A finished stage stores and logs a summary (searched, with candidates, without, failed, deferred, queries per indexer), which `GET /api/prowlarr/search-status` returns with the expected searches for the current results; its `usenet_indexers` is null until the list has been read, because the route waits for nobody, and the page then names no number of indexers. A superseded sweep stores nothing.
+The sweep never fetches. Progress is `usenet_prefetch.search` in `/api/status`. A finished stage logs what it did (searched, with candidates, without, failed, deferred, queries per indexer); a superseded sweep logs nothing.
 
 ## Outcome feedback
 
@@ -133,7 +133,7 @@ A mismatch rejects the candidate (`rejectSearchCandidate`, written at once), set
 
 ## Stored searches
 
-`server/usenet-search-store.ts` owns `DATA_DIR/usenet_search.json` (version 1, mode `0600`, written beside its final name and renamed) and its journal `DATA_DIR/usenet_search.journal.jsonl` (mode `0600`): one search record per Prowlarr fingerprint and source, the hourly usage counters, and the latest sweep summary with the fingerprint it belongs to.
+`server/usenet-search-store.ts` owns `DATA_DIR/usenet_search.json` (version 1, mode `0600`, written beside its final name and renamed) and its journal `DATA_DIR/usenet_search.journal.jsonl` (mode `0600`): one search record per Prowlarr fingerprint and source, and the hourly usage counters.
 
 A candidate's download reference is only the `link` and `file` parameters of Prowlarr's download link; the path is rebuilt in memory with the configured key for each fetch, and a stored value that looks like it carries a key is refused. `link` is Prowlarr's encrypted form of the indexer's address and never reaches the browser or a log. The file is read on first use and validated field by field; invalid records and entries are dropped with a warning, and no parser message is logged, because it could quote part of a link.
 
@@ -143,9 +143,9 @@ The snapshot is rewritten in the background at most every 30 seconds (a failed w
 
 On load, the journal replays over the snapshot in order, skipping lines the snapshot already absorbed, so a journal left behind by an interrupted rewrite never rolls back newer state, and a line that does not parse, such as the torn last line of a killed process, is skipped. If an append fails, the snapshot is written at once instead.
 
-Search-only updates, search counters and the sweep summary are not journaled; they reach disk with the next rewrite. Versions before the journal ignore it, so returning to one after a crash loses what was journaled since the last rewrite; a graceful shutdown leaves no journal.
+Search-only updates and search counters are not journaled; they reach disk with the next rewrite. Versions before the journal ignore it, so returning to one after a crash loses what was journaled since the last rewrite; a graceful shutdown leaves no journal.
 
-`get` and `records` hand out copies for a caller that changes a record and puts it back; `peek` hands out the stored record itself, typed read-only (`PeekedRecord`), for a caller that only reads it. The search snapshot behind availability rows and the search-status route, the verify walk, the check whether a candidate may be sent, and the check whether a record holds a grade of an older grader all read through `peek`, so a status read copies no record. The store never changes a record in place: `put` and a replayed journal line each store a new one, so a record read earlier keeps what it said.
+`get` and `records` hand out copies for a caller that changes a record and puts it back; `peek` hands out the stored record itself, typed read-only (`PeekedRecord`), for a caller that only reads it. The search snapshot behind availability rows, the verify walk, the check whether a candidate may be sent, and the check whether a record holds a grade of an older grader all read through `peek`, so a status read copies no record. The store never changes a record in place: `put` and a replayed journal line each store a new one, so a record read earlier keeps what it said.
 
 ## Stored NZBs
 
@@ -157,7 +157,7 @@ An evicted candidate keeps its check; submission (`searchNzbBytes`) then fetches
 
 ## Invalidation and pruning
 
-The runtime invalidates the finder (`SearchParts.invalidate`) at startup and whenever `prowlarr_enabled`, `prowlarr_url` or `prowlarr_key` changes. It cancels running searches and checks, discards their results, resets the Prowlarr channels (another Prowlarr numbers its indexers the same way), and keeps the records, counters, summary and NZBs of the configured URL and key only; everything goes when none is configured. Turning Prowlarr off alone therefore keeps its results. While the saved credentials cannot be read ([saved-data.md](saved-data.md#settings-and-credentials)), it drops nothing, as the missing key may come back; the hash lookups' cache does the same.
+The runtime invalidates the finder (`SearchParts.invalidate`) at startup and whenever `prowlarr_enabled`, `prowlarr_url` or `prowlarr_key` changes. It cancels running searches and checks, discards their results, resets the Prowlarr channels (another Prowlarr numbers its indexers the same way), and keeps the records, counters and NZBs of the configured URL and key only; everything goes when none is configured. Turning Prowlarr off alone therefore keeps its results. While the saved credentials cannot be read ([saved-data.md](saved-data.md#settings-and-credentials)), it drops nothing, as the missing key may come back; the hash lookups' cache does the same.
 
 Each sweep start, including one that does not run, prunes records, with the NZBs only they name, whose source is neither a hash or private source of the current results nor the `source_hash` or `source_alias` of an active ledger record. A record is active until it is removed or settled: settled means imported when its import is followed, and finished in its client (`complete` or `seeding`) when it is not. When the ledger cannot be read, nothing is pruned. Earlier versions held Prowlarr results in memory only, so there is nothing to migrate.
 

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { usenetCacheAbsorbedJournalFile, usenetCacheJournalFile } from '../../server/usenet-cache.js'
 import { usenetSearchJournalFile } from '../../server/usenet-search-store.js'
 import type { Config, ResultItem } from '../../server/types.js'
+import { observeUsenetHash } from '../../server/usenet.js'
 import {
   createUsenetRuntime,
   readLedger,
@@ -11,6 +12,7 @@ import {
   type UsenetRuntime,
   type UsenetRuntimeOptions,
 } from '../../server/usenet-runtime.js'
+import type { UsenetUnitState } from '../../shared/usenet-contracts.js'
 
 export interface TestUsenetRuntime {
   readonly runtime: UsenetRuntime
@@ -86,3 +88,7 @@ export function testUsenetRuntime(
 export function sweepResults(config: Config, results: ResultItem[], reason: string): void {
   usenetRuntime().resultsChanged(config, results, readLedger(), reason)
 }
+
+/** The state a stored observation gives, asking no provider. */
+export const cachedHashState = (config: Config, hash: string): UsenetUnitState =>
+  observeUsenetHash(config, hash, false, new Set([hash])).state

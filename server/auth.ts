@@ -90,7 +90,6 @@ function saveSessions(): void {
 const sessions = loadSessions()
 const loginLimits = new Map<string, LoginLimit>()
 const loginsVerifying = new Map<string, Set<Promise<void>>>()
-const setupLimits = new Map<string, LoginLimit>()
 let accountQueue: Promise<void> = Promise.resolve()
 
 interface AuthFileView {
@@ -305,23 +304,6 @@ function recordFailedLogin(address: string): void {
   }
 }
 
-function recordSetupAttempt(address: string): void {
-  const now = Date.now()
-  const current = setupLimits.get(address)
-  if (!current || current.resetAt <= now) setupLimits.set(address, { attempts: 1, resetAt: now + LOGIN_WINDOW_MS })
-  else current.attempts += 1
-}
-
-function checkSetupLimit(address: string): void {
-  const now = Date.now()
-  const limit = setupLimits.get(address)
-  if (!limit || limit.resetAt <= now) {
-    setupLimits.delete(address)
-    return
-  }
-  if (limit.attempts >= LOGIN_ATTEMPTS_PER_WINDOW) throw new AuthError(429, 'Too many setup attempts. Try again later.')
-}
-
 export function authState(request: IncomingMessage): AuthState {
   const setupRequired = !accountExists()
   const username = setupRequired ? null : sessionUsername(request)
@@ -333,28 +315,22 @@ export function isAuthenticated(request: IncomingMessage): boolean {
 }
 
 export async function setupAccount(
-  request: IncomingMessage,
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<{ token: string; username: string }> {
-  return withAccountLock(() => setupAccountLocked(request, usernameValue, passwordValue))
+  return withAccountLock(() => setupAccountLocked(usernameValue, passwordValue))
 }
 
 async function setupAccountLocked(
-  request: IncomingMessage,
   usernameValue: unknown,
   passwordValue: unknown,
 ): Promise<{ token: string; username: string }> {
   if (accountExists()) throw new AuthError(409, 'An administrator account already exists')
-  const address = clientAddress(request)
-  checkSetupLimit(address)
-  recordSetupAttempt(address)
   const { username, password } = validateCredentials(usernameValue, passwordValue)
   const record = await createAuthRecord(username, password)
   if (!createFileOnce(AUTH_FILE, JSON.stringify(record, null, 2), 0o600))
     throw new AuthError(409, 'An administrator account already exists')
   noteAuthFile(fileVersion(AUTH_FILE), record)
-  setupLimits.delete(address)
   sessions.clear()
   return { token: createSession(username), username }
 }

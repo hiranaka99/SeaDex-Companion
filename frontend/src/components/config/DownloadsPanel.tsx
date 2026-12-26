@@ -1,17 +1,10 @@
 import { memo, useId } from 'react'
-import { buttonBase, cx } from '../../styles'
-import type { ProwlarrSearchStatus, SecretConfigKey } from '../../../../shared/contracts'
+import type { SecretConfigKey } from '../../../../shared/contracts'
 import { DEFAULT_TRACKER_MODE } from '../../../../shared/settings'
 import Icon from '../Icons'
 import type { ConfigDraft, DraftSetter, IntegrationService, Service } from '../../config-services'
 import { connectionOf, type ConnectionStates } from '../../useConnectionTests'
-import { displayDateTime } from '../../datetime'
-import {
-  expectedSearchesText,
-  PROWLARR_FETCH_LIMIT,
-  PROWLARR_SEARCH_LIMIT,
-  sweepSummaryLines,
-} from '../../usenet-review'
+import { PROWLARR_FETCH_LIMIT, PROWLARR_SEARCH_LIMIT } from '../../usenet-review'
 import { downloadModes, Field, IntegrationCard, LimitField, subheading, ToggleRow } from './parts'
 import { SettingsPanel } from './SettingsTabs'
 
@@ -48,25 +41,12 @@ interface Props {
   draft: Pick<ConfigDraft, (typeof DOWNLOADS_FIELDS)[number]>
   configured: Record<Service, boolean>
   connections: ConnectionStates
-  searchStatus: ProwlarrSearchStatus | null
-  onRefreshSearchStatus: () => void
   set: DraftSetter
   onClearSecret: (name: SecretConfigKey) => void
   onTest: (service: IntegrationService) => Promise<boolean>
 }
 
-function DownloadsPanel({
-  base,
-  active,
-  draft,
-  configured,
-  connections,
-  searchStatus,
-  onRefreshSearchStatus,
-  set,
-  onClearSecret,
-  onTest,
-}: Props) {
+function DownloadsPanel({ base, active, draft, configured, connections, set, onClearSecret, onTest }: Props) {
   const methodId = useId()
   const downloadMode = draft.download_mode ?? 'torrent_only'
   const torrentShown = downloadMode !== 'usenet_only'
@@ -330,9 +310,7 @@ function DownloadsPanel({
               <div className="flex flex-col gap-4 border-t border-line pt-4">
                 <ToggleRow
                   label="Search Usenet indexers in the background"
-                  hint={`After each scan, Prowlarr's Usenet indexers are searched for private-tracker releases and for releases AnimeTosho and AmeNZB do not have, so results are ready when you download. No NZB is fetched.${
-                    searchStatus ? ` ${expectedSearchesText(searchStatus)}` : ''
-                  }`}
+                  hint="After each scan, Prowlarr's Usenet indexers are searched for private-tracker releases and for releases AnimeTosho and AmeNZB do not have, so results are ready when you download. No NZB is fetched."
                   checked={!!draft.prowlarr_background_search}
                   onChange={checked => set('prowlarr_background_search', checked)}
                 />
@@ -353,31 +331,6 @@ function DownloadsPanel({
                     value={draft.prowlarr_fetch_limit ?? PROWLARR_FETCH_LIMIT.fallback}
                     onChange={value => set('prowlarr_fetch_limit', value)}
                   />
-                </div>
-                {searchStatus?.summary && (
-                  <div className="text-xs text-muted">
-                    <p className="m-0 font-semibold text-ink">
-                      Latest background search, finished{' '}
-                      <time dateTime={searchStatus.summary.finished_at}>
-                        {displayDateTime(searchStatus.summary.finished_at)}
-                      </time>
-                    </p>
-                    <ul className="mt-1 mb-0 list-none space-y-0.5 p-0 tabular-nums wrap-anywhere">
-                      {sweepSummaryLines(searchStatus.summary).map(line => (
-                        <li key={line}>{line}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                <div>
-                  <button
-                    type="button"
-                    className={cx(buttonBase, 'border-line bg-panel text-ink')}
-                    onClick={onRefreshSearchStatus}
-                  >
-                    <Icon name="refresh" size={15} />
-                    Refresh search status
-                  </button>
                 </div>
               </div>
             )}

@@ -618,7 +618,9 @@ test('accepted SABnzbd jobs retain ownership when binding or outcome persistence
         results,
         downloadClients(config),
       )
-      await assert.rejects(completion, /accepted job persistence failed/)
+      if (failedFile === 'owned_downloads.json.tmp') await assert.rejects(completion, /accepted job persistence failed/)
+      else
+        assert.equal((await completion).count, 1, 'The send succeeded, so a job that cannot be saved does not fail it')
       const finished = downloadJobs.get(job.id)!
       assert.equal(finished.finished, true)
       if (failedFile === 'owned_downloads.json.tmp') {

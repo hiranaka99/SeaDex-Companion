@@ -43,7 +43,7 @@ export function presentReleaseChange(change: ReleaseChangeDetail): ChangePresent
     return { summary: 'No longer on the best release', release: change.description, part }
   if (replacement)
     return {
-      summary: replacement.torrent_changed ? 'Torrent replaced' : 'Best release changed',
+      summary: 'Best release changed',
       release: `${replacement.previous} → ${replacement.next}`,
       part,
     }

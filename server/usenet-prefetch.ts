@@ -1,21 +1,16 @@
+import { errorMessage } from '../shared/errors.js'
 import { forEachBounded } from './concurrency.js'
 import { log } from './logging.js'
 import { liveChanged } from './live-changes.js'
-import { ProwlarrError, prowlarrFingerprint, prowlarrSettings, type ProwlarrIndexer } from './prowlarr.js'
+import { ProwlarrError, prowlarrSettings, type ProwlarrIndexer } from './prowlarr.js'
 import { releaseForbidden, releaseIgnored } from '../shared/download-plan.js'
 import { seasonStatus, type StatusKind } from '../shared/season-status.js'
-import { cachedHashState, usenetProviderPauses } from './usenet.js'
+import { usenetProviderPauses } from './usenet.js'
 import { sendRoutes } from '../shared/send-routes.js'
 import { fileListSources, resolveUsenetCopies, searchInBackground, sourceLookups } from './usenet-copies.js'
 import { usenetParts } from './usenet-runtime.js'
-import {
-  backgroundSearchesSpent,
-  knownUsenetIndexers,
-  searchSnapshot,
-  usenetIndexers,
-  type UsenetSourceOutcome,
-} from './usenet-search.js'
-import type { ProwlarrSearchStatus, UsenetPrefetchProgress, UsenetSearchSummary } from '../shared/contracts.js'
+import { backgroundSearchesSpent, searchSnapshot, usenetIndexers, type UsenetSourceOutcome } from './usenet-search.js'
+import type { UsenetPrefetchProgress } from '../shared/contracts.js'
 import type { UsenetUnitState } from '../shared/usenet-contracts.js'
 import type { Config, PrivateSource, Release, ResultItem } from './types.js'
 
@@ -201,8 +196,8 @@ async function runSweep(
       return snapshot.stale && !snapshot.running
     })
     if (due.length) await searchStage(run, due, listed, hashProgress)
-  } catch {
-    if (ownsProgress()) log('WARNING', 'Usenet availability prefetch failed')
+  } catch (error) {
+    if (ownsProgress()) log('WARNING', `Usenet availability prefetch failed: ${errorMessage(error)}`)
   } finally {
     if (ownsProgress()) sweep.progress = idle()
   }
@@ -238,7 +233,13 @@ async function hashStage(
   return checked
 }
 
-type Tally = Omit<UsenetSearchSummary, 'finished_at' | 'queries'>
+interface Tally {
+  searched: number
+  with_candidates: number
+  without_candidates: number
+  failed: number
+  deferred: number
+}
 
 function countOutcome(tally: Tally, outcome: UsenetSourceOutcome): void {
   if (outcome.deferred) tally.deferred++
@@ -286,33 +287,10 @@ async function searchStage(
     () => spentFrom !== undefined || cancelled || !ownsProgress(),
   )
   if (spentFrom !== undefined) tally.deferred += due.length - spentFrom
-  const settings = prowlarrSettings(config)
-  if (!ownsProgress() || cancelled || !settings) return
-  const summary: UsenetSearchSummary = {
-    finished_at: new Date(sweep.now()).toISOString(),
-    ...tally,
-    queries: [...queries].map(([indexer, count]) => ({ indexer, count })),
-  }
-  usenetParts().search.store.setSummary(summary, prowlarrFingerprint(settings))
-  const sent = summary.queries.map(entry => `${entry.indexer} ${entry.count}`).join(', ') || 'none'
+  if (!ownsProgress() || cancelled) return
+  const sent = [...queries].map(([indexer, count]) => `${indexer} ${count}`).join(', ') || 'none'
   log(
     'INFO',
     `Prowlarr background search finished (${tally.searched} release(s) searched: ${tally.with_candidates} with candidates, ${tally.without_candidates} without, ${tally.failed} failed; ${tally.deferred} deferred by the daily search limit; queries: ${sent}; ${((sweep.now() - started) / 1000).toFixed(0)}s)`,
   )
-}
-
-export function usenetSearchStatus(config: Config, results: ResultItem[]): ProwlarrSearchStatus {
-  const settings = prowlarrSettings(config)
-  if (!settings) return { eligible_sources: 0, pending_sources: 0, usenet_indexers: 0 }
-  const indexers = knownUsenetIndexers(settings)
-  const sources = results.length
-    ? searchItems(config, prefetchPlan(results), results, hash => cachedHashState(config, hash))
-    : []
-  const summary = usenetParts().search.store.summary()
-  return {
-    eligible_sources: sources.length,
-    pending_sources: sources.filter(item => searchSnapshot(config, item.source.id).stale).length,
-    usenet_indexers: indexers?.length ?? null,
-    ...(summary ? { summary } : {}),
-  }
 }

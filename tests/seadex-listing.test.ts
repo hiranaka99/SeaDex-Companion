@@ -581,14 +581,13 @@ test('a best group replaced by one listed on two trackers with different episode
     {
       kind: 'best',
       part: '',
-      release_replacement: { previous: 'Weekly (Nyaa)', next: 'Batch (Nyaa)', torrent_changed: true },
+      release_replacement: { previous: 'Weekly (Nyaa)', next: 'Batch (Nyaa)' },
       description: 'Best release changed: Weekly → Batch',
     },
   ])
   assert.deepEqual(changes(current, previous)[0].release_replacement, {
     previous: 'Batch (Nyaa)',
     next: 'Weekly (Nyaa)',
-    torrent_changed: true,
   })
   const twoEncodes = assess(
     [[batch, SEVERAL_UPLOADS['two uploads that differ in one episode'][0][1]]],

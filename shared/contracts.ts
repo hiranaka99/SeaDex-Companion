@@ -229,7 +229,7 @@ export interface ReleaseChangeDetail {
   kind: 'best' | 'alternative' | 'updated' | 'removed' | 'regression'
   description: string
   part?: string
-  release_replacement?: { previous: string; next: string; torrent_changed: boolean }
+  release_replacement?: { previous: string; next: string }
   note_change?: { previous: string | null; next: string | null }
 }
 
@@ -457,23 +457,6 @@ export interface UsenetPrefetchProgress {
   total: number
   paused?: { provider: { id: string; label: string }; resume_in_seconds: number; rate_limited: boolean }[]
   search?: { checked: number; total: number }
-}
-
-export interface UsenetSearchSummary {
-  finished_at: string
-  searched: number
-  with_candidates: number
-  without_candidates: number
-  failed: number
-  deferred: number
-  queries: { indexer: string; count: number }[]
-}
-
-export interface ProwlarrSearchStatus {
-  eligible_sources: number
-  pending_sources: number
-  usenet_indexers: number | null
-  summary?: UsenetSearchSummary
 }
 
 export const LIVE_HEARTBEAT_MS = 20_000

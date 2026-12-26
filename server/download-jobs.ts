@@ -147,17 +147,20 @@ function decodeJobs(value: unknown): DownloadJob[] {
 }
 
 const UNIT_FLUSH_DELAY_MS = 1000
+const SAVE_RETRY_DELAY_MS = 30_000
 
 /**
- * A job's begin and finish are written before memory changes. A settled unit changes memory first and is written in
- * batches: the ledger already holds its ownership intent, so a crash only marks those units interrupted.
+ * A job's begin is written before memory changes. A settled unit changes memory first and is written in batches: the
+ * ledger already holds its ownership intent, so a crash only marks those units interrupted. A finish is written at once
+ * but stands even when that fails, as a job that never ends would block every later send.
  */
 export function createDownloadJobStore(
   storage: { read: () => unknown; write: (jobs: DownloadJob[]) => void },
   {
     flushDelayMs = UNIT_FLUSH_DELAY_MS,
+    retryDelayMs = SAVE_RETRY_DELAY_MS,
     changed: notify = () => undefined,
-  }: { flushDelayMs?: number; changed?: () => void } = {},
+  }: { flushDelayMs?: number; retryDelayMs?: number; changed?: () => void } = {},
 ) {
   let jobs: DownloadJob[] = []
   let revision = 0
@@ -167,6 +170,7 @@ export function createDownloadJobStore(
   }
   let restored = false
   let pending: NodeJS.Timeout | null = null
+  let saveFailing = false
   const unitOrder = new Map<string, Map<string, number>>()
   const inBeginOrder = <Entry extends { unit_id?: string }>(id: string, entries: Entry[]): Entry[] => {
     const order = unitOrder.get(id)
@@ -181,19 +185,23 @@ export function createDownloadJobStore(
   const save = (next: DownloadJob[]) => {
     storage.write(next)
     cancelFlush()
+    saveFailing = false
     jobs = next
   }
-  const flush = () => {
-    pending = null
+  const saveOrRetry = () => {
+    cancelFlush()
     try {
       storage.write(jobs)
+      saveFailing = false
     } catch (error) {
-      log('WARNING', `Download job progress could not be saved: ${errorMessage(error)}`)
+      if (!saveFailing) log('WARNING', `Download job progress could not be saved: ${errorMessage(error)}`)
+      saveFailing = true
+      schedule(retryDelayMs)
     }
   }
-  const schedule = () => {
+  const schedule = (delayMs = flushDelayMs) => {
     if (pending) return
-    pending = setTimeout(flush, flushDelayMs)
+    pending = setTimeout(saveOrRetry, delayMs)
     pending.unref()
   }
   const indexOf = (id: string): number => {
@@ -280,7 +288,7 @@ export function createDownloadJobStore(
       changed()
     },
     finish(id: string, error = 'The download did not settle; check the client before retrying.'): DownloadJob {
-      const next = replaced(id, job => ({
+      jobs = replaced(id, job => ({
         ...job,
         added: inBeginOrder(id, job.added),
         failures: inBeginOrder(id, [
@@ -290,10 +298,10 @@ export function createDownloadJobStore(
         pending: [],
         finished: true,
       }))
-      save(next)
+      saveOrRetry()
       unitOrder.delete(id)
       changed()
-      return structuredClone(next[indexOf(id)])
+      return structuredClone(jobs[indexOf(id)])
     },
     flush(): void {
       if (pending) {

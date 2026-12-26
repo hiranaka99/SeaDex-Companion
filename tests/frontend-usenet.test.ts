@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ProwlarrSearchStatus, Release, UsenetSearchSummary } from '../shared/contracts.js'
+import type { Release } from '../shared/contracts.js'
 import type { DownloadPreflight, PlannedUnit } from '../shared/download-contracts.js'
 import type {
   UsenetAvailabilityResult,
@@ -20,14 +20,12 @@ import {
   candidatesIntro,
   checkBlockedReason,
   describeUsenet,
-  expectedSearchesText,
   fetchesLeftText,
   limitValue,
   nearExactNote,
   proofLabel,
   reviewStatusLabel,
   sweepProgress,
-  sweepSummaryLines,
   usageText,
   verifyProgressText,
 } from '../frontend/src/usenet-review.js'
@@ -320,62 +318,6 @@ test('the sidebar shows the search sweep once the hash lookups are done', () => 
     sweepProgress({ running: true, checked: 3, total: 40, search: { checked: 0, total: 12 } }).detail,
     'Checking 40 releases against the Usenet indexers. A Prowlarr search of 12 releases follows.',
   )
-})
-
-test('the Prowlarr settings say what a background search costs and what the latest one found', () => {
-  const status = (changes: Partial<ProwlarrSearchStatus>): ProwlarrSearchStatus => ({
-    eligible_sources: 123,
-    pending_sources: 40,
-    usenet_indexers: 3,
-    ...changes,
-  })
-  assert.equal(
-    expectedSearchesText(status({})),
-    'For the current library: about 40 searches on each of your 3 Usenet indexers, about 120 in total. 40 releases of 123 still need a search.',
-  )
-  assert.equal(
-    expectedSearchesText(status({ pending_sources: 1, usenet_indexers: 1 })),
-    'For the current library: about 1 search on your Usenet indexer. 1 release of 123 still needs a search.',
-  )
-  assert.equal(
-    expectedSearchesText(status({ pending_sources: 0 })),
-    'All 123 releases of the current library that Prowlarr can look for have recent search results.',
-  )
-  assert.equal(
-    expectedSearchesText(status({ usenet_indexers: 0 })),
-    'Prowlarr reports no Usenet indexer, so there is nothing to search.',
-  )
-  assert.equal(
-    expectedSearchesText(status({ usenet_indexers: null })),
-    'For the current library: about 40 searches on each Usenet indexer in Prowlarr. 40 releases of 123 still need a search.',
-    'a list that was not read yet is not a Prowlarr without indexers',
-  )
-  assert.equal(
-    expectedSearchesText(status({ eligible_sources: 0, pending_sources: 0 })),
-    'No release in the current library needs a Prowlarr search.',
-  )
-
-  const summary: UsenetSearchSummary = {
-    finished_at: '2026-11-26T10:00:00.000Z',
-    searched: 120,
-    with_candidates: 80,
-    without_candidates: 38,
-    failed: 2,
-    deferred: 3,
-    queries: [
-      { indexer: 'Geek', count: 135 },
-      { indexer: 'Slug', count: 131 },
-    ],
-  }
-  assert.deepEqual(sweepSummaryLines(summary), [
-    '120 releases searched: 80 with results, 38 without.',
-    '2 searches failed and will be tried again.',
-    '3 releases left for later, because an indexer reached its daily search limit.',
-    'Searches sent: Geek 135 · Slug 131',
-  ])
-  assert.deepEqual(sweepSummaryLines({ ...summary, searched: 1, failed: 0, deferred: 0, queries: [] }), [
-    '1 release searched: 80 with results, 38 without.',
-  ])
 })
 
 test('limits are whole numbers within their range, and the limits keep the Prowlarr connection test', () => {

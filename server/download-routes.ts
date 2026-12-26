@@ -15,7 +15,6 @@ import { log } from './logging.js'
 import { route, type Route, type RouteContext } from './router.js'
 import { usenetAvailability } from './usenet-copies.js'
 import { prowlarrIndexerUsage } from './usenet-search.js'
-import { usenetSearchStatus } from './usenet-prefetch.js'
 import { privateSearchSettings, prowlarrCoverage, prowlarrSettings } from './prowlarr.js'
 import type { DownloadSelection, ReviewKind } from '../shared/download-contracts.js'
 import { errorMessage } from '../shared/errors.js'
@@ -169,9 +168,6 @@ export const downloadRoutes: Route[] = [
       throw new HttpError(502, errorMessage(error), { ok: false })
     }
   }),
-  route('GET', '/api/prowlarr/search-status', async ({ response }) =>
-    sendJson(response, 200, { ok: true, status: usenetSearchStatus(readOnlyConfig(), currentResults().results) }),
-  ),
   route('GET', '/api/download-jobs', sendJob(undefined)),
   route('GET', '/api/download-jobs/latest', sendJob(undefined)),
   route('GET', /^\/api\/download-jobs\/([^/]+)$/, context => sendJob(context.params[0])(context)),
@@ -188,16 +184,16 @@ export const downloadRoutes: Route[] = [
     sendJson(response, 200, await throughClient(() => listCancelable(config, downloadClients(config))))
   }),
   route('POST', '/api/downloads/cancel', async ({ request, response }) => {
-    const body = await readJson(request)
+    const { record_ids: recordIds, remove_files: removeFiles } = await readJson(request)
+    if (!Array.isArray(recordIds) || !recordIds.every(id => typeof id === 'string'))
+      throw new HttpError(400, 'record_ids must list the downloads to cancel', { ok: false })
     const release = claimOperation('A download operation is running; wait for it to finish before cancelling')
     try {
       const config = readOnlyConfig()
       sendJson(
         response,
         200,
-        await throughClient(() =>
-          cancelRecords(config, body.record_ids, body.remove_files === true, downloadClients(config)),
-        ),
+        await throughClient(() => cancelRecords(config, recordIds, removeFiles === true, downloadClients(config))),
       )
     } finally {
       release()

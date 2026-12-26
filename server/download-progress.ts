@@ -442,22 +442,21 @@ interface Cancellation {
 
 export async function cancelRecords(
   config: Config,
-  recordIds: unknown,
+  recordIds: readonly string[],
   removeFiles: boolean,
   clients: DownloadClients,
 ): Promise<DownloadCancelResult> {
-  if (recordIds !== undefined && !Array.isArray(recordIds)) throw new Error('record_ids must be an array')
-  const wanted = recordIds && new Set(recordIds.map(String))
+  const wanted = new Set(recordIds)
   const { progress, live } = await readDownloadProgress(config, downloadRecords(), clients)
   const cancellations: Cancellation[] = []
   for (const view of Object.values(progress.downloads)) {
-    if (wanted && !wanted.has(view.record_id)) continue
+    if (!wanted.has(view.record_id)) continue
     if (view.state === 'unbound') {
       cancellations.push({ view, error: 'This download belongs to a different client URL.' })
       continue
     }
     if (!cancelablePhase(view.phase)) {
-      if (wanted) cancellations.push({ view, error: view.error || 'This download already finished.' })
+      cancellations.push({ view, error: view.error || 'This download already finished.' })
       continue
     }
     const record = findDownloadRecord(view.record_id)

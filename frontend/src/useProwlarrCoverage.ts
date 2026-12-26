@@ -1,33 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ProwlarrSearchStatus } from '../../shared/contracts'
 import type { Config, ResultItem } from './types'
 import { prowlarrConfigured } from './send-routes'
 import { askProwlarrCoverage } from './prowlarr-coverage'
-import { searchStatusReader } from './prowlarr-search-status'
-
-export function useProwlarrSearchStatus(
-  config: Config | null,
-  active: boolean,
-  refresh = '',
-): ProwlarrSearchStatus | null {
-  const [read] = useState(searchStatusReader)
-  const enabled = prowlarrConfigured(config)
-  const scope = JSON.stringify([enabled, config?.prowlarr_url, config?.prowlarr_key_configured, config?.download_mode])
-  const [status, setStatus] = useState<{ scope: string; value: ProwlarrSearchStatus | null } | null>(null)
-
-  useEffect(() => {
-    if (!active || !enabled) return
-    let current = true
-    void read(config, refresh).then(value => {
-      if (current) setStatus({ scope, value })
-    })
-    return () => {
-      current = false
-    }
-  }, [active, enabled, config, refresh, read, scope])
-
-  return enabled && status?.scope === scope ? status.value : null
-}
 
 /** Until Prowlarr answers nothing is covered, so no download is offered that would only fail. */
 export function useProwlarrCoverage(

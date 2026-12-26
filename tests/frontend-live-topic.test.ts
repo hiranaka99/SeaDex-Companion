@@ -329,37 +329,6 @@ test('an ordered topic is handed every read answer, decides itself which is newe
   follower.stop()
 })
 
-test('whole-state events are taken one at a time, and only the latest of those that arrive meanwhile', async () => {
-  const stream = fakeEvents(true)
-  const page = fakePage()
-  const reads = fakeReads<string>()
-  const taken: string[] = []
-  let release: () => void = () => undefined
-  const follower = followLiveTopic<string, 'status'>(
-    {
-      events: ['status'],
-      read: reads.read,
-      takeRead: () => null,
-      takeEvent: async ({ data }) => {
-        taken.push(data.message)
-        if (data.message === 'first') await new Promise<void>(resolve => (release = resolve))
-      },
-      failed: () => null,
-    },
-    stream.events,
-    page.page,
-  )
-  await reads.answer('start')
-  stream.send('status', status('first'))
-  stream.send('status', status('second'))
-  stream.send('status', status('third'))
-  assert.deepEqual(taken, ['first'])
-  release()
-  await settle()
-  assert.deepEqual(taken, ['first', 'third'])
-  follower.stop()
-})
-
 function logTopic(reads: ReturnType<typeof fakeReads<string[]>>) {
   const taken: string[] = []
   const topic: LiveTopicSource<string[], 'log' | 'log_reset'> = {
@@ -410,7 +379,7 @@ test('an event that asks for a read holds back the events after it until that re
     {
       ...topic,
       takeEvent: event => {
-        void topic.takeEvent(event)
+        topic.takeEvent(event)
         if (event.name === 'log_reset') follower.readNow()
       },
     },

@@ -3,6 +3,7 @@ import * as api from './api'
 import { downloadSpace } from './download-space'
 import { setDateTimeFormat } from './datetime'
 import { titleFiles } from './title-files'
+import { resultsReadDue } from './results-read'
 import { keepUnchangedStatus, restartStatus, startScan as requestScan, subscribeStatus } from './status-store'
 import type { Config, ResultItem, Status } from './types'
 import type { ResultsMutation } from '../../shared/contracts'
@@ -20,8 +21,6 @@ const INITIAL_STATUS: Status = {
   next_check: null,
   webhook_scan: { queued: false, due_at: null, sources: [] },
 }
-
-const SCAN_RESULTS_REFRESH_MS = 10_000
 
 interface StatusAsked {
   generation: number
@@ -119,10 +118,8 @@ export function useLibraryData() {
       setStatusError('')
       if (pendingResults.current) await pendingResults.current
       if (!current()) return false
-      const resultsChanged =
-        !crossedChange && (!next.results_revision || next.results_revision !== lastLoadedRevision.current)
-      const resultsDue = !next.running || Date.now() - lastResultsLoad.current >= SCAN_RESULTS_REFRESH_MS
-      if (resultsChanged && resultsDue) await loadResults(generation)
+      const shown = { revision: lastLoadedRevision.current, loadedAt: lastResultsLoad.current }
+      if (!crossedChange && resultsReadDue(next, shown, Date.now())) await loadResults(generation)
       return current()
     },
     [loadResults],

@@ -20,6 +20,7 @@ export default function ChangePasswordForm({
   const toast = useToast()
 
   const saveAccount = async () => {
+    if (savingAccount) return
     if (username.trim().length < 3) {
       toast.show('Username must contain at least 3 characters', 'error')
       return
@@ -55,7 +56,15 @@ export default function ChangePasswordForm({
       <p className="mt-1 mb-4 text-xs text-muted">
         Changing the password signs out other sessions and updates the credentials used by Sonarr and Radarr webhooks.
       </p>
-      <div className="grid grid-cols-3 gap-4 max-[900px]:grid-cols-1">
+      <div
+        className="grid grid-cols-3 gap-4 max-[900px]:grid-cols-1"
+        // These fields sit inside the settings form, which Enter would submit instead.
+        onKeyDown={event => {
+          if (event.key !== 'Enter') return
+          event.preventDefault()
+          void saveAccount()
+        }}
+      >
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-semibold text-ink">Current password</span>
           <input

@@ -1,4 +1,4 @@
-import type { ProwlarrSearchStatus, UsenetPrefetchProgress, UsenetSearchSummary } from '../../shared/contracts.js'
+import type { UsenetPrefetchProgress } from '../../shared/contracts.js'
 import type { DownloadPreflight } from '../../shared/download-contracts.js'
 import type {
   ProwlarrIndexerUsage,
@@ -427,33 +427,4 @@ export const PROWLARR_FETCH_LIMIT = { max: 1_000, fallback: 20 }
 export function limitValue(text: string, max: number): number {
   const value = Math.floor(Number(text))
   return Number.isFinite(value) && value > 0 ? Math.min(value, max) : 0
-}
-
-export function expectedSearchesText(status: ProwlarrSearchStatus): string {
-  if (status.usenet_indexers === 0) return 'Prowlarr reports no Usenet indexer, so there is nothing to search.'
-  if (!status.eligible_sources) return 'No release in the current library needs a Prowlarr search.'
-  if (!status.pending_sources)
-    return `All ${count(status.eligible_sources, 'release')} of the current library that Prowlarr can look for have recent search results.`
-  const searches = count(status.pending_sources, 'search', 'searches')
-  const where =
-    status.usenet_indexers === null
-      ? 'on each Usenet indexer in Prowlarr'
-      : status.usenet_indexers > 1
-        ? `on each of your ${status.usenet_indexers} Usenet indexers, about ${status.pending_sources * status.usenet_indexers} in total`
-        : 'on your Usenet indexer'
-  return `For the current library: about ${searches} ${where}. ${count(status.pending_sources, 'release')} of ${status.eligible_sources} still ${status.pending_sources === 1 ? 'needs' : 'need'} a search.`
-}
-
-export function sweepSummaryLines(summary: UsenetSearchSummary): string[] {
-  const lines = [
-    `${count(summary.searched, 'release')} searched: ${summary.with_candidates} with results, ${summary.without_candidates} without.`,
-  ]
-  if (summary.failed) lines.push(`${count(summary.failed, 'search', 'searches')} failed and will be tried again.`)
-  if (summary.deferred)
-    lines.push(
-      `${count(summary.deferred, 'release')} left for later, because an indexer reached its daily search limit.`,
-    )
-  if (summary.queries.length)
-    lines.push(`Searches sent: ${summary.queries.map(entry => `${entry.indexer} ${entry.count}`).join(' · ')}`)
-  return lines
 }

@@ -284,13 +284,13 @@ test('a part stops being available only when SeaDex stops offering it, not when 
   const listed = season({ parts: [{}] })
   const unlisted = season({ status: 'missing', releases: [], parts: [{ outcome: 'not_listed' }] })
   assert.deepEqual(lines(listed, unlisted), {
-    seadex: ['Best release removed: Best', 'S01 no longer available on SeaDex'],
+    seadex: ['Best release removed: Best', 'No longer available on SeaDex'],
     library: [],
   })
-  assert.deepEqual(lines(unlisted, listed), { seadex: ['New best release: Best', 'S01 now covered'], library: [] })
+  assert.deepEqual(lines(unlisted, listed), { seadex: ['New best release: Best', 'Now covered'], library: [] })
   const ruledOut = season({ status: 'missing', best_group: null, parts: [{ outcome: 'outside_preferences' }] })
   assert.deepEqual(lines(unlisted, ruledOut), {
-    seadex: ['New best release: Best', 'S01 now covered'],
+    seadex: ['New best release: Best', 'Now covered'],
     library: ['No listed release fits your release preferences'],
   })
   assert.deepEqual(lines(listed, ruledOut), {
@@ -306,11 +306,11 @@ test('a part stops being available only when SeaDex stops offering it, not when 
     })
   assert.deepEqual(
     lines(split(['listed', 'listed', 'listed']), split(['outside_preferences', 'no_releases', 'listed'])),
-    { seadex: ['Cour 2 no longer available on SeaDex'], library: ['No listed release fits your release preferences'] },
+    { seadex: ['No longer available on SeaDex'], library: ['No listed release fits your release preferences'] },
   )
   assert.deepEqual(
     lines(split(['outside_preferences', 'listed', 'listed']), split(['outside_preferences', 'no_releases', 'listed'])),
-    { seadex: ['Cour 2 no longer available on SeaDex'], library: [] },
+    { seadex: ['No longer available on SeaDex'], library: [] },
     'A part already outside the preferences is not announced again',
   )
 })
