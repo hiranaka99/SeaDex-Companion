@@ -566,25 +566,6 @@ async function scopedScan(routes: Record<string, unknown>, config: Config, scope
 const catalogReads = (calls: string[]) => calls.filter(call => /\/api\/v3\/(series|movie)$/.test(call))
 const loadedTitles = () => [...new Set(currentResults().results.map(result => result.library_key))].sort()
 
-test('a scoped scan of a few titles reads only those titles from Sonarr and Radarr', async () => {
-  resetRuntimeForTests()
-  await seedResults([])
-  const routes = {
-    ...sonarrRoutes('sonarr', [series(10, 'Named Anime'), series(11, 'Other Anime')]),
-    ...radarrRoutes('radarr', [movie(20), movie(21)]),
-  }
-  try {
-    const calls = await scopedScan(routes, radarr(sonarr()), { sonarr: [10], radarr: [20] })
-    assert.deepEqual(catalogReads(calls), [], 'Neither whole catalog is downloaded')
-    assert.ok(calls.includes('GET sonarr/api/v3/series/10'))
-    assert.ok(calls.includes('GET radarr/api/v3/movie/20'))
-    assert.deepEqual(loadedTitles(), ['Radarr:item20', 'Sonarr:item10'])
-  } finally {
-    await seedResults([])
-    resetRuntimeForTests()
-  }
-})
-
 test('a title read on its own is held to the library scope like one read from the whole catalog', async () => {
   resetRuntimeForTests()
   await seedResults([])

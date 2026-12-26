@@ -84,6 +84,10 @@ describe('AniList season chains', () => {
       [1, 2, 3],
     )
     assert.equal(chain[0].episodeCount, 25)
+    assert.deepEqual(
+      chain[0].parts.map(part => part.year),
+      [2022, 2022],
+    )
   })
 
   test('prefers canonical titles over side stories or sequels', () => {
