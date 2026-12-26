@@ -2,7 +2,6 @@
 // when its .torrent holds exactly those files; indexer titles and sizes only choose which candidates are fetched.
 
 import type { Config, PrivateSource } from './types.js'
-import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
 import { errorMessage } from '../shared/errors.js'
 import { trackerKey } from '../shared/send-routes.js'
 import { log } from './logging.js'
@@ -18,7 +17,7 @@ import {
   type ProwlarrSettings,
 } from './prowlarr.js'
 import { parseTorrentFile, TORRENT_FILE_MAX_BYTES } from './torrent-file.js'
-import { sameFiles, type SourceFile } from './source-files.js'
+import { filesSourceId, type SourceFile } from './source-files.js'
 import { searchTitles } from './search-titles.js'
 import { usenetParts } from './usenet-runtime.js'
 
@@ -35,7 +34,7 @@ export function searchContext(
   return { titles: searchTitles(result), releaseGroup: release.releaseGroup, tracker: release.tracker }
 }
 
-type Failure = { kind: 'failed'; code: UsenetFailureCode; message: string }
+type Failure = { kind: 'failed'; message: string }
 type Unconfigured = { kind: 'unconfigured'; reason: string }
 type NoMatch = { kind: 'no_match'; reason: string }
 
@@ -43,15 +42,12 @@ interface PrivateTorrentMatch {
   kind: 'match'
   hash: string
   torrent: Uint8Array
-  indexer: string
-  title: string
 }
 export type PrivateTorrentLookup = PrivateTorrentMatch | NoMatch | Failure | Unconfigured
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const TTL = { match: HOUR, no_match: 30 * MINUTE, failed: MINUTE, unconfigured: 5 * MINUTE }
-const SWEEP_MIN_MS = 1000
 /** Each candidate fetched through Prowlarr counts as a grab on its indexer. */
 const CANDIDATE_LIMIT = 3
 const TITLE_LIMIT = 4
@@ -71,7 +67,6 @@ export class PrivateTorrentCache {
   private epoch = 0
   private running = 0
   private readonly waiting: (() => void)[] = []
-  private sweep: NodeJS.Timeout | undefined
 
   constructor(options: { now: () => number; fetch: typeof fetch }) {
     this.now = options.now
@@ -82,8 +77,6 @@ export class PrivateTorrentCache {
     this.epoch++
     this.torrents.clear()
     this.inFlight.clear()
-    clearTimeout(this.sweep)
-    this.sweep = undefined
   }
 
   stamp(): () => boolean {
@@ -92,22 +85,9 @@ export class PrivateTorrentCache {
   }
 
   keep(key: string, value: PrivateTorrentLookup): void {
-    this.torrents.set(key, { at: this.now(), ttl: TTL[value.kind], value })
-    this.forgetExpired()
-  }
-
-  private forgetExpired(): void {
-    clearTimeout(this.sweep)
     const at = this.now()
-    let next = Infinity
-    for (const [key, entry] of this.torrents) {
-      const left = entry.at + entry.ttl - at
-      if (left <= 0) this.torrents.delete(key)
-      else next = Math.min(next, left)
-    }
-    this.sweep = Number.isFinite(next)
-      ? setTimeout(() => this.forgetExpired(), Math.max(next, SWEEP_MIN_MS)).unref()
-      : undefined
+    for (const [old, entry] of this.torrents) if (at - entry.at >= entry.ttl) this.torrents.delete(old)
+    this.torrents.set(key, { at, ttl: TTL[value.kind], value })
   }
 
   async limited<T>(work: () => Promise<T>): Promise<T> {
@@ -126,8 +106,8 @@ const lookupKey = (settings: ProwlarrSettings, source: PrivateSource, tracker: s
   [prowlarrFingerprint(settings), source.id, trackerKey(tracker), source.page ?? ''].join('\u0000')
 
 function failed(error: unknown): Failure {
-  if (error instanceof ProwlarrError) return { kind: 'failed', code: error.code, message: error.message }
-  return { kind: 'failed', code: 'network', message: errorMessage(error).slice(0, 200) }
+  const message = error instanceof ProwlarrError ? error.message : errorMessage(error).slice(0, 200)
+  return { kind: 'failed', message }
 }
 
 const totalBytes = (files: SourceFile[]) => files.reduce((sum, file) => sum + file.length, 0)
@@ -204,14 +184,8 @@ async function findTorrent(
       if (error instanceof ProwlarrError && error.code !== 'invalid_response') throw error
       continue
     }
-    if (sameFiles(parsed.files, source.files))
-      return {
-        kind: 'match',
-        hash: parsed.info_hash,
-        torrent: bytes,
-        indexer: candidate.indexer,
-        title: candidate.title,
-      }
+    if (source.files.length && filesSourceId(parsed.files) === filesSourceId(source.files))
+      return { kind: 'match', hash: parsed.info_hash, torrent: bytes }
   }
   return {
     kind: 'no_match',
@@ -225,16 +199,13 @@ export async function resolvePrivateTorrent(
   config: Config,
   source: PrivateSource,
   context: PrivateSearchContext,
-  refresh = false,
 ): Promise<PrivateTorrentLookup> {
   const settings = privateSearchSettings(config)
   if (!settings) return { kind: 'unconfigured', reason: 'Prowlarr is not set up.' }
   const key = lookupKey(settings, source, context.tracker)
   const current = usenetParts().privateSources
-  if (!refresh) {
-    const hit = current.torrents.get(key)
-    if (hit && current.now() - hit.at < hit.ttl) return hit.value
-  }
+  const hit = current.torrents.get(key)
+  if (hit && current.now() - hit.at < hit.ttl) return hit.value
   const shared = current.inFlight.get(key)
   if (shared) return shared
   const valid = current.stamp()

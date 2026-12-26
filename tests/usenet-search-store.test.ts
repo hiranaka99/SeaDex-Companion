@@ -13,7 +13,6 @@ import {
   type StoredCandidate,
   type StoredCheck,
   type UsenetSearchStoreOptions,
-  usenetSearchJournalFile,
 } from '../server/usenet-search-store.js'
 
 const FINGERPRINT = 'a'.repeat(24)
@@ -46,6 +45,7 @@ function workspace(t: TestContext) {
     file,
     nzbDir,
     logged,
+    hasNzb: (sha256: string) => fs.existsSync(join(nzbDir, `${sha256}.nzb.gz`)),
     open(options?: UsenetSearchStoreOptions, path = file): UsenetSearchStore {
       const store = new UsenetSearchStore(path, nzbDir, options)
       opened.push(store)
@@ -66,7 +66,6 @@ function candidate(indexerId: number, digit: string, overrides: Partial<StoredCa
     title: '[Group] Show - 01 (BD 1080p)',
     size: 1_500_000_000,
     files: 14,
-    grabs: 3,
     posted_at: 1_700_000_000_000,
     info_url: 'https://indexer.test/details/abc',
     download: { link: 'ZW5jcnlwdGVkLWxpbmstb2YtdGhlLWluZGV4ZXI=', file: 'Show.S01.BD.1080p-Group.nzb' },
@@ -82,7 +81,6 @@ function checked(at: number, nzbSha256?: string, proof: StoredCheck['proof'] = '
     names_matched: 12,
     files_expected: 12,
     sizes_known: true,
-    ratio: [1.021, 1.034],
     ...(nzbSha256 ? { nzb_sha256: nzbSha256 } : {}),
   }
 }
@@ -126,141 +124,84 @@ test('a fetch recorded with a durable put is on disk before put returns, a searc
   assert.deepEqual(open().get(FINGERPRINT, PRIVATE_SOURCE), record(PRIVATE_SOURCE))
 })
 
-const snapshotOf = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
-
-test('a grab count, a check, a rejection and a removal are journaled before they return, without a snapshot rewrite', t => {
+test('a check, a rejection and a grab count are on disk before they return', t => {
   const { file, open } = workspace(t)
-  const journal = usenetSearchJournalFile(file)
   const now = Date.now()
-  const seeded = open()
-  seeded.put(record(THIRD_SOURCE, undefined, { fingerprint: OTHER_FINGERPRINT }))
-  assert.equal(seeded.flush(), true)
-  const before = snapshotOf(file)
-
   const store = open()
   store.put(record())
   store.countFetch(FINGERPRINT, 1, now)
+  assert.deepEqual(open().usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600)
   const found = store.get(FINGERPRINT, SOURCE)!
   found.candidates[0].check = checked(now)
   store.put(found, { durable: true })
+  assert.deepEqual(open().get(FINGERPRINT, SOURCE), found)
   found.candidates[0].rejected = { at: now, reason: 'import_mismatch' }
   store.put(found, { durable: true })
-  assert.equal(store.retainFingerprint(FINGERPRINT), 1)
-  assert.equal(snapshotOf(file), before, 'the snapshot is not rewritten')
-  assert.equal(fs.existsSync(journal), true)
-  if (process.platform !== 'win32') assert.equal(fs.statSync(journal).mode & 0o777, 0o600)
-
-  const afterCrash = open()
-  assert.deepEqual(afterCrash.get(FINGERPRINT, SOURCE), found)
-  assert.deepEqual(afterCrash.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
-  assert.deepEqual(afterCrash.records(OTHER_FINGERPRINT), [], 'the removal is replayed too')
-  assert.equal(afterCrash.size, 1)
+  assert.deepEqual(open().get(FINGERPRINT, SOURCE), found)
 })
 
-test('a torn last journal line is skipped, the rest is replayed, and the next append is not lost to it', t => {
-  const { file, open } = workspace(t)
+test('a store and its journal saved by 3.7.0 load once and lose nothing', t => {
+  const { directory, file, logged, open } = workspace(t)
+  const journal = join(directory, 'usenet_search.journal.jsonl')
   const now = Date.now()
-  const store = open()
+  const hour = Math.floor(now / HOUR)
+  const old = (value: SearchRecord) => ({
+    ...value,
+    candidates: value.candidates.map(entry => ({
+      ...entry,
+      grabs: 3,
+      ...(entry.check ? { check: { ...entry.check, ratio: [1.021, 1.034] } } : {}),
+    })),
+  })
   const saved = record(SOURCE, [candidate(1, 'a', { check: checked(now) })])
-  store.put(saved, { durable: true })
-  store.countFetch(FINGERPRINT, 1, now)
-  fs.appendFileSync(usenetSearchJournalFile(file), '{"seq":3,"put":{"source_id":"')
+  const outdated = record(SOURCE, [candidate(1, 'a', { check: checked(now - MINUTE, undefined, 'probable') })])
+  const journaled = record(PRIVATE_SOURCE, [candidate(2, 'b', { check: checked(now) })])
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      journal_seq: 2,
+      records: [old(saved)],
+      usage: [{ fingerprint: FINGERPRINT, indexer_id: 1, hour, searches: 4, fetches: 1 }],
+    }),
+  )
+  const fetch = { fingerprint: FINGERPRINT, indexer_id: 1, at: now }
+  fs.writeFileSync(
+    journal,
+    [
+      JSON.stringify({ seq: 1, put: old(outdated) }),
+      JSON.stringify({ seq: 2, fetch }),
+      JSON.stringify({ seq: 3, put: old(journaled) }),
+      JSON.stringify({ seq: 4, fetch }),
+      '{"seq":5,"put":{"source_id":"',
+    ].join('\n'),
+  )
+  fs.writeFileSync(`${file}.compact.tmp`, '{')
+
+  const store = open()
+  assert.deepEqual(store.get(FINGERPRINT, SOURCE), saved, 'lines the snapshot already holds are skipped')
+  assert.deepEqual(store.get(FINGERPRINT, PRIVATE_SOURCE), journaled)
+  assert.deepEqual(store.usage(FINGERPRINT, 1, now), { searches: 4, fetches: 2 })
+  assert.deepEqual(logged, [])
+  assert.deepEqual(fs.readdirSync(directory), ['usenet_search.json'])
 
   const restarted = open()
-  assert.deepEqual(restarted.get(FINGERPRINT, SOURCE), saved)
-  assert.deepEqual(restarted.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
-  const next = record(PRIVATE_SOURCE, [candidate(2, 'b', { check: checked(now, undefined, 'probable') })])
-  restarted.put(next, { durable: true })
-
-  const again = open()
-  assert.deepEqual(again.get(FINGERPRINT, PRIVATE_SOURCE), next)
-  assert.deepEqual(again.get(FINGERPRINT, SOURCE), saved)
-  assert.deepEqual(again.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
+  assert.deepEqual(restarted.get(FINGERPRINT, PRIVATE_SOURCE), journaled)
+  assert.deepEqual(restarted.usage(FINGERPRINT, 1, now), { searches: 4, fetches: 2 })
 })
 
-test('a journal left behind by an interrupted compaction does not roll back the newer snapshot', t => {
-  const { file, open } = workspace(t)
-  const journal = usenetSearchJournalFile(file)
-  const now = Date.now()
-  const store = open()
-  store.put(record(SOURCE, [candidate(1, 'a', { check: checked(now, undefined, 'probable') })]), { durable: true })
-  store.countFetch(FINGERPRINT, 1, now)
-  const leftover = fs.readFileSync(journal)
-  const newer = record(SOURCE, [candidate(1, 'a', { check: checked(now + MINUTE) })])
-  store.put(newer, { durable: true })
-  assert.equal(store.flush(), true)
-  assert.equal(fs.existsSync(journal), false, 'the rewrite removes the journal it absorbed')
-
-  fs.writeFileSync(journal, leftover)
-  const restarted = open()
-  assert.deepEqual(restarted.get(FINGERPRINT, SOURCE), newer)
-  assert.deepEqual(restarted.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 }, 'a fetch is not counted twice')
-})
-
-test('a journal that cannot be appended to makes the store write its snapshot at once', t => {
-  const { file, logged, open } = workspace(t)
-  fs.mkdirSync(usenetSearchJournalFile(file))
-  const now = Date.now()
-  const store = open()
-  const saved = record(SOURCE, [candidate(1, 'a', { check: checked(now) })])
-  store.put(saved, { durable: true })
+test('a journal of 3.7.0 stays until its entries are saved', t => {
+  const { directory, file, open } = workspace(t)
+  const journal = join(directory, 'usenet_search.journal.jsonl')
+  const saved = record(SOURCE, [candidate(1, 'a', { check: checked(SEARCHED_AT) })])
+  fs.writeFileSync(journal, `${JSON.stringify({ seq: 1, put: saved })}\n`)
+  fs.mkdirSync(`${file}.tmp`)
   assert.deepEqual(open().get(FINGERPRINT, SOURCE), saved)
-  store.countFetch(FINGERPRINT, 1, now)
-  assert.deepEqual(open().usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
-  assert.equal(
-    logged.some(line => line.includes('journal could not be written')),
-    true,
-  )
-  assert.equal(
-    logged.some(line => /ZW5jcnlwdGVk|\[Group\]/.test(line)),
-    false,
-    'no log line carries a link or a title',
-  )
-})
-
-test('the periodic compaction writes the snapshot in the background and removes the journal it absorbed', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { file, open } = workspace(t)
-  const journal = usenetSearchJournalFile(file)
-  const now = Date.now()
-  const store = open()
-  const checkedFirst = record(SOURCE, [candidate(1, 'a', { check: checked(now) })])
-  store.put(checkedFirst, { durable: true })
-  store.countFetch(FINGERPRINT, 1, now)
-  store.countSearch(FINGERPRINT, 1, now)
-
-  t.mock.timers.tick(30_000)
-  assert.equal(fs.existsSync(file), false, 'the snapshot is not written on the timer tick itself')
-  const checkedNext = record(PRIVATE_SOURCE, [candidate(2, 'b', { check: checked(now, undefined, 'probable') })])
-  store.put(checkedNext, { durable: true })
-  await store.settled()
-  assert.equal(fs.existsSync(journal), true, 'a journal holding newer entries is kept')
-  const afterCrash = open()
-  assert.deepEqual(afterCrash.get(FINGERPRINT, SOURCE), checkedFirst)
-  assert.deepEqual(afterCrash.get(FINGERPRINT, PRIVATE_SOURCE), checkedNext)
-  assert.deepEqual(afterCrash.usage(FINGERPRINT, 1, now), { searches: 1, fetches: 1 }, 'each count once')
-
-  t.mock.timers.tick(30_000)
-  await store.settled()
+  assert.equal(fs.existsSync(journal), true)
+  fs.rmdirSync(`${file}.tmp`)
+  assert.deepEqual(open().get(FINGERPRINT, SOURCE), saved)
   assert.equal(fs.existsSync(journal), false)
-  assert.deepEqual(open().records(FINGERPRINT).length, 2)
-  assert.deepEqual(fs.readdirSync(join(file, '..')).sort(), ['usenet_search.json'], 'no temporary file is left')
-})
-
-test('a synchronous flush during a compaction is not overwritten by the older snapshot', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { file, open } = workspace(t)
-  const store = open()
-  store.put(record())
-  t.mock.timers.tick(30_000)
-  store.countSearch(FINGERPRINT, 1)
-  assert.equal(store.flush(), true, 'graceful shutdown writes at once')
-  const counted = { searches: 1, fetches: 0 }
-  assert.deepEqual(open().usage(FINGERPRINT, 1), counted)
-  await store.settled()
-  assert.deepEqual(open().usage(FINGERPRINT, 1), counted)
-  assert.deepEqual(open().get(FINGERPRINT, SOURCE), record())
-  assert.deepEqual(fs.readdirSync(join(file, '..')).sort(), ['usenet_search.json'])
 })
 
 test('records are copied on the way in and out, so a caller cannot change stored state by accident', t => {
@@ -274,11 +215,7 @@ test('records are copied on the way in and out, so a caller cannot change stored
   first.candidates[0].download.link = 'changed after get'
   first.retry_at = 5
   assert.deepEqual(store.get(FINGERPRINT, SOURCE), record())
-  const [listed] = store.records(FINGERPRINT)
-  listed.candidates.length = 0
-  assert.deepEqual(store.records(FINGERPRINT), [record()])
-  assert.deepEqual(store.records(OTHER_FINGERPRINT), [])
-  assert.equal(store.size, 1)
+  assert.equal(store.get(OTHER_FINGERPRINT, SOURCE), undefined)
 })
 
 test('peek reads the stored record itself, without a copy, and follows the next put', t => {
@@ -334,17 +271,13 @@ test('a proven candidate, its check, a rejection and the sweep summary survive a
     },
   )
   store.put(saved, { durable: true })
-  assert.equal(store.flush(), true)
-
-  store.reset(true)
-  assert.deepEqual(store.get(FINGERPRINT, PRIVATE_SOURCE), saved)
-  assert.deepEqual(store.readNzb(proven), nzb('proven post'))
   const restarted = open()
-  assert.deepEqual(restarted.records(FINGERPRINT), [saved])
+  assert.deepEqual(restarted.get(FINGERPRINT, PRIVATE_SOURCE), saved)
+  assert.deepEqual(restarted.readNzb(proven), nzb('proven post'))
 
   store.reset()
-  assert.equal(store.get(FINGERPRINT, PRIVATE_SOURCE), undefined, 'a plain reset clears memory')
-  assert.equal(open().size, 1, 'and leaves the file alone')
+  assert.equal(store.get(FINGERPRINT, PRIVATE_SOURCE), undefined, 'a reset clears memory')
+  assert.deepEqual(open().get(FINGERPRINT, PRIVATE_SOURCE), saved, 'and leaves the file alone')
 })
 
 test('an invalid record and an invalid candidate are dropped on load while the valid ones are kept', t => {
@@ -380,7 +313,6 @@ test('an invalid record and an invalid candidate are dropped on load while the v
     }),
   )
   const store = open()
-  assert.equal(store.size, 2)
   const kept = store.get(FINGERPRINT, SOURCE)!
   const display = candidate(1, 'f')
   delete display.files
@@ -403,12 +335,12 @@ test('an invalid record and an invalid candidate are dropped on load while the v
 test('a file of another version, shape or broken JSON starts empty with a warning that quotes nothing', t => {
   const { file, logged, open } = workspace(t)
   fs.writeFileSync(file, JSON.stringify({ version: 2, records: [record()] }))
-  assert.equal(open().size, 0)
+  assert.equal(open().get(FINGERPRINT, SOURCE), undefined)
   fs.writeFileSync(file, JSON.stringify([record()]))
-  assert.equal(open().size, 0)
+  assert.equal(open().get(FINGERPRINT, SOURCE), undefined)
   fs.writeFileSync(file, '{"version":1,"records":[{"download":{"link":SENSITIVELINK}}]}')
   const store = open()
-  assert.equal(store.size, 0)
+  assert.equal(store.get(FINGERPRINT, SOURCE), undefined)
   assert.equal(logged.length, 3)
   assert.equal(
     logged.some(line => /SENSITIVE|link/i.test(line)),
@@ -418,7 +350,7 @@ test('a file of another version, shape or broken JSON starts empty with a warnin
   assert.deepEqual(open().get(FINGERPRINT, SOURCE), record(), 'the next write replaces the unusable file')
 })
 
-test('the stored file and its journal hold only allow-listed fields, no key, and are private to the user', t => {
+test('the stored file holds only allow-listed fields, no key, and are private to the user', t => {
   const { file, logged, open } = workspace(t)
   const store = open()
   const leaking = {
@@ -441,24 +373,18 @@ test('the stored file and its journal hold only allow-listed fields, no key, and
     } as SearchRecord,
     { durable: true },
   )
-  const journal = usenetSearchJournalFile(file)
-  const journaled = fs.readFileSync(journal, 'utf8')
-  if (process.platform !== 'win32') assert.equal(fs.statSync(journal).mode & 0o777, 0o600)
-  assert.equal(store.flush(), true)
   const text = fs.readFileSync(file, 'utf8')
-  for (const persisted of [journaled, text]) {
-    assert.equal(persisted.includes('secret'), false)
-    assert.equal(/api_?key/i.test(persisted), false)
-    for (const field of ['download_path', 'guid', 'settings', 'baseUrl', '"nzb"'])
-      assert.equal(persisted.includes(field), false, `${field} is not persisted`)
-  }
+  assert.equal(text.includes('secret'), false)
+  assert.equal(/api_?key/i.test(text), false)
+  for (const field of ['download_path', 'guid', 'settings', 'baseUrl', '"nzb"'])
+    assert.equal(text.includes(field), false, `${field} is not persisted`)
 
   const cleaned = candidate(1, 'a', { title: 'Show b 01 /b' })
   delete cleaned.info_url
   const withoutLink = candidate(1, 'c')
   delete withoutLink.info_url
   assert.deepEqual(store.get(FINGERPRINT, SOURCE)?.candidates, [cleaned, withoutLink])
-  assert.deepEqual(Object.keys(JSON.parse(text)).sort(), ['journal_seq', 'records', 'usage', 'version'])
+  assert.deepEqual(Object.keys(JSON.parse(text)).sort(), ['records', 'usage', 'version'])
   assert.equal(logged.length, 1, 'the candidate holding a whole download address is left out with a warning')
   assert.equal(
     logged.some(line => /secret|prowlarr\.test|Show|ZW5j/.test(line)),
@@ -469,45 +395,44 @@ test('the stored file and its journal hold only allow-listed fields, no key, and
 })
 
 test('put refuses a record without a usable identity', t => {
-  const store = workspace(t).open()
+  const { file, open } = workspace(t)
+  const store = open()
   assert.throws(() => store.put({ ...record(), source_id: 'nope' }), TypeError)
   assert.throws(() => store.put({ ...record(), fingerprint: 'A'.repeat(24) }), TypeError)
   assert.throws(() => store.put({ ...record(), searched_at: Number.NaN }), TypeError)
   assert.throws(() => store.countFetch('nope', 1), TypeError)
-  assert.equal(store.size, 0)
   assert.equal(store.flush(), true)
+  assert.equal(fs.existsSync(file), false, 'nothing was changed')
 })
 
 test('storeNzb and readNzb round-trip by SHA-256, and a corrupted file reads as null', async t => {
-  const { nzbDir, open } = workspace(t)
+  const { nzbDir, hasNzb, open } = workspace(t)
   const store = open()
   const bytes = nzb('round trip')
   const name = await store.storeNzb(bytes)
   const path = join(nzbDir, `${name}.nzb.gz`)
   assert.equal(name, sha256(bytes))
   assert.deepEqual(fs.readdirSync(nzbDir), [`${name}.nzb.gz`], 'no temporary file is left behind')
-  assert.equal(store.hasNzb(name), true)
+  assert.equal(hasNzb(name), true)
   assert.deepEqual(await store.readForSend(name), bytes)
   assert.equal(await store.readForSend(`../${name}`), null)
   assert.deepEqual(store.readNzb(name), bytes)
   assert.deepEqual(open().readNzb(name), bytes)
   if (process.platform !== 'win32') assert.equal(fs.statSync(path).mode & 0o777, 0o600)
 
-  assert.equal(store.hasNzb('f'.repeat(64)), false)
   assert.equal(store.readNzb('f'.repeat(64)), null)
-  assert.equal(store.hasNzb(`../${name}`), false)
   assert.equal(store.readNzb(`../${name}`), null)
 
   fs.writeFileSync(path, gzipSync(nzb('another post under the same name')))
   assert.equal(await store.readForSend(name), null, 'content that does not hash to its name is not an NZB')
-  assert.equal(store.hasNzb(name), false, 'and the file is removed')
+  assert.equal(hasNzb(name), false, 'and the file is removed')
 
   assert.equal(await store.storeNzb(bytes), name)
   fs.writeFileSync(path, fs.readFileSync(path).subarray(0, 12))
   assert.equal(store.readNzb(name), null, 'a torn file is not an NZB')
 
   assert.equal(await store.storeNzb(new Uint8Array(0)), sha256(new Uint8Array(0)))
-  assert.equal(store.hasNzb(sha256(new Uint8Array(0))), false, 'an empty NZB is not stored')
+  assert.equal(hasNzb(sha256(new Uint8Array(0))), false, 'an empty NZB is not stored')
 })
 
 test('storeNzb compresses at gzip level 1 and writes off the event loop, in a private directory', async t => {
@@ -542,7 +467,7 @@ test('storeNzb compresses at gzip level 1 and writes off the event loop, in a pr
 })
 
 test('the same NZB stored twice at once is written once, and a write that fails leaves nothing under its name', async t => {
-  const { nzbDir, logged, open } = workspace(t)
+  const { nzbDir, logged, hasNzb, open } = workspace(t)
   const store = open()
   const bytes = nzb('stored by two checks at once')
   const [first, second] = await Promise.all([store.storeNzb(bytes), store.storeNzb(bytes)])
@@ -560,20 +485,20 @@ test('the same NZB stored twice at once is written once, and a write that fails 
   assert.equal(await store.storeNzb(refused), sha256(refused), 'storing never throws')
   t.mock.restoreAll()
   syncBuiltinESMExports()
-  assert.equal(store.hasNzb(sha256(refused)), false, 'the NZB counts as evicted')
+  assert.equal(hasNzb(sha256(refused)), false, 'the NZB counts as evicted')
   assert.deepEqual(fs.readdirSync(nzbDir), [`${first}.nzb.gz`], 'its temporary file is removed')
   assert.ok(logged.some(line => line.includes('could not save a file')))
 })
 
-test('eviction beyond the budget removes the oldest NZBs, spares those checked in the last day up to the hard limit, and keeps every check', async t => {
-  const { nzbDir, open } = workspace(t)
+test('NZBs beyond the limit go oldest check first, and every check stays', async t => {
+  const { nzbDir, hasNzb, open } = workspace(t)
   const payload = () => new Uint8Array(randomBytes(2048))
   const probe = open()
   const size = fs.statSync(join(nzbDir, `${await probe.storeNzb(payload())}.nzb.gz`)).size
   probe.retainFingerprint(null)
   assert.deepEqual(fs.readdirSync(nzbDir), [])
 
-  const store = open({ nzbBudgetBytes: size * 2 + 16, nzbHardLimitBytes: size * 4 + 16 })
+  const store = open({ nzbBudgetBytes: size * 2 + 16 })
   const now = Date.now()
   let sources = 0
   const check = async (age: number) => {
@@ -582,35 +507,18 @@ test('eviction beyond the budget removes the oldest NZBs, spares those checked i
     store.put(record(id, [candidate(1, 'a', { check: checked(now - age, name) })]), { durable: true })
     return { id, name, check: checked(now - age, name) }
   }
-  const stored = (...entries: { name: string }[]) => entries.map(entry => store.hasNzb(entry.name))
+  const stored = (...entries: { name: string }[]) => entries.map(entry => hasNzb(entry.name))
 
-  const threeDays = await check(3 * DAY)
   const twoDays = await check(2 * DAY)
-  assert.deepEqual(stored(threeDays, twoDays), [true, true], 'within the budget nothing is evicted')
-  const overADay = await check(DAY + HOUR)
-  assert.deepEqual(stored(threeDays, twoDays, overADay), [false, true, true], 'the oldest goes first')
-  assert.deepEqual(store.get(FINGERPRINT, threeDays.id)?.candidates[0].check, threeDays.check)
-
-  const twoHours = await check(2 * HOUR)
+  const threeDays = await check(3 * DAY)
+  assert.deepEqual(stored(twoDays, threeDays), [true, true], 'within the limit nothing is evicted')
   const oneHour = await check(HOUR)
-  assert.deepEqual(stored(twoDays, overADay, twoHours, oneHour), [false, false, true, true])
-  const halfHour = await check(30 * MINUTE)
-  const tenMinutes = await check(10 * MINUTE)
-  assert.deepEqual(
-    stored(twoHours, oneHour, halfHour, tenMinutes),
-    [true, true, true, true],
-    'NZBs checked in the last 24 hours stay although the budget is exceeded',
-  )
+  assert.deepEqual(stored(threeDays, twoDays, oneHour), [false, true, true], 'the oldest goes first')
   const justNow = await check(0)
-  assert.deepEqual(
-    stored(twoHours, oneHour, halfHour, tenMinutes, justNow),
-    [false, true, true, true, true],
-    'the hard limit overrides the protection, oldest first',
-  )
-  assert.equal(fs.readdirSync(nzbDir).length, 4)
+  assert.deepEqual(stored(twoDays, oneHour, justNow), [false, true, true])
 
   const restarted = open()
-  for (const evicted of [threeDays, twoDays, overADay, twoHours]) {
+  for (const evicted of [threeDays, twoDays]) {
     assert.deepEqual(restarted.get(FINGERPRINT, evicted.id)?.candidates[0].check, evicted.check)
     assert.equal(restarted.readNzb(evicted.name), null)
   }
@@ -618,7 +526,7 @@ test('eviction beyond the budget removes the oldest NZBs, spares those checked i
 })
 
 test('retainSources drops the records of sources that left the results with their NZBs, and a shared NZB survives while one candidate names it', async t => {
-  const { file, nzbDir, open } = workspace(t)
+  const { file, nzbDir, hasNzb, open } = workspace(t)
   fs.mkdirSync(nzbDir, { recursive: true })
   const unreferenced = join(nzbDir, `${'9'.repeat(64)}.nzb.gz`)
   const unfinished = join(nzbDir, `${'8'.repeat(64)}.nzb.gz.tmp`)
@@ -645,23 +553,23 @@ test('retainSources drops the records of sources that left the results with thei
   assert.deepEqual(store.get(FINGERPRINT, SOURCE)?.candidates[0].check, checked(now, shared))
   assert.equal(store.get(FINGERPRINT, PRIVATE_SOURCE), undefined)
   assert.equal(store.get(FINGERPRINT, THIRD_SOURCE), undefined)
-  assert.equal(store.hasNzb(shared), true)
-  assert.equal(store.hasNzb(own), false)
-  assert.equal(store.hasNzb(waiting), true, 'a just-stored NZB waits for the record that names it')
+  assert.equal(hasNzb(shared), true)
+  assert.equal(hasNzb(own), false)
+  assert.equal(hasNzb(waiting), true, 'a just-stored NZB waits for the record that names it')
   assert.equal(store.pruneNzbs(Date.now() + HOUR), 1)
-  assert.equal(store.hasNzb(waiting), false)
+  assert.equal(hasNzb(waiting), false)
 
   assert.equal(store.retainSources(new Set([SOURCE])), 0)
   assert.equal(store.flush(), true)
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).records.length, 1)
   assert.equal(store.retainSources(new Set()), 1)
-  assert.equal(store.hasNzb(shared), false)
+  assert.equal(hasNzb(shared), false)
   assert.equal(store.flush(), true)
-  assert.equal(open().size, 0)
+  assert.equal(open().get(FINGERPRINT, SOURCE), undefined)
 })
 
 test('retainFingerprint drops the records, counters and NZBs of another connection, and null drops everything', async t => {
-  const { nzbDir, open } = workspace(t)
+  const { nzbDir, hasNzb, open } = workspace(t)
   const store = open()
   const now = Date.now()
   const kept = await store.storeNzb(nzb('of this connection'))
@@ -676,25 +584,27 @@ test('retainFingerprint drops the records, counters and NZBs of another connecti
   store.countSearch(OTHER_FINGERPRINT, 2, now)
 
   assert.equal(store.retainFingerprint(FINGERPRINT), 2)
-  assert.deepEqual(store.records(OTHER_FINGERPRINT), [])
-  assert.equal(store.records(FINGERPRINT).length, 1)
-  assert.equal(store.hasNzb(kept), true)
-  assert.equal(store.hasNzb(dropped), false)
+  assert.equal(store.get(OTHER_FINGERPRINT, SOURCE), undefined)
+  assert.ok(store.get(FINGERPRINT, SOURCE))
+  assert.equal(hasNzb(kept), true)
+  assert.equal(hasNzb(dropped), false)
   assert.deepEqual(store.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
   assert.deepEqual(store.usage(OTHER_FINGERPRINT, 1, now), NO_USAGE)
   assert.deepEqual(store.usage(OTHER_FINGERPRINT, 2, now), NO_USAGE)
-  const afterCrash = open()
-  assert.deepEqual(afterCrash.records(OTHER_FINGERPRINT), [])
-  assert.deepEqual(afterCrash.usage(OTHER_FINGERPRINT, 2, now), NO_USAGE)
+  assert.equal(store.flush(), true)
+  const restarted = open()
+  assert.equal(restarted.get(OTHER_FINGERPRINT, SOURCE), undefined)
+  assert.deepEqual(restarted.usage(OTHER_FINGERPRINT, 2, now), NO_USAGE)
 
   assert.equal(store.retainFingerprint(FINGERPRINT), 0, 'an unchanged connection loses nothing')
-  assert.equal(store.hasNzb(kept), true)
+  assert.equal(hasNzb(kept), true)
 
   assert.equal(store.retainFingerprint(null), 1)
-  assert.equal(store.size, 0)
+  assert.equal(store.get(FINGERPRINT, SOURCE), undefined)
   assert.deepEqual(store.usage(FINGERPRINT, 1, now), NO_USAGE)
   assert.deepEqual(fs.readdirSync(nzbDir), [])
-  assert.equal(open().size, 0)
+  assert.equal(store.flush(), true)
+  assert.equal(open().get(FINGERPRINT, SOURCE), undefined)
 })
 
 test('usage counters add up within 24 hours, age out afterwards and survive a restart', t => {
@@ -710,8 +620,8 @@ test('usage counters add up within 24 hours, age out afterwards and survive a re
   store.countFetch(FINGERPRINT, 7, start + 20 * MINUTE)
   assert.deepEqual(
     open().usage(FINGERPRINT, 7, start + HOUR),
-    { searches: 0, fetches: 1 },
-    'a fetch count is durable, search counts wait for the batched write',
+    { searches: 2, fetches: 1 },
+    'a fetch count is on disk at once, with the searches counted before it',
   )
 
   assert.deepEqual(store.usage(FINGERPRINT, 7, start + 30 * MINUTE), { searches: 2, fetches: 1 })
@@ -725,8 +635,7 @@ test('usage counters add up within 24 hours, age out afterwards and survive a re
   store.countSearch(FINGERPRINT, 7, start + 2 * HOUR)
   assert.deepEqual(store.usage(FINGERPRINT, 7, leaves), { searches: 1, fetches: 0 }, 'hours age out one by one')
   assert.equal(store.flush(), true)
-  store.reset(true)
-  assert.deepEqual(store.usage(FINGERPRINT, 7, start + 2 * HOUR), { searches: 3, fetches: 1 })
+  assert.deepEqual(open().usage(FINGERPRINT, 7, start + 2 * HOUR), { searches: 3, fetches: 1 })
   assert.deepEqual(open().usage(FINGERPRINT, 8, start), { searches: 1, fetches: 0 })
 
   store.countSearch(FINGERPRINT, 7, start + 3 * DAY)
@@ -734,28 +643,26 @@ test('usage counters add up within 24 hours, age out afterwards and survive a re
   assert.deepEqual(store.usage(FINGERPRINT, 7, start + 3 * DAY), { searches: 1, fetches: 0 })
 })
 
-test('nextAvailableAt reports when the oldest hour leaves the window, and a limit of 0 never blocks', t => {
+test('nextFetchAt reports when the oldest hour leaves the window, and a limit of 0 never blocks', t => {
   const store = workspace(t).open()
   const start = Math.floor(Date.now() / HOUR) * HOUR
   const now = start + 3 * HOUR
-  assert.equal(store.nextAvailableAt(FINGERPRINT, 7, 'fetch', 1, now), now, 'an unused indexer is available')
+  assert.equal(store.nextFetchAt(FINGERPRINT, 7, 1, now), now, 'an unused indexer is available')
   store.countFetch(FINGERPRINT, 7, start)
   store.countFetch(FINGERPRINT, 7, start + 2 * HOUR)
   store.countFetch(FINGERPRINT, 7, start + 2 * HOUR + MINUTE)
   store.countSearch(FINGERPRINT, 7, start + HOUR)
 
-  assert.equal(store.nextAvailableAt(FINGERPRINT, 7, 'fetch', 4, now), now, 'below the limit')
+  assert.equal(store.nextFetchAt(FINGERPRINT, 7, 4, now), now, 'below the limit')
   const oldestLeaves = start + HOUR + DAY
-  assert.equal(store.nextAvailableAt(FINGERPRINT, 7, 'fetch', 3, now), oldestLeaves)
+  assert.equal(store.nextFetchAt(FINGERPRINT, 7, 3, now), oldestLeaves)
   assert.equal(store.usage(FINGERPRINT, 7, oldestLeaves - 1).fetches, 3)
   assert.equal(store.usage(FINGERPRINT, 7, oldestLeaves).fetches, 2)
-  assert.equal(store.nextAvailableAt(FINGERPRINT, 7, 'fetch', 2, now), start + 3 * HOUR + DAY)
-  assert.equal(store.nextAvailableAt(FINGERPRINT, 7, 'fetch', 1, now), start + 3 * HOUR + DAY)
-  assert.equal(store.nextAvailableAt(FINGERPRINT, 7, 'fetch', 0, now), now, 'a limit of 0 is no limit')
-  assert.equal(store.nextAvailableAt(FINGERPRINT, 7, 'search', 2, now), now, 'searches are counted apart')
-  assert.equal(store.nextAvailableAt(FINGERPRINT, 7, 'search', 1, now), start + 2 * HOUR + DAY)
-  assert.equal(store.nextAvailableAt(FINGERPRINT, 8, 'fetch', 1, now), now, 'each indexer has its own counters')
-  assert.equal(store.nextAvailableAt(OTHER_FINGERPRINT, 7, 'fetch', 1, now), now)
+  assert.equal(store.nextFetchAt(FINGERPRINT, 7, 2, now), start + 3 * HOUR + DAY)
+  assert.equal(store.nextFetchAt(FINGERPRINT, 7, 1, now), start + 3 * HOUR + DAY)
+  assert.equal(store.nextFetchAt(FINGERPRINT, 7, 0, now), now, 'a limit of 0 is no limit')
+  assert.equal(store.nextFetchAt(FINGERPRINT, 8, 1, now), now, 'each indexer has its own counters')
+  assert.equal(store.nextFetchAt(OTHER_FINGERPRINT, 7, 1, now), now)
 })
 
 test('a failed write reports false, keeps the change and is written by a later flush', t => {

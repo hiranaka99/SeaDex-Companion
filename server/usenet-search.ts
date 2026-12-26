@@ -12,6 +12,7 @@ import {
   ProwlarrError,
   downloadPathFromRef,
   downloadRef,
+  indexerLabel,
   knownProwlarrIndexers,
   privateSearchSettings,
   prowlarrGrabNzb,
@@ -71,7 +72,6 @@ const DAY = 24 * 60 * MINUTE
 const UNREADABLE_RETRY_MS = 7 * DAY
 const SEARCH_GUARD_MS = 50_000
 const FETCH_GUARD_MS = 130_000
-const NAME_LIMIT = 60
 const TITLE_LIMIT = 500
 
 const NOT_SET_UP = 'Prowlarr is not set up.'
@@ -97,7 +97,6 @@ export class SearchParts {
   readonly resolving = new Map<string, Set<ResolveCall>>()
   readonly failures = new Map<string, LookupFailure>()
   readonly indexerFailures = new Map<string, { code: UsenetFailureCode; message: string }>()
-  readonly sourceFiles = new Map<string, SourceFile[]>()
   readonly warnings = new WarningThrottle({ now: () => this.now() })
   readonly disabledUntil = new Map<string, number>()
   known: { fingerprint: string; indexers: ProwlarrIndexer[] } | undefined
@@ -127,7 +126,6 @@ export class SearchParts {
   }
 
   retain(keep: ReadonlySet<string>): number {
-    for (const sourceId of this.sourceFiles.keys()) if (!keep.has(sourceId)) this.sourceFiles.delete(sourceId)
     return this.store.retainSources(keep)
   }
 
@@ -152,8 +150,6 @@ export class SearchParts {
 
 const parts = (): SearchParts => usenetParts().search
 
-export type UsenetSearchContext = SearchTerms
-
 export interface UsenetSearchSnapshot {
   availability: UsenetHashAvailability
   checkedAt: number
@@ -165,9 +161,7 @@ export interface UsenetSourceOutcome extends UsenetSearchSnapshot {
   queries: { indexer: string; count: number }[]
   deferred: boolean
   deferredIndexers?: number[]
-  deferredUntil?: number
   fetched: number
-  reason?: string
   cancelled?: boolean
 }
 
@@ -182,7 +176,6 @@ interface SearchResult {
   complete: boolean
   deferred: boolean
   deferredIndexers?: number[]
-  deferredUntil?: number
   queries: { indexer: string; count: number }[]
   cancelled?: true
   unconfigured?: string
@@ -190,7 +183,6 @@ interface SearchResult {
 
 interface VerifyResult {
   fetched: number
-  reason?: string
   cancelled?: true
   unconfigured?: string
 }
@@ -218,7 +210,7 @@ interface SearchRequest {
   settings: ProwlarrSettings
   fingerprint: string
   source: PrivateSource
-  terms: UsenetSearchContext
+  terms: SearchTerms
   refresh: boolean
   alsoAsk: readonly number[]
 }
@@ -243,8 +235,6 @@ const REFUSED: unique symbol = Symbol('refused')
 const sourceKey = (fingerprint: string, sourceId: string) => `${fingerprint}\u0000${sourceId}`
 const indexerKey = (fingerprint: string, indexerId: number) => `${fingerprint}\u0000${indexerId}`
 const channelOf = (indexerId: number) => `prowlarr:${indexerId}`
-const indexerName = (indexer: { id: number; name: string }) =>
-  safeText(indexer.name, NAME_LIMIT) || `Indexer ${indexer.id}`
 const seconds = (ms: number) => Math.max(1, Math.ceil(ms / 1000))
 
 function connectionFor(config: Config, sourceId: string): ProwlarrSettings | null {
@@ -296,7 +286,7 @@ function noteIndexers(fingerprint: string, indexers: ProwlarrIndexer[]): void {
   const now = parts().now()
   for (const indexer of indexers) {
     const channel = channelOf(indexer.id)
-    parts().scheduler.describe(channel, { label: indexerName(indexer) })
+    parts().scheduler.describe(channel, indexerLabel(indexer))
     const until = indexer.disabledTill ?? 0
     if (until > now) {
       parts().scheduler.pause(channel, until, 'server')
@@ -341,7 +331,7 @@ function fetchBlock(
     return parts().scheduler.pausedFailure(channel, parts().scheduler.pausedUntil(channel)).message
   const limit = config.prowlarr_fetch_limit
   if (!(limit > 0) || parts().store.usage(fingerprint, indexerId, now).fetches < limit) return undefined
-  const next = new Date(parts().store.nextAvailableAt(fingerprint, indexerId, 'fetch', limit, now))
+  const next = new Date(parts().store.nextFetchAt(fingerprint, indexerId, limit, now))
   return `Daily NZB check limit reached for ${name}. Next check at ${formatDateTime(next, config.datetime_format)}.`
 }
 
@@ -403,9 +393,7 @@ function outcomeOf(
     queries: [...(result.queries ?? [])],
     deferred: result.deferred ?? false,
     ...(result.deferredIndexers ? { deferredIndexers: result.deferredIndexers } : {}),
-    ...(result.deferredUntil ? { deferredUntil: result.deferredUntil } : {}),
     fetched: result.fetched ?? 0,
-    ...(result.reason ? { reason: result.reason } : {}),
   }
   if (result.cancelled)
     return {
@@ -442,7 +430,6 @@ function candidateOf(result: ProwlarrSearchResult, indexer: string): StoredCandi
     title: safeText(result.title, TITLE_LIMIT),
     size: result.size,
     ...(result.files !== undefined ? { files: result.files } : {}),
-    ...(result.grabs !== undefined ? { grabs: result.grabs } : {}),
     ...(result.posted_at !== undefined ? { posted_at: result.posted_at } : {}),
     ...(result.info_url ? { info_url: result.info_url } : {}),
     download: { link: ref.link, file: ref.file },
@@ -487,7 +474,7 @@ function storeSearch(
     const run = ran.get(indexer.id)
     return {
       id: indexer.id,
-      name: indexerName(indexer),
+      name: indexerLabel(indexer),
       outcome: !run ? 'not_asked' : run.deferred ? 'skipped' : run.answered ? 'answered' : 'failed',
       retry_at: run?.retryAt ?? 0,
     }
@@ -526,7 +513,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
     .filter(indexer => due.includes(indexer.id))
     .map((indexer): IndexerRun => ({
       indexer,
-      name: indexerName(indexer),
+      name: indexerLabel(indexer),
       channel: channelOf(indexer.id),
       active: true,
       answered: true,
@@ -540,7 +527,6 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   const found = new Map<string, StoredCandidate>()
   const stored = new Map(before?.candidates.map(candidate => [candidate.entry_id, candidate]))
   let fatal: ProwlarrError | undefined
-  let deferredUntil = 0
 
   const fail = (run: IndexerRun, retryAt: number, code: UsenetFailureCode, message: string) => {
     run.active = false
@@ -554,8 +540,6 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
     run.active = false
     run.answered = false
     run.deferred = true
-    const next = parts().store.nextAvailableAt(fingerprint, run.indexer.id, 'search', limit)
-    deferredUntil = deferredUntil ? Math.min(deferredUntil, next) : next
     return true
   }
   const ask = async (run: IndexerRun, query: SearchQuery): Promise<void> => {
@@ -642,7 +626,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   return {
     complete: runs.length === indexers.length && !deferred,
     deferred,
-    ...(deferred ? { deferredIndexers, deferredUntil } : {}),
+    ...(deferred ? { deferredIndexers } : {}),
     queries,
   }
 }
@@ -668,7 +652,7 @@ function sharedSearch(request: SearchRequest, background: boolean, loose: boolea
 export async function searchSource(
   config: Config,
   source: PrivateSource,
-  context: UsenetSearchContext,
+  context: SearchTerms,
   {
     background = false,
     refresh = false,
@@ -679,7 +663,7 @@ export async function searchSource(
   const settings = connectionFor(config, source.id)
   if (!settings) return outcomeOf(config, '', source.id, { unconfigured: NOT_SET_UP })
   const fingerprint = prowlarrFingerprint(settings)
-  noteSource(fingerprint, source)
+  regradeKept(fingerprint, source)
   const request: SearchRequest = { config, settings, fingerprint, source, terms: context, refresh, alsoAsk }
   return outcomeOf(config, fingerprint, source.id, await sharedSearch(request, background, cancellable))
 }
@@ -692,7 +676,6 @@ function checkOf(grade: NzbGrade, at: number, sha256: string): StoredCheck {
     names_matched: grade.names_matched,
     files_expected: grade.files_expected,
     sizes_known: grade.sizes_known,
-    ...(grade.ratio ? { ratio: grade.ratio } : {}),
     nzb_sha256: sha256,
     grader: NZB_GRADER_VERSION,
   }
@@ -742,17 +725,12 @@ function regradeKept(fingerprint: string, source: PrivateSource): void {
     if (grade.proof !== check.proof)
       log('INFO', `Usenet NZB from ${candidate.indexer} graded again: ${check.proof} is now ${grade.proof}`)
   }
-  if (changed) parts().store.put(record, { durable: true })
-}
-
-function noteSource(fingerprint: string, source: PrivateSource): void {
-  parts().sourceFiles.set(source.id, source.files)
-  regradeKept(fingerprint, source)
+  if (changed) parts().store.put(record)
 }
 
 export function regradeSource(config: Config, source: PrivateSource): void {
   const settings = connectionFor(config, source.id)
-  if (settings) noteSource(prowlarrFingerprint(settings), source)
+  if (settings) regradeKept(prowlarrFingerprint(settings), source)
 }
 
 type FetchResult =
@@ -820,12 +798,11 @@ async function runVerify(
   }
   if (cancelled()) return VERIFY_CANCELLED
   if (!indexers.length) return { fetched: 0, unconfigured: NO_USENET_INDEXER }
-  const names = new Map(indexers.map(indexer => [indexer.id, indexerName(indexer)]))
+  const names = new Map(indexers.map(indexer => [indexer.id, indexerLabel(indexer)]))
   const videos = source.files.filter(file => VIDEO_FILE.test(file.name)).length
   const stopped = new Set<number>()
   const tried = new Set<string>()
   let fetched = 0
-  let reason: string | undefined
   while (fetched < flight.limit && !flight.withdrawn) {
     const now = parts().now()
     const record = parts().store.peek(fingerprint, source.id)
@@ -849,7 +826,6 @@ async function runVerify(
     if (step.kind === 'cancelled' || cancelled()) return VERIFY_CANCELLED
     if (step.kind === 'withdrawn') break
     if (step.kind === 'blocked') {
-      reason ??= step.reason
       stopped.add(candidate.indexer_id)
       continue
     }
@@ -891,7 +867,7 @@ async function runVerify(
       `Prowlarr NZB fetch from ${indexer} failed: ${failure.message}`,
     )
   }
-  return { fetched, ...(!fetched && reason ? { reason } : {}) }
+  return { fetched }
 }
 
 function sharedVerify(
@@ -929,7 +905,7 @@ export async function verifySource(
   const settings = connectionFor(config, source.id)
   if (!settings) return outcomeOf(config, '', source.id, { unconfigured: NOT_SET_UP })
   const fingerprint = prowlarrFingerprint(settings)
-  noteSource(fingerprint, source)
+  regradeKept(fingerprint, source)
   if (!(limit > 0)) return outcomeOf(config, fingerprint, source.id, {})
   const verified = await sharedVerify(config, settings, fingerprint, source, limit, cancellable)
   return outcomeOf(config, fingerprint, source.id, verified)
@@ -938,7 +914,7 @@ export async function verifySource(
 export async function resolveSource(
   config: Config,
   source: PrivateSource,
-  context: UsenetSearchContext,
+  context: SearchTerms,
   {
     limit = 0,
     refresh = false,
@@ -967,7 +943,6 @@ export async function resolveSource(
       ...verified,
       queries: searched.queries,
       deferred: searched.deferred,
-      ...(searched.deferredUntil ? { deferredUntil: searched.deferredUntil } : {}),
     }
   } finally {
     calls.delete(call)
@@ -1020,7 +995,7 @@ export async function searchNzbBytes(
   config: Config,
   sourceId: string,
   entryId: string,
-  files: SourceFile[] | undefined = parts().sourceFiles.get(sourceId),
+  files?: SourceFile[],
 ): Promise<Uint8Array> {
   const settings = prowlarrSettings(config)
   if (!settings) throw new Error('Prowlarr is no longer configured.')
@@ -1080,13 +1055,11 @@ export function prowlarrIndexerUsage(config: Config): ProwlarrIndexerUsage[] {
     const left = limit > 0 ? Math.max(0, limit - parts().store.usage(fingerprint, indexer.id, now).fetches) : null
     const paused = parts().scheduler.pausedUntil(channelOf(indexer.id)) - now
     return {
-      indexer: indexerName(indexer),
+      indexer: indexerLabel(indexer),
       fetches_left: left,
       ...(left === 0
         ? {
-            next_fetch_seconds: seconds(
-              parts().store.nextAvailableAt(fingerprint, indexer.id, 'fetch', limit, now) - now,
-            ),
+            next_fetch_seconds: seconds(parts().store.nextFetchAt(fingerprint, indexer.id, limit, now) - now),
           }
         : {}),
       ...(paused > 0 ? { paused_seconds: seconds(paused) } : {}),

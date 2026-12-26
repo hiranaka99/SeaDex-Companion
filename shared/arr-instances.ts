@@ -141,12 +141,8 @@ export function instanceCategory(
   return (protocol === 'usenet' ? instance.sabnzbd_category : instance.category).trim()
 }
 
-export function downloadCategory(
-  config: InstanceSettings,
-  source: string | SourceRef,
-  protocol: DownloadProtocol,
-): string {
-  return instanceCategoryOf(instanceOf(config, typeof source === 'string' ? { arr: source } : source), protocol)
+export function downloadCategory(config: InstanceSettings, source: SourceRef, protocol: DownloadProtocol): string {
+  return instanceCategoryOf(instanceOf(config, source), protocol)
 }
 
 export const instanceCategoryOf = (

@@ -3,8 +3,8 @@ import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { bumpGeneration } from '../server/config-generation.js'
-import { aggregateHashStates, resolveUsenetHash, resolveUsenetRelease, UsenetSelectionError } from '../server/usenet.js'
-import { usenetAvailability } from '../server/usenet-copies.js'
+import { aggregateHashStates, resolveUsenetHash, UsenetSelectionError } from '../server/usenet.js'
+import { resolveUsenetCopies, usenetAvailability } from '../server/usenet-copies.js'
 import { LookupGuardTimeout } from '../server/lookup-flights.js'
 import { LookupScheduler, ProviderPausedError } from '../server/usenet-scheduler.js'
 import { releaseIdentity } from '../shared/releases.js'
@@ -206,10 +206,9 @@ test('release aggregation waits for every source hash: one miss makes the releas
       String(routed.calls.at(-1)).includes(`hash=${HASH}`) ? animetoshoMatch() : new Response('nope', { status: 404 }),
   })
   try {
-    const resolved = await resolveUsenetRelease(
-      { ...config(), amenzb_enabled: false },
-      release({ info_hashes: [HASH, OTHER] }),
-    )
+    const [resolved] = await resolveUsenetCopies({ ...config(), amenzb_enabled: false }, [
+      { release: release({ info_hashes: [HASH, OTHER] }), result: undefined, intent: 'acceptance' },
+    ])
     assert.equal(resolved.aggregate, 'incomplete')
     const byHash = new Map(resolved.hashes.map(hash => [hash.hash, hash.state]))
     assert.equal(byHash.get(HASH), 'available')
@@ -328,11 +327,6 @@ test('server resolvers retain complete manifests while public availability bound
       files.map(file => file.name),
     )
     const selected = release({ selected_files: [files[204].name] })
-    const resolved = await resolveUsenetRelease(config(), selected)
-    assert.deepEqual(
-      resolved.hashes[0].file_names,
-      files.map(file => file.name),
-    )
     const results = [{ key: 'show-1', releases: [selected] }] as unknown as ResultItem[]
     const [publicResult] = await usenetAvailability(
       config(),
@@ -683,27 +677,6 @@ test('a system clock set back leaves a pause the time it had left, except one wh
   assert.equal(scheduler.pausedUntil('prowlarr:7'), disabledTill)
 })
 
-test('a new minimum applies at once to a channel unless rate limiting widened it further', () => {
-  const scheduler = new LookupScheduler({ backgroundMinIntervalMs: 2_000 })
-  scheduler.describe('prowlarr:7', { label: 'Indexer Seven' })
-  assert.equal(scheduler.interval('prowlarr:7'), 2_000)
-  scheduler.describe('prowlarr:7', { label: 'Indexer Seven', backgroundMinIntervalMs: 500 })
-  assert.equal(scheduler.interval('prowlarr:7'), 500)
-  scheduler.recordOutcome('prowlarr:7', RATE_LIMITED)
-  assert.equal(scheduler.interval('prowlarr:7'), 750)
-  scheduler.describe('prowlarr:7', { label: 'Indexer Seven', backgroundMinIntervalMs: 100 })
-  assert.equal(scheduler.interval('prowlarr:7'), 750, 'a widened channel keeps its interval')
-  scheduler.describe('prowlarr:7', { label: 'Indexer 7', backgroundMinIntervalMs: 1_000 })
-  assert.equal(scheduler.interval('prowlarr:7'), 1_000)
-  scheduler.reset()
-  assert.equal(scheduler.interval('prowlarr:7'), 1_000, 'a reset keeps the description')
-  assert.equal(
-    new LookupScheduler({ foregroundMinIntervalMs: 0, backgroundMinIntervalMs: 0 }).interval('prowlarr:8'),
-    0,
-    'a channel without its own minimum follows the scheduler',
-  )
-})
-
 test('a channel created on first use is paced by its own interval and leaves other channels alone', async () => {
   const scheduler = new LookupScheduler({
     concurrency: 3,
@@ -733,7 +706,7 @@ test('a channel created on first use is paced by its own interval and leaves oth
     { channel: 'prowlarr:7', label: 'prowlarr:7', until: scheduler.pausedUntil('prowlarr:7'), reason: 'rate_limited' },
     'a channel nobody described is labelled by its name',
   )
-  scheduler.describe('prowlarr:7', { label: 'Indexer Seven' })
+  scheduler.describe('prowlarr:7', 'Indexer Seven')
   assert.equal(scheduler.pauses()[0].label, 'Indexer Seven')
   assert.equal(scheduler.interval('prowlarr:7'), 120, 'describing a channel keeps its pacing and health')
 })
@@ -746,7 +719,7 @@ test('a paused channel fails queued foreground work fast and makes background wo
     backgroundMinIntervalMs: 0,
     pauseBaseMs: 250,
   })
-  scheduler.describe('prowlarr:7', { label: 'Indexer Seven' })
+  scheduler.describe('prowlarr:7', 'Indexer Seven')
   const limited = holdJob(scheduler, 'prowlarr:7')
   const answering = holdJob(scheduler, 'prowlarr:7')
   await Promise.all([limited.started, answering.started])

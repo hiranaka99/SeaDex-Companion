@@ -10,7 +10,29 @@
 - **An interval counts from when a scheduled scan starts.** While a due scan waits for another one to finish, the time until the next check shows 0 min.
 - **Scan history gives shorter reasons for an ended ignore.** It names your preferences or the AniList match, and otherwise says that the target changed. What SeaDex changed is listed beside it. When an ignore ends has not changed.
 - **After you change preferences, unseen changes and regressions start again once a scan reaches every Sonarr and Radarr.** Before, an instance that was down held them back only for its own titles.
+- **A "not found" from an AniList title search is tried again.** If it keeps coming back, the scan fails, as with other AniList errors. Before, the scan finished with those titles unmatched.
+- **Checked NZBs may take up to 512 MB in `DATA_DIR`.** The oldest checks are dropped first. Before, the usual limit was 256 MB.
+- **After a crash, the last 30 seconds or so of Usenet lookups may be asked again.** Checked NZBs and the count of NZBs fetched from each indexer are still saved at once.
+- **Usenet messages name your indexers** and are shorter.
+- **The update dialog no longer lists which parts of the container changed.**
+- **Lines you add to `app.log` by hand** no longer appear in Server log while the app is running.
+- **SeaDex Companion no longer follows a redirect from SABnzbd.** If your SABnzbd address redirects, for example from HTTP to HTTPS, enter the final address. **Test connection** names it.
+- **Live updates use one connection for each visible tab.** With more than four windows visible at once, the others check regularly instead.
+- **Account setup no longer limits attempts**, so a few mistakes cannot lock you out for 15 minutes.
+
+## Removed
+
+- **Since your last visit** in Scan history. The Library's Upgrade filter and **Unseen changes** show the same news.
+- The estimate, the summary and **Refresh search status** in the settings of the background Prowlarr search. What each search found is still in the server log.
 
 ## Fixed
 
 - Two different private-tracker releases by the same group are both listed for a season. Before, the second one was dropped when the scan saved its results.
+- A download whose result cannot be saved no longer blocks every later send until a restart.
+- SABnzbd uploads through a redirect no longer lose their NZB or send the API key to another address.
+- A season with several parts shows the size of all its parts.
+- Enter in the password fields changes the password instead of saving the settings.
+- A release row says when its download client cannot be reached.
+- Ages and day headings in Scan history keep counting while the page is open.
+- NZB files with a comment or other text before the document type are accepted.
+- An error that an indexer sends in place of an NZB is reported as that error in more cases.

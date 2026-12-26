@@ -4,7 +4,6 @@ import type { Config, ProwlarrCoverage, Release, TrackerMode } from '../shared/c
 import type { DownloadMode, DownloadProtocol } from '../shared/download-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import {
-  chosenNzbBlocked,
   sendRoutes,
   trackerCoverage,
   type SendOptions,
@@ -442,9 +441,4 @@ test('a tracker is matched by name, ignoring case and surrounding spaces, and a 
   assert.equal(covered(''), false)
   assert.equal(covered(undefined), false)
   assert.equal(trackerCoverage(['', '  '])(''), false)
-})
-
-test('a chosen NZB goes only over Usenet', () => {
-  assert.equal(chosenNzbBlocked('usenet'), null)
-  assert.equal(chosenNzbBlocked('torrent'), 'chosen_nzb')
 })

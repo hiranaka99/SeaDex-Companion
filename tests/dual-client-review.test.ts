@@ -428,7 +428,6 @@ test('the SABnzbd connection test reports each failing read in the words it used
 })
 
 test('the Prowlarr connection test reads its status and indexers at once and reports as before', async t => {
-  testUsenetRuntime(t)
   const prowlarr = gatheringFetch(2, url =>
     url.pathname === '/api/v1/system/status'
       ? Response.json({ appName: 'Prowlarr', version: '1.30.2' })
@@ -437,8 +436,9 @@ test('the Prowlarr connection test reads its status and indexers at once and rep
           { id: 2, name: 'Geek', protocol: 'usenet', privacy: 'private', enable: true },
         ]),
   )
+  testUsenetRuntime(t, { fetch: prowlarr.fetchImpl })
   assert.equal(
-    await testProwlarr({ baseUrl: 'http://prowlarr.test:9696', apiKey: 'key' }, prowlarr.fetchImpl),
+    await testProwlarr({ baseUrl: 'http://prowlarr.test:9696', apiKey: 'key' }),
     'Connected to Prowlarr 1.30.2 · 1 Usenet indexer, 1 private torrent indexer',
   )
   assert.equal(prowlarr.peak, 2, 'status and indexer reads are in flight together')
@@ -446,8 +446,6 @@ test('the Prowlarr connection test reads its status and indexers at once and rep
   const wrong = gatheringFetch(2, url =>
     url.pathname === '/api/v1/system/status' ? Response.json({ hello: 'world' }) : Response.json([]),
   )
-  await assert.rejects(
-    testProwlarr({ baseUrl: 'http://other.test', apiKey: 'key' }, wrong.fetchImpl),
-    /did not answer like Prowlarr/,
-  )
+  testUsenetRuntime(t, { fetch: wrong.fetchImpl })
+  await assert.rejects(testProwlarr({ baseUrl: 'http://other.test', apiKey: 'key' }), /did not answer like Prowlarr/)
 })

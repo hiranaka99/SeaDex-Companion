@@ -5,7 +5,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import { seadexBest } from '../server/catalog.js'
 import { normalizeResults } from '../server/result-model.js'
 import { parseTorrentFile } from '../server/torrent-file.js'
-import { filesSourceId, nzbFileMatches, nzbFiles, nzbHasFiles, sameFiles } from '../server/source-files.js'
+import { filesSourceId, nzbFileMatches, nzbFiles } from '../server/source-files.js'
 import {
   prowlarrCoverage,
   prowlarrIndexers,
@@ -363,24 +363,18 @@ test('a .torrent file yields its v1 info hash and every file under the torrent f
   assert.throws(() => parseTorrentFile(Buffer.concat([bytes, Buffer.from('x')])), /Not a valid torrent file/)
 })
 
-test('file-list identities ignore order and folders, and comparisons need every name and size', () => {
+test('file-list identities ignore order and folders, and differ with any name or size', () => {
   assert.equal(filesSourceId(FILES), filesSourceId([...FILES].reverse()))
   assert.equal(filesSourceId(FILES), filesSourceId(FILES.map(file => ({ ...file, name: `Folder/${file.name}` }))))
   assert.match(filesSourceId(FILES), /^files:[0-9a-f]{40}$/)
-  assert.ok(
-    sameFiles(
-      FILES.map(file => ({ ...file, name: `[Vault] Show/${file.name}` })),
-      FILES,
-    ),
-  )
-  assert.equal(sameFiles([FILES[0]], FILES), false)
-  assert.equal(sameFiles([FILES[0], { ...FILES[1], length: FILES[1].length + 1 }], FILES), false)
+  assert.notEqual(filesSourceId([FILES[0]]), filesSourceId(FILES))
+  assert.notEqual(filesSourceId([FILES[0], { ...FILES[1], length: FILES[1].length + 1 }]), filesSourceId(FILES))
 })
 
 test('NZB subjects disclose file sizes only when the poster wrote them', () => {
   const files = nzbFiles(new TextEncoder().encode(MATCHING_NZB))
   assert.deepEqual(files[0], { name: FILES[0].name, size: FILES[0].length, bytes: 700000 })
-  assert.ok(nzbHasFiles(files, FILES))
+  assert.equal(nzbFileMatches(files, FILES).files_matched, 2)
   const sizeless = nzbFiles(new TextEncoder().encode(nzb(FILES.map(file => `"${file.name}" yEnc (1/10)`))))
   assert.equal(sizeless[0].size, null)
   assert.deepEqual(nzbFileMatches(sizeless, FILES), {
@@ -391,9 +385,8 @@ test('NZB subjects disclose file sizes only when the poster wrote them', () => {
   })
   const quoted = nzbFiles(new TextEncoder().encode(nzb(['"Hero&#039;s Party - 01.mkv" yEnc (1/10) 5'])))
   assert.equal(quoted[0].name, "Hero's Party - 01.mkv")
-  assert.equal(nzbHasFiles(sizeless, FILES), false)
   const obfuscated = nzbFiles(new TextEncoder().encode(nzb(['"a8f3e1c0.part01.rar" yEnc (1/10) 1000000'])))
-  assert.equal(nzbHasFiles(obfuscated, FILES), false)
+  assert.equal(nzbFileMatches(obfuscated, FILES).files_matched, 0)
 })
 
 test('SeaDex private-tracker torrents keep their files as a source, and saved results keep it', async () => {
@@ -435,10 +428,7 @@ test('Prowlarr search re-roots download links on the configured origin and recog
   const restore = install(state)
   try {
     const settings = { baseUrl: `${PROWLARR}/`, apiKey: KEY }
-    assert.match(
-      await testProwlarr(settings, restore.prowlarr),
-      /Prowlarr 1\.30\.2 · 1 Usenet indexer, 1 private torrent indexer/,
-    )
+    assert.match(await testProwlarr(settings), /Prowlarr 1\.30\.2 · 1 Usenet indexer, 1 private torrent indexer/)
     const [found, other] = await searchProwlarr(settings, 'Show', [1], restore.prowlarr)
     assert.equal(found.download_path, `/1/download?apikey=${KEY}&link=real&file=Show`)
     assert.equal(other.download_path, '/other')
@@ -461,7 +451,7 @@ test('Prowlarr search re-roots download links on the configured origin and recog
     )
     assert.deepEqual(trackerIndexers(indexers, 'Nyaa'), [], 'public trackers are never private-tracker indexers')
     assert.equal(trackerTorrentId(source.page), '951508')
-    await assert.rejects(testProwlarr({ baseUrl: PROWLARR, apiKey: 'wrong' }, restore.prowlarr), /API key/)
+    await assert.rejects(testProwlarr({ baseUrl: PROWLARR, apiKey: 'wrong' }), /API key/)
   } finally {
     restore()
   }
@@ -1041,10 +1031,6 @@ test('Usenet searches ask each Usenet indexer by title and by release group, and
       [asked[0].get('minsize'), asked[0].get('maxsize')],
       [String(Math.floor(TOTAL * 0.97)), String(Math.ceil(TOTAL * 1.35))],
     )
-    for (const query of asked) {
-      assert.equal(query.has('cat'), false)
-      assert.equal(query.has('categories'), false)
-    }
     assert.equal(state.calls.filter(call => /\/\d+\/api\?/.test(call)).length, asked.length)
     assert.equal(state.calls.filter(call => call.includes('/api/v1/search')).length, 0)
   } finally {
@@ -1057,7 +1043,7 @@ test('private-tracker downloads are offered only for trackers Prowlarr has an in
   const restore = install(state)
   try {
     const settings = { baseUrl: PROWLARR, apiKey: KEY }
-    assert.deepEqual(await prowlarrCoverage(settings, ['AB', 'BeyondHD', 'Nyaa'], restore.prowlarr), {
+    assert.deepEqual(await prowlarrCoverage(settings, ['AB', 'BeyondHD', 'Nyaa']), {
       trackers: ['AB'],
       usenet: true,
     })
@@ -1076,7 +1062,7 @@ test('private-tracker downloads are offered only for trackers Prowlarr has an in
     assert.equal(viaProwlarr({ trackers: ['ab'], usenet: true }), true)
 
     state.indexers = INDEXERS.filter(indexer => indexer.protocol !== 'usenet')
-    await prowlarrIndexers(settings, undefined, true)
+    await prowlarrIndexers(settings, true)
     const results = privateResults()
     const selections = [{ key: 'show-1', release: 0 }]
     const [row] = await usenetAvailability(prowlarrConfig({ download_mode: 'usenet_only' }), selections, results, {
@@ -1380,30 +1366,14 @@ test('found private torrents are dropped once they expire and another lookup is 
   let now = 0
   const cache = new PrivateTorrentCache({ now: () => now, fetch })
   const minute = 60_000
-  cache.keep('match', { kind: 'match', hash: 'a'.repeat(40), torrent: new Uint8Array(1), indexer: 'AB', title: 'Show' })
+  cache.keep('match', { kind: 'match', hash: 'a'.repeat(40), torrent: new Uint8Array(1) })
   cache.keep('no-match', { kind: 'no_match', reason: 'None' })
   now = 31 * minute
-  cache.keep('failed', { kind: 'failed', code: 'network', message: 'Offline' })
+  cache.keep('failed', { kind: 'failed', message: 'Offline' })
   assert.deepEqual([...cache.torrents.keys()], ['match', 'failed'], 'An unmatched lookup is kept for half an hour')
   now = 61 * minute
   cache.keep('later', { kind: 'no_match', reason: 'None' })
   assert.deepEqual([...cache.torrents.keys()], ['later'], 'A found torrent is kept for an hour, a failure for a minute')
-})
-
-test('found private torrents are dropped once they expire when no other lookup follows', t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 })
-  const cache = new PrivateTorrentCache({ now: () => Date.now(), fetch })
-  const minute = 60_000
-  cache.keep('match', { kind: 'match', hash: 'a'.repeat(40), torrent: new Uint8Array(1), indexer: 'AB', title: 'Show' })
-  cache.keep('failed', { kind: 'failed', code: 'network', message: 'Offline' })
-  t.mock.timers.tick(minute - 1)
-  assert.deepEqual([...cache.torrents.keys()], ['match', 'failed'])
-  t.mock.timers.tick(1)
-  assert.deepEqual([...cache.torrents.keys()], ['match'])
-  t.mock.timers.tick(59 * minute - 1)
-  assert.deepEqual([...cache.torrents.keys()], ['match'])
-  t.mock.timers.tick(1)
-  assert.deepEqual([...cache.torrents.keys()], [])
 })
 
 test('cancelling a scan leaves a search and a private-tracker lookup waiting for its indexer list to finish', async () => {
@@ -1425,7 +1395,7 @@ test('cancelling a scan leaves a search and a private-tracker lookup waiting for
     const config = prowlarrConfig()
     const terms = { titles: ['Show'], releaseGroup: 'Vault', tracker: 'AB' }
     const scan = new AbortController()
-    const scanned = prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY, signal: scan.signal }, undefined, true)
+    const scanned = prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY, signal: scan.signal }, true)
     const searched = resolveSource(config, source, terms, { limit: 3 })
     const looked = resolvePrivateTorrent(config, source, terms)
     await until(() => indexerReads() === 1, 'read the indexer list')

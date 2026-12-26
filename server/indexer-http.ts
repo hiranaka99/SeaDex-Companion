@@ -6,6 +6,9 @@ import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
 export const LOOKUP_TIMEOUT_MS = 15_000
 export const LOOKUP_MAX_BYTES = 512 * 1024
 
+/** Query parameters that may carry a key: an address holding one is never stored or shown. */
+export const CREDENTIAL_PARAMS = /^(?:api_?key|apikey|key|passkey|token|auth|r|i)$/i
+
 const SAFE_MESSAGE_LIMIT = 200
 const decoder = new TextDecoder('utf-8')
 
@@ -141,28 +144,13 @@ export function httpStatusFailure(
 }
 
 export async function readStreamCapped(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array> {
-  const reader = stream.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!value) continue
-      total += value.byteLength
-      // Enforced while reading so a response without Content-Length cannot buffer first.
-      if (total > maxBytes) throw new ResponseTooLargeError()
-      chunks.push(value)
-    }
-  } catch (error) {
-    await reader.cancel(error instanceof Error ? error : undefined).catch(() => undefined)
-    throw error
-  } finally {
-    try {
-      reader.releaseLock()
-    } catch {
-      /* the cancel above already released it */
-    }
+  for await (const chunk of stream) {
+    total += chunk.byteLength
+    // Enforced while reading so a response without Content-Length cannot buffer first.
+    if (total > maxBytes) throw new ResponseTooLargeError()
+    chunks.push(chunk)
   }
   const bytes = new Uint8Array(total)
   let offset = 0

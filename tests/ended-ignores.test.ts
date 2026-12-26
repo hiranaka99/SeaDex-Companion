@@ -234,8 +234,6 @@ describe('an ignore until SeaDex changes', () => {
         protocol: 'torrent',
         privacy: 'private',
         aliases: ['animebytes'],
-        tvSearchParams: [],
-        movieSearchParams: [],
       }
       const show = library(
         [onTracker('BTN')],

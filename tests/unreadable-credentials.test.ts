@@ -35,6 +35,7 @@ import { seasonResult, seedResults } from './support/results.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { startServer } from './support/server-process.js'
 import { cachedHashState, testUsenetRuntime } from './support/usenet-runtime.js'
+import { usenetParts } from '../server/usenet-runtime.js'
 
 const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 const HASH = 'c'.repeat(40)
@@ -340,7 +341,7 @@ test('cached Usenet answers outlast credentials that cannot be read', async t =>
   const answered = cachedHashState(readable, HASH)
   assert.notEqual(answered, 'not_checked')
   const fingerprint = prowlarrFingerprint({ baseUrl: PROWLARR, apiKey: CREDENTIALS.prowlarr_key! })
-  usenet.searchStore.put({
+  usenetParts().search.store.put({
     source_id: HASH,
     fingerprint,
     searched_at: Date.now(),
@@ -356,7 +357,7 @@ test('cached Usenet answers outlast credentials that cannot be read', async t =>
   restoreKey()
   usenet.configChanged(undefined, readOnlyConfig())
   assert.equal(cachedHashState(readOnlyConfig(), HASH), answered)
-  assert.ok(usenet.searchStore.get(fingerprint, HASH))
+  assert.ok(usenetParts().search.store.get(fingerprint, HASH))
 
   rmSync(SECRETS_KEY_FILE)
   saveSettings({ sonarr_key: 'entered' })
@@ -364,9 +365,9 @@ test('cached Usenet answers outlast credentials that cannot be read', async t =>
   usenet.configChanged(undefined, readOnlyConfig())
   saveSettings({ amenzb_key: CREDENTIALS.amenzb_key, prowlarr_key: CREDENTIALS.prowlarr_key })
   assert.equal(cachedHashState(readOnlyConfig(), HASH), answered)
-  assert.ok(usenet.searchStore.get(fingerprint, HASH))
+  assert.ok(usenetParts().search.store.get(fingerprint, HASH))
   saveSettings({ prowlarr_key: 'another' })
-  assert.equal(usenet.searchStore.get(fingerprint, HASH), undefined)
+  assert.equal(usenetParts().search.store.get(fingerprint, HASH), undefined)
 })
 
 test('qBittorrent is not asked to sign in without the password that cannot be read', async t => {

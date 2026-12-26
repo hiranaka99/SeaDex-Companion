@@ -108,8 +108,8 @@ const isStoredScan = (scan: unknown): scan is ScanHistoryEntry =>
 
 let writes = 0
 
-export function scanHistoryRevision(file = HISTORY_FILE): string {
-  return `${writes}|${fileVersion(file)}`
+export function scanHistoryRevision(): string {
+  return `${writes}|${fileVersion(HISTORY_FILE)}`
 }
 
 export function loadScanHistory(file = HISTORY_FILE): ScanHistoryEntry[] {

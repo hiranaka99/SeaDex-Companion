@@ -1,31 +1,19 @@
+import { createHash } from 'node:crypto'
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
-import { errorMessage } from '../shared/errors.js'
-import { appendFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DATA_DIR } from './paths.js'
-import { connectionSha256 } from './fingerprint-memo.js'
 import { log } from './logging.js'
-import { readJson, replaceFileOffLoop, writeJsonAtomic } from './persistence.js'
+import { DelayedFile, readJson, removeLeftoverFile } from './persistence.js'
 import { safeText } from './indexer-http.js'
 import type { ProviderLookup, ProviderSettings } from './usenet-provider-types.js'
 import { isUsenetProvider, USENET_PROVIDERS } from './usenet-providers.js'
-import type { UsenetFailureCode, UsenetProvider } from '../shared/usenet-contracts.js'
+import type { UsenetProvider } from '../shared/usenet-contracts.js'
 
 export const USENET_CACHE_FILE = join(DATA_DIR, 'usenet_cache.json')
 export const USENET_CACHE_LIMIT = 20_000
-const COMPACT_DELAY_MS = 30_000
-const WRITE_RETRY_MS = 60_000
+const EVICTION_BATCH = 512
 const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/
-const FAILURE_CODES: Record<UsenetFailureCode, true> = {
-  network: true,
-  timeout: true,
-  invalid_response: true,
-  unauthorized: true,
-  rate_limited: true,
-  server: true,
-  invalid_config: true,
-}
 type Observation = Exclude<ProviderLookup, { kind: 'failed' }>
 type Failure = Extract<ProviderLookup, { kind: 'failed' }>
 
@@ -41,63 +29,41 @@ export interface UsenetCacheRecord {
   negativeStreak?: number
 }
 
-export function usenetCacheJournalFile(file: string): string {
-  return `${file.replace(/\.json$/, '')}.journal.jsonl`
-}
-
-export function usenetCacheAbsorbedJournalFile(file: string): string {
-  return `${file.replace(/\.json$/, '')}.journal.absorbed.jsonl`
-}
-
 export function providerFingerprint(provider: UsenetProvider, settings: ProviderSettings): string {
-  return connectionSha256(JSON.stringify([provider, settings.baseUrl.replace(/\/+$/, ''), settings.apiKey || '']))
+  return createHash('sha256')
+    .update(JSON.stringify([provider, settings.baseUrl.replace(/\/+$/, ''), settings.apiKey || '']))
+    .digest('hex')
 }
 
 export function usenetCacheKey(provider: UsenetProvider, fingerprint: string, hash: string): string {
   return `${provider}:${fingerprint}:${hash}`
 }
 
-function safeMetadata(value: string, secrets: string[]): string {
-  let result = value.replace(/https?:\/\/[^\s<>"']+/gi, '[URL omitted]')
-  for (const secret of secrets) if (secret) result = result.split(secret).join('[credential omitted]')
-  return safeText(result, 4096)
+function safeMetadata(value: string, secret: string): string {
+  const result = value.replace(/https?:\/\/[^\s<>"']+/gi, '[URL omitted]')
+  return safeText(secret ? result.split(secret).join('[credential omitted]') : result, 4096)
 }
 
-function observation(
-  value: unknown,
-  provider: UsenetProvider,
-  hash: string,
-  secrets: string[] = [],
-): Observation | undefined {
+/** `secret` is the API key, which a provider may echo in any text. */
+function observation(value: unknown, provider: UsenetProvider, secret = ''): Observation | undefined {
   if (!isRecord(value)) return undefined
-  if (value.kind === 'no_match') return { kind: 'no_match' }
-  const { entryPattern } = USENET_PROVIDERS[provider]
-  const source = value.kind === 'match' && isRecord(value.match) ? value.match : value
-  if (source.provider !== provider || (value.kind !== 'deleted' && source.source_hash !== hash)) return undefined
-  if (typeof source.entry_id !== 'string' || !entryPattern.test(source.entry_id)) {
-    if (value.kind === 'processing' || value.kind === 'deleted')
-      return value.kind === 'deleted'
-        ? { kind: 'deleted', provider, entry_id: '' }
-        : { kind: 'processing', provider, entry_id: '', source_hash: hash }
-    return undefined
-  }
+  // 3.7.0 and earlier stored a deleted entry as a kind of its own.
+  if (value.kind === 'no_match' || value.kind === 'deleted') return { kind: 'no_match' }
+  if (value.kind === 'processing') return { kind: 'processing' }
+  const source = value.match
+  if (value.kind !== 'match' || !isRecord(source) || typeof source.files_complete !== 'boolean') return undefined
+  const holdsSecret = (text: string) => secret !== '' && text.includes(secret)
   const entryId = source.entry_id
-  if (secrets.some(secret => secret && entryId.includes(secret))) return undefined
-  if (value.kind === 'deleted') return { kind: 'deleted', provider, entry_id: source.entry_id }
-  const title = typeof source.title === 'string' ? safeMetadata(source.title, secrets) : undefined
-  if (source.source_hash !== hash) return undefined
-  if (value.kind === 'processing')
-    return { kind: 'processing', provider, entry_id: source.entry_id, ...(title ? { title } : {}), source_hash: hash }
-  if (value.kind !== 'match' || source.provider !== provider || typeof source.files_complete !== 'boolean')
+  if (typeof entryId !== 'string' || !USENET_PROVIDERS[provider].entryPattern.test(entryId) || holdsSecret(entryId))
     return undefined
+  const title = typeof source.title === 'string' ? safeMetadata(source.title, secret) : undefined
   const number = (input: unknown): input is number =>
     typeof input === 'number' && Number.isSafeInteger(input) && input >= 0
   const files =
     Array.isArray(source.files) &&
     source.files.every(file => {
       if (!isRecord(file) || typeof file.name !== 'string' || file.name.length === 0 || !number(file.size)) return false
-      const name = file.name
-      return !/https?:\/\//i.test(name) && !secrets.some(secret => secret && name.includes(secret))
+      return !/https?:\/\//i.test(file.name) && !holdsSecret(file.name)
     })
       ? source.files.map(file => ({ name: file.name as string, size: file.size as number }))
       : undefined
@@ -106,11 +72,8 @@ function observation(
   return {
     kind: 'match',
     match: {
-      provider,
-      entry_id: source.entry_id,
-      source_hash: hash,
+      entry_id: entryId,
       ...(title ? { title } : {}),
-      ...(typeof source.nzb_name === 'string' ? { nzb_name: safeMetadata(source.nzb_name, secrets) } : {}),
       ...(number(source.total_bytes) ? { total_bytes: source.total_bytes } : {}),
       ...(number(source.file_count) ? { file_count: source.file_count } : {}),
       ...(complete ? { files } : {}),
@@ -126,27 +89,14 @@ function storedRecord(value: unknown): UsenetCacheRecord | undefined {
     typeof value.fingerprint !== 'string' ||
     !FINGERPRINT_PATTERN.test(value.fingerprint) ||
     typeof value.hash !== 'string' ||
-    !INFO_HASH_PATTERN.test(value.hash)
-  )
-    return undefined
-  if (
-    ![value.checkedAt, value.lastAttemptAt, value.retryAt].every(
+    !INFO_HASH_PATTERN.test(value.hash) ||
+    ![value.checkedAt, value.lastAttemptAt].every(
       time => typeof time === 'number' && Number.isSafeInteger(time) && time >= 0,
     )
   )
     return undefined
-  const lookup = observation(value.lookup, value.provider, value.hash)
-  const failure =
-    isRecord(value.failure) &&
-    typeof value.failure.code === 'string' &&
-    Object.hasOwn(FAILURE_CODES, value.failure.code)
-      ? {
-          kind: 'failed' as const,
-          code: value.failure.code as UsenetFailureCode,
-          message: `Provider lookup failed (${value.failure.code})`,
-        }
-      : undefined
-  if ((!lookup && !failure) || (lookup && !value.checkedAt)) return undefined
+  const lookup = observation(value.lookup, value.provider)
+  if (!lookup || !value.checkedAt) return undefined
   const streak =
     typeof value.negativeStreak === 'number' && Number.isSafeInteger(value.negativeStreak) && value.negativeStreak > 0
       ? value.negativeStreak
@@ -157,87 +107,42 @@ function storedRecord(value: unknown): UsenetCacheRecord | undefined {
     hash: value.hash,
     checkedAt: value.checkedAt as number,
     lastAttemptAt: value.lastAttemptAt as number,
-    retryAt: value.retryAt as number,
-    ...(lookup ? { lookup } : {}),
-    ...(failure ? { failure } : {}),
+    retryAt: 0,
+    lookup,
     ...(streak ? { negativeStreak: streak } : {}),
   }
 }
 
-/**
- * A snapshot plus an append-only journal. Each observation is appended synchronously before it is exposed, so it
- * survives a killed process. A rewrite sets the journal aside and removes it only once the new snapshot is on disk.
- */
 export class PersistentUsenetCache {
   private records = new Map<string, UsenetCacheRecord>()
-  private persisted = new Map<string, UsenetCacheRecord>()
-  private oldest: [string, number][] = []
   private loaded = false
-  private dirty = false
-  private timer?: NodeJS.Timeout
-  private compacting?: Promise<boolean>
-  private generation = 0
-  private readonly journal: string
-  private readonly absorbed: string
+  private readonly saves: DelayedFile
 
   constructor(private readonly file = USENET_CACHE_FILE) {
-    this.journal = usenetCacheJournalFile(file)
-    this.absorbed = usenetCacheAbsorbedJournalFile(file)
-  }
-
-  private restore(record: UsenetCacheRecord, journaled: boolean): void {
-    const key = usenetCacheKey(record.provider, record.fingerprint, record.hash)
-    const existing = this.records.get(key)
-    if (journaled && existing && existing.lastAttemptAt > record.lastAttemptAt) return
-    this.records.set(key, record)
-    this.persisted.set(key, record)
+    this.saves = new DelayedFile(file, 'Usenet cache', () => this.snapshot())
   }
 
   private load(): void {
     if (this.loaded) return
     this.loaded = true
+    // Written by 3.7.0 and earlier. A crash loses at most lookups that are simply asked again.
+    const base = this.file.replace(/\.json$/, '')
+    for (const leftover of [`${base}.journal.jsonl`, `${base}.journal.absorbed.jsonl`, `${this.file}.compact.tmp`])
+      removeLeftoverFile(leftover)
     const stored = readJson<unknown>(this.file, undefined, 'Usenet cache could not be restored')
-    if (stored !== undefined) {
-      if (!isRecord(stored) || stored.version !== 1 || !Array.isArray(stored.records))
-        log('WARNING', 'Usenet cache could not be restored (invalid schema)')
-      else
-        for (const value of stored.records) {
-          const record = storedRecord(value)
-          if (!record) {
-            log('WARNING', 'Usenet cache ignored an invalid record')
-            continue
-          }
-          this.restore(record, false)
-        }
+    if (stored === undefined) return
+    if (!isRecord(stored) || stored.version !== 1 || !Array.isArray(stored.records)) {
+      log('WARNING', 'Usenet cache could not be restored (invalid schema)')
+      return
     }
-    let journaled = 0
-    // A journal set aside by an interrupted compaction is older than the current one, so it replays first.
-    for (const journal of [this.absorbed, this.journal]) {
-      if (!existsSync(journal)) continue
-      let lines: string[] = []
-      try {
-        lines = readFileSync(journal, 'utf8').split('\n')
-      } catch (error) {
-        log('WARNING', `Usenet cache journal could not be read: ${errorMessage(error)}`)
-      }
-      for (const line of lines) {
-        if (!line.trim()) continue
-        // A line torn by an abrupt exit is expected and skipped.
-        let value: unknown
-        try {
-          value = JSON.parse(line)
-        } catch {
-          continue
-        }
-        const record = storedRecord(value)
-        if (record) {
-          this.restore(record, true)
-          journaled++
-        }
-      }
+    for (const value of stored.records) {
+      // 3.7.0 and earlier also stored lookups that only ever failed.
+      if (isRecord(value) && !value.lookup && value.failure) continue
+      const record = storedRecord(value)
+      if (record) this.records.set(usenetCacheKey(record.provider, record.fingerprint, record.hash), record)
+      else log('WARNING', 'Usenet cache ignored an invalid record')
     }
     this.bound()
-    if (journaled) this.changed()
   }
 
   get(key: string): UsenetCacheRecord | undefined {
@@ -247,49 +152,13 @@ export class PersistentUsenetCache {
 
   set(record: UsenetCacheRecord, settings: ProviderSettings): void {
     this.load()
-    const key = usenetCacheKey(record.provider, record.fingerprint, record.hash)
-    const secrets = [settings.apiKey || '']
-    try {
-      const url = new URL(settings.baseUrl)
-      secrets.push(decodeURIComponent(url.username), decodeURIComponent(url.password), ...url.searchParams.values())
-    } catch {
-      /* Invalid provider configuration has no credential fields to extract. */
-    }
-    const persisted: UsenetCacheRecord = {
-      provider: record.provider,
-      fingerprint: record.fingerprint,
-      hash: record.hash,
-      checkedAt: record.checkedAt,
-      lastAttemptAt: record.lastAttemptAt,
-      retryAt: record.retryAt,
-      ...(record.lookup ? { lookup: observation(record.lookup, record.provider, record.hash, secrets) } : {}),
-      ...(record.failure
-        ? {
-            failure: {
-              kind: 'failed',
-              code: record.failure.code,
-              message: `Provider lookup failed (${record.failure.code})`,
-            },
-          }
-        : {}),
-      ...(record.negativeStreak ? { negativeStreak: record.negativeStreak } : {}),
-    }
-    this.records.set(key, record)
-    this.persisted.set(key, persisted)
-    if (this.oldest.length && record.lastAttemptAt <= this.oldest[0][1]) this.oldest = []
+    const { lookup, ...rest } = record
+    this.records.set(usenetCacheKey(record.provider, record.fingerprint, record.hash), {
+      ...rest,
+      ...(lookup ? { lookup: observation(lookup, record.provider, settings.apiKey) } : {}),
+    })
     this.bound()
-    this.changed()
-    if (record.lookup && !record.failure) this.checkpoint(persisted)
-  }
-
-  private checkpoint(record: UsenetCacheRecord): void {
-    try {
-      // The leading newline keeps a line torn by a killed process from swallowing this one.
-      appendFileSync(this.journal, `\n${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 })
-    } catch (error) {
-      log('WARNING', `Usenet cache journal could not be written: ${errorMessage(error)}`)
-      this.flush()
-    }
+    this.saves.changed()
   }
 
   retainCompatible(fingerprints: Record<UsenetProvider, string>): void {
@@ -306,141 +175,31 @@ export class PersistentUsenetCache {
     for (const [key, record] of this.records) {
       if (keep(record)) continue
       this.records.delete(key)
-      this.persisted.delete(key)
       removed++
     }
-    if (removed) {
-      this.oldest = []
-      this.changed()
-    }
+    if (removed) this.saves.changed()
     return removed
   }
 
-  get size(): number {
-    this.load()
-    return this.records.size
-  }
-
   private bound(): void {
-    while (this.records.size > USENET_CACHE_LIMIT) {
-      // Stable sorting preserves insertion order on ties. A refresh can make a queued eviction stale.
-      if (!this.oldest.length)
-        this.oldest = [...this.records.entries()]
-          .sort((left, right) => left[1].lastAttemptAt - right[1].lastAttemptAt)
-          .slice(0, Math.max(512, this.records.size - USENET_CACHE_LIMIT))
-          .map(([key, record]): [string, number] => [key, record.lastAttemptAt])
-          .reverse()
-      const [key, at] = this.oldest.pop()!
-      if (this.records.get(key)?.lastAttemptAt !== at) continue
-      this.records.delete(key)
-      this.persisted.delete(key)
-    }
-  }
-
-  private changed(): void {
-    this.dirty = true
-    this.schedule(COMPACT_DELAY_MS)
-  }
-
-  private schedule(delay: number): void {
-    if (this.timer) return
-    this.timer = setTimeout(() => {
-      this.timer = undefined
-      void this.compact()
-    }, delay)
-    this.timer.unref?.()
-  }
-
-  private setJournalAside(): boolean {
-    try {
-      if (existsSync(this.journal)) {
-        if (existsSync(this.absorbed)) {
-          appendFileSync(this.absorbed, `\n${readFileSync(this.journal, 'utf8')}`, { mode: 0o600 })
-          rmSync(this.journal, { force: true })
-        } else renameSync(this.journal, this.absorbed)
-      }
-      return existsSync(this.absorbed)
-    } catch (error) {
-      log('WARNING', `Usenet cache journal could not be set aside: ${errorMessage(error)}`)
-      return false
-    }
-  }
-
-  private removeAbsorbed(): void {
-    try {
-      rmSync(this.absorbed, { force: true })
-    } catch (error) {
-      log('WARNING', `Usenet cache journal could not be truncated: ${errorMessage(error)}`)
-    }
+    const excess = this.records.size - USENET_CACHE_LIMIT
+    if (excess <= 0) return
+    const oldestFirst = [...this.records].sort((left, right) => left[1].lastAttemptAt - right[1].lastAttemptAt)
+    for (const [key] of oldestFirst.slice(0, excess + EVICTION_BATCH)) this.records.delete(key)
   }
 
   private snapshot(): unknown {
-    return { version: 1, records: [...this.persisted.values()] }
-  }
-
-  compact(): Promise<boolean> {
-    clearTimeout(this.timer)
-    this.timer = undefined
-    if (this.compacting) {
-      if (this.dirty) this.schedule(COMPACT_DELAY_MS)
-      return this.compacting
-    }
-    if (!this.dirty) return Promise.resolve(true)
-    const compaction = this.writeSnapshot().finally(() => {
-      if (this.compacting === compaction) this.compacting = undefined
-    })
-    this.compacting = compaction
-    return compaction
-  }
-
-  private async writeSnapshot(): Promise<boolean> {
-    // Everything up to the first await runs at once, so the snapshot and the journal set aside agree.
-    const generation = ++this.generation
-    const absorbed = this.setJournalAside()
-    const body = JSON.stringify(this.snapshot())
-    this.dirty = false
-    try {
-      // A flush or a reset since this began made this snapshot stale: it must not replace a newer one.
-      if (!(await replaceFileOffLoop(this.file, body, () => generation === this.generation))) return true
-    } catch (error) {
-      if (generation !== this.generation) return true
-      log('ERROR', `Usenet cache could not be persisted: ${errorMessage(error)}`)
-      this.dirty = true
-      this.schedule(WRITE_RETRY_MS)
-      return false
-    }
-    if (absorbed) this.removeAbsorbed()
-    return true
+    const observed = [...this.records.values()].filter(record => record.lookup)
+    return { version: 1, records: observed.map(record => ({ ...record, retryAt: 0, failure: undefined })) }
   }
 
   flush(): boolean {
-    clearTimeout(this.timer)
-    this.timer = undefined
-    if (!this.dirty && !this.compacting) return true
-    this.generation++
-    const absorbed = this.setJournalAside()
-    try {
-      writeJsonAtomic(this.file, this.snapshot(), false, 0o600)
-      this.dirty = false
-    } catch (error) {
-      log('ERROR', `Usenet cache could not be persisted: ${errorMessage(error)}`)
-      this.dirty = true
-      this.schedule(WRITE_RETRY_MS)
-      return false
-    }
-    if (absorbed) this.removeAbsorbed()
-    return true
+    return this.saves.flush()
   }
 
-  reset(restoreFromDisk = false): void {
-    clearTimeout(this.timer)
-    this.timer = undefined
-    this.generation++
-    this.compacting = undefined
+  reset(): void {
+    this.saves.cancel()
     this.records.clear()
-    this.oldest = []
-    this.persisted.clear()
-    this.loaded = !restoreFromDisk
-    this.dirty = false
+    this.loaded = true
   }
 }

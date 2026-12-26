@@ -315,9 +315,9 @@ export function setExclusion(
 type RuledSeason = SeasonPartsSource & Pick<ResultItem, 'library_key'>
 
 /** Rules saved by 3.6.3 or earlier name a part by its label alone, so each learns its entry while the season has it. */
-export async function nameIgnoredEntries(results: readonly RuledSeason[], file = USER_RULES_FILE): Promise<void> {
+export async function nameIgnoredEntries(results: readonly RuledSeason[]): Promise<void> {
   const unnamed = (rules: UserRules) => rules.exclusions.filter(key => !rules.ignored_entries?.[key])
-  if (!unnamed(loadUserRules(file)).some(key => ruleScope(key)?.part)) return
+  if (!unnamed(loadUserRules()).some(key => ruleScope(key)?.part)) return
   const seasons = new Map(results.map(result => [`${result.library_key}:${result.season ?? 0}`, result]))
   const learned = (rules: UserRules) =>
     unnamed(rules).flatMap(key => {
@@ -326,9 +326,9 @@ export async function nameIgnoredEntries(results: readonly RuledSeason[], file =
       const anilistId = season && seasonPart(season, scope!.part)?.anilistId
       return anilistId ? [[key, anilistId] as const] : []
     })
-  if (!learned(loadUserRules(file)).length) return
-  await changeUserRules(
-    rules => ({ ...rules, ignored_entries: { ...rules.ignored_entries, ...Object.fromEntries(learned(rules)) } }),
-    file,
-  )
+  if (!learned(loadUserRules()).length) return
+  await changeUserRules(rules => ({
+    ...rules,
+    ignored_entries: { ...rules.ignored_entries, ...Object.fromEntries(learned(rules)) },
+  }))
 }

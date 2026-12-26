@@ -433,9 +433,9 @@ If your data folder is on a network share or a FAT or exFAT drive that does not 
 
 ## Your data
 
-The `seadex-data` volume stores your settings, account, integration credentials and their encryption key, matching corrections, scan history, cached Usenet availability, and Prowlarr search results with the NZBs SeaDex Companion checked (`usenet_search.json`, its journal `usenet_search.journal.jsonl`, and the `nzb_store/` folder).
+The `seadex-data` volume stores your settings, account, integration credentials and their encryption key, matching corrections, scan history, cached Usenet availability, and Prowlarr search results with the NZBs SeaDex Companion checked (`usenet_search.json` and the `nzb_store/` folder).
 
-Back up the complete volume before upgrading or moving to another host. Keep the encryption key (the hidden file `.seadex-key`) and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json`, its journal and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
+Back up the complete volume before upgrading or moving to another host. Keep the encryption key (the hidden file `.seadex-key`) and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json` and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
 
 If the key file is missing or does not match, the app still starts, and **Configuration** says that your saved credentials cannot be read. Scans wait until they can, and a scheduled scan that came due in the meantime then runs. You have two ways out:
 
@@ -444,4 +444,4 @@ If the key file is missing or does not match, the app still starts, and **Config
 
 If the settings file (`config.json`) is there but cannot be read, the app also starts, and **Configuration** shows the reason instead of your settings. No settings can be saved until the file can be read, so your settings and credentials are not replaced, and scans wait. If the reason is temporary, such as a network share that was unavailable, the app reads the file again by itself; select **Retry** to see your settings. If the file is damaged, repair it or restore it from a backup. The app then reads it without a restart. To start over with new settings, move it out of the volume.
 
-Keep the volume and its backups private. Besides credentials, `usenet_search.json`, its journal and `nzb_store/` hold download references for your Usenet indexers and the NZBs fetched from them.
+Keep the volume and its backups private. Besides credentials, `usenet_search.json` and `nzb_store/` hold download references for your Usenet indexers and the NZBs fetched from them.

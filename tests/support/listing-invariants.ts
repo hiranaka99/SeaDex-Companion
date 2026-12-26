@@ -1,7 +1,7 @@
 import type { Release, ResultItem } from '../../shared/contracts.js'
 import { normalizeTorrentPath, releaseForbidden } from '../../shared/download-plan.js'
 import { normalizeInfoHash } from '../../shared/ids.js'
-import { VIDEO_FILE, episodeFromFilename, sameEpisodes, sameRelease } from '../../shared/releases.js'
+import { VIDEO_FILE, episodeFromFilename, releaseComparison, sameEpisodes } from '../../shared/releases.js'
 
 const label = (release: Release) => `${release.releaseGroup} (${release.tracker})`
 const partOf = (release: Release) => release.part || 'the season'
@@ -94,7 +94,7 @@ export function listingViolations(result: ResultItem): string[] {
         !sameEpisodes(new Set(release.episode_selection.covered), new Set(other.episode_selection.covered))
       )
         continue
-      if (partOf(other) === partOf(release) && sameRelease(listing(release), listing(other)))
+      if (partOf(other) === partOf(release) && releaseComparison()(listing(release), listing(other)))
         violations.push(`${partOf(release)} lists ${label(release)} and ${label(other)}, which are the same release`)
     }
   })

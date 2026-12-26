@@ -4,7 +4,8 @@ import { mkdir, open, rename } from 'node:fs/promises'
 import { parseLogLineId, type LogLine } from '../shared/contracts.js'
 import { LOG_DIR, LOG_FILE } from './paths.js'
 
-export function timestamp(date = new Date()): string {
+export function timestamp(): string {
+  const date = new Date()
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }

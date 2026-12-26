@@ -142,18 +142,17 @@ export async function guarded<T>(work: Promise<T>, signal: AbortSignal, guardMs:
   }
 }
 
+const WARNING_INTERVAL_MS = 60_000
+
 export class WarningThrottle {
   private readonly last = new Map<string, { at: number; message: string }>()
-  private readonly intervalMs: number
   private readonly write: (message: string) => void
   private readonly now: () => number
 
   constructor({
-    intervalMs = 60_000,
     write = message => log('WARNING', message),
     now = Date.now,
-  }: { intervalMs?: number; write?: (message: string) => void; now?: () => number } = {}) {
-    this.intervalMs = intervalMs
+  }: { write?: (message: string) => void; now?: () => number } = {}) {
     this.write = write
     this.now = now
   }
@@ -161,7 +160,7 @@ export class WarningThrottle {
   warn(subject: string, message: string): void {
     const at = this.now()
     const previous = this.last.get(subject)
-    if (previous?.message === message && at - previous.at < this.intervalMs) return
+    if (previous?.message === message && at - previous.at < WARNING_INTERVAL_MS) return
     this.last.set(subject, { at, message })
     this.write(message)
   }

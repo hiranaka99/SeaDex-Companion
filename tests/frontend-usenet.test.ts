@@ -124,7 +124,13 @@ test('review rows name a search that has not run yet', () => {
   )
   assert.equal(
     reviewStatusLabel(row('show', 'no_match', { fallback: 'prowlarr' }, { provider: undefined })),
-    'Not on the hash indexers; Prowlarr not searched yet',
+    'Not on your Usenet indexers; Prowlarr not searched yet',
+  )
+  assert.equal(
+    reviewStatusLabel(
+      row('show', 'no_match', { fallback: 'prowlarr' }, { providers_checked: ['animetosho', 'amenzb'] }),
+    ),
+    'Not on AnimeTosho or AmeNZB; Prowlarr not searched yet',
   )
   assert.equal(reviewStatusLabel(row('show', 'no_match', { search: 'prowlarr' })), 'No Usenet match')
   assert.equal(reviewStatusLabel(row('show', 'not_checked', {}, { provider: undefined })), 'Usenet: not checked')

@@ -126,7 +126,7 @@ async function readIndexers(
   options: { fresh: boolean; signal: AbortSignal },
 ): Promise<ProwlarrIndexer[] | null> {
   try {
-    return await listIndexers({ ...settings, signal: options.signal }, undefined, options.fresh)
+    return await listIndexers({ ...settings, signal: options.signal }, options.fresh)
   } catch (error) {
     options.signal.throwIfAborted()
     log(

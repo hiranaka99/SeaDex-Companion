@@ -247,7 +247,9 @@ test('additional instances are validated, keep their key when it is left blank, 
     },
   ])
   const edited = applyConfigUpdate(saved, {
-    arr_instances: [additionalInstance({ key: '', name: 'UHD', scope: { anime_only: true, include_tags: 'A, b' } })],
+    arr_instances: [
+      additionalInstance({ key: '', name: 'UHD', scope: { anime_only: true, include_tags: ['A', ' b'] } }),
+    ],
   })
   assert.equal(edited.arr_instances[0].key, 'second-key', 'A blank key keeps the stored one')
   assert.deepEqual(edited.arr_instances[0].scope, {

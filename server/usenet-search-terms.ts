@@ -18,7 +18,6 @@ export interface Listing {
   title: string
   size: number | null
   files?: number
-  grabs?: number
 }
 
 export interface SourceFacts {
@@ -165,7 +164,6 @@ export function rankCandidates<T extends Listing>(listings: readonly T[], facts:
       coverage: nameCoverage(facts.common, listing.title),
       distance: ratio === null ? Number.POSITIVE_INFINITY : Math.abs(ratio - IDEAL_SIZE),
       files: Number(listing.files !== undefined && listing.files >= facts.fileCount),
-      grabbed: Number((listing.grabs ?? 0) > 0),
     }
   })
   ranked.sort(
@@ -173,8 +171,7 @@ export function rankCandidates<T extends Listing>(listings: readonly T[], facts:
       right.group - left.group ||
       right.coverage - left.coverage ||
       (left.distance === right.distance ? 0 : left.distance - right.distance) ||
-      right.files - left.files ||
-      right.grabbed - left.grabbed,
+      right.files - left.files,
   )
   return ranked.map(entry => entry.listing)
 }

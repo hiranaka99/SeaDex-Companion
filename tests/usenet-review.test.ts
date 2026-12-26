@@ -47,7 +47,6 @@ import type { TestUsenetRuntime } from './support/usenet-runtime.js'
 import { assessTitle, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { seriesEpisodes } from '../server/library.js'
-import { usenetSearchJournalFile } from '../server/usenet-search-store.js'
 
 const PROWLARR = 'http://prowlarr-review.test:9696'
 const KEY = 'prowlarr-review-key-71f0'
@@ -207,7 +206,7 @@ const amenzbMatch = (hash: string) =>
 let usenet: TestUsenetRuntime
 
 async function relist(): Promise<void> {
-  await prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY }, undefined, true)
+  await prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY }, true)
 }
 
 function setup(t: TestContext, searchPacing: Partial<LookupPacing> = {}): Fake {
@@ -1133,7 +1132,6 @@ test('a changed Prowlarr key or address leaves no usable record and no stored NZ
     assert.equal(usenet.runtime.flush(), true)
     const stored = fs.readFileSync(usenet.paths.search, 'utf8')
     assert.ok(!stored.includes(source.id) && !stored.includes('"link"'), 'the record is gone from the file as well')
-    assert.equal(fs.existsSync(usenetSearchJournalFile(usenet.paths.search)), false)
     const built = await buildDownloadPlan(changed, [...rows, { key: 'gone', release: 0 }], {
       kind: 'bulk',
       results,

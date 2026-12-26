@@ -2,9 +2,9 @@
 // log line here carries a link, a title or a key.
 
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip, gunzipSync, gzip } from 'node:zlib'
 import { errorMessage } from '../shared/errors.js'
@@ -13,8 +13,8 @@ import { FILES_SOURCE_PATTERN, INFO_HASH_PATTERN } from '../shared/ids.js'
 import type { UsenetFailureCode, UsenetProof } from '../shared/usenet-contracts.js'
 import { log } from './logging.js'
 import { NZB_STORE_DIR, USENET_SEARCH_FILE } from './paths.js'
-import { readJson, replaceFileOffLoop, writeJsonAtomic } from './persistence.js'
-import { safeText } from './indexer-http.js'
+import { DelayedFile, readJson, removeLeftoverFile } from './persistence.js'
+import { CREDENTIAL_PARAMS, safeText } from './indexer-http.js'
 import { NZB_MAX_BYTES } from './usenet-provider-types.js'
 
 export interface SearchedIndexer {
@@ -34,7 +34,6 @@ export interface StoredCheck {
   names_matched: number
   files_expected: number
   sizes_known: boolean
-  ratio?: [number, number]
   nzb_sha256?: string
   grader?: number
   unavailable?: { code: UsenetFailureCode; retry_at: number }
@@ -47,7 +46,6 @@ export interface StoredCandidate {
   title: string
   size: number | null
   files?: number
-  grabs?: number
   posted_at?: number
   info_url?: string
   download: { link: string; file: string }
@@ -72,8 +70,6 @@ export type PeekedRecord = Peeked<SearchRecord>
 export type PeekedCandidate = Peeked<StoredCandidate>
 export type PeekedIndexer = Peeked<SearchedIndexer>
 
-export type UsageKind = 'search' | 'fetch'
-
 export interface IndexerUsage {
   searches: number
   fetches: number
@@ -81,12 +77,10 @@ export interface IndexerUsage {
 
 export interface UsenetSearchStoreOptions {
   nzbBudgetBytes?: number
-  nzbHardLimitBytes?: number
   now?: () => number
 }
 
-export const NZB_STORE_BUDGET_BYTES = 256 * 1024 * 1024
-export const NZB_STORE_HARD_LIMIT_BYTES = 512 * 1024 * 1024
+export const NZB_STORE_BUDGET_BYTES = 512 * 1024 * 1024
 
 const gzipAsync = promisify(gzip)
 const gunzipAsync = promisify(gunzip)
@@ -96,9 +90,6 @@ export const nzbSha256 = (bytes: Uint8Array): string => createHash('sha256').upd
 
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
-const WRITE_DELAY_MS = 30_000
-const WRITE_RETRY_MS = 60_000
-const NZB_PROTECTED_MS = DAY
 const NZB_PENDING_MS = 10 * 60_000
 const CANDIDATE_LIMIT = 200
 const INDEXER_LIMIT = 200
@@ -114,7 +105,6 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/
 const NZB_FILE_PATTERN = /^([0-9a-f]{64})\.nzb\.gz(\.tmp)?$/
 /** A whole download address in place of its `link` parameter would carry the Prowlarr key. */
 const KEY_PARAMETER = /api_?key=/i
-const CREDENTIAL_PARAMS = /^(?:api_?key|apikey|key|passkey|token|auth|r|i)$/i
 
 const PROOFS: Record<UsenetProof, true> = {
   exact: true,
@@ -138,12 +128,6 @@ interface Dropped {
   entries: number
 }
 
-interface JournaledFetch {
-  fingerprint: string
-  indexer_id: number
-  at: number
-}
-
 interface UsageSeries {
   fingerprint: string
   indexer_id: number
@@ -155,11 +139,6 @@ const whole = (value: unknown): value is number =>
 
 const recordKey = (fingerprint: string, sourceId: string) => `${fingerprint}\u0000${sourceId}`
 const usageKey = (fingerprint: string, indexerId: number) => `${fingerprint}\u0000${indexerId}`
-const usageField = (kind: UsageKind) => (kind === 'search' ? 'searches' : 'fetches')
-
-export function usenetSearchJournalFile(file: string): string {
-  return `${file.replace(/\.json$/, '')}.journal.jsonl`
-}
 
 const usageExpiry = (hour: number) => (hour + 1) * HOUR + DAY
 const usageCounted = (hour: number, now: number) => hour * HOUR <= now && now < usageExpiry(hour)
@@ -190,17 +169,6 @@ function storedCheck(value: unknown): StoredCheck | undefined {
   )
     return undefined
   // An optional part that is present must be usable: guessing here could spend a fetch or send an NZB.
-  let ratio: [number, number] | undefined
-  if (value.ratio !== undefined) {
-    const parts = value.ratio
-    if (
-      !Array.isArray(parts) ||
-      parts.length !== 2 ||
-      !parts.every(part => typeof part === 'number' && Number.isFinite(part) && part >= 0)
-    )
-      return undefined
-    ratio = [parts[0], parts[1]]
-  }
   const sha256 = value.nzb_sha256
   if (sha256 !== undefined && (typeof sha256 !== 'string' || !SHA256_PATTERN.test(sha256))) return undefined
   const grader = whole(value.grader) && value.grader >= 1 ? value.grader : undefined
@@ -223,7 +191,6 @@ function storedCheck(value: unknown): StoredCheck | undefined {
     names_matched: value.names_matched,
     files_expected: value.files_expected,
     sizes_known: value.sizes_known,
-    ...(ratio ? { ratio } : {}),
     ...(sha256 ? { nzb_sha256: sha256 } : {}),
     ...(grader ? { grader } : {}),
     ...(unavailable ? { unavailable } : {}),
@@ -270,7 +237,6 @@ function storedCandidate(value: unknown): StoredCandidate | undefined {
     title: safeText(value.title, TITLE_LIMIT),
     size: value.size,
     ...(whole(value.files) ? { files: value.files } : {}),
-    ...(whole(value.grabs) ? { grabs: value.grabs } : {}),
     ...(whole(value.posted_at) ? { posted_at: value.posted_at } : {}),
     ...(infoUrl ? { info_url: infoUrl } : {}),
     download: { link: download.link, file: download.file },
@@ -345,8 +311,8 @@ const nzbReferences = (record: SearchRecord | undefined): string =>
 
 /**
  * Records handed in and out are copies. Change what `get` returned and `put` it back without awaiting in between, or
- * the write can undo a check another caller recorded. Durable writes reach the journal before they return, so a fetch
- * is never spent twice after a crash.
+ * the write can undo a check another caller recorded. Durable writes are on disk before they return, so a fetch is
+ * never spent twice after a crash.
  */
 export class UsenetSearchStore {
   private readonly stored = new Map<string, SearchRecord>()
@@ -355,16 +321,8 @@ export class UsenetSearchStore {
   private readonly pending = new Map<string, number>()
   private readonly writing = new Map<string, Promise<string>>()
   private loaded = false
-  private changes = 0
-  private saved = 0
-  private compaction?: Promise<void>
-  private generation = 0
-  private timer?: NodeJS.Timeout
-  private readonly journal: string
-  private sequence = 0
-  private torn = false
+  private readonly saves: DelayedFile
   private readonly budget: number
-  private readonly hardLimit: number
   private readonly now: () => number
 
   constructor(
@@ -373,141 +331,92 @@ export class UsenetSearchStore {
     options: UsenetSearchStoreOptions = {},
   ) {
     this.budget = options.nzbBudgetBytes ?? NZB_STORE_BUDGET_BYTES
-    this.hardLimit = Math.max(this.budget, options.nzbHardLimitBytes ?? NZB_STORE_HARD_LIMIT_BYTES)
     this.now = options.now ?? (() => Date.now())
-    this.journal = usenetSearchJournalFile(file)
+    this.saves = new DelayedFile(file, 'Usenet search store', () => this.snapshot(this.now()))
   }
 
   private load(): void {
     if (this.loaded) return
     this.loaded = true
     const dropped: Dropped = { records: 0, entries: 0 }
-    this.loadSnapshot(dropped)
-    this.replay(dropped)
+    this.absorbJournal(this.loadSnapshot(dropped), dropped)
+    removeLeftoverFile(`${this.file}.compact.tmp`)
     if (dropped.records || dropped.entries) {
       log(
         'WARNING',
         `Usenet search store ignored ${dropped.records} invalid records and ${dropped.entries} invalid entries`,
       )
-      this.changed()
+      this.saves.changed()
     }
   }
 
-  private loadSnapshot(dropped: Dropped): void {
+  private loadSnapshot(dropped: Dropped): number {
     // No parser message is logged: it quotes the text around the error, which can be part of a link.
     const unreadable = Symbol('unreadable')
     const stored = readJson<unknown>(this.file, unreadable)
     if (stored === unreadable) {
       if (existsSync(this.file)) log('WARNING', 'Usenet search store could not be read, starting empty')
-      return
+      return 0
     }
     if (!isRecord(stored) || stored.version !== 1 || !Array.isArray(stored.records)) {
       log('WARNING', 'Usenet search store could not be restored (invalid schema), starting empty')
-      return
+      return 0
     }
-    if (whole(stored.journal_seq)) this.sequence = stored.journal_seq
     for (const value of stored.records) {
       const record = storedRecord(value, dropped)
       if (record) this.stored.set(recordKey(record.fingerprint, record.source_id), record)
       else dropped.records++
     }
-    const now = this.now()
-    for (const value of Array.isArray(stored.usage) ? stored.usage : []) {
-      if (
-        !isRecord(value) ||
-        typeof value.fingerprint !== 'string' ||
-        !FINGERPRINT_PATTERN.test(value.fingerprint) ||
-        !whole(value.indexer_id) ||
-        !whole(value.hour) ||
-        !whole(value.searches) ||
-        !whole(value.fetches)
-      ) {
-        dropped.entries++
-        continue
-      }
-      if (usageExpiry(value.hour) <= now || value.hour * HOUR > now + DAY) continue
-      const bucket = this.bucket(value.fingerprint, value.indexer_id, value.hour)
-      bucket.searches += value.searches
-      bucket.fetches += value.fetches
-    }
+    for (const value of Array.isArray(stored.usage) ? stored.usage : []) this.restoreUsage(value, dropped)
+    return whole(stored.journal_seq) ? stored.journal_seq : 0
   }
 
-  private replay(dropped: Dropped): void {
-    let text: string
-    try {
-      if (!existsSync(this.journal)) return
-      text = readFileSync(this.journal, 'utf8')
-    } catch (error) {
-      log('WARNING', `Usenet search store journal could not be read: ${errorMessage(error)}`)
+  private restoreUsage(value: unknown, dropped: Dropped): void {
+    if (
+      !isRecord(value) ||
+      typeof value.fingerprint !== 'string' ||
+      !FINGERPRINT_PATTERN.test(value.fingerprint) ||
+      !whole(value.indexer_id) ||
+      !whole(value.hour) ||
+      !whole(value.searches) ||
+      !whole(value.fetches)
+    ) {
+      dropped.entries++
       return
     }
-    this.torn = text.length > 0 && !text.endsWith('\n')
-    const absorbed = this.sequence
+    const now = this.now()
+    if (usageExpiry(value.hour) <= now || value.hour * HOUR > now + DAY) return
+    const bucket = this.bucket(value.fingerprint, value.indexer_id, value.hour)
+    bucket.searches += value.searches
+    bucket.fetches += value.fetches
+  }
+
+  /** 3.7.0 and earlier kept checks and grab counts here until the next snapshot. */
+  private absorbJournal(absorbed: number, dropped: Dropped): void {
+    const journal = `${this.file.replace(/\.json$/, '')}.journal.jsonl`
+    if (!existsSync(journal)) return
+    let text = ''
+    try {
+      text = readFileSync(journal, 'utf8')
+    } catch (error) {
+      log('WARNING', `Usenet search store journal could not be read: ${errorMessage(error)}`)
+    }
     for (const line of text.split('\n')) {
-      if (!line.trim()) continue
       let entry: unknown
       try {
         entry = JSON.parse(line)
       } catch {
-        continue
+        /* An empty line, or one torn by a killed process. */
       }
-      if (!isRecord(entry) || !whole(entry.seq)) {
-        dropped.entries++
-        continue
-      }
-      this.sequence = Math.max(this.sequence, entry.seq)
-      if (entry.seq <= absorbed) continue
-      if (!this.apply(entry, dropped)) dropped.entries++
-    }
-    if (text.length) this.changed()
-  }
-
-  private apply(entry: Record<string, unknown>, dropped: Dropped): boolean {
-    if (entry.put !== undefined) {
+      if (!isRecord(entry) || !whole(entry.seq) || entry.seq <= absorbed) continue
       const record = storedRecord(entry.put, dropped)
-      if (!record) return false
-      this.stored.set(recordKey(record.fingerprint, record.source_id), record)
-      return true
+      if (record) this.stored.set(recordKey(record.fingerprint, record.source_id), record)
+      const { fetch } = entry
+      if (isRecord(fetch) && whole(fetch.at))
+        this.restoreUsage({ ...fetch, hour: Math.floor(fetch.at / HOUR), searches: 0, fetches: 1 }, dropped)
     }
-    if (entry.fetch !== undefined) {
-      const fetch = entry.fetch
-      if (
-        !isRecord(fetch) ||
-        typeof fetch.fingerprint !== 'string' ||
-        !FINGERPRINT_PATTERN.test(fetch.fingerprint) ||
-        !whole(fetch.indexer_id) ||
-        !whole(fetch.at)
-      )
-        return false
-      const now = this.now()
-      const hour = Math.floor(fetch.at / HOUR)
-      if (usageExpiry(hour) > now && hour * HOUR <= now + DAY)
-        this.bucket(fetch.fingerprint, fetch.indexer_id, hour).fetches++
-      return true
-    }
-    if (entry.retain !== undefined) {
-      const fingerprint = entry.retain
-      if (fingerprint !== null && (typeof fingerprint !== 'string' || !FINGERPRINT_PATTERN.test(fingerprint)))
-        return false
-      this.dropOthers(fingerprint)
-      return true
-    }
-    return false
-  }
-
-  private append(entry: { put: SearchRecord } | { fetch: JournaledFetch } | { retain: string | null }): void {
-    this.sequence++
-    const line = `${JSON.stringify({ seq: this.sequence, ...entry })}\n`
-    try {
-      mkdirSync(dirname(this.journal), { recursive: true })
-      // A torn last line of a killed process must not swallow the first line this process appends.
-      appendFileSync(this.journal, this.torn ? `\n${line}` : line, { encoding: 'utf8', mode: 0o600 })
-      this.torn = false
-    } catch (error) {
-      this.torn = true
-      log('WARNING', `Usenet search store journal could not be written: ${errorMessage(error)}`)
-      this.flush()
-    }
+    this.saves.changed()
+    if (this.saves.flush()) removeLeftoverFile(journal)
   }
 
   get(fingerprint: string, sourceId: string): SearchRecord | undefined {
@@ -522,19 +431,6 @@ export class UsenetSearchStore {
     return this.stored.get(recordKey(fingerprint, sourceId))
   }
 
-  records(fingerprint: string): SearchRecord[] {
-    this.load()
-    const found: SearchRecord[] = []
-    for (const record of this.stored.values())
-      if (record.fingerprint === fingerprint) found.push(structuredClone(record))
-    return found
-  }
-
-  get size(): number {
-    this.load()
-    return this.stored.size
-  }
-
   put(record: SearchRecord, options: { durable?: boolean } = {}): void {
     this.load()
     const dropped: Dropped = { records: 0, entries: 0 }
@@ -544,37 +440,29 @@ export class UsenetSearchStore {
     const key = recordKey(next.fingerprint, next.source_id)
     const previous = this.stored.get(key)
     this.stored.set(key, next)
-    this.changed()
-    if (options.durable) this.append({ put: next })
+    this.saves.changed()
+    if (options.durable) this.flush()
     if (nzbReferences(previous) !== nzbReferences(next)) this.pruneNzbs()
   }
 
   retainFingerprint(fingerprint: string | null): number {
     this.load()
-    const { removed, other } = this.dropOthers(fingerprint)
     if (fingerprint === null) this.pending.clear()
-    if (removed || other) {
-      this.changed()
-      this.append({ retain: fingerprint })
-    }
-    this.pruneNzbs()
-    return removed
-  }
-
-  private dropOthers(fingerprint: string | null): { removed: number; other: boolean } {
     let removed = 0
-    let other = false
     for (const [key, record] of this.stored) {
       if (record.fingerprint === fingerprint) continue
       this.stored.delete(key)
       removed++
     }
+    let counters = 0
     for (const [key, series] of this.counters) {
       if (series.fingerprint === fingerprint) continue
       this.counters.delete(key)
-      other = true
+      counters++
     }
-    return { removed, other }
+    if (removed || counters) this.saves.changed()
+    this.pruneNzbs()
+    return removed
   }
 
   retainSources(keep: ReadonlySet<string>): number {
@@ -585,7 +473,7 @@ export class UsenetSearchStore {
       this.stored.delete(key)
       removed++
     }
-    if (removed) this.changed()
+    if (removed) this.saves.changed()
     this.pruneNzbs()
     return removed
   }
@@ -665,10 +553,6 @@ export class UsenetSearchStore {
     return sha256
   }
 
-  hasNzb(sha256: string): boolean {
-    return SHA256_PATTERN.test(sha256) && existsSync(this.nzbPath(sha256))
-  }
-
   async readForSend(sha256: string): Promise<Uint8Array | null> {
     if (!SHA256_PATTERN.test(sha256)) return null
     let packed: Buffer
@@ -742,7 +626,7 @@ export class UsenetSearchStore {
     if (total <= this.budget) return removed
     kept.sort((left, right) => left.at - right.at || left.sha256.localeCompare(right.sha256))
     for (const entry of kept) {
-      if (total <= (now - entry.at < NZB_PROTECTED_MS ? this.hardLimit : this.budget)) break
+      if (total <= this.budget) break
       if (!this.removeNzb(entry.sha256)) continue
       total -= entry.size
       removed++
@@ -765,23 +649,23 @@ export class UsenetSearchStore {
     return bucket
   }
 
-  private count(kind: UsageKind, fingerprint: string, indexerId: number, now: number): void {
+  private count(kind: keyof IndexerUsage, fingerprint: string, indexerId: number, now: number): void {
     if (!FINGERPRINT_PATTERN.test(fingerprint) || !whole(indexerId) || !whole(now))
       throw new TypeError('Usenet search store was given an invalid indexer to count')
     this.load()
     const hours = this.counters.get(usageKey(fingerprint, indexerId))?.hours
     for (const hour of hours?.keys() ?? []) if (usageExpiry(hour) <= now) hours?.delete(hour)
-    this.bucket(fingerprint, indexerId, Math.floor(now / HOUR))[usageField(kind)]++
-    this.changed()
+    this.bucket(fingerprint, indexerId, Math.floor(now / HOUR))[kind]++
+    this.saves.changed()
   }
 
   countSearch(fingerprint: string, indexerId: number, now = this.now()): void {
-    this.count('search', fingerprint, indexerId, now)
+    this.count('searches', fingerprint, indexerId, now)
   }
 
   countFetch(fingerprint: string, indexerId: number, now = this.now()): void {
-    this.count('fetch', fingerprint, indexerId, now)
-    this.append({ fetch: { fingerprint, indexer_id: indexerId, at: now } })
+    this.count('fetches', fingerprint, indexerId, now)
+    this.flush()
   }
 
   usage(fingerprint: string, indexerId: number, now = this.now()): IndexerUsage {
@@ -795,40 +679,19 @@ export class UsenetSearchStore {
     return total
   }
 
-  nextAvailableAt(fingerprint: string, indexerId: number, kind: UsageKind, limit: number, now = this.now()): number {
+  nextFetchAt(fingerprint: string, indexerId: number, limit: number, now = this.now()): number {
     if (!(limit > 0)) return now
     this.load()
-    const field = usageField(kind)
     const hours = [...(this.counters.get(usageKey(fingerprint, indexerId))?.hours ?? [])]
       .filter(([hour]) => usageCounted(hour, now))
       .sort((left, right) => left[0] - right[0])
-    let used = hours.reduce((sum, [, bucket]) => sum + bucket[field], 0)
+    let used = hours.reduce((sum, [, bucket]) => sum + bucket.fetches, 0)
     for (const [hour, bucket] of hours) {
       if (used < limit) break
-      used -= bucket[field]
+      used -= bucket.fetches
       if (used < limit) return usageExpiry(hour)
     }
     return now
-  }
-
-  private changed(): void {
-    this.changes++
-    this.schedule(WRITE_DELAY_MS)
-  }
-
-  private schedule(delay: number): void {
-    if (this.timer) return
-    this.timer = setTimeout(() => {
-      this.timer = undefined
-      if (this.compaction) {
-        this.schedule(WRITE_DELAY_MS)
-        return
-      }
-      this.compaction = this.compact().finally(() => {
-        this.compaction = undefined
-      })
-    }, delay)
-    this.timer.unref?.()
   }
 
   private snapshot(now: number): unknown {
@@ -841,70 +704,21 @@ export class UsenetSearchStore {
     }
     return {
       version: 1,
-      journal_seq: this.sequence,
       records: [...this.stored.values()],
       usage,
     }
   }
 
   flush(): boolean {
-    clearTimeout(this.timer)
-    this.timer = undefined
-    const changes = this.changes
-    if (changes === this.saved) return true
-    try {
-      writeJsonAtomic(this.file, this.snapshot(this.now()), false, 0o600)
-      this.saved = changes
-    } catch (error) {
-      log('ERROR', `Usenet search store could not be persisted: ${errorMessage(error)}`)
-      this.schedule(WRITE_RETRY_MS)
-      return false
-    }
-    this.removeJournal()
-    return true
+    return this.saves.flush()
   }
 
-  private async compact(): Promise<void> {
-    if (this.changes === this.saved) return
-    const { generation, changes, sequence } = this
-    try {
-      const text = JSON.stringify(this.snapshot(this.now()))
-      const current = () => generation === this.generation && this.saved < changes
-      if (!(await replaceFileOffLoop(this.file, text, current))) return
-      this.saved = changes
-      if (this.sequence === sequence) this.removeJournal()
-    } catch (error) {
-      if (generation !== this.generation) return
-      log('ERROR', `Usenet search store could not be persisted: ${errorMessage(error)}`)
-      this.schedule(WRITE_RETRY_MS)
-    }
-  }
-
-  async settled(): Promise<void> {
-    await this.compaction
-  }
-
-  private removeJournal(): void {
-    try {
-      rmSync(this.journal, { force: true })
-      this.torn = false
-    } catch (error) {
-      log('WARNING', `Usenet search store journal could not be removed: ${errorMessage(error)}`)
-    }
-  }
-
-  reset(restoreFromDisk = false): void {
-    clearTimeout(this.timer)
-    this.timer = undefined
+  reset(): void {
+    this.saves.cancel()
     this.stored.clear()
     this.counters.clear()
     this.pending.clear()
     this.nzbs = undefined
-    this.loaded = !restoreFromDisk
-    this.changes = 0
-    this.saved = 0
-    this.generation++
-    this.sequence = 0
-    this.torn = false
+    this.loaded = true
   }
 }

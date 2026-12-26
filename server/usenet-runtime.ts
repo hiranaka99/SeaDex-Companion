@@ -13,9 +13,8 @@ import type { Config, ResultItem } from './types.js'
 import { HashLookupParts } from './usenet.js'
 import { SweepParts } from './usenet-prefetch.js'
 import { USENET_PROVIDERS } from './usenet-providers.js'
-import type { LookupPacing, LookupScheduler } from './usenet-scheduler.js'
+import type { LookupPacing } from './usenet-scheduler.js'
 import { SearchParts } from './usenet-search.js'
-import type { UsenetSearchStore } from './usenet-search-store.js'
 
 const HASH_INDEXER_KEYS = Object.values(USENET_PROVIDERS).flatMap(provider => provider.configKeys)
 const USENET_ELIGIBILITY_KEYS = [
@@ -36,9 +35,6 @@ export interface UsenetRuntimeOptions {
 }
 
 export interface UsenetRuntime {
-  readonly hashScheduler: LookupScheduler
-  readonly searchScheduler: LookupScheduler
-  readonly searchStore: UsenetSearchStore
   configChanged(previous: Config | undefined, config: Config): void
   resultsChanged(
     config: Config,
@@ -120,23 +116,7 @@ class Runtime implements UsenetRuntime {
     }
   }
 
-  get hashScheduler(): LookupScheduler {
-    this.assertInUse()
-    return this.parts.hash.scheduler
-  }
-
-  get searchScheduler(): LookupScheduler {
-    this.assertInUse()
-    return this.parts.search.scheduler
-  }
-
-  get searchStore(): UsenetSearchStore {
-    this.assertInUse()
-    return this.parts.search.store
-  }
-
   configChanged(previous: Config | undefined, config: Config): void {
-    this.assertInUse()
     const changed = (keys: readonly (keyof Config)[]) => !previous || keys.some(key => previous[key] !== config[key])
     const hashIndexers = changed(HASH_INDEXER_KEYS)
     if (hashIndexers) this.parts.hash.invalidate(previous, config)
@@ -157,7 +137,6 @@ class Runtime implements UsenetRuntime {
     ledger: readonly OwnedDownloadRecord[] | undefined,
     reason: string,
   ): void {
-    this.assertInUse()
     const { sweep } = this.parts
     sweep.stop()
     if (!sweep.enabled || this.shuttingDown) return
@@ -166,13 +145,11 @@ class Runtime implements UsenetRuntime {
   }
 
   shutdown(): void {
-    this.assertInUse()
     this.shuttingDown = true
     this.parts.sweep.stop()
   }
 
   flush(): boolean {
-    this.assertInUse()
     const cacheSaved = this.parts.hash.flush()
     const searchSaved = this.parts.search.flush()
     return cacheSaved && searchSaved
@@ -196,10 +173,6 @@ class Runtime implements UsenetRuntime {
     }
     const dropped = this.parts.search.retain(sources)
     if (dropped) log('INFO', `Usenet search store dropped ${dropped} record(s) for releases no longer in the results`)
-  }
-
-  private assertInUse(): void {
-    if (current !== this) throw new Error('This Usenet runtime was replaced by a newer one')
   }
 }
 

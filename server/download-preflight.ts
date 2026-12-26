@@ -5,7 +5,7 @@ import { cutsListed, withCuts } from '../shared/episode-cuts.js'
 import { EPISODE_MISFIT_TITLE } from '../shared/episode-order.js'
 import { rowKey, seasonTag } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
-import { chosenNzbBlocked, inseparableReason, sendRouteSentence, sendRoutes } from '../shared/send-routes.js'
+import { inseparableReason, sendRouteSentence, sendRoutes } from '../shared/send-routes.js'
 import type {
   DiskSpaceCheck,
   DownloadPreflight,
@@ -310,9 +310,8 @@ function resolveRows(
       blocks.add(selection, refused)
       continue
     }
-    const nzbBlocked = selection.nzb ? chosenNzbBlocked(protocol) : null
-    if (nzbBlocked) {
-      blocks.add(selection, 'invalid', { reason: sendRouteSentence(nzbBlocked) })
+    if (selection.nzb && protocol !== 'usenet') {
+      blocks.add(selection, 'invalid', { reason: sendRouteSentence('chosen_nzb') })
       continue
     }
     const { cuts } = selection

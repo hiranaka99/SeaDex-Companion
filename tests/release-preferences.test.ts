@@ -853,8 +853,6 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     protocol: 'torrent',
     privacy: 'private',
     aliases: ['animebytes'],
-    tvSearchParams: [],
-    movieSearchParams: [],
   }
   let indexers: ProwlarrIndexer[] | null = [animeBytes]
   const reads: unknown[] = []
@@ -870,7 +868,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     autoNotifyNew: async () => 0,
     onScanFinished: () => {},
     recordScanHistory: async () => ({}) as never,
-    prowlarrIndexers: async (_settings, _fetch, fresh) => {
+    prowlarrIndexers: async (_settings, fresh) => {
       reads.push(fresh)
       if (!indexers) throw new Error('Prowlarr is not answering')
       return indexers
@@ -1033,7 +1031,7 @@ test('preferences are validated and normalized', () => {
     normalizeReleasePreferences({
       size: 'smallest',
       max_episode_gb: '2.456',
-      ignored_groups: ' A, a ,B\nC ',
+      ignored_groups: [' A', 'a ', 'B', 'C '],
       ignored_trackers: ['AB', 'ab', ''],
     }),
     {
