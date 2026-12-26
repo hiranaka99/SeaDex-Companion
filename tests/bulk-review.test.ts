@@ -119,7 +119,6 @@ const unit = (selection: DownloadSelection, changes: Partial<PlannedUnit> = {}):
   category: 'anime',
   status: 'new',
   whole_source: false,
-  scope_expanded: false,
   size_bytes: 100,
   approximate: false,
   labels: [selection.key],
@@ -130,9 +129,6 @@ const unit = (selection: DownloadSelection, changes: Partial<PlannedUnit> = {}):
 const reviewOf = (selections: DownloadSelection[], changes: Partial<DownloadPreflight> = {}): DownloadPreflight => ({
   ok: true,
   plan_id: `plan:${selections.map(selection => `${selection.key}/${selection.protocol}`).join(',')}`,
-  expires_in: 600,
-  mode: 'choose',
-  selection_count: selections.length,
   units: selections.map(selection => unit(selection)),
   new_torrents: selections.filter(selection => selection.protocol !== 'usenet').length,
   new_nzbs: selections.filter(selection => selection.protocol === 'usenet').length,

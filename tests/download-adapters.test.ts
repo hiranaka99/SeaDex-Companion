@@ -137,7 +137,7 @@ test('download submission writes durable intent, handles rejection and ambiguity
     assert.equal(okAdapter.torrent.submitted.length, 1)
     assert.equal(findTorrentRecord(HASH)?.state, 'accepted')
     const receipt = receiptFromJob(downloadJobs.get(job.id)!)
-    assert.ok(!('error' in receipt) && receipt.ok && receipt.native_id === HASH)
+    assert.ok(!('error' in receipt) && receipt.ok)
 
     resetOwnedRuntime()
     purgeTestDataDir()

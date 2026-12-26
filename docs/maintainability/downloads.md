@@ -28,7 +28,7 @@ A release whose Usenet check is still pending (a Prowlarr search or NZB check ca
 
 ## Reviews and plans
 
-A review is a single review or a bulk review (see **Review** in `GLOSSARY.md`). The browser names the kind on every `/api/download_bulk/preflight` request (`review: 'single' | 'bulk'`), and the server never infers it from the number of rows: a request without it is refused with a reload message, and a single review must name exactly one release. `planDownloads` takes the kind and the stage (`review` or `acceptance`); the kind decides the rules `resolveRows` applies, and with the stage it decides the intent. The stored plan keeps its kind, so its acceptance applies the same rules however many of its rows remain, and `/api/download` confirms only single plans while `/api/download-jobs` confirms only bulk ones. A plan sent to the other route is refused before it is consumed, so it can still be confirmed at its own.
+A review is a single review or a bulk review (see **Review** in `GLOSSARY.md`). The browser names the kind on every `/api/download_bulk/preflight` request (`review: 'single' | 'bulk'`), and the server never infers it from the number of rows: a request without it is refused with a reload message, and a single review must name exactly one release. `planDownloads` takes the kind and the stage (`review` or `acceptance`); the kind decides the rules `resolveRows` applies, and with the stage it decides the intent. The stored plan keeps its kind, so its acceptance applies the same rules however many of its rows remain.
 
 `planDownloads` is pure planning; `buildDownloadPlan` additionally stores the expiring plan a review is confirmed with, so accepting a plan re-plans without storing another one.
 

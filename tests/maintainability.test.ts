@@ -163,7 +163,7 @@ test('job identity, restart recovery, and failed persistence preserve authoritat
   failWrite = false
   const first = store.begin(targets, [unitA, unitB])
   assert.throws(() => store.begin(targets, []), /already running/)
-  store.added(first.id, unitA.unit_id, { native_id: a })
+  store.added(first.id, unitA.unit_id)
   store.flush()
   failWrite = true
   assert.throws(
@@ -171,7 +171,6 @@ test('job identity, restart recovery, and failed persistence preserve authoritat
       store.failure(first.id, {
         unit_id: unitB.unit_id,
         protocol: 'torrent',
-        source_hash: b,
         label: 'Second',
         code: 'storage',
         error: 'boom',
@@ -201,7 +200,6 @@ test('job identity, restart recovery, and failed persistence preserve authoritat
   restarted.failure(second.id, {
     unit_id: unitB.unit_id,
     protocol: 'torrent',
-    source_hash: b,
     label: 'Second',
     code: 'client',
     error: 'boom',

@@ -1482,7 +1482,6 @@ test('download progress reports the import state with the name of the instance',
       state: 'blocked',
       app: 'Sonarr 4K',
       message: 'Unable to parse file',
-      completed_at: finished.import?.completed_at,
     })
   } finally {
     globalThis.fetch = original

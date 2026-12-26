@@ -11,9 +11,10 @@ import { consumePlan } from '../server/download-plans.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan, parseSelections } from '../server/download-preflight.js'
 import { downloadRoutes } from '../server/download-routes.js'
+import type { HttpError } from '../server/http-error.js'
 import { settleImports } from '../server/import-follow.js'
 import { downloadRecords, markDownloadRemoved, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
-import { acceptDownloadPlan, type PlanRejected } from '../server/download-submit.js'
+import { acceptDownloadPlan } from '../server/download-submit.js'
 import { CONFIG_FILE, DATA_DIR, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
 import { routeTable } from '../server/router.js'
@@ -450,8 +451,8 @@ test('a near-exact NZB is planned without a confirmation and labelled on the uni
     clients: downloadClients(settings),
   })
   assert.deepEqual(
-    built.review.units.map(unit => [unit.status, unit.proof, unit.whole_source, unit.scope_expanded]),
-    [['new', 'near_exact', true, false]],
+    built.review.units.map(unit => [unit.status, unit.proof, unit.whole_source]),
+    [['new', 'near_exact', true]],
   )
   assert.equal(built.review.requires_whole_ack, false)
   assert.deepEqual(
@@ -728,7 +729,7 @@ test('a bulk review of one row reads stored results and asks Prowlarr nothing', 
   assert.equal(spent(fake), 0)
 })
 
-test('a review names its kind, and each confirmation route takes plans of its own kind only', async t => {
+test('a review names its kind', async t => {
   setup(t)
   const settings = config()
   const results = [privateRow('Alpha'), privateRow('Beta')]
@@ -745,21 +746,6 @@ test('a review names its kind, and each confirmation route takes plans of its ow
     buildDownloadPlan(settings, [], { results, clients: downloadClients(settings), kind: 'single' }),
     /A single review takes exactly one release/,
   )
-
-  const bulk = await buildDownloadPlan(settings, [row('Alpha')], {
-    results,
-    clients: downloadClients(settings),
-    kind: 'bulk',
-  })
-  await assert.rejects(post('/api/download', { plan_id: bulk.plan.id }), /Use the download job endpoint/)
-  const single = await buildDownloadPlan(settings, [row('Alpha')], {
-    results,
-    clients: downloadClients(settings),
-    kind: 'single',
-  })
-  await assert.rejects(post('/api/download-jobs', { plan_id: single.plan.id }), /Use the single download endpoint/)
-  for (const plan of [bulk.plan, single.plan])
-    assert.equal(consumePlan(plan.id)?.id, plan.id, 'A plan refused at the other endpoint is still held for its own')
 })
 
 test('cancelling a review drops the checks that wait, and the one under way finishes', async t => {
@@ -1015,10 +1001,10 @@ test('a whole-source NZB with a selected-file scope needs the acknowledgement at
   const built = await buildDownloadPlan(settings, rows, { kind: 'bulk', results, clients: downloadClients(settings) })
   assert.deepEqual(built.review.blocked, [])
   assert.deepEqual(
-    built.review.units.map(unit => [unit.proof, unit.whole_source, unit.scope_expanded, unit.scope_unknown]),
+    built.review.units.map(unit => [unit.proof, unit.whole_source]),
     [
-      ['exact', true, true, true],
-      ['near_exact', true, true, true],
+      ['exact', true],
+      ['near_exact', true],
     ],
   )
   assert.equal(built.review.requires_whole_ack, true)
@@ -1031,7 +1017,7 @@ test('a whole-source NZB with a selected-file scope needs the acknowledgement at
     assert.equal(single.review.requires_whole_ack, true, tag)
     await assert.rejects(
       accept(settings, single.plan, results),
-      (error: PlanRejected) => error.status === 409 && error.message.includes('whole Usenet sources'),
+      (error: HttpError) => error.status === 409 && error.message.includes('whole Usenet sources'),
     )
   }
   assert.equal(fake.sent.length, 0)
@@ -1099,8 +1085,8 @@ test("a Usenet copy is checked against the season's files and its bundled specia
     clients: downloadClients(settings),
   })
   assert.deepEqual(
-    built.review.units.map(unit => [unit.proof, unit.scope_expanded, unit.scope_unknown]),
-    [['exact', false, false]],
+    built.review.units.map(unit => unit.proof),
+    ['exact'],
   )
   assert.equal(built.review.requires_whole_ack, false, 'the copy holds nothing beyond what the season takes')
 })
@@ -1253,8 +1239,6 @@ test('the availability response and the review carry no download reference, no k
         'proof',
         'protocol',
         'provider',
-        'scope_expanded',
-        'scope_unknown',
         'selections',
         'size_bytes',
         'source_hash',

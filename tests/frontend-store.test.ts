@@ -114,7 +114,6 @@ test('record-keyed snapshot follows control commands even without subscribers', 
     season: 1,
     part: '',
     release_group: 'Group',
-    tracker: 'Nyaa',
     size: 100,
     associations: [{ key: 'show-1', release: 0 }],
     progress: 0.5,
@@ -122,7 +121,6 @@ test('record-keyed snapshot follows control commands even without subscribers', 
     total_size: 100,
     speed: 10,
     capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-    updated_at: new Date().toISOString(),
   }
   let acceptControl!: (value: DownloadControlResult) => void
   let removed = false
@@ -160,7 +158,6 @@ test('a progress update changes only its own download; the others keep their obj
     season: 1,
     part: '',
     release_group: 'Group',
-    tracker: 'Nyaa',
     size: 100,
     associations: [{ key, release: 0 }],
     progress: 0.5,
@@ -168,7 +165,6 @@ test('a progress update changes only its own download; the others keep their obj
     total_size: 100,
     speed: 10,
     capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-    updated_at: '2026-12-01T00:00:00.000Z',
     ...changes,
   })
   let answer: DownloadProgress[] = []
@@ -202,8 +198,9 @@ test('download-store subscribers share polling and unsubscribe independently', a
   let reads = 0
   const { store, page } = downloadTab(async () => ({
     ok: true,
-    downloads: {},
-    unavailable_clients: [++reads % 2 ? 'qbittorrent' : 'sabnzbd'],
+    downloads: {
+      't:record': { record_id: 't:record', speed: ++reads, associations: [] } as unknown as DownloadProgress,
+    },
   }))
   let firstCalls = 0
   let secondCalls = 0
@@ -267,7 +264,6 @@ const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}):
   season: 1,
   part: '',
   release_group: 'Group',
-  tracker: 'Nyaa',
   size: 100,
   associations: [{ key: 'show-1', release: 0 }],
   progress: 0.5,
@@ -275,7 +271,6 @@ const controlled = (record_id: string, changes: Partial<DownloadProgress> = {}):
   total_size: 100,
   speed: 10,
   capabilities: { pause: true, resume: false, remove: true, remove_files: true },
-  updated_at: '2026-12-01T00:00:00.000Z',
   ...changes,
 })
 
@@ -1108,7 +1103,6 @@ const cancelRow = (record_id: string, changes: Partial<DownloadProgress> = {}): 
   season: 1,
   part: '',
   release_group: 'Group',
-  tracker: 'Nyaa',
   size: 100,
   associations: [],
   progress: 0.5,
@@ -1116,7 +1110,6 @@ const cancelRow = (record_id: string, changes: Partial<DownloadProgress> = {}): 
   total_size: 100,
   speed: 10,
   capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-  updated_at: '2026-12-01T00:00:00.000Z',
   ...changes,
 })
 

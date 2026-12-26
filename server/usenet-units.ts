@@ -98,7 +98,7 @@ function usenetRowPlan(copies: UsenetCopies): UsenetRowPlan {
 
 export function planUsenetUnits(
   config: Config,
-  client: Pick<DownloadClientAdapter, 'protocol' | 'client' | 'endpointId'>,
+  client: Pick<DownloadClientAdapter, 'client'>,
   rows: UnitRow[],
   { blocks, intent, refresh }: UnitReview,
 ): UnitPlan<UsenetUnit> {
@@ -122,11 +122,6 @@ export function planUsenetUnits(
             ? 'Private-tracker releases are found on Usenet through Prowlarr; set it up under Configuration.'
             : undefined
           plans.set(rowKey(row), { available: [], listed: [], blocked: { code: 'no_match', detail } })
-          continue
-        }
-        const stopped = required.find(({ held }) => held.kind === 'blocked')?.held
-        if (stopped?.kind === 'blocked') {
-          blocks.add(row, stopped.code)
           continue
         }
         covered.set(
@@ -173,19 +168,16 @@ export function planUsenetUnits(
             ...unitFor(id),
             unit_id: `usenet:${id}:${row.category}:${download.id ?? download.native_id}`,
             status: 'existing',
-            ...existingFields(download, client),
+            ...existingFields(download),
             whole_source: !download.scope?.length,
-            scope_expanded: false,
             size_bytes: 0,
             approximate: false,
-            scope_unknown: false,
             requiresAck: false,
             send: {},
           })
         }
         for (const availability of plan.available) {
-          const filesKnown = availability.files_known === true
-          const scopeUnknown = requested.length > 0 && !filesKnown
+          const scopeUnknown = requested.length > 0 && availability.files_known !== true
           const extraFiles = requested.length
             ? (availability.file_names || []).filter(name => !requested.includes(normalizeTorrentPath(name)))
             : []
@@ -202,7 +194,6 @@ export function planUsenetUnits(
             size_bytes: availability.total_bytes ?? null,
             // Provider totals are encoded payload sizes; PAR2 and unpacking need more, so treat as a lower bound.
             approximate: true,
-            scope_unknown: scopeUnknown || availability.total_bytes === undefined,
             ...(availability.provider ? { provider: availability.provider } : {}),
             ...(availability.proof ? { proof: availability.proof } : {}),
             ...(availability.title ? { nzb_name: `${availability.title}.nzb` } : {}),

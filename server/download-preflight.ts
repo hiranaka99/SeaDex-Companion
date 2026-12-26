@@ -39,12 +39,10 @@ import { settleAll } from './concurrency.js'
 import { addToList } from '../shared/maps.js'
 
 export interface PlannedDownloads {
-  review: Omit<DownloadPreflight, 'plan_id' | 'expires_in'>
+  review: Omit<DownloadPreflight, 'plan_id'>
   units: SubmissionUnit[]
   selections: StoredPlanSelection[]
 }
-
-export type { PlanIntent } from './download-client-types.js'
 
 export interface PlanPass {
   kind: ReviewKind
@@ -125,29 +123,6 @@ class BlockedRows implements RowBlocks {
   }
 }
 
-class ClientBlocks implements RowBlocks {
-  private pending: Parameters<RowBlocks['add']>[] = []
-  private readonly rows = new Set<string>()
-
-  constructor(private readonly review: BlockedRows) {}
-
-  add(...block: Parameters<RowBlocks['add']>): void {
-    if (this.has(block[0])) return
-    this.rows.add(rowKey(block[0]))
-    this.pending.push(block)
-  }
-
-  has(row: DownloadSelectionRef): boolean {
-    return this.review.has(row) || this.rows.has(rowKey(row))
-  }
-
-  flush(): void {
-    for (const block of this.pending) this.review.add(...block)
-    this.pending = []
-    this.rows.clear()
-  }
-}
-
 async function everyClient<Client, Answer>(
   clients: Client[],
   ask: (client: Client, index: number) => Promise<Answer>,
@@ -177,13 +152,11 @@ function mergeUnits(units: readonly SubmissionUnit[]): SubmissionUnit[] {
       merged.set(unit.unit_id, unit)
       continue
     }
-    const { known_extra_files: _files, extra_file_count: _count, ...first } = existing
     merged.set(unit.unit_id, {
-      ...first,
+      ...existing,
       selections: [...new Map([...existing.selections, ...unit.selections].map(row => [rowKey(row), row])).values()],
       labels: [...new Set([...existing.labels, ...unit.labels])],
       requiresAck: existing.requiresAck || unit.requiresAck,
-      scope_unknown: existing.scope_unknown && unit.scope_unknown,
       ...sharedExtraFiles(existing, unit),
     })
   }
@@ -468,20 +441,12 @@ export async function planDownloads(
   const rows = resolveRows(config, selections, options.results, blocks, options.kind)
   const { clients } = options
   const adapters = Object.values(clients)
-  const clientBlocks = adapters.map(() => new ClientBlocks(blocks))
-  const flushBlocks = () => clientBlocks.forEach(staged => staged.flush())
-  const stagedReview = (index: number) => ({
-    blocks: clientBlocks[index],
-    intent: intentOf(options),
-    ...(options.refresh ? { refresh: true } : {}),
-  })
-  const planned = await everyClient(adapters, (client, index) =>
+  const planned = await everyClient(adapters, client =>
     client.planUnits(
       rows.filter(row => row.protocol === client.protocol),
-      stagedReview(index),
+      { blocks, intent: intentOf(options), ...(options.refresh ? { refresh: true } : {}) },
     ),
   )
-  flushBlocks()
   const plans = new Map<DownloadProtocol, UnitPlan>(adapters.map((client, index) => [client.protocol, planned[index]]))
   const sends = rows
     .filter(row => !blocks.has(row))
@@ -508,7 +473,6 @@ export async function planDownloads(
       check: (source, row) => downloads.check(client.protocol, source, row.result),
     }),
   )
-  flushBlocks()
   const units = clientUnits.flat()
   blockContestedSources(config, units, rows, blocks)
   const all = mergeUnits(
@@ -521,6 +485,7 @@ export async function planDownloads(
 
   const newUnits = all.filter(unit => unit.status === 'new')
   const disk_space = await collectDiskChecks(clients, newUnits, downloads.presence)
+  const position = new Map(selections.map((selection, index) => [rowKey(selection), index]))
   return {
     units: all,
     selections: rows.map(row => ({
@@ -534,8 +499,6 @@ export async function planDownloads(
     })),
     review: {
       ok: true,
-      mode: config.download_mode,
-      selection_count: selections.length,
       units: all.map(
         ({
           requiresAck: _requiresAck,
@@ -550,7 +513,7 @@ export async function planDownloads(
       new_torrents: newUnits.filter(unit => unit.protocol === 'torrent').length,
       new_nzbs: newUnits.filter(unit => unit.protocol === 'usenet').length,
       existing_units: all.length - newUnits.length,
-      blocked: blocks.entries,
+      blocked: blocks.entries.toSorted((a, b) => position.get(rowKey(a))! - position.get(rowKey(b))!),
       requires_whole_ack: newUnits.some(unit => unit.requiresAck),
       requires_space_ack: disk_space.some(check => check.sufficient !== true),
       total_new_bytes: newUnits.reduce((sum, unit) => sum + (unit.size_bytes || 0), 0),
@@ -569,19 +532,6 @@ export async function buildDownloadPlan(
   // Settings saved while the review is worked out must make its plan invalid too.
   const generation = currentGeneration()
   const planned = await planDownloads(config, selections, { ...options, stage: 'review' })
-  const plan = putPlan({
-    config_generation: generation,
-    kind: options.kind,
-    selections: planned.selections,
-    requires_whole_ack: planned.review.requires_whole_ack,
-    requires_space_ack: planned.review.requires_space_ack,
-  })
-  return {
-    plan,
-    review: {
-      ...planned.review,
-      plan_id: plan.id,
-      expires_in: Math.max(0, Math.floor((plan.expires_at - Date.now()) / 1000)),
-    },
-  }
+  const plan = putPlan({ config_generation: generation, kind: options.kind, selections: planned.selections })
+  return { plan, review: { ...planned.review, plan_id: plan.id } }
 }

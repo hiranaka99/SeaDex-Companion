@@ -52,9 +52,6 @@ function samplePreflight({ selections }) {
   return {
     ok: true,
     plan_id: 'sample',
-    expires_in: 300,
-    mode: 'torrent_only',
-    selection_count: selections.length,
     units: [],
     new_torrents: releases.length,
     new_nzbs: 0,

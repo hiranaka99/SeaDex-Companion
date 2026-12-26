@@ -270,7 +270,6 @@ const unit = (changes: Partial<PlannedUnit>): PlannedUnit => ({
   category: 'anime',
   status: 'new',
   whole_source: true,
-  scope_expanded: false,
   size_bytes: 100,
   approximate: true,
   labels: ['Group'],

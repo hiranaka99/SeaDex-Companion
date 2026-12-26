@@ -24,15 +24,12 @@ export function cancelableDownloads(
     }
     items.push({
       record_id: view.record_id,
-      protocol: view.protocol,
       client: view.client,
-      native_id: view.native_id,
       phase: view.phase,
       title: view.title,
       season: view.season,
       part: view.part,
       release_group: view.release_group,
-      category: view.category,
       associations: titles.size ? [...titles.values()] : view.labels,
       size: view.size,
       capabilities: view.capabilities,

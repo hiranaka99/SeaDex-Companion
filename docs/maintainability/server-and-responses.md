@@ -4,7 +4,7 @@
 
 `server/index.ts` composes the server: it builds one route table from the `*-routes.ts` modules, applies the session check, serves static files, and owns startup and shutdown; the order of a graceful shutdown is `server/shutdown.ts`.
 
-A route is a method, a path, an access level, and a handler (`server/router.ts`). `routeTable` finds fixed paths through a map keyed by method and path and tries only the pattern routes in turn; the first route registered for a request still wins. Handlers answer with `sendJson` and refuse by throwing `HttpError` (`server/http-error.ts`) with the status and any extra body fields; `AuthError`, `PlanRejected`, `OwnershipError`, `DownloadJobConflict`, and `UsenetSelectionError` are subclasses. Anything else that is thrown is logged and answered with HTTP 500.
+A route is a method, a path, an access level, and a handler (`server/router.ts`). `routeTable` finds fixed paths through a map keyed by method and path and tries only the pattern routes in turn; the first route registered for a request still wins. Handlers answer with `sendJson` and refuse by throwing `HttpError` (`server/http-error.ts`) with the status and any extra body fields; `AuthError`, `OwnershipError`, and `UsenetSelectionError` are subclasses. Anything else that is thrown is logged and answered with HTTP 500.
 
 The rules behind a request live with the data they change (`user-rules.ts`, `config-service.ts`), not in the handlers. Production modules and tests import their owners directly; there is no barrel module.
 

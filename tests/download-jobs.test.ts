@@ -41,7 +41,7 @@ test('a 30-unit job writes the jobs file when it begins and when it finishes, no
     await nextTurn()
     if (index % 5 === 4)
       store.failure(job.id, { ...entry, code: 'client', error: 'refused', selections: entry.selections })
-    else store.added(job.id, entry.unit_id, { native_id: entry.source_hash })
+    else store.added(job.id, entry.unit_id)
   }
   const finished = store.finish(job.id)
   assert.equal(file.writes.length, 2, 'Only the job beginning and its finish are written while units settle quickly')
@@ -57,8 +57,8 @@ test('units that settle while a job runs reach the jobs file together once the f
   const store = createDownloadJobStore(file.storage, { flushDelayMs: 5 })
   const units = [unit(1), unit(2), unit(3)]
   const job = store.begin(targets, units)
-  store.added(job.id, units[0].unit_id, { native_id: units[0].source_hash })
-  store.added(job.id, units[1].unit_id, { native_id: units[1].source_hash })
+  store.added(job.id, units[0].unit_id)
+  store.added(job.id, units[1].unit_id)
   assert.equal(file.writes.length, 1, 'Settled units wait in memory')
   assert.deepEqual(
     store.get(job.id)?.added.map(entry => entry.unit_id),
@@ -143,17 +143,17 @@ test('a restart mid-job marks its unwritten units interrupted and keeps the unit
   const store = createDownloadJobStore(file.storage, { flushDelayMs: 60_000 })
   const units = [unit(1), unit(2), unit(3)]
   const job = store.begin(targets, units)
-  store.added(job.id, units[0].unit_id, { native_id: units[0].source_hash, record_id: 'record-1' })
+  store.added(job.id, units[0].unit_id)
   store.flush()
-  store.added(job.id, units[1].unit_id, { native_id: units[1].source_hash, record_id: 'record-2' })
+  store.added(job.id, units[1].unit_id)
   const restarted = createDownloadJobStore(file.storage)
   restarted.restore()
   const recovered = restarted.get(job.id)!
   assert.equal(recovered.finished, true)
   assert.equal(restarted.active(), false, 'Nothing is sent again after a restart')
   assert.deepEqual(
-    recovered.added.map(entry => [entry.unit_id, entry.record_id]),
-    [[units[0].unit_id, 'record-1']],
+    recovered.added.map(entry => entry.unit_id),
+    [units[0].unit_id],
   )
   assert.deepEqual(
     recovered.failures.map(entry => [entry.unit_id, entry.code]),
@@ -171,7 +171,7 @@ test('readers and callers hold copies that cannot change a stored job', () => {
   const job = store.begin(targets, units)
   units[0].label = 'changed by the caller'
   job.pending.length = 0
-  store.added(job.id, units[1].unit_id, { native_id: units[1].source_hash })
+  store.added(job.id, units[1].unit_id)
   const read = store.get(job.id)!
   read.added.length = 0
   read.pending[0].selections.push({ key: 'other', release: 1 })

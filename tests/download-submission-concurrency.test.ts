@@ -226,7 +226,6 @@ test('outcomes, the receipt and row results read as a one-at-a-time submission w
     )
     const receipt = receiptFromJob(finished)
     assert.ok('ok' in receipt)
-    assert.equal(receipt.source_hash, torrentHash(0))
     assert.deepEqual(
       receipt.failures?.map(failure => failure.selections[0].key),
       ['t-1', 'u-0'],

@@ -293,7 +293,7 @@ test("a bulk download's acceptance, each unit completion and its finish arrive a
   const job = downloadJobs.begin([{ key: 'show-1', release: 0 }], units)
   const accepted = await nextJob(stream)
   assert.deepEqual(accepted, { ok: true, ...job })
-  downloadJobs.added(job.id, units[1].unit_id, { native_id: units[1].source_hash })
+  downloadJobs.added(job.id, units[1].unit_id)
   downloadJobs.failure(job.id, { ...units[0], code: 'client', error: 'refused' })
   downloadJobs.added(job.id, units[2].unit_id)
   const steps = [await nextJob(stream), await nextJob(stream), await nextJob(stream)]

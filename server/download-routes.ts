@@ -4,7 +4,7 @@ import { downloadClients } from './download-clients.js'
 import { downloadJobs } from './download-jobs.js'
 import { claimOperation, requireNoOperation } from './download-operation.js'
 import { downloadSpace } from './download-space.js'
-import { consumePlan, planKind, type StoredPlan } from './download-plans.js'
+import { consumePlan, type StoredPlan } from './download-plans.js'
 import { buildDownloadPlan, parseSelections } from './download-preflight.js'
 import { cancelRecords, controlRecord, listCancelable, progressSnapshot } from './download-progress.js'
 import { acceptDownloadPlan, receiptFromJob, type AcknowledgeFlags } from './download-submit.js'
@@ -22,16 +22,9 @@ import { sendReadiness } from '../shared/send-routes.js'
 import { asRecord } from '../shared/guards.js'
 import type { JsonObject } from './types.js'
 
-const WRONG_ROUTE: Record<ReviewKind, string> = {
-  single: 'Use the single download endpoint for a single review',
-  bulk: 'Use the download job endpoint for bulk reviews',
-}
-
-function readPlan(body: JsonObject, kind: ReviewKind): StoredPlan {
+function readPlan(body: JsonObject): StoredPlan {
   const planId = typeof body.plan_id === 'string' ? body.plan_id.trim() : ''
   if (!planId) throw new HttpError(400, 'A review plan_id is required', { ok: false })
-  const stored = planKind(planId)
-  if (stored && stored !== kind) throw new HttpError(400, WRONG_ROUTE[stored], { ok: false })
   const plan = consumePlan(planId)
   if (!plan)
     throw new HttpError(410, 'This review has expired or was already used. Re-run the review before submitting.', {
@@ -56,12 +49,12 @@ function acknowledgeFlags(body: JsonObject): AcknowledgeFlags {
 
 const ANOTHER_RUNNING = 'Another download operation is already running'
 
-async function acceptReview(request: RouteContext['request'], kind: ReviewKind) {
+async function acceptReview(request: RouteContext['request']) {
   requireNoOperation(ANOTHER_RUNNING)
   const body = await readJson(request)
   const release = claimOperation(ANOTHER_RUNNING)
   try {
-    const plan = readPlan(body, kind)
+    const plan = readPlan(body)
     const config = readOnlyConfig()
     const { job, completion } = await acceptDownloadPlan(
       config,
@@ -89,15 +82,6 @@ async function throughClient<Result>(work: () => Promise<Result>): Promise<Resul
 const NO_JOB = { id: null, finished: true, pending: [], added: [], failures: [], existing: [], targets: [] }
 
 export const latestDownloadJob = () => ({ ok: true, ...(downloadJobs.get() || NO_JOB) })
-
-function sendJob(id: string | undefined): Route['handle'] {
-  return ({ response }) => {
-    if (!id) return sendJson(response, 200, latestDownloadJob())
-    const job = downloadJobs.get(id)
-    if (!job) throw new HttpError(404, 'Download job not found')
-    sendJson(response, 200, { ok: true, ...job })
-  }
-}
 
 export const downloadRoutes: Route[] = [
   route('POST', '/api/download_bulk/preflight', async ({ request, response }) => {
@@ -133,17 +117,14 @@ export const downloadRoutes: Route[] = [
     })
   }),
   route('POST', '/api/download', async ({ request, response }) => {
-    const { job, completion } = await acceptReview(request, 'single')
+    const { job, completion } = await acceptReview(request)
     await completion
-    const settled = downloadJobs.get(job.id)
-    const receipt = settled
-      ? receiptFromJob(settled)
-      : { error: 'The submission did not settle; check the download client before retrying.' }
-    if ('error' in receipt) throw new HttpError(502, String(receipt.error), { ok: false, ...receipt })
+    const receipt = receiptFromJob(downloadJobs.get(job.id)!)
+    if (receipt.error) throw new HttpError(502, receipt.error, { ...receipt })
     sendJson(response, 200, receipt)
   }),
   route('POST', '/api/download-jobs', async ({ request, response }) => {
-    const { job, completion } = await acceptReview(request, 'bulk')
+    const { job, completion } = await acceptReview(request)
     void completion.then(
       result =>
         log(
@@ -168,9 +149,12 @@ export const downloadRoutes: Route[] = [
       throw new HttpError(502, errorMessage(error), { ok: false })
     }
   }),
-  route('GET', '/api/download-jobs', sendJob(undefined)),
-  route('GET', '/api/download-jobs/latest', sendJob(undefined)),
-  route('GET', /^\/api\/download-jobs\/([^/]+)$/, context => sendJob(context.params[0])(context)),
+  route('GET', '/api/download-jobs/latest', ({ response }) => sendJson(response, 200, latestDownloadJob())),
+  route('GET', /^\/api\/download-jobs\/([^/]+)$/, ({ params, response }) => {
+    const job = downloadJobs.get(params[0])
+    if (!job) throw new HttpError(404, 'Download job not found')
+    sendJson(response, 200, { ok: true, ...job })
+  }),
   route('GET', '/api/downloads', async ({ response }) => {
     const config = readOnlyConfig()
     sendJson(response, 200, await throughClient(() => progressSnapshot(config, downloadClients(config))))

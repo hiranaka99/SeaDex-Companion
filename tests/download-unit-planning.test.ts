@@ -68,7 +68,7 @@ test('the qBittorrent adapter plans one torrent unit per hash with its files to 
     assert.equal(unit.whole_source, false)
     assert.deepEqual(unit.send, { requestedPaths: ['Show - 01.mkv'] })
     assert.deepEqual(adapter.recordFields(unit), { scope: ['Show - 01.mkv'] })
-    for (const field of ['provider', 'proof', 'nzb_name', 'known_extra_files'])
+    for (const field of ['provider', 'proof', 'nzb_name'])
       assert.ok(!(field in unit), `a torrent unit carries no ${field}`)
     assert.deepEqual(blocks.entries, [{ key: 'other', release: 0, code: 'no_torrent' }])
 
@@ -155,7 +155,6 @@ function fixedPlanner(source: string, size: number, extra: Partial<SubmissionUni
         category: row.category,
         status: 'new' as const,
         whole_source: true,
-        scope_expanded: false,
         size_bytes: size,
         approximate: false,
         labels: [row.label],

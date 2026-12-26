@@ -116,7 +116,6 @@ function planner(protocol: DownloadProtocol) {
             category: row.category,
             status: 'new',
             whole_source: true,
-            scope_expanded: false,
             size_bytes: 100,
             approximate: false,
             labels: [row.label],
@@ -152,7 +151,7 @@ async function dualReview(meeting?: ReturnType<typeof meetingPoint>) {
     results: reviewResults,
     clients,
   })
-  const { plan_id: _planId, expires_in: _expiresIn, ...shown } = review
+  const { plan_id: _planId, ...shown } = review
   return shown
 }
 
@@ -173,8 +172,8 @@ test('a dual-client review asks both clients at once at every stage and lists to
     assert.deepEqual(
       review.blocked.map(row => [row.key, row.reason.endsWith(`(${row.key.startsWith('t') ? 'torrent' : 'usenet'})`)]),
       [
-        ['t-held', true],
         ['u-held', true],
+        ['t-held', true],
       ],
     )
     assert.deepEqual(

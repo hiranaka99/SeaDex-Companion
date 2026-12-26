@@ -3,7 +3,6 @@ import type {
   AllDownloadProgress,
   CancelableDownloads,
   DownloadCancelResult,
-  DownloadClient,
   DownloadControlResult,
   DownloadImport,
   DownloadProgress,
@@ -59,7 +58,6 @@ function baseProgress(record: OwnedDownloadRecord): DownloadProgress {
     season: record.card?.season ?? null,
     part: record.card?.part || '',
     release_group: record.card?.release_group || '',
-    tracker: record.card?.tracker || '',
     size: record.card?.size || 0,
     associations: [...downloadRows(record.id)],
     ...(record.scope ? { scope: [...record.scope] } : {}),
@@ -68,7 +66,6 @@ function baseProgress(record: OwnedDownloadRecord): DownloadProgress {
     total_size: 0,
     speed: 0,
     capabilities: { pause: false, resume: false, remove: false, remove_files: false },
-    updated_at: record.updated_at,
   }
 }
 
@@ -103,7 +100,6 @@ function importView(config: Config, record: OwnedDownloadRecord): DownloadImport
     state,
     app: tracking.message ? app : alike.map(each => each.app).join(' and '),
     ...(tracking.message ? { message: tracking.message } : {}),
-    ...(tracking.completed_at ? { completed_at: tracking.completed_at } : {}),
   }
 }
 
@@ -217,7 +213,6 @@ interface ProgressRead {
 interface ClientRead {
   downloads: Record<string, DownloadProgress>
   live: Map<string, LiveJob>
-  complete: boolean
 }
 
 async function readClient(
@@ -292,7 +287,7 @@ async function readClient(
       'INFO',
       `Stopped tracking ${retired} ${client.jobNoun}(s) that were never seen in ${client.label}; the client was not changed`,
     )
-  return { downloads, live, complete: clientState.complete }
+  return { downloads, live }
 }
 
 async function readDownloadProgress(
@@ -303,25 +298,20 @@ async function readDownloadProgress(
 ): Promise<ProgressRead> {
   const downloads: Record<string, DownloadProgress> = {}
   const live = new Map<string, LiveJob>()
-  const unavailable: DownloadClient[] = []
   const batch = beginLedgerBatch()
   const reads = await Promise.all(
     Object.values(clients)
       .map(client => ({ client, own: records.filter(record => record.protocol === client.protocol) }))
       .filter(({ own }) => !queueOnly || own.length)
-      .map(async ({ client, own }) => ({ client, read: await readClient(config, client, own, batch, queueOnly) })),
+      .map(({ client, own }) => readClient(config, client, own, batch, queueOnly)),
   )
-  for (const { client, read } of reads) {
+  for (const read of reads) {
     Object.assign(downloads, read.downloads)
     for (const [recordId, job] of read.live) live.set(recordId, job)
-    if (!read.complete && !queueOnly) unavailable.push(client.client)
   }
   batch.commit()
   for (const view of Object.values(downloads)) withImport(config, view)
-  return {
-    progress: { ok: true, downloads, ...(unavailable.length ? { unavailable_clients: unavailable } : {}) },
-    live,
-  }
+  return { progress: { ok: true, downloads }, live }
 }
 
 export async function collectDownloadProgress(config: Config, clients: DownloadClients): Promise<AllDownloadProgress> {

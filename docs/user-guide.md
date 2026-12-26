@@ -262,7 +262,7 @@ In **Let me choose per release** mode, pick **Torrent** or **Usenet** per releas
 
 Use **Re-check** in release details or **Refresh review** in **Upgrade plan** to force a new check. A failed refresh keeps the previous result with a warning rather than clearing it. Downloads still require a valid review and a validated NZB before anything is sent to SABnzbd.
 
-Usenet sources cannot be split per episode: the whole upload is downloaded, including files beyond the selected episodes. **Upgrade plan** lists the known extra files and requires your acknowledgement before sending; **Download** in release details sends the whole source without asking.
+Usenet sources cannot be split per episode: the whole upload is downloaded, including files beyond the selected episodes. **Upgrade plan** requires your acknowledgement before sending; **Download** in release details sends the whole source without asking.
 
 ## Private-tracker releases through Prowlarr
 

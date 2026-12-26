@@ -148,9 +148,6 @@ const disk = (changes: Partial<DiskSpaceCheck> = {}): DiskSpaceCheck => ({
 const preflight = (changes: Partial<DownloadPreflight> = {}): DownloadPreflight => ({
   ok: true,
   plan_id: 'plan-1',
-  expires_in: 600,
-  mode: 'torrent_only',
-  selection_count: 1,
   units: [{ unit_id: 'torrent:a' } as unknown as DownloadPreflight['units'][number]],
   new_torrents: 1,
   new_nzbs: 0,
@@ -179,7 +176,6 @@ const progress = (changes: Partial<DownloadProgress> = {}): DownloadProgress => 
   season: 1,
   part: '',
   release_group: 'Group A',
-  tracker: 'Nyaa',
   size: 1000,
   associations: [{ key: 'show', release: 0 }],
   progress: 0.5,
@@ -187,7 +183,6 @@ const progress = (changes: Partial<DownloadProgress> = {}): DownloadProgress => 
   total_size: 1000,
   speed: 10,
   capabilities: { pause: true, resume: true, remove: true, remove_files: true },
-  updated_at: '',
   ...changes,
 })
 

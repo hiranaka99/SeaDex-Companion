@@ -7,7 +7,7 @@ import { endInstallHold, holdForInstall } from '../server/lifecycle.js'
 import { HttpError } from '../server/http-error.js'
 import { routeTable } from '../server/router.js'
 import { consumePlan, putPlan } from '../server/download-plans.js'
-import { acceptDownloadPlan, type PlanRejected, receiptFromJob } from '../server/download-submit.js'
+import { acceptDownloadPlan, receiptFromJob } from '../server/download-submit.js'
 import { downloadJobs } from '../server/download-jobs.js'
 import {
   addDownloadRecord,
@@ -178,7 +178,7 @@ test('the same source requested through both protocols is blocked as a conflict'
   }
 })
 
-test('usenet whole-source scope is surfaced with known extra files and forces the acknowledgement', async () => {
+test('a usenet source with files beyond the selected ones forces the acknowledgement', async () => {
   const cleanup = installRouter({ calls: [], animetosho: animetoshoMatch })
   try {
     const config = baseConfig()
@@ -192,8 +192,6 @@ test('usenet whole-source scope is surfaced with known extra files and forces th
     const unit = built.review.units[0]
     assert.equal(unit.protocol, 'usenet')
     assert.equal(unit.whole_source, true)
-    assert.equal(unit.scope_expanded, true)
-    assert.deepEqual(unit.known_extra_files, ['Show - 02.nfo'])
     assert.equal(built.review.requires_whole_ack, true)
     assert.equal(built.review.new_nzbs, 1)
     assert.ok(built.review.disk_space.every(check => check.client === 'sabnzbd' && check.unknown_units === 1))
@@ -237,10 +235,10 @@ test('a file one row of an upgrade plan asks for is not an extra file of the NZB
       )
       const [unit, ...others] = built.review.units
       assert.deepEqual([others, unit.selections.length], [[], releases.length])
-      return [unit.known_extra_files, unit.extra_file_count, unit.scope_expanded, built.review.requires_whole_ack]
+      return built.review.requires_whole_ack
     }
-    assert.deepEqual(await review(0, 1), [['Show - 03.mkv'], 1, true, true])
-    assert.deepEqual(await review(0, 1, 2), [undefined, undefined, false, false])
+    assert.equal(await review(0, 1), true)
+    assert.equal(await review(0, 1, 2), false)
   } finally {
     cleanup()
   }
@@ -262,7 +260,7 @@ test('plans are single-use and stale generations or missing acknowledgements are
 
     await assert.rejects(
       acceptDownloadPlan(config, consumePlan(planId)!, undefined, results, downloadClients(config)),
-      (error: PlanRejected) => error.status === 409 && error.message.includes('whole Usenet sources'),
+      (error: HttpError) => error.status === 409 && error.message.includes('whole Usenet sources'),
     )
     assert.equal(consumePlan(planId), null, 'a consumed plan can never be replayed')
 
@@ -281,7 +279,7 @@ test('plans are single-use and stale generations or missing acknowledgements are
         results,
         downloadClients(config),
       ),
-      (error: PlanRejected) => error.status === 409 && error.message.includes('Settings changed'),
+      (error: HttpError) => error.status === 409 && error.message.includes('Settings changed'),
     )
   } finally {
     cleanup()
@@ -309,7 +307,7 @@ test('a review still being worked out when settings are saved is refused when it
     })
     await assert.rejects(
       acceptDownloadPlan(config, consumePlan(plan.id)!, undefined, results, clients),
-      (error: PlanRejected) => error.status === 409 && error.message.startsWith('Settings changed after this review'),
+      (error: HttpError) => error.status === 409 && error.message.startsWith('Settings changed after this review'),
     )
     assert.deepEqual(torrent.submitted, [])
   } finally {
@@ -358,7 +356,7 @@ test('torrent acceptance writes the intent before the client call and finalizes 
     const finalJob = downloadJobs.get(job.id)!
     assert.equal(finalJob.added.length, 1)
     const receipt = receiptFromJob(finalJob)
-    assert.ok(!('error' in receipt) && receipt.ok && receipt.native_id === HASH)
+    assert.ok(!('error' in receipt) && receipt.ok)
   } finally {
     globalThis.fetch = originalAdd
     cleanup()
@@ -688,7 +686,6 @@ test('unreachable clients keep the persisted last phase instead of inventing mis
     resetQbRuntime()
     const second = await collectDownloadProgress(config, downloadClients(config))
     assert.equal(second.downloads[record.id].phase, 'downloading')
-    assert.ok(second.unavailable_clients?.includes('qbittorrent'))
   } finally {
     cleanup()
   }
@@ -754,8 +751,6 @@ test('a rejected plan row still lets the other rows submit', async () => {
         { key: 'show-1', release: 0, protocol: 'torrent' },
         { key: 'show-2', release: 0, protocol: 'torrent' },
       ],
-      requires_whole_ack: false,
-      requires_space_ack: false,
     })
     const config = baseConfig()
     const { completion } = await acceptDownloadPlan(
@@ -825,8 +820,6 @@ function putTorrentPlan(kind: ReviewKind, key: string, generation = currentGener
     kind,
     config_generation: generation,
     selections: [{ key, release: 0, protocol: 'torrent' }],
-    requires_whole_ack: false,
-    requires_space_ack: false,
   })
 }
 
@@ -842,7 +835,7 @@ test('a rejected download-job route releases operation ownership for the next re
       const { route } = routeTable(downloadRoutes).match('POST', url.pathname)!
       await assert.rejects(
         async () => route.handle({ request, response, url, params: [] }),
-        (error: PlanRejected) => error.status === 409 && error.message.includes('Settings changed'),
+        (error: HttpError) => error.status === 409 && error.message.includes('Settings changed'),
       )
     }
   } finally {

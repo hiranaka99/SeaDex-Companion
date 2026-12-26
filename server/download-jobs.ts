@@ -15,21 +15,7 @@ import type {
   DownloadUnitFailure,
 } from '../shared/download-contracts.js'
 
-export class DownloadJobConflict extends HttpError {
-  constructor(message: string) {
-    super(409, message, { ok: false })
-  }
-}
-
 const RESTART_MESSAGE = 'The server restarted before this download settled. Check the download client before retrying.'
-
-interface UnitSeed {
-  unit_id: string
-  protocol: DownloadProtocol
-  source_hash: string
-  label: string
-  selections: DownloadUnitEntry['selections']
-}
 
 const object = (value: unknown): Record<string, unknown> | null => (isRecord(value) ? value : null)
 const validProtocol = (value: unknown): value is DownloadProtocol => value === 'torrent' || value === 'usenet'
@@ -193,12 +179,11 @@ export function createDownloadJobStore(
     },
     begin(
       targets: DownloadSelection[],
-      units: UnitSeed[],
+      units: DownloadUnitEntry[],
       initial?: { existing?: DownloadUnitEntry[]; failures?: DownloadUnitFailure[] },
     ): DownloadJob {
       restored = true
-      if (jobs.some(job => !job.finished))
-        throw new DownloadJobConflict('Another download operation is already running')
+      if (jobs.some(job => !job.finished)) throw new HttpError(409, 'Another download operation is already running')
       const job: DownloadJob = structuredClone({
         id: randomUUID(),
         finished: false,
@@ -213,8 +198,8 @@ export function createDownloadJobStore(
       changed()
       return structuredClone(job)
     },
-    added(id: string, unitId: string, extra?: { record_id?: string; native_id?: string }): void {
-      settle(id, unitId, (job, unit) => ({ ...job, added: [...job.added, { ...unit, ...extra }] }))
+    added(id: string, unitId: string): void {
+      settle(id, unitId, (job, unit) => ({ ...job, added: [...job.added, unit] }))
     },
     failure(id: string, failure: DownloadUnitFailure): void {
       const change = (job: DownloadJob): DownloadJob => ({

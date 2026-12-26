@@ -4,7 +4,6 @@ import type {
   DownloadJob,
   DownloadProtocol,
   DownloadReceipt,
-  DownloadSelectionRef,
   DownloadUnitEntry,
   DownloadUnitFailure,
 } from '../shared/download-contracts.js'
@@ -41,31 +40,11 @@ import { selectedEpisodes } from '../shared/download-plan.js'
 import { withCuts } from '../shared/episode-cuts.js'
 import { wholeRelease } from '../shared/split-season.js'
 
-export class PlanRejected extends HttpError {
-  constructor(status: number, message: string) {
-    super(status, message, { ok: false })
-  }
-}
-
-const UNSETTLED = 'The submission did not settle; check the download client before retrying.'
-
 /**
  * How many units of one job each client is sent at once. A torrent add may wait seconds for magnet metadata before
  * its files are chosen; a Usenet send fetches its NZB from the indexer first, so it stays the gentler.
  */
 export const SUBMISSION_LIMITS: Readonly<Record<DownloadProtocol, number>> = { torrent: 4, usenet: 2 }
-
-// One submission chain: a second confirmation of the same plan can never race a
-// first one into a duplicate NZB or torrent, whatever the client-side debounce says.
-let acceptanceChain: Promise<unknown> = Promise.resolve()
-function serialized<T>(task: () => Promise<T>): Promise<T> {
-  const run = acceptanceChain.then(task, task)
-  acceptanceChain = run.then(
-    () => undefined,
-    () => undefined,
-  )
-  return run
-}
 
 export interface AcknowledgeFlags {
   whole_source?: boolean
@@ -158,7 +137,7 @@ function linkCovered(
   resultsById: Map<string, ResultItem>,
 ): void {
   const download = unit.existing_record_id ? findDownloadRecord(unit.existing_record_id) : null
-  if (!download || !unit.selections.length) return
+  if (!download) return
   const home = download.library?.[0]?.key
   const imported = home && importedBy(config, download, home)
   const rows = [...unit.selections, ...(unit.links || [])].filter(row => {
@@ -182,10 +161,10 @@ export async function acceptDownloadPlan(
   clients: DownloadClients,
 ): Promise<{ job: DownloadJob; completion: Promise<BulkSubmissionResult> }> {
   if (plan.config_generation !== currentGeneration()) {
-    throw new PlanRejected(409, 'Settings changed after this review. Re-run the review before submitting.')
+    throw new HttpError(409, 'Settings changed after this review. Re-run the review before submitting.')
   }
   if (!plan.selections.length)
-    throw new PlanRejected(
+    throw new HttpError(
       409,
       'Nothing in this review can be sent. Re-run the review after resolving the blocked releases.',
     )
@@ -196,20 +175,18 @@ export async function acceptDownloadPlan(
     clients,
     kind: plan.kind,
     stage: 'acceptance',
-  }).catch((error: unknown) => {
-    throw error instanceof HttpError ? new PlanRejected(error.status, error.message) : error
   })
   if (plan.config_generation !== currentGeneration()) {
-    throw new PlanRejected(409, 'Settings changed during acceptance. Re-run the review before submitting.')
+    throw new HttpError(409, 'Settings changed during acceptance. Re-run the review before submitting.')
   }
   if (review.requires_whole_ack && !acknowledge?.whole_source) {
-    throw new PlanRejected(
+    throw new HttpError(
       409,
       'This batch sends whole Usenet sources including files you did not select. Re-open the review and confirm again.',
     )
   }
   if (review.requires_space_ack && !acknowledge?.disk_space) {
-    throw new PlanRejected(
+    throw new HttpError(
       409,
       'This batch needs disk space that could not be confirmed. Re-open the review and confirm again.',
     )
@@ -217,45 +194,29 @@ export async function acceptDownloadPlan(
 
   const targets = plan.selections
   const targetByRow = new Map(targets.map(target => [rowKey(target), target]))
-  const blockedRows = new Set(review.blocked.map(rowKey))
-  const sendable = (selections: DownloadSelectionRef[]) =>
-    selections.filter(selection => !blockedRows.has(rowKey(selection)) && targetByRow.has(rowKey(selection)))
 
   const resultsByKey = new Map(results.map(result => [result.key, result]))
-  const failures: DownloadUnitFailure[] = review.blocked.flatMap(blocked => {
-    const pinned = targetByRow.get(rowKey(blocked))
-    const result = resultsByKey.get(blocked.key)
-    const release = result?.releases[blocked.release]
-    return pinned
-      ? [
-          {
-            protocol: pinned.protocol,
-            label: result && release ? selectionLabel(result, release, pinned) : `${blocked.key}#${blocked.release}`,
-            code: blocked.code,
-            error: blocked.reason,
-            selections: [{ key: blocked.key, release: blocked.release }],
-          },
-        ]
-      : []
+  const failures: DownloadUnitFailure[] = review.blocked.map(({ key, release: index, code, reason }) => {
+    const target = targetByRow.get(rowKey({ key, release: index }))!
+    const result = resultsByKey.get(key)
+    const release = result?.releases[index]
+    return {
+      protocol: target.protocol,
+      label: result && release ? selectionLabel(result, release, target) : `${key}#${index}`,
+      code,
+      error: reason,
+      selections: [{ key, release: index }],
+    }
   })
-  const covered = units
-    .filter(unit => unit.status === 'existing')
-    .map(unit => ({ ...unit, selections: sendable(unit.selections) }))
-  const existing: DownloadUnitEntry[] = covered
-    .map(unit => ({
-      unit_id: unit.unit_id,
-      protocol: unit.existing_protocol ?? unit.protocol,
-      source_hash: unit.source_hash,
-      label: unit.labels[0] || unit.source_hash,
-      selections: unit.selections,
-      record_id: unit.existing_record_id,
-      native_id: unit.existing_native_id,
-    }))
-    .filter(entry => entry.selections.length)
-  const newUnits = units
-    .filter(unit => unit.status === 'new')
-    .map(unit => ({ ...unit, selections: sendable(unit.selections) }))
-    .filter(unit => unit.selections.length)
+  const covered = units.filter(unit => unit.status === 'existing')
+  const existing: DownloadUnitEntry[] = covered.map(unit => ({
+    unit_id: unit.unit_id,
+    protocol: unit.existing_protocol ?? unit.protocol,
+    source_hash: unit.source_hash,
+    label: unit.labels[0] || unit.source_hash,
+    selections: unit.selections,
+  }))
+  const newUnits = units.filter(unit => unit.status === 'new')
 
   const job = downloadJobs.begin(
     targets.map(({ key, release, identity, protocol }) => ({ key, release, identity, protocol })),
@@ -269,7 +230,7 @@ export async function acceptDownloadPlan(
     { existing, failures },
   )
 
-  const completion = serialized(async () => {
+  const completion = (async () => {
     try {
       for (const unit of covered) linkCovered(config, unit, clients, resultsByKey)
       if (covered.length) invalidateProgressSnapshot()
@@ -284,7 +245,7 @@ export async function acceptDownloadPlan(
       downloadJobs.finish(job.id, `Submission stopped: ${errorMessage(error)}`)
       throw error
     }
-  })
+  })()
   return { job, completion }
 }
 
@@ -357,7 +318,7 @@ async function submitUnit(
     }
   }
   try {
-    const nativeId = await client.submit(unit, {
+    await client.submit(unit, {
       accepted: nativeId => {
         accepted = true
         durably(() => setDownloadNative(record.id, nativeId))
@@ -367,7 +328,7 @@ async function submitUnit(
         forgotten = true
       },
     })
-    downloadJobs.added(jobId, unit.unit_id, { record_id: record.id, native_id: nativeId })
+    downloadJobs.added(jobId, unit.unit_id)
   } catch (error) {
     const ambiguity = client.ambiguity(error)
     // A submission the client certainly never took leaves no record; an uncertain one keeps it for reconciliation.
@@ -375,8 +336,6 @@ async function submitUnit(
     downloadJobs.failure(jobId, {
       unit_id: unit.unit_id,
       protocol: client.protocol,
-      record_id: record.id,
-      source_hash: unit.source_hash,
       label: unitLabel(unit),
       code: ambiguity !== null ? 'acceptance_unknown' : storageError ? 'storage' : 'client',
       error: ambiguity ?? errorMessage(error),
@@ -397,7 +356,7 @@ async function widenUnit(
   const recordId = unit.existing_record_id!
   let storageError: unknown
   try {
-    const nativeId = await client.submit(unit, {
+    await client.submit(unit, {
       accepted: () => {
         try {
           widenDownloadRecord(recordId, {
@@ -413,13 +372,11 @@ async function widenUnit(
       },
       forgotten: () => undefined,
     })
-    downloadJobs.added(jobId, unit.unit_id, { record_id: recordId, native_id: nativeId })
+    downloadJobs.added(jobId, unit.unit_id)
   } catch (error) {
     downloadJobs.failure(jobId, {
       unit_id: unit.unit_id,
       protocol: client.protocol,
-      record_id: recordId,
-      source_hash: unit.source_hash,
       label: unitLabel(unit),
       code: storageError ? 'storage' : 'client',
       error: errorMessage(error),
@@ -431,23 +388,13 @@ async function widenUnit(
   }
 }
 
-export function receiptFromJob(job: DownloadJob): DownloadReceipt | { error: string } {
-  const failures: DownloadUnitFailure[] = [
-    ...job.failures,
-    ...job.pending.map(unit => ({ ...unit, code: 'acceptance_unknown', error: UNSETTLED })),
-  ]
-  const entry = job.added[0] || job.existing[0] || failures[0]
-  if (!entry) return { error: UNSETTLED }
-  const successful = job.added.length + job.existing.length
+export function receiptFromJob({ added, existing, failures }: DownloadJob): DownloadReceipt {
+  const entry = added[0] || existing[0] || failures[0]
+  const successful = added.length + existing.length
   return {
-    ok: job.finished && failures.length === 0,
-    record_id: entry.record_id || '',
-    native_id: 'native_id' in entry ? entry.native_id || '' : '',
-    protocol: entry.protocol,
+    ok: failures.length === 0,
     client: CLIENT_FOR_PROTOCOL[entry.protocol],
-    source_hash: entry.source_hash || '',
-    category: '',
-    ...(job.existing.length && !job.added.length && !failures.length ? { covered: true } : {}),
+    ...(existing.length && !added.length && !failures.length ? { covered: true } : {}),
     ...(failures.some(failure => failure.code === 'acceptance_unknown') ? { acceptance_unknown: true } : {}),
     ...(failures.length
       ? {

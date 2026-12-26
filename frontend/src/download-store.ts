@@ -68,7 +68,6 @@ export interface DownloadStore {
   getDownloadSnapshot(this: void): Record<string, DownloadProgress>
   getDownloadsBySeason(this: void): DownloadsBySeason
   hasCancelableDownload(this: void): boolean
-  getUnavailableClients(this: void): api.AllDownloadProgress['unavailable_clients']
   downloadsLoaded(this: void): boolean
   refreshDownloads(this: void): Promise<void>
   subscribeDownloads(this: void, listener: () => void): () => void
@@ -94,7 +93,6 @@ export function createDownloadStore({
   let snapshot: Record<string, DownloadProgress> = {}
   let bySeason: DownloadsBySeason = new Map()
   let cancelable = false
-  let unavailableClients: api.AllDownloadProgress['unavailable_clients']
   let loaded = false
   let serialized = ''
   let serializedRecords = new Map<string, string>()
@@ -117,14 +115,13 @@ export function createDownloadStore({
   const getDownloadSnapshot = () => snapshot
   const getDownloadsBySeason = () => bySeason
   const hasCancelableDownload = () => cancelable
-  const getUnavailableClients = () => unavailableClients
   const downloadsLoaded = () => loaded
 
   function takeProgress(all: api.AllDownloadProgress): void {
     if (all.revision && readRevision && revisionBefore(all.revision, readRevision)) return
     loaded = true
     if (all.revision) readRevision = all.revision
-    const next = JSON.stringify([all.downloads, all.unavailable_clients])
+    const next = JSON.stringify(all.downloads)
     if (next === serialized) return
     serialized = next
     const records: Record<string, DownloadProgress> = {}
@@ -145,7 +142,6 @@ export function createDownloadStore({
     snapshot = records
     bySeason = indexDownloadsBySeason(records)
     cancelable = Object.values(records).some(isCancelable)
-    unavailableClients = all.unavailable_clients
     emit()
   }
 
@@ -299,7 +295,6 @@ export function createDownloadStore({
     getDownloadSnapshot,
     getDownloadsBySeason,
     hasCancelableDownload,
-    getUnavailableClients,
     downloadsLoaded,
     refreshDownloads,
     subscribeDownloads,
@@ -312,12 +307,8 @@ export function createDownloadStore({
 export const downloadStore = createDownloadStore()
 
 export const {
-  getDownloadSnapshot,
   getDownloadsBySeason,
   hasCancelableDownload,
-  getUnavailableClients,
-  downloadsLoaded,
-  refreshDownloads,
   subscribeDownloads,
   reloadDownloads,
   invalidateDownloadProgress,
