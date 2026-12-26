@@ -3348,3 +3348,10 @@ S1:1	Zetsuen no Tempest	Zetsuen no Tempest - 1x01 - The Mage in the Barrel.mkv
 ∅		Movie.2001.4K.10b.mkv
 ∅		Movie.2001.VP9.10b.mkv
 ∅		Movie.2001.DV.10b.mkv
+-:10?	KonoSuba 2	[KH] KonoSuba 2 - 10 - God's Blessing on This Wonderful Party!.mkv
+-:1?	Naruto	Naruto.001.v4.480p.DVD.Dual-Audio.FLAC2.0.Hi10P.x264-JySzE.mkv
+-:1?	_Ao_no_Exorcist	[Coalgirls]_Ao_no_Exorcist_01_(1920x1080_Blu-Ray_FLAC)_[36506820].mkv
+-:10	_Ouran_High_School_Host_Club	[Exiled-Destiny]_Ouran_High_School_Host_Club_Ep10_(FF2D2F40).mkv
+-:14		E14 - A Step Forward.mkv
+-:1	Gundam Reconguista in G	[OZC]Gundam Reconguista in G E01 'The Mysterious Mobile Suit' [1080p][v2].mkv
+S1:12	Yuri!!! on Ice	Yuri!!! on Ice - 1x12 - Gotta Supercharge It!!! [BD-1080p x264 FLAC] [Smoke].mkv
