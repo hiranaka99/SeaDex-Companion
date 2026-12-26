@@ -61,7 +61,7 @@ When the system clock is set back, spacing and pauses keep the time they had lef
 
 A hash indexer's pause belongs to its connection: when its address or key changes, or it is switched off, its channel alone goes back to its first state (`HashLookupParts.invalidate`), which ends the pause and drops the failure count and the widened interval, so the next lookup asks at once. Other settings and the other indexer's leave it alone. `usenetProviderPauses()` reports the pauses of both instances with each channel's label, which the sidebar and operation center show.
 
-Only changes to provider URLs, keys, or enablement invalidate in-flight work, and results are discarded only for that invalidation epoch. A general configuration generation bump does not cancel lookups.
+Only changes to provider URLs, keys, or enablement invalidate in-flight work, and results are discarded only for that invalidation epoch.
 
 ## The background sweep
 
