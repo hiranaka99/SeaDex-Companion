@@ -8,7 +8,7 @@ import { loadReleaseChanges, recordReleaseChanges } from '../server/release-chan
 import { autoNotifyNew, discordMessageBody } from '../server/notifications.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { compareScans } from '../server/scan-comparison.js'
-import { changeTypeLabel, historyDetails, historyStatusText, summarizeChanges } from '../frontend/src/history.js'
+import { changeTypeLabel, historyDetails, historyStatus, summarizeChanges } from '../frontend/src/history.js'
 import { presentReleaseChange } from '../frontend/src/release-changes.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
 import type { JsonObject } from '../server/types.js'
@@ -176,7 +176,8 @@ test('scan history tells a regression apart from a new upgrade', () => {
     { type: 'upgrade', count: 1, label: 'upgrade available' },
   ])
   assert.equal(changeTypeLabel.regression, 'No longer best')
-  assert.equal(historyStatusText(shown[0]), 'Best owned → Upgrade available')
+  const status = historyStatus(shown[0])
+  assert.deepEqual([status?.fromLabel, status?.toLabel], ['Best owned', 'Upgrade available'])
   assert.deepEqual(historyDetails(shown[0]), [
     { summary: 'No longer on the best release', release: 'Your files changed: Best → Weekly', part: undefined },
   ])

@@ -20,9 +20,7 @@ const CHANGE_TYPE_NAMES: Record<ScanChangeType, string> = {
   new: 'Added',
   removed: 'Removed',
 }
-export const changeTypeLabel: Record<string, string> = Object.fromEntries(
-  SCAN_CHANGE_TYPES.map(type => [type, CHANGE_TYPE_NAMES[type]]),
-)
+export const changeTypeLabel: Record<string, string> = CHANGE_TYPE_NAMES
 
 const CHANGE_TYPE_RANK = new Map<string, number>(SCAN_CHANGE_TYPES.map((type, index) => [type, index]))
 const changeRank = (type: string) => CHANGE_TYPE_RANK.get(type) ?? SCAN_CHANGE_TYPES.length
@@ -69,7 +67,9 @@ const isBareLibraryChange = (change: ScanHistoryChange) =>
   !change.release_changes?.length &&
   !change.details?.some(detail => detail.trim() && detail !== NEWLY_ADDED)
 
-export function groupChanges(changes: ScanHistoryChange[], threshold = 5): HistoryRow[] {
+const GROUPED_CHANGES_MIN = 5
+
+export function groupChanges(changes: ScanHistoryChange[]): HistoryRow[] {
   const ordered = changes
     .map((change, index) => ({ change, index, rank: changeRank(change.type) }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
@@ -81,7 +81,7 @@ export function groupChanges(changes: ScanHistoryChange[], threshold = 5): Histo
   const groupOf = new Map<ScanHistoryChange, Extract<HistoryRow, { kind: 'group' }>>()
   for (const type of ['new', 'removed'] as const) {
     const bare = bareOf[type]
-    if (bare.length < threshold) continue
+    if (bare.length < GROUPED_CHANGES_MIN) continue
     const group = { kind: 'group' as const, type, changes: bare }
     for (const change of bare) groupOf.set(change, group)
   }
@@ -111,10 +111,10 @@ export function sectionRows(rows: HistoryRow[]): Array<{ type: string; rows: His
 
 export const HISTORY_ROW_PAGE = 40
 
-export function summaryJumpLimit(rows: HistoryRow[], type: string, limit: number, page = HISTORY_ROW_PAGE): number {
+export function summaryJumpLimit(rows: HistoryRow[], type: string, limit: number): number {
   const start = rows.findIndex(row => historyRowType(row) === type)
   if (start < 0 || start < limit) return limit
-  return Math.max(limit, Math.min(rows.length, start + page))
+  return Math.max(limit, Math.min(rows.length, start + HISTORY_ROW_PAGE))
 }
 
 export function historyQueryMatcher(query: string): ((change: ScanHistoryChange) => boolean) | null {
@@ -197,7 +197,6 @@ export function scanStatusTotals(
 }
 
 export interface HistoryStatus {
-  from: string | null
   fromLabel: string | null
   to: string
   toLabel: string
@@ -211,19 +210,11 @@ export function historyStatus(change: ScanHistoryChange): HistoryStatus | null {
   const after = savedStatus(to)
   const changed = !!before && before.kind !== after.kind
   return {
-    from: changed ? from : null,
     fromLabel: changed && before ? before.label : null,
     to: after.kind,
     toLabel: after.label,
     changed: changed || !from,
   }
-}
-
-export function historyStatusText(change: ScanHistoryChange): string | null {
-  const status = historyStatus(change)
-  if (!status) return null
-  if (status.fromLabel) return `${status.fromLabel} → ${status.toLabel}`
-  return status.changed ? status.toLabel : `${status.toLabel} · unchanged`
 }
 
 export function historyDetails(change: ScanHistoryChange): ChangePresentation[] {
