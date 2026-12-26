@@ -12,8 +12,8 @@ import { offeredNothing, seasonStatusWithoutIgnores } from '../shared/season-sta
 import type { ArrTagKey } from '../shared/settings.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
-export type TagState = 'best' | 'upgrade' | 'unlisted' | 'review'
-export const TAG_SETTINGS: Record<TagState, ArrTagKey> = {
+type TagState = 'best' | 'upgrade' | 'unlisted' | 'review'
+const TAG_SETTINGS: Record<TagState, ArrTagKey> = {
   best: 'arr_tag_best',
   upgrade: 'arr_tag_upgrade',
   unlisted: 'arr_tag_unlisted',

@@ -22,11 +22,11 @@ The list numbers the seasons of some series differently from Sonarr: it has the 
 
 The match is saved under the title's lookup key like a search's answer, so it is made once and a title already matched moves only when AniList removes its entry (see "Removed entries"). A series is searched by title as before when the list does not hold it, when AniList has no entry under the ID or gives it a format no season has, or when two series of one title have different IDs. A movie is always searched.
 
-`createSeriesIds` downloads the list only when a scan has a series to match, and keeps what `firstSeasonIds` made of it for seven days in `anime_ids.json`. A file from a version that kept one entry a series is read as none. A failed download uses the saved list however old it is, or else leaves the titles to the search, and never fails the scan. `npm run audit:catalog` starts each chain from the same entries, but only of those whose metadata it has, which are the entries SeaDex lists and their prequels and sequels.
+`createSeriesIds` downloads the list only when a scan has a series to match, and keeps what `firstSeasonIds` made of it for seven days in `anime_ids.json`. A failed download uses the saved list however old it is, or else leaves the titles to the search, and never fails the scan. `npm run audit:catalog` starts each chain from the same entries, but only of those whose metadata it has, which are the entries SeaDex lists and their prequels and sequels.
 
 ## Titles without a match
 
-A title AniList answers every search for with an empty page is remembered under `no-match:v1:<kind>:<title>` and neither searched nor looked up in the ID list again for three days, so such titles do not hold up every daily scan. A 404 is not remembered, as AniList answers a search without matches with an empty page. Clearing the scanned data forgets them.
+A title AniList answers every search for with an empty page is remembered under `no-match:v1:<kind>:<title>` and neither searched nor looked up in the ID list again for three days, so such titles do not hold up every daily scan. Clearing the scanned data forgets them.
 
 ## Removed entries
 

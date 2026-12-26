@@ -51,7 +51,7 @@ function seasonResults(results: ResultItem[]): SeasonResults {
 }
 const resultOf = (results: SeasonResults, target: LibraryTarget) => results.get(seasonKey(target.key, target.season))
 
-export const MISMATCH_MESSAGE = 'The downloaded files are not the release SeaDex lists; their sizes differ.'
+const MISMATCH_MESSAGE = 'The downloaded files are not the release SeaDex lists; their sizes differ.'
 
 /** A download sent for a season while it was one part without a label can hold the parts it has been split into since. */
 const partsOf = (result: ResultItem, target: LibraryTarget) => {

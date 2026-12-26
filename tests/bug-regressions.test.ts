@@ -715,7 +715,7 @@ test('release uploads without known episode coverage stay separate from compleme
   }
 })
 
-test('AniList chain ignores non-anime sequel relations and does not retry HTTP 404 search responses', async () => {
+test('AniList chain ignores non-anime sequel relations', async () => {
   const queriedIds: number[] = []
   const anilist = createAniList({
     sleep: async () => {},
@@ -757,21 +757,6 @@ test('AniList chain ignores non-anime sequel relations and does not retry HTTP 4
     chain.map(entry => entry.ids),
     [[180675]],
   )
-
-  let attempts = 0
-  const notFound = createAniList({
-    fetch: async () => {
-      attempts += 1
-      return new Response(
-        JSON.stringify({ errors: [{ message: 'Not Found.', status: 404 }], data: { Page: { media: null } } }),
-        {
-          status: 404,
-        },
-      )
-    },
-  })
-  assert.deepEqual(await notFound.search('Missing'), [])
-  assert.equal(attempts, 1)
 })
 
 test('AniList title lookup strips trailing TVDB year disambiguation and prefers the matching release year', async () => {

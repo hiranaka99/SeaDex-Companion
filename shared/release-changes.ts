@@ -1,12 +1,4 @@
-import type { ReleaseChange, ResultItem } from './contracts.js'
-
-export const RELEASE_CHANGE_LABELS: Record<ReleaseChange['kind'], string> = {
-  best: 'New best release',
-  alternative: 'New alternative',
-  updated: 'Release updated',
-  removed: 'Release removed',
-  regression: 'No longer the best release',
-}
+import type { ResultItem } from './contracts.js'
 
 export const NEWLY_ADDED = 'Newly added to your library'
 

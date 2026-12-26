@@ -39,7 +39,7 @@ type Failure = { kind: 'failed'; code: UsenetFailureCode; message: string }
 type Unconfigured = { kind: 'unconfigured'; reason: string }
 type NoMatch = { kind: 'no_match'; reason: string }
 
-export interface PrivateTorrentMatch {
+interface PrivateTorrentMatch {
   kind: 'match'
   hash: string
   torrent: Uint8Array

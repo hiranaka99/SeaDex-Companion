@@ -64,25 +64,17 @@ async function unmonitorSonarr(instance: ArrInstance, items: LocalItem[], season
   const targets = seriesToUnmonitor(items, seasonsByTitle)
   if (!targets.length) return
   await withArrApi(instance, async base => {
-    const distinct = new Set(targets.map(target => target.item.id)).size === targets.length
-    const completed: number[][] = []
-    let failure: { index: number; error: unknown } | undefined
-    try {
-      await forEachBounded(targets, distinct ? 4 : 1, async (target, index) => {
-        try {
-          completed[index] = await unmonitorSeasons(instance, base, target)
-        } catch (error) {
-          if (isAbort(error)) throw error
-          if (!failure || index < failure.index) failure = { index, error }
-        }
-      })
-    } finally {
-      completed.forEach((seasons, index) => {
-        for (const season of seasons)
-          log('INFO', `Unmonitored ${targets[index].item.title} Season ${season} in ${instance.name}`)
-      })
-    }
-    if (failure) throw failure.error
+    const failures: unknown[] = []
+    await forEachBounded(targets, 4, async target => {
+      try {
+        for (const season of await unmonitorSeasons(instance, base, target))
+          log('INFO', `Unmonitored ${target.item.title} Season ${season} in ${instance.name}`)
+      } catch (error) {
+        if (isAbort(error)) throw error
+        failures.push(error)
+      }
+    })
+    if (failures.length) throw failures[0]
   })
 }
 

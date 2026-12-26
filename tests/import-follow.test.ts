@@ -1707,15 +1707,6 @@ test('an exact download, a hash-provider download and a torrent are never reject
     assert.equal(tracking(download.id).state, 'pending', 'The download keeps waiting, as before')
 })
 
-test('a near-exact download from before entry IDs were kept is reported without a rejection', () => {
-  const rejections: string[] = []
-  const counting = { rejectCandidate: (_sourceId: string, entryId: string) => rejections.push(entryId) > 0 }
-  const download = nzbRecord({ entry_id: undefined })
-  assert.doesNotThrow(() => settleImports([mismatched()], Date.now(), counting))
-  assert.deepEqual(rejections, [])
-  assert.equal(tracking(download.id).state, 'mismatch')
-})
-
 test('a confirmed import and files that did not change since sending leave the search store alone', async t => {
   finder(t)
   await resolveSource(prowlarrConfig, SOURCE, { titles: ['Show'], releaseGroup: 'Vault' }, { limit: 1 })

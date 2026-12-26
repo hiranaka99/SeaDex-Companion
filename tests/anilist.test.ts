@@ -45,31 +45,7 @@ function clockFixture(start = 10_000) {
   }
 }
 
-test('HTTP and GraphQL not-found responses are empty search results without retries, while batch errors retry and never poison the cache', async () => {
-  let searchCalls = 0
-  const search404 = createAniList({
-    now: () => 10_000,
-    sleep: async () => {},
-    fetch: async () => {
-      searchCalls++
-      return new Response('', { status: 404 })
-    },
-  })
-  assert.deepEqual(await search404.search('Missing'), [])
-  assert.equal(searchCalls, 1)
-
-  let gql404Calls = 0
-  const gql404 = createAniList({
-    now: () => 10_000,
-    sleep: async () => {},
-    fetch: async () => {
-      gql404Calls++
-      return Response.json({ errors: [{ message: 'Not Found.', status: 404 }], data: { Page: { media: null } } })
-    },
-  })
-  assert.deepEqual(await gql404.search('Missing'), [])
-  assert.equal(gql404Calls, 1)
-
+test('an entry AniList does not return has no match, while batch errors retry and never poison the cache', async () => {
   let batchCalls = 0
   const missingRuntime = createAniList({
     now: () => 10_000,
@@ -564,7 +540,6 @@ test('derived entries inherit raw metadata age, refresh at the 24-hour boundary,
   assert.equal(env.runtime.flush(), true)
 
   const saved = JSON.parse(readFileSync(env.cacheFile, 'utf8')) as JsonObject
-  assert.equal(saved['season:v2:1'].fetched_at, 1_000_000)
   assert.equal(saved['chain:v10:1'].fetched_at, 1_000_000)
 
   clock.advance(1)

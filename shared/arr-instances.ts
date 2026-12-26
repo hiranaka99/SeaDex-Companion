@@ -108,28 +108,22 @@ export function instanceSourceKey(instance: Pick<ArrInstance, 'arr' | 'id' | 'pr
 }
 
 interface SourceRef {
-  arr?: unknown
-  instance?: unknown
-  instance_name?: unknown
+  arr?: string
+  instance?: string
+  instance_name?: string
 }
 
 export function sourceKeyOf(ref: SourceRef): string {
-  const arr = String(ref.arr || 'Unknown')
-  return typeof ref.instance === 'string' && ref.instance ? `${arr}@${ref.instance}` : arr
+  const arr = ref.arr || 'Unknown'
+  return ref.instance ? `${arr}@${ref.instance}` : arr
 }
 
 export function sourceNameOf(ref: SourceRef): string {
-  return typeof ref.instance_name === 'string' && ref.instance_name ? ref.instance_name : String(ref.arr || 'Unknown')
+  return ref.instance_name || ref.arr || 'Unknown'
 }
 
 export function instanceIdOf(ref: SourceRef): string {
-  return typeof ref.instance === 'string' && ref.instance
-    ? ref.instance
-    : ref.arr === 'Sonarr'
-      ? 'sonarr'
-      : ref.arr === 'Radarr'
-        ? 'radarr'
-        : ''
+  return ref.instance || (ref.arr === 'Sonarr' ? 'sonarr' : ref.arr === 'Radarr' ? 'radarr' : '')
 }
 
 export function instanceOf(config: InstanceSettings, ref: SourceRef): ArrInstance | undefined {
