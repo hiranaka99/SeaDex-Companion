@@ -408,6 +408,8 @@ Under **Configuration → General** you can set the **Date & time format** used 
 
 ## Updating from the app
 
+If you're running a version older than 3.5.1, [update to 3.7.0 first](../README.md#updating-and-backups) so it can convert your saved data before you install a newer version.
+
 When a new version is available, the version label at the bottom of the sidebar says so; on phones, a button with the new version number appears in the header. Select it to see how that release installs:
 
 - **Install and restart**: most releases can replace SeaDex Companion inside the running container. The app downloads the update from the project's GitHub releases, checks it against the release's checksum, and restarts. The page reloads when the new version is ready, usually within a minute, also when a reverse proxy drops the connection while the update downloads. Settings and library data stay where they are. Wait for a running scan to finish and for current downloads to be sent first. While an update installs, you cannot start a scan, send downloads or cancel them. A scheduled scan that comes due meanwhile runs after the restart. Titles that Sonarr or Radarr report just before the restart are picked up by the next full scan. If the install fails, waiting scans run right away.

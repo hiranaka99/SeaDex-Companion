@@ -1,43 +1,32 @@
-# Unreleased
+# SeaDex Companion 3.8.0
 
-**Updating from a version before 3.5.1:** install 3.7.0 first, sign in once and let one full scan finish. Then update to this version. Data saved by older versions is no longer read, so updating directly can lose settings, credentials and the list of downloads SeaDex Companion sent.
+This release fixes missing private-tracker releases, makes download failures easier to resolve, and changes how scheduled scans handle restarts.
 
-## Changed
+## Before you update
 
-- **A missed scan always runs once.** If a scheduled scan came due while SeaDex Companion was off, one scan runs after it starts. The setting **If a scan was missed while offline** is gone, so if you had chosen to skip missed scans, you now get one scan after such a start.
-- **A scheduled scan that a restart cuts off is not repeated.** The next one runs at its scheduled time.
-- **Titles that Sonarr or Radarr report just before a restart wait for the next full scan.** With automatic scans off, run a scan yourself to pick them up.
-- **An interval counts from when a scheduled scan starts.** While a due scan waits for another one to finish, the time until the next check shows 0 min.
-- **Scan history gives shorter reasons for an ended ignore.** It names your preferences or the AniList match, and otherwise says that the target changed. What SeaDex changed is listed beside it. When an ignore ends has not changed.
-- **After you change preferences, unseen changes and regressions start again once a scan reaches every Sonarr and Radarr.** Before, an instance that was down held them back only for its own titles.
-- **A "not found" from an AniList title search is tried again.** If it keeps coming back, the scan fails, as with other AniList errors. Before, the scan finished with those titles unmatched.
-- **Checked NZBs may take up to 512 MB in `DATA_DIR`.** The oldest checks are dropped first. Before, the usual limit was 256 MB.
-- **After a crash, the last 30 seconds or so of Usenet lookups may be asked again.** Checked NZBs and the count of NZBs fetched from each indexer are still saved at once.
-- **Usenet messages name your indexers** and are shorter. The Upgrade plan uses the same labels as release details.
-- **The Torrent and Usenet choice looks the same in release details and in the Upgrade plan**, with a visible dot for the one selected.
-- **Less text on the pages.** Repeated subtitles, hints and tooltips are gone, and the settings footer says only "Saved" or "Unsaved changes".
-- **A failed action in a dialog is reported once, in the dialog.**
-- **First setup has one button that shows or hides both passwords.**
-- **Screen readers announce the state of a scan or a batch**, no longer every title.
-- **The update dialog no longer lists which parts of the container changed.**
-- **Lines you add to `app.log` by hand** no longer appear in Server log while the app is running.
-- **SeaDex Companion no longer follows a redirect from SABnzbd.** If your SABnzbd address redirects, for example from HTTP to HTTPS, enter the final address. **Test connection** names it.
-- **Live updates use one connection for each visible tab.** With more than four windows visible at once, the others check regularly instead.
-- **Account setup no longer limits attempts**, so a few mistakes cannot lock you out for 15 minutes.
+Back up your data volume and encryption key.
 
-## Removed
+> [!WARNING]
+> **Running a version older than 3.5.1?** Install [3.7.0](https://github.com/hiranaka99/SeaDex-Companion/releases/tag/v3.7.0) first. Use `hiranaka/seadex-companion:3.7.0` with your existing volume, sign in once and let a full scan finish. If you skip this step, you may lose settings, credentials and download history.
 
-- **Since your last visit** in Scan history. The Library's Upgrade filter and **Unseen changes** show the same news.
-- The estimate, the summary and **Refresh search status** in the settings of the background Prowlarr search. What each search found is still in the server log.
+- **On 3.7.0**, choose **Install and restart** in the app. To update with Docker from 3.5.1 or later, use `hiranaka/seadex-companion:3.8.0` with the same volume.
+- **Using SABnzbd?** SeaDex Companion no longer follows redirects, which could send the API key to another address or drop the NZB. If your URL redirects, run **Test connection** and set **Server URL** to the final address it shows.
 
-## Fixed
+## Downloads and Usenet
 
-- Two different private-tracker releases by the same group are both listed for a season. Before, the second one was dropped when the scan saved its results.
-- A download whose result cannot be saved no longer blocks every later send until a restart.
-- SABnzbd uploads through a redirect no longer lose their NZB or send the API key to another address.
-- A season with several parts shows the size of all its parts.
-- Enter in the password fields changes the password instead of saving the settings.
-- A release row says when its download client cannot be reached.
-- Ages and day headings in Scan history keep counting while the page is open.
-- NZB files with a comment or other text before the document type are accepted.
-- An error that an indexer sends in place of an NZB is reported as that error in more cases.
+- Scans now keep distinct private-tracker releases from the same group. A season with several parts shows their combined size.
+- If the app can't save the result of a send, you can still send other downloads. Check the client before retrying the affected download.
+- A batch reports its result once in the status banner. If a cancellation partly fails, the dialog shows what went wrong.
+- In **Upgrade plan**, a checked row with no release chosen moves to **Needs attention** if a scan renames it. Remove the old row and select the new one. An existing choice follows the same release and files.
+- **Usenet only** now accepts Prowlarr alone for private-tracker releases. Public-tracker releases still need AnimeTosho or AmeNZB.
+- Release details and **Upgrade plan** show when Usenet was last checked and flag results that may be out of date. SABnzbd reviews recheck categories and free space.
+- More NZBs with introductory comments are accepted, and more indexer errors are shown directly. Stored NZBs can now use up to 512 MB.
+
+## Scans and history
+
+- A scan missed while the app was offline runs once on startup, even if you previously chose to skip missed scans. Intervals now count from the start of a scheduled scan.
+- A restart no longer retries an interrupted scan or keeps pending Sonarr and Radarr notifications. Run a full scan to catch up immediately, especially if automatic scans are off.
+- After you change preferences, reporting of unseen changes and regressions resumes once a scan reaches every Sonarr and Radarr instance.
+- If an AniList title search repeatedly returns “not found”, the scan fails instead of leaving those titles unmatched.
+- Scan history keeps dates and ages current and gives shorter reasons when an ignore ends. Use **Unseen changes** in the Library in place of **Since your last visit**.
+- Background Prowlarr searches still run. Their statistics and refresh button have been removed from Configuration. You can see search results in **Server log**.
