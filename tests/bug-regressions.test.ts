@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { api } from '../server/http.js'
 import type { ResultItem } from '../shared/contracts.js'
@@ -36,19 +36,7 @@ import { join } from 'node:path'
 import { assessTitle, listedScope, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
-
-async function preserveFiles(files: string[], action: () => void | Promise<void>) {
-  const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
-  try {
-    await action()
-  } finally {
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) writeFileSync(file, data)
-      else rmSync(file, { force: true })
-    })
-  }
-}
+import { keepFiles } from './support/config-files.js'
 
 test('Radarr includes non-theatrical releases and reads legacy movie-file ownership', async () => {
   const original = globalThis.fetch
@@ -338,65 +326,61 @@ test('each part takes only its own files of a catalog torrent that also holds an
   }
 })
 
-test('log tails retain the first line and complete lines on a byte boundary', async () => {
+test('log tails retain the first line and complete lines on a byte boundary', t => {
   mkdirSync(join(DATA_DIR, 'logs'), { recursive: true })
-  await preserveFiles([LOG_FILE], () => {
-    writeFileSync(LOG_FILE, 'first\nsecond\nthird\n')
-    assert.deepEqual(readLogTail(), ['first', 'second', 'third'])
-    assert.deepEqual(readLogTail(13), ['second', 'third'])
-    assert.deepEqual(readLogTail(12), ['third'])
-    writeFileSync(LOG_FILE, 'rotated\n')
-    assert.deepEqual(readLogTail(), ['rotated'])
-    writeFileSync(LOG_FILE, '')
-    assert.deepEqual(readLogTail(), [])
-  })
+  keepFiles(t, [LOG_FILE])
+  writeFileSync(LOG_FILE, 'first\nsecond\nthird\n')
+  assert.deepEqual(readLogTail(), ['first', 'second', 'third'])
+  assert.deepEqual(readLogTail(13), ['second', 'third'])
+  assert.deepEqual(readLogTail(12), ['third'])
+  writeFileSync(LOG_FILE, 'rotated\n')
+  assert.deepEqual(readLogTail(), ['rotated'])
+  writeFileSync(LOG_FILE, '')
+  assert.deepEqual(readLogTail(), [])
 })
 
-test('persisted collections tolerate non-object JSON roots and invalid array entries', async () => {
-  await preserveFiles([CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE], () => {
-    for (const root of ['null', '[]', '7']) {
-      for (const file of [CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE])
-        writeFileSync(file, root)
-      assert.deepEqual(loadConfig().arr_instances, [])
-      assert.deepEqual(createAniList({ cacheFile: CACHE_FILE }).cacheInfo(), { entries: 0, valid: false })
-      assert.deepEqual(committedResults(), { results: [], last_run: null })
-      assert.deepEqual(loadUserRules(), { mappings: {}, season_mappings: {}, exclusions: [] })
-      assert.deepEqual(loadScanHistory(), [])
-    }
-    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [null, 7, [], { key: 'valid' }], last_run: 3 }))
-    assert.deepEqual(
-      committedResults().results.map(result => result.key),
-      ['valid'],
-    )
-    assert.deepEqual(committedResults().results[0].releases, [])
-    assert.equal(committedResults().last_run, null)
-  })
-})
-
-test('saved results are parsed once and read again whenever the results file changes', async () => {
-  await preserveFiles([RESULTS_FILE, RELEASE_CHANGES_FILE], async () => {
-    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'first' }], last_run: '2026-01-01T00:00:00Z' }))
-    const first = committedResults().results
-    assert.deepEqual(
-      first.map(result => result.key),
-      ['first'],
-    )
-    assert.equal(committedResults().results, first, 'Status polls reuse an unchanged file instead of parsing it again')
-    await seedResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
-    assert.deepEqual(
-      committedResults().results.map(result => result.key),
-      ['saved'],
-    )
-    assert.equal(committedResults().last_run, '2026-01-02T00:00:00Z')
-    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'edited' }, { key: 'outside' }], last_run: null }))
-    assert.deepEqual(
-      committedResults().results.map(result => result.key),
-      ['edited', 'outside'],
-      'A file replaced outside the app is read again',
-    )
-    rmSync(RESULTS_FILE)
+test('persisted collections tolerate non-object JSON roots and invalid array entries', t => {
+  keepFiles(t, [CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE])
+  for (const root of ['null', '[]', '7']) {
+    for (const file of [CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE]) writeFileSync(file, root)
+    assert.deepEqual(loadConfig().arr_instances, [])
+    assert.deepEqual(createAniList({ cacheFile: CACHE_FILE }).cacheInfo(), { entries: 0, valid: false })
     assert.deepEqual(committedResults(), { results: [], last_run: null })
-  })
+    assert.deepEqual(loadUserRules(), { mappings: {}, season_mappings: {}, exclusions: [] })
+    assert.deepEqual(loadScanHistory(), [])
+  }
+  writeFileSync(RESULTS_FILE, JSON.stringify({ results: [null, 7, [], { key: 'valid' }], last_run: 3 }))
+  assert.deepEqual(
+    committedResults().results.map(result => result.key),
+    ['valid'],
+  )
+  assert.deepEqual(committedResults().results[0].releases, [])
+  assert.equal(committedResults().last_run, null)
+})
+
+test('saved results are parsed once and read again whenever the results file changes', async t => {
+  keepFiles(t, [RESULTS_FILE, RELEASE_CHANGES_FILE])
+  writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'first' }], last_run: '2026-01-01T00:00:00Z' }))
+  const first = committedResults().results
+  assert.deepEqual(
+    first.map(result => result.key),
+    ['first'],
+  )
+  assert.equal(committedResults().results, first, 'Status polls reuse an unchanged file instead of parsing it again')
+  await seedResults([resultItem({ key: 'saved' })], '2026-01-02T00:00:00Z')
+  assert.deepEqual(
+    committedResults().results.map(result => result.key),
+    ['saved'],
+  )
+  assert.equal(committedResults().last_run, '2026-01-02T00:00:00Z')
+  writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'edited' }, { key: 'outside' }], last_run: null }))
+  assert.deepEqual(
+    committedResults().results.map(result => result.key),
+    ['edited', 'outside'],
+    'A file replaced outside the app is read again',
+  )
+  rmSync(RESULTS_FILE)
+  assert.deepEqual(committedResults(), { results: [], last_run: null })
 })
 
 test('a changed qBittorrent address or password signs in again', async () => {
@@ -528,61 +512,60 @@ test('scan cancellation interrupts AniList rate-limit backoff immediately', asyn
   }
 })
 
-test('after a restart, a full scan shows the saved results until it publishes its first title', async () => {
-  await preserveFiles([RESULTS_FILE], async () => {
-    writeFileSync(
-      RESULTS_FILE,
-      JSON.stringify({
-        results: [1, 2].map(id => ({
-          key: `old-${id}`,
-          library_key: `Sonarr:item${id}`,
-          title: `Saved ${id}`,
-          arr: 'Sonarr',
-        })),
-        last_run: '2026-12-01T00:00:00.000Z',
-      }),
-    )
-    resetRuntimeForTests()
-    let entered!: () => void, release!: () => void
-    const ready = new Promise<void>(resolve => {
-      entered = resolve
-    })
-    const blocked = new Promise<void>(resolve => {
-      release = resolve
-    })
-    const scan = createScanService({
-      seadexBest: async () => new Map(),
-      localItems: async () =>
-        [1, 2].map(id => ({ arr: 'Sonarr', id, title: `Title ${id}`, seasons: { 1: { groups: [], size: 0 } } })),
-      anilist: stubAniList({
-        chain: async () => {
-          entered()
-          await blocked
-          return []
-        },
-      }),
-      recordReleaseChanges: async () => {},
-      autoNotifyNew: async () => 0,
-    }).run(DEFAULT_CONFIG)
-    try {
-      await ready
-      assert.equal(scanCoordinator().statusFields().running, true)
-      assert.deepEqual(
-        currentResults().results.map(result => result.title),
-        ['Saved 1', 'Saved 2'],
-        'The library never goes empty while the first title is assessed',
-      )
-      assert.equal(currentResults().last_run, '2026-12-01T00:00:00.000Z')
-    } finally {
-      release()
-      await scan
-      resetRuntimeForTests()
-    }
+test('after a restart, a full scan shows the saved results until it publishes its first title', async t => {
+  keepFiles(t, [RESULTS_FILE])
+  writeFileSync(
+    RESULTS_FILE,
+    JSON.stringify({
+      results: [1, 2].map(id => ({
+        key: `old-${id}`,
+        library_key: `Sonarr:item${id}`,
+        title: `Saved ${id}`,
+        arr: 'Sonarr',
+      })),
+      last_run: '2026-12-01T00:00:00.000Z',
+    }),
+  )
+  resetRuntimeForTests()
+  let entered!: () => void, release!: () => void
+  const ready = new Promise<void>(resolve => {
+    entered = resolve
+  })
+  const blocked = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const scan = createScanService({
+    seadexBest: async () => new Map(),
+    localItems: async () =>
+      [1, 2].map(id => ({ arr: 'Sonarr', id, title: `Title ${id}`, seasons: { 1: { groups: [], size: 0 } } })),
+    anilist: stubAniList({
+      chain: async () => {
+        entered()
+        await blocked
+        return []
+      },
+    }),
+    recordReleaseChanges: async () => {},
+    autoNotifyNew: async () => 0,
+  }).run(DEFAULT_CONFIG)
+  try {
+    await ready
+    assert.equal(scanCoordinator().statusFields().running, true)
     assert.deepEqual(
       currentResults().results.map(result => result.title),
-      ['Title 1', 'Title 2'],
+      ['Saved 1', 'Saved 2'],
+      'The library never goes empty while the first title is assessed',
     )
-  })
+    assert.equal(currentResults().last_run, '2026-12-01T00:00:00.000Z')
+  } finally {
+    release()
+    await scan
+    resetRuntimeForTests()
+  }
+  assert.deepEqual(
+    currentResults().results.map(result => result.title),
+    ['Title 1', 'Title 2'],
+  )
 })
 
 test('incremental unmatched results retain other library titles throughout the scan', async () => {

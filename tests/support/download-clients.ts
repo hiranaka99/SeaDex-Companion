@@ -28,7 +28,6 @@ export interface MemoryClientOptions {
   jobs?: Map<string, LiveJob>
   presenceComplete?: boolean
   files?: Map<string, SelectableFile[] | null>
-  readComplete?: boolean
   freeBytes?: number | null
   submit?: (unit: SubmissionUnit, ownership: SubmissionOwnership) => Promise<string> | string
   diskChecks?: (units: SubmissionUnit[]) => Promise<DiskSpaceCheck[]> | DiskSpaceCheck[]
@@ -96,7 +95,7 @@ function createMemoryClient(
     files: new Map(options.files),
     filesRead: [],
     presenceComplete: options.presenceComplete ?? true,
-    readComplete: options.readComplete ?? true,
+    readComplete: true,
     freeBytes: options.freeBytes === undefined ? 500_000_000_000 : options.freeBytes,
   }
 

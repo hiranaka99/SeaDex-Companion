@@ -11,6 +11,7 @@ import { DEFAULT_PACING, type LookupPacing } from '../server/usenet-scheduler.js
 import { settleOnFakeClock } from './support/fake-clock.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+import { until } from './support/until.js'
 
 const hexHash = (index: number) => index.toString(16).padStart(40, '0')
 
@@ -111,14 +112,6 @@ function controlledFetch() {
       assert.ok(resolve, `request ${hash} has not started`)
       resolve(new Response('nope', { status: 404 }))
     },
-  }
-}
-
-async function until(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
-  const started = Date.now()
-  while (!condition()) {
-    if (Date.now() - started > timeoutMs) throw new Error('condition timed out')
-    await new Promise(resolve => setTimeout(resolve, 10))
   }
 }
 

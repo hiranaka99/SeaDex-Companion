@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { libraryKeyScope, loadLocalLibrary } from '../server/library.js'
-import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { CONFIG_FILE, RESULTS_FILE } from '../server/paths.js'
 import { ANILIST_CACHE_TTL, createAniList, type AniListTitleRequest } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
@@ -26,6 +26,7 @@ import { metadataPages, parseGraphQL, stubAniList, testAniListRuntime } from './
 import { resultItem, seedResults } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { withEpisodes } from './support/library-items.js'
+import { keepConfigFiles } from './support/config-files.js'
 
 function media(id: number, sequels: number[] = []): JsonObject {
   return {
@@ -939,26 +940,17 @@ test('a scan asks AniList for each Sonarr series with its TVDB ID', async () => 
   ])
 })
 
-test('the configuration is read once per file version and every reader gets its own copy', () => {
-  const files = [CONFIG_FILE, SECRETS_KEY_FILE]
-  const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
-  try {
-    saveConfig({ ...DEFAULT_CONFIG, sonarr_url: 'http://first', sonarr_key: 'secret' })
-    const first = loadConfig()
-    assert.equal(first.sonarr_key, 'secret')
-    first.sonarr_scope.include_tags.push('changed by a caller')
-    assert.deepEqual(loadConfig().sonarr_scope.include_tags, [], 'One reader cannot change what another reads')
-    saveConfig({ ...loadConfig(), sonarr_url: 'http://second' })
-    assert.equal(loadConfig().sonarr_url, 'http://second', 'A saved change is read at once')
-    writeFileSync(CONFIG_FILE, JSON.stringify({ sonarr_url: 'http://edited-by-hand' }))
-    assert.equal(loadConfig().sonarr_url, 'http://edited-by-hand', 'A file changed outside the app is read again')
-  } finally {
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) writeFileSync(file, data)
-      else rmSync(file, { force: true })
-    })
-  }
+test('the configuration is read once per file version and every reader gets its own copy', t => {
+  keepConfigFiles(t)
+  saveConfig({ ...DEFAULT_CONFIG, sonarr_url: 'http://first', sonarr_key: 'secret' })
+  const first = loadConfig()
+  assert.equal(first.sonarr_key, 'secret')
+  first.sonarr_scope.include_tags.push('changed by a caller')
+  assert.deepEqual(loadConfig().sonarr_scope.include_tags, [], 'One reader cannot change what another reads')
+  saveConfig({ ...loadConfig(), sonarr_url: 'http://second' })
+  assert.equal(loadConfig().sonarr_url, 'http://second', 'A saved change is read at once')
+  writeFileSync(CONFIG_FILE, JSON.stringify({ sonarr_url: 'http://edited-by-hand' }))
+  assert.equal(loadConfig().sonarr_url, 'http://edited-by-hand', 'A file changed outside the app is read again')
 })
 
 test('a scan resolves its titles after the warm-up without a paced lookup, and the lookups advance the progress', async () => {

@@ -16,14 +16,12 @@ import {
   findDownloadRecord,
   setDownloadPhase,
 } from '../server/download-store.js'
-import { findTorrentRecord } from './support/ledger.js'
+import { findTorrentRecord, withFailingLedgerWrites } from './support/ledger.js'
 import { collectDownloadProgress, cancelRecords, controlRecord } from '../server/download-progress.js'
 import { OwnershipError } from '../server/download-client-types.js'
 import { historyPhase, queuePhase } from '../server/sabnzbd-adapter.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
 import type { Config, ResultItem } from '../server/types.js'
-import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
 import { PassThrough, Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { downloadRoutes } from '../server/download-routes.js'
@@ -728,7 +726,6 @@ test('a send while an update installs is refused with that reason and keeps its 
 test('an intent write failure finalizes every pending unit without submitting to a client', async () => {
   const state: RouterState = { calls: [] }
   const cleanup = installRouter(state)
-  const write = fs.writeFileSync
   try {
     const config = baseConfig()
     const results = [
@@ -744,13 +741,11 @@ test('an intent write failure finalizes every pending unit without submitting to
       ],
       'bulk',
     )
-    fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
-      if (String(path).endsWith('owned_downloads.json.tmp')) throw new Error('ledger disk full')
-      return Reflect.apply(write, fs, [path, ...args])
-    }) as typeof fs.writeFileSync
-    syncBuiltinESMExports()
-    const { job, completion } = await sendPlan(config, results, built.review.plan_id, { disk_space: true })
-    await assert.rejects(completion, /ledger disk full/)
+    const job = await withFailingLedgerWrites(async () => {
+      const { job, completion } = await sendPlan(config, results, built.review.plan_id, { disk_space: true })
+      await assert.rejects(completion, /ledger disk full/)
+      return job
+    })
     const finished = downloadJobs.get(job.id)!
     assert.equal(finished.finished, true)
     assert.deepEqual(finished.pending, [])
@@ -766,8 +761,6 @@ test('an intent write failure finalizes every pending unit without submitting to
       false,
     )
   } finally {
-    fs.writeFileSync = write
-    syncBuiltinESMExports()
     cleanup()
   }
 })

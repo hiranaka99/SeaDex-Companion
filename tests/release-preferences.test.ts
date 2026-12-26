@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { test } from 'node:test'
 import { assessTitle, assessedSeason } from './support/assessment.js'
 import { withoutComparedFields } from './support/results.js'
@@ -45,6 +45,7 @@ import type {
   SeaDexEntry,
 } from '../server/types.js'
 import { withEpisodes, type CountedItem, type CountedSeason } from './support/library-items.js'
+import { keepFiles } from './support/config-files.js'
 
 const GB = 1024 ** 3
 let created = 0
@@ -841,10 +842,9 @@ test('every tracker mode signs its results with its settings and then the season
   )
 })
 
-test('a change in the trackers Prowlarr covers makes the next scan a baseline, and an unreadable Prowlarr keeps the saved coverage', async () => {
-  const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
-    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
-  )
+test('a change in the trackers Prowlarr covers makes the next scan a baseline, and an unreadable Prowlarr keeps the saved coverage', async t => {
+  keepFiles(t, [RESULTS_FILE, RELEASE_CHANGES_FILE])
+  t.after(resetRuntimeForTests)
   const animeBytes: ProwlarrIndexer = {
     id: 1,
     name: 'AnimeBytes',
@@ -893,52 +893,44 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   }
   const covered = assessmentSignature(config, ['ab'])
   const uncovered = assessmentSignature(config, [])
-  try {
-    resetRuntimeForTests()
-    for (const [file] of files) rmSync(file, { force: true })
-    assert.deepEqual(
-      await scan(),
-      { baseline: false, assessment: covered, target: 'Vault' },
-      'A first scan has no earlier results to set apart',
-    )
-    assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
+  resetRuntimeForTests()
+  for (const file of [RESULTS_FILE, RELEASE_CHANGES_FILE]) rmSync(file, { force: true })
+  assert.deepEqual(
+    await scan(),
+    { baseline: false, assessment: covered, target: 'Vault' },
+    'A first scan has no earlier results to set apart',
+  )
+  assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
 
-    indexers = []
-    assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
-    assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
-    assert.deepEqual(reads, [true, true, true, true], 'Every scan of the library reads a fresh indexer list, once')
-    assert.deepEqual(await scan({}, { sonarr: [1] }), { baseline: false, assessment: uncovered, target: 'Bigger' })
-    assert.equal(reads.pop(), false)
+  indexers = []
+  assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
+  assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
+  assert.deepEqual(reads, [true, true, true, true], 'Every scan of the library reads a fresh indexer list, once')
+  assert.deepEqual(await scan({}, { sonarr: [1] }), { baseline: false, assessment: uncovered, target: 'Bigger' })
+  assert.equal(reads.pop(), false)
 
-    indexers = null
-    assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
-    indexers = [animeBytes]
-    assert.deepEqual(await scan(), { baseline: true, assessment: covered, target: 'Vault' })
-    indexers = null
-    assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
-    assert.equal(reads.length, 7)
-    const keyLost = { prowlarr_key: '', lost_credentials: ['prowlarr_key' as const] }
-    assert.deepEqual(await scan(keyLost), { baseline: false, assessment: covered, target: 'Vault' })
-    assert.equal(reads.length, 7)
+  indexers = null
+  assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
+  indexers = [animeBytes]
+  assert.deepEqual(await scan(), { baseline: true, assessment: covered, target: 'Vault' })
+  indexers = null
+  assert.deepEqual(await scan(), { baseline: false, assessment: covered, target: 'Vault' })
+  assert.equal(reads.length, 7)
+  const keyLost = { prowlarr_key: '', lost_credentials: ['prowlarr_key' as const] }
+  assert.deepEqual(await scan(keyLost), { baseline: false, assessment: covered, target: 'Vault' })
+  assert.equal(reads.length, 7)
 
-    const listed = assessmentSignature({ ...config, tracker_mode: 'private' })
-    assert.deepEqual(await scan({ tracker_mode: 'private' }), { baseline: true, assessment: listed, target: 'Vault' })
-    assert.equal(reads.length, 7)
-    assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
-    assert.equal(reads.length, 8)
-    assert.deepEqual(await scan({ prowlarr_enabled: false }), {
-      baseline: false,
-      assessment: uncovered,
-      target: 'Bigger',
-    })
-    assert.equal(reads.length, 8)
-  } finally {
-    for (const [file, content] of files) {
-      if (content) writeFileSync(file, content)
-      else rmSync(file, { force: true })
-    }
-    resetRuntimeForTests()
-  }
+  const listed = assessmentSignature({ ...config, tracker_mode: 'private' })
+  assert.deepEqual(await scan({ tracker_mode: 'private' }), { baseline: true, assessment: listed, target: 'Vault' })
+  assert.equal(reads.length, 7)
+  assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
+  assert.equal(reads.length, 8)
+  assert.deepEqual(await scan({ prowlarr_enabled: false }), {
+    baseline: false,
+    assessment: uncovered,
+    target: 'Bigger',
+  })
+  assert.equal(reads.length, 8)
 })
 
 test('owning any best release settles a season unless only the target counts', () => {

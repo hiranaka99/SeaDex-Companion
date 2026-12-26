@@ -9,14 +9,6 @@ const input: ArrWriteInput = { items: [], outOfScope: [], results: [], sourceErr
 
 const sonarr = { id: 'sonarr', kind: 'sonarr', arr: 'Sonarr', name: 'Sonarr 4K', key: 'secret' } as ArrInstance
 
-function deferred() {
-  let resolve!: () => void
-  const promise = new Promise<void>(done => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
-
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve))
 }
@@ -32,7 +24,7 @@ async function withFetch<T>(handler: typeof fetch, action: () => Promise<T>): Pr
 }
 
 test('the Sonarr and Radarr writers run one after the other, in order', async () => {
-  const first = deferred()
+  const first = Promise.withResolvers<void>()
   const events: string[] = []
   const writers: ArrWriter[] = [
     {

@@ -21,6 +21,8 @@ import { settleOnFakeClock } from './support/fake-clock.js'
 import { testAniListRuntime } from './support/anilist.js'
 import { newznabFeed, proxyUrl } from './support/newznab.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
+import { keepFiles } from './support/config-files.js'
+import { until } from './support/until.js'
 
 const PROWLARR = 'http://prowlarr-sweep.test:9696'
 const KEY = 'prowlarr-key-sweep-7a3b'
@@ -175,11 +177,6 @@ const searchedTags = (fake: Fake, tags: string[]) => [
 const downloads = (fake: Fake) => fake.calls.filter(url => url.pathname.endsWith('/download'))
 const hashLookups = (fake: Fake) => fake.calls.filter(url => url.origin === 'https://feed.animetosho.net')
 
-async function until(condition: () => boolean, rounds = 500): Promise<void> {
-  for (let round = 0; round < rounds && !condition(); round++) await new Promise(resolve => setTimeout(resolve, 5))
-  assert.ok(condition(), 'the awaited condition never held')
-}
-
 async function idle(): Promise<void> {
   for (let round = 0; round < 20; round++) await new Promise(resolve => setTimeout(resolve, 5))
 }
@@ -233,17 +230,10 @@ function gate() {
 
 function storeConfig(t: TestContext, settings: Config): void {
   const files = [CONFIG_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE, RESULTS_FILE]
-  const saved = files.map(file => (fs.existsSync(file) ? fs.readFileSync(file) : null))
+  keepFiles(t, files)
+  t.after(() => void createScanCoordinator())
   for (const file of files) fs.rmSync(file, { force: true })
   saveConfig(settings)
-  t.after(() => {
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) fs.writeFileSync(file, data)
-      else fs.rmSync(file, { force: true })
-    })
-    createScanCoordinator()
-  })
 }
 
 test('the sweep searches eligible sources in priority order after the hash lookups and never fetches an NZB', async t => {

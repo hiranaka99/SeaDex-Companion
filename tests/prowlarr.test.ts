@@ -40,6 +40,7 @@ import {
 import { newznabFeed } from './support/newznab.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import { libraryResults } from '../server/results-view.js'
+import { until } from './support/until.js'
 
 const PROWLARR = 'http://prowlarr.test:9696'
 const KEY = 'prowlarr-key'
@@ -891,14 +892,6 @@ function heldSearches() {
   }
 }
 
-async function until(done: () => boolean, what: string): Promise<void> {
-  for (let turn = 0; turn < 200; turn++) {
-    if (done()) return
-    await nextTurn()
-  }
-  assert.fail(`never ${what}`)
-}
-
 const searches = (state: FakeState) => state.calls.filter(call => call.includes('/api/v1/search')).length
 const withoutId = { ...source, page: 'https://animebytes.tv/torrents.php?id=3140' }
 const TITLES = ['Show', 'Show Second', 'Show Third', 'Show Fourth', 'Show Fifth']
@@ -922,7 +915,7 @@ test('without a torrent ID, the titles of a private-tracker release are searched
       releaseGroup: 'Vault',
       tracker: 'AB',
     })
-    await until(() => held.waiting.length === 4, 'sent four searches at once')
+    await until(() => held.waiting.length === 4, 'four searches are sent at once')
     assert.deepEqual(held.waiting.map(search => search.query).sort(), TITLES.slice(0, 4).sort())
     for (const search of held.waiting) search.release()
     const found = await lookup
@@ -1008,11 +1001,11 @@ test('up to four private-tracker lookups search at once', async () => {
         { titles: [`Show ${index}`], releaseGroup: 'Vault', tracker: 'AB' },
       ),
     )
-    await until(() => held.waiting.length === 4, 'started four lookups')
+    await until(() => held.waiting.length === 4, 'four lookups are started')
     for (let turn = 0; turn < 20; turn++) await nextTurn()
     assert.equal(held.waiting.length, 4, 'the fifth lookup waits for a free slot')
     held.waiting[0].release()
-    await until(() => held.waiting.length === 5, 'started the fifth lookup')
+    await until(() => held.waiting.length === 5, 'the fifth lookup is started')
     for (const search of held.waiting.slice(1)) search.release()
     const found = await Promise.all(lookups)
     assert.deepEqual(

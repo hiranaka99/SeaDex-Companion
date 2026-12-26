@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { downloadClients } from '../server/download-clients.js'
 import type { DownloadClientAdapter, DownloadClients } from '../server/download-client-types.js'
@@ -21,6 +20,7 @@ import {
   reviewOf,
   sendPlan,
 } from './support/download-fixtures.js'
+import { LEDGER_WRITE, onWritesOf } from './support/ledger.js'
 
 const torrentHash = (index: number) => `${'c'.repeat(38)}${index.toString(16).padStart(2, '0')}`
 const usenetHash = (index: number) => `${'d'.repeat(38)}${index.toString(16).padStart(2, '0')}`
@@ -147,24 +147,23 @@ test('a mixed batch sends torrents and Usenet sources side by side, each within 
 
 test('a storage error stops further sends, and the sends already running settle and are reported', async () => {
   const cleanup = installRouter({ calls: [] }, { fetch: toshoForAnyHash })
-  const write = fs.writeFileSync
   let failNextLedgerWrite = false
   try {
-    fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
-      if (failNextLedgerWrite && String(path).endsWith('owned_downloads.json.tmp')) {
-        failNextLedgerWrite = false
-        throw new Error('ledger disk full')
-      }
-      return Reflect.apply(write, fs, [path, ...args])
-    }) as typeof fs.writeFileSync
-    syncBuiltinESMExports()
-    const { job, completion, recording } = await accept(7, 4, {
-      takes: key => (key === 't-0' ? 5 : 40),
-      beforeAccepting: key => {
-        if (key === 't-0') failNextLedgerWrite = true
-      },
+    const failOnce = () => {
+      if (!failNextLedgerWrite) return
+      failNextLedgerWrite = false
+      throw new Error('ledger disk full')
+    }
+    const { job, recording } = await onWritesOf(LEDGER_WRITE, failOnce, async () => {
+      const accepted = await accept(7, 4, {
+        takes: key => (key === 't-0' ? 5 : 40),
+        beforeAccepting: key => {
+          if (key === 't-0') failNextLedgerWrite = true
+        },
+      })
+      await assert.rejects(accepted.completion, /ledger disk full/)
+      return accepted
     })
-    await assert.rejects(completion, /ledger disk full/)
     assert.deepEqual([...recording.started].sort(), ['t-0', 't-1', 't-2', 't-3', 'u-0', 'u-1'])
     const finished = downloadJobs.get(job.id)!
     assert.equal(finished.finished, true)
@@ -184,8 +183,6 @@ test('a storage error stops further sends, and the sends already running settle 
       ],
     )
   } finally {
-    fs.writeFileSync = write
-    syncBuiltinESMExports()
     cleanup()
   }
 })

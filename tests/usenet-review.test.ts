@@ -47,6 +47,7 @@ import type { TestUsenetRuntime } from './support/usenet-runtime.js'
 import { assessTitle, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { seriesEpisodes } from '../server/library.js'
+import { keepFiles } from './support/config-files.js'
 
 const PROWLARR = 'http://prowlarr-review.test:9696'
 const KEY = 'prowlarr-review-key-71f0'
@@ -971,17 +972,10 @@ const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 
 function storeConfig(t: TestContext, settings: Config): Config {
   const files = [CONFIG_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE]
-  const saved = files.map(file => (fs.existsSync(file) ? fs.readFileSync(file) : null))
+  keepFiles(t, files)
+  t.after(() => void createScanCoordinator())
   for (const file of files) fs.rmSync(file, { force: true })
   saveConfig(settings)
-  t.after(() => {
-    files.forEach((file, index) => {
-      const data = saved[index]
-      if (data) fs.writeFileSync(file, data)
-      else fs.rmSync(file, { force: true })
-    })
-    createScanCoordinator()
-  })
   return loadConfig()
 }
 

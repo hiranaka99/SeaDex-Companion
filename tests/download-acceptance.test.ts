@@ -9,10 +9,8 @@ import { acceptDownloadPlan, receiptFromJob } from '../server/download-submit.js
 import type { HttpError } from '../server/http-error.js'
 import { downloadJobs } from '../server/download-jobs.js'
 import { addDownloadRecord, downloadRecords, findDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
-import { findTorrentRecord } from './support/ledger.js'
+import { findTorrentRecord, LEDGER_WRITE, onWritesOf } from './support/ledger.js'
 import { collectDownloadProgress } from '../server/download-progress.js'
-import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
 
 import {
   HASH,
@@ -399,7 +397,7 @@ test('a multi-source single submission returns a partial failure receipt instead
 })
 
 test('accepted SABnzbd jobs retain ownership when binding or outcome persistence fails', async () => {
-  for (const failedFile of ['owned_downloads.json.tmp', 'download_jobs.json.tmp']) {
+  for (const failedFile of [LEDGER_WRITE, 'download_jobs.json.tmp']) {
     let failNextWrite = false
     const state: RouterState = {
       calls: [],
@@ -410,26 +408,29 @@ test('accepted SABnzbd jobs retain ownership when binding or outcome persistence
       },
     }
     const cleanup = installRouter(state)
-    const write = fs.writeFileSync
     try {
       const config = baseConfig()
       const results = [resultFixture([releaseFixture()])]
       const built = await reviewOf(config, results, 'usenet')
-      fs.writeFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
-        if (failNextWrite && String(path).endsWith(failedFile)) {
-          failNextWrite = false
-          throw new Error('accepted job persistence failed')
-        }
-        return Reflect.apply(write, fs, [path, ...args])
-      }) as typeof fs.writeFileSync
-      syncBuiltinESMExports()
-      const { job, completion } = await sendPlan(config, results, built.plan.id, { disk_space: true })
-      if (failedFile === 'owned_downloads.json.tmp') await assert.rejects(completion, /accepted job persistence failed/)
-      else
-        assert.equal((await completion).count, 1, 'The send succeeded, so a job that cannot be saved does not fail it')
+      const failOnce = () => {
+        if (!failNextWrite) return
+        failNextWrite = false
+        throw new Error('accepted job persistence failed')
+      }
+      const job = await onWritesOf(failedFile, failOnce, async () => {
+        const { job, completion } = await sendPlan(config, results, built.plan.id, { disk_space: true })
+        if (failedFile === LEDGER_WRITE) await assert.rejects(completion, /accepted job persistence failed/)
+        else
+          assert.equal(
+            (await completion).count,
+            1,
+            'The send succeeded, so a job that cannot be saved does not fail it',
+          )
+        return job
+      })
       const finished = downloadJobs.get(job.id)!
       assert.equal(finished.finished, true)
-      if (failedFile === 'owned_downloads.json.tmp') {
+      if (failedFile === LEDGER_WRITE) {
         assert.deepEqual(finished.added, [])
         assert.equal(finished.failures.length, 1)
         assert.match(finished.failures[0].error, /accepted job persistence failed/)
@@ -443,8 +444,6 @@ test('accepted SABnzbd jobs retain ownership when binding or outcome persistence
       assert.equal(downloadRecords()[0].removed_at, undefined)
       assert.equal(state.calls.filter(call => /POST .*sab\.test/.test(call)).length, 1)
     } finally {
-      fs.writeFileSync = write
-      syncBuiltinESMExports()
       cleanup()
     }
   }

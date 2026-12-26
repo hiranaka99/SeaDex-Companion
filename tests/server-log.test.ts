@@ -8,24 +8,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import { log } from '../server/logging.js'
 import { LOG_FILE } from '../server/paths.js'
 import { signIn, startServer, type ServerProcess } from './support/server-process.js'
 import { temporaryDirectory } from './support/temporary-directory.js'
+import { until } from './support/until.js'
 
 function fileLines(file: string): string[] {
   if (!existsSync(file)) return []
   const text = readFileSync(file, 'utf8')
   return text ? text.replace(/\n$/, '').split('\n') : []
-}
-
-async function eventually(ready: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 500; attempt += 1) {
-    if (await ready()) return
-    await delay(10)
-  }
-  assert.fail(`Timed out waiting until ${what}`)
 }
 
 async function synchronousCalls(run: () => unknown): Promise<string[]> {
@@ -58,7 +50,7 @@ test('logging a line performs no synchronous filesystem call, and the line still
     log('WARNING', `${marker} again`)
   })
   assert.deepEqual(calls, [])
-  await eventually(
+  await until(
     async () => (await readFile(LOG_FILE, 'utf8').catch(() => '')).includes(`${marker} again`),
     'the lines are on disk',
   )
@@ -100,7 +92,7 @@ async function logs(
 }
 
 async function settled(logFile: string, pattern: RegExp): Promise<void> {
-  await eventually(() => pattern.test(fileLines(logFile).at(-1) || ''), `the log file ends with ${pattern}`)
+  await until(() => pattern.test(fileLines(logFile).at(-1) || ''), `the log file ends with ${pattern}`)
 }
 
 test('a repeated log poll gets 304 from memory, and a new line changes the tag', async () => {

@@ -21,6 +21,8 @@ import { resetRuntimeForTests } from './support/runtime.js'
 import { heldTitle, seasonCandidate } from './support/scanned-library.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { cachedHashState, testUsenetRuntime } from './support/usenet-runtime.js'
+import { keepFiles } from './support/config-files.js'
+import { until } from './support/until.js'
 
 const HASH = 'c'.repeat(40)
 const OTHER = 'd'.repeat(40)
@@ -67,11 +69,6 @@ function heldTosho() {
     },
   }
   return state
-}
-
-async function until(condition: () => boolean): Promise<void> {
-  for (let turn = 0; turn < 200 && !condition(); turn++) await nextTurn()
-  assert.ok(condition(), 'the condition was never met')
 }
 
 for (const refresh of [false, true])
@@ -312,11 +309,7 @@ test('changed Usenet eligibility sweeps the saved results again, and an unrelate
       return toshoMatch(hash)
     },
   })
-  const saved = fs.existsSync(RESULTS_FILE) ? fs.readFileSync(RESULTS_FILE) : undefined
-  t.after(() => {
-    if (saved) fs.writeFileSync(RESULTS_FILE, saved)
-    else fs.rmSync(RESULTS_FILE, { force: true })
-  })
+  keepFiles(t, [RESULTS_FILE])
   await seedResults([result([release(HASH)])], '2026-11-27T00:00:00Z')
   const torrents = config({
     sabnzbd_url: 'http://sab.test:8080/',
@@ -342,13 +335,7 @@ test('a season restored after the last scan is swept again without a rescan', as
       return toshoMatch(hash)
     },
   })
-  const kept = [RESULTS_FILE, USER_RULES_FILE].map(file => [file, fs.existsSync(file) ? fs.readFileSync(file) : null])
-  t.after(() => {
-    for (const [file, content] of kept) {
-      if (content) fs.writeFileSync(file as string, content)
-      else fs.rmSync(file as string, { force: true })
-    }
-  })
+  keepFiles(t, [RESULTS_FILE, USER_RULES_FILE])
   const ignored = { ...result([release(HASH)]), library_key: 'Sonarr:item1', season: 1, excluded: true }
   fs.writeFileSync(RESULTS_FILE, JSON.stringify({ results: [ignored], last_run: '2026-11-27T00:00:00Z' }))
   await setExclusion('Sonarr:item1', 1, '', true)

@@ -46,6 +46,7 @@ import {
   searchTokens,
   sourceFacts,
 } from '../server/usenet-search-terms.js'
+import { until } from './support/until.js'
 
 const PROWLARR = 'http://prowlarr-search.test:9696'
 const KEY = 'prowlarr-key-5c1d'
@@ -178,11 +179,6 @@ const downloads = (fake: Fake) =>
 const record = (source = SOURCE) => usenetParts().search.store.get(FINGERPRINT, source.id)
 const entryOf = (link: string, indexerId = 2) =>
   candidateEntryId(indexerId, `https://indexer${indexerId}.test/details/${link}`)
-
-async function until(condition: () => boolean): Promise<void> {
-  for (let turn = 0; turn < 500 && !condition(); turn++) await nextTurn()
-  assert.ok(condition(), 'the awaited condition never held')
-}
 
 function gate() {
   const { promise, resolve } = Promise.withResolvers<void>()
