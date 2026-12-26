@@ -99,30 +99,16 @@ describe('the usage report', () => {
 
   test('counts titles as the library counts its cards, not one per season', async () => {
     await seedResults([
-      seasonResult({
-        arr: 'Sonarr',
-        key: 'Sonarr:1:1',
-        library_key: 'Sonarr:1',
-        title: 'Show',
-        group_id: 10,
-        season: 1,
-      }),
-      seasonResult({
-        arr: 'Sonarr',
-        key: 'Sonarr:1:2',
-        library_key: 'Sonarr:1',
-        title: 'Show',
-        group_id: 10,
-        season: 2,
-      }),
-      seasonResult({
-        arr: 'Sonarr',
-        key: 'Sonarr:1:3',
-        library_key: 'Sonarr:1',
-        title: 'Show',
-        group_id: 10,
-        season: 3,
-      }),
+      ...[1, 2, 3].map(season =>
+        seasonResult({
+          arr: 'Sonarr',
+          key: `Sonarr:1:${season}`,
+          library_key: 'Sonarr:1',
+          title: 'Show',
+          group_id: 10,
+          season,
+        }),
+      ),
       seasonResult({
         arr: 'Radarr',
         key: 'Radarr:7:0',
