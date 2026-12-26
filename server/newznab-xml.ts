@@ -11,10 +11,6 @@ const xmlParser = new XMLParser(XML_PARSER_OPTIONS)
 
 export class NewznabXmlError extends Error {}
 
-export interface NewznabError {
-  code: number
-}
-
 export function listOf(value: unknown): unknown[] {
   if (Array.isArray(value)) return value
   return value === undefined || value === null ? [] : [value]
@@ -33,23 +29,14 @@ export function elementText(value: unknown): string | undefined {
   return isRecord(value) ? text(value['#text']) : text(value)
 }
 
-export function newznabAttributeValues(item: Record<string, unknown>): Map<string, string[]> {
-  const attributes = new Map<string, string[]>()
+export function newznabAttributes(item: Record<string, unknown>): Map<string, string> {
+  const attributes = new Map<string, string>()
   for (const raw of listOf(item['newznab:attr'])) {
     if (!isRecord(raw)) continue
     const name = text(raw['@_name'])?.toLowerCase()
     const value = text(raw['@_value'])
-    if (!name || value === undefined) continue
-    const values = attributes.get(name)
-    if (values) values.push(value)
-    else attributes.set(name, [value])
+    if (name && value !== undefined && !attributes.has(name)) attributes.set(name, value)
   }
-  return attributes
-}
-
-export function newznabAttributes(item: Record<string, unknown>): Map<string, string> {
-  const attributes = new Map<string, string>()
-  for (const [name, values] of newznabAttributeValues(item)) attributes.set(name, values[0])
   return attributes
 }
 
@@ -69,44 +56,34 @@ export function parseNewznabXml(text: string): unknown {
   }
 }
 
-function newznabErrorFrom(value: unknown): NewznabError | null {
-  if (!isRecord(value)) return null
-  const code = Number(value['@_code'])
-  if (!Number.isSafeInteger(code) || code <= 0) return null
-  return { code }
+function errorCode(value: unknown): number | null {
+  const code = isRecord(value) ? Number(value['@_code']) : Number.NaN
+  return Number.isSafeInteger(code) && code > 0 ? code : null
 }
 
-function scanForError(node: unknown, depth: number): NewznabError | null {
+/** Newznab sends `<error code description="...">` with HTTP 200; it is never "no match". */
+export function findNewznabError(node: unknown, depth = 0): number | null {
   if (depth > 8) return null
   if (Array.isArray(node)) {
     for (const entry of node) {
-      const found = scanForError(entry, depth + 1)
+      const found = findNewznabError(entry, depth + 1)
       if (found) return found
     }
     return null
   }
   if (!isRecord(node)) return null
-  const direct = newznabErrorFrom(node.error)
+  const direct = errorCode(node.error)
   if (direct) return direct
   for (const key of Object.keys(node)) {
     if (key === 'error') continue
-    const found = scanForError(node[key], depth + 1)
+    const found = findNewznabError(node[key], depth + 1)
     if (found) return found
   }
   return null
 }
 
-/** Newznab sends `<error code description="...">` with HTTP 200; it is never "no match". */
-export function findNewznabError(document: unknown): NewznabError | null {
-  return scanForError(document, 0)
-}
-
-function mayBeErrorDocument(bytes: Uint8Array): boolean {
-  return bytes.length > 0 && bytes.length <= LOOKUP_MAX_BYTES && bytes[0] === 0x3c
-}
-
-export function detectXmlError(bytes: Uint8Array): NewznabError | null {
-  if (!mayBeErrorDocument(bytes)) return null
+export function detectXmlError(bytes: Uint8Array): number | null {
+  if (bytes.length > LOOKUP_MAX_BYTES || bytes[0] !== 0x3c) return null
   let document: unknown
   try {
     document = parseNewznabXml(decodeText(bytes))
@@ -122,29 +99,7 @@ export interface NzbFile {
   bytes: number
 }
 
-export type NzbDocument = { kind: 'nzb'; files: NzbFile[] } | { kind: 'error'; error: NewznabError }
-
-const PROLOG_TOKEN = /\s+|<\?xml\s[^?]*\?>/y
-
-/**
- * Whether only whitespace, XML declarations and comments precede the DOCTYPE. Each comment ends at its first `-->`: one
- * expression for the whole prefix tries every way of joining comments when something else follows them.
- */
-function isProlog(prefix: string): boolean {
-  let at = 0
-  while (at < prefix.length) {
-    if (prefix.startsWith('<!--', at)) {
-      const end = prefix.indexOf('-->', at + 4)
-      if (end < 0) return false
-      at = end + 3
-      continue
-    }
-    PROLOG_TOKEN.lastIndex = at
-    if (!PROLOG_TOKEN.test(prefix)) return false
-    at = PROLOG_TOKEN.lastIndex
-  }
-  return true
-}
+export type NzbDocument = { kind: 'nzb'; files: NzbFile[] } | { kind: 'error'; code: number }
 
 function decodeCharacterReferences(value: string): string {
   return value.replace(/&#(x[0-9a-f]+|\d+);/gi, (reference, code: string) => {
@@ -155,21 +110,7 @@ function decodeCharacterReferences(value: string): string {
 
 const SUBJECT_TAIL = /\(\d+\/\d+\)(?:\s*(\d+))?\s*$/y
 const AFTER_QUOTED_NAME = /\s*(?:yEnc\s*)?$/iy
-const FILE_COUNTER = /^\[\d+\/\d+\]/
-const WHITESPACE = /\s/
-const LINE_END = /[\n\r\u2028\u2029]/
-
-function whitespaceStart(value: string, end: number): number {
-  let start = end
-  while (start > 0 && WHITESPACE.test(value.charAt(start - 1))) start -= 1
-  return start
-}
-
-function whitespaceEnd(value: string, start: number): number {
-  let end = start
-  while (end < value.length && WHITESPACE.test(value.charAt(end))) end += 1
-  return end
-}
+const FILE_COUNTER = /^\[\d+\/\d+\]\s*-?\s*/
 
 function quotedName(head: string): string | null {
   const close = head.lastIndexOf('"')
@@ -180,35 +121,11 @@ function quotedName(head: string): string | null {
 }
 
 function bareName(head: string): string | null {
-  const trailing = whitespaceStart(head, head.length)
-  const marker = head.slice(Math.max(0, trailing - 4), trailing).toLowerCase() === 'yenc' ? trailing - 4 : -1
-  const beforeMarker = marker < 0 ? -1 : whitespaceStart(head, marker)
-  const nameEnd = (start: number): number => {
-    if (marker >= 0 && start + 1 < marker && beforeMarker < marker) return Math.max(start + 1, beforeMarker)
-    return start + 1 < head.length && trailing < head.length ? Math.max(start + 1, trailing) : -1
-  }
-  const nameFrom = (start: number, lineEnd: number): string | null => {
-    const end = nameEnd(start)
-    return end >= 0 && lineEnd >= end ? head.slice(start, end) : null
-  }
-  const lineEndFrom = (start: number): number => {
-    const found = head.slice(start).search(LINE_END)
-    return found < 0 ? head.length : start + found
-  }
-  const counter = FILE_COUNTER.exec(head)
-  if (counter) {
-    const afterCounter = counter[0].length
-    const dash = whitespaceEnd(head, afterCounter)
-    const afterDash = head.charAt(dash) === '-' ? whitespaceEnd(head, dash + 1) : dash
-    let lineEnd = lineEndFrom(afterDash)
-    // A subject with nothing after its file counter takes its name from the counter's separator, then from the counter.
-    for (let start = afterDash; start >= afterCounter; start -= 1) {
-      if (LINE_END.test(head.charAt(start))) lineEnd = start
-      const name = nameFrom(start, lineEnd)
-      if (name !== null) return name
-    }
-  }
-  return nameFrom(0, lineEndFrom(0))
+  const rest = head.replace(FILE_COUNTER, '')
+  const trimmed = rest.trimEnd()
+  const marked = /\syEnc$/i.test(trimmed)
+  const name = marked ? trimmed.slice(0, -4).trimEnd() : trimmed
+  return name && (marked || trimmed !== rest) ? name : null
 }
 
 /**
@@ -300,11 +217,7 @@ function compactSegments(xml: string): string {
 export function readNzbDocument(bytes: Uint8Array): NzbDocument {
   const value = decodeText(bytes)
   if (!value.trim()) throw new Error('NZB response was empty')
-  const declaration = value.match(STANDARD_NZB_DOCTYPE)
-  if (declaration && !isProlog(value.slice(0, declaration.index))) {
-    throw new Error('NZB response was not valid XML')
-  }
-  const xml = declaration ? value.replace(STANDARD_NZB_DOCTYPE, '') : value
+  const xml = value.replace(STANDARD_NZB_DOCTYPE, '')
   if (DECLARATION_PATTERN.test(xml)) throw new Error('NZB response declared an unsupported DTD or entity')
   assertWellFormedXml(xml)
   let document: unknown
@@ -313,8 +226,8 @@ export function readNzbDocument(bytes: Uint8Array): NzbDocument {
   } catch {
     throw new Error('NZB response was not valid XML')
   }
-  const error = !declaration && mayBeErrorDocument(bytes) && xml.includes('<error') ? findNewznabError(document) : null
-  if (error) return { kind: 'error', error }
+  const code = xml.includes('<error') ? findNewznabError(document) : null
+  if (code) return { kind: 'error', code }
   const roots = isRecord(document) ? Object.keys(document).filter(key => !key.startsWith('?')) : []
   const nzb = isRecord(document) ? document.nzb : undefined
   if (roots.length !== 1 || roots[0] !== 'nzb' || !isRecord(nzb))

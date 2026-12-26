@@ -197,25 +197,6 @@ async function writeInBackground(
   }
 }
 
-export async function replaceFileOffLoop(file: string, text: string, current: () => boolean): Promise<boolean> {
-  const temporary = `${file}.compact.tmp`
-  const discard = () => rm(temporary, { force: true }).catch(() => undefined)
-  try {
-    await mkdir(dirname(file), { recursive: true })
-    await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
-    await chmod(temporary, 0o600)
-    if (!current()) {
-      await discard()
-      return false
-    }
-    renameSync(temporary, file)
-    return true
-  } catch (error) {
-    await discard()
-    throw error
-  }
-}
-
 export function removeLeftoverFile(file: string): void {
   try {
     rmSync(file, { force: true })

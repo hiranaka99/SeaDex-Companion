@@ -1,5 +1,5 @@
 import { isRecord } from '../shared/guards.js'
-import type { UsenetFailureCode, UsenetProvider } from '../shared/usenet-contracts.js'
+import type { UsenetFailureCode } from '../shared/usenet-contracts.js'
 import { detectXmlError, findNewznabError, listOf, parseNewznabXml, readNzbDocument } from './newznab-xml.js'
 import type { NzbDocument, NzbFile } from './newznab-xml.js'
 import {
@@ -27,11 +27,8 @@ export interface UsenetSourceFile {
 }
 
 export interface UsenetMatch {
-  provider: UsenetProvider
   entry_id: string
-  source_hash: string
   title?: string
-  nzb_name?: string
   total_bytes?: number
   file_count?: number
   files?: UsenetSourceFile[]
@@ -40,8 +37,7 @@ export interface UsenetMatch {
 
 export type ProviderLookup =
   | { kind: 'match'; match: UsenetMatch }
-  | { kind: 'processing'; provider: UsenetProvider; entry_id: string; source_hash: string; title?: string }
-  | { kind: 'deleted'; provider: UsenetProvider; entry_id: string }
+  | { kind: 'processing' }
   | { kind: 'no_match' }
   | { kind: 'failed'; code: UsenetFailureCode; message: string; retry_after_ms?: number }
 
@@ -140,7 +136,7 @@ export async function searchNewznab(request: NewznabSearchRequest, fetchImpl: ty
     document = undefined
   }
   const reported = findNewznabError(document)
-  if (reported) return failed(newznabErrorFailure(reported.code, request))
+  if (reported) return failed(newznabErrorFailure(reported, request))
   if (!response.ok) {
     const answerer = request.viaProwlarr ? 'Prowlarr' : request.indexer
     const detail = `${answerer} returned HTTP ${response.status} for the search of ${request.indexer}`
@@ -226,7 +222,7 @@ function newznabErrorFailure(code: number, source: NewznabSource): NewznabFailur
 
 export function errorDocumentFailure(bytes: Uint8Array, source: NewznabSource): NewznabFailure | null {
   const reported = detectXmlError(bytes)
-  return reported ? newznabErrorFailure(reported.code, source) : null
+  return reported ? newznabErrorFailure(reported, source) : null
 }
 
 export type NzbRead = { kind: 'nzb'; bytes: Uint8Array; files: NzbFile[] } | { kind: 'failed'; failure: NewznabFailure }
@@ -257,7 +253,7 @@ export async function readNzb(response: Response, source: NewznabSource): Promis
   } catch (error) {
     return invalid(error instanceof Error ? error.message : 'NZB response was not valid')
   }
-  if (document.kind === 'error') return { kind: 'failed', failure: newznabErrorFailure(document.error.code, source) }
+  if (document.kind === 'error') return { kind: 'failed', failure: newznabErrorFailure(document.code, source) }
   return { kind: 'nzb', bytes, files: document.files }
 }
 

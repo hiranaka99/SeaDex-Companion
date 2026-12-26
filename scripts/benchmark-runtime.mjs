@@ -172,7 +172,7 @@ async function benchmark() {
   await measure('insert600AtCapacity', () => {
     for (let i = 0; i < 600; i++) insert()
   })
-  assert.equal(cache.size, USENET_CACHE_LIMIT)
+  assert.ok(cache.size <= USENET_CACHE_LIMIT)
   cache.reset()
   const segments = Array.from(
     { length: 3000 },

@@ -2,9 +2,7 @@ import type { Config } from './types.js'
 import { credentialsProblem } from './config.js'
 import { HttpError } from './http-error.js'
 import { log } from './logging.js'
-import { torrentHashes } from '../shared/download-plan.js'
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
-import type { EstimatableRelease } from '../shared/download-estimate.js'
 import type {
   UsenetAvailabilityResult,
   UsenetHashAvailability,
@@ -21,7 +19,6 @@ import { providerSettings, USENET_PROVIDER_IDS, USENET_PROVIDERS } from './usene
 import { usenetParts } from './usenet-runtime.js'
 import { FlightTable, LookupEpoch, WarningThrottle, type Flight, type Running } from './lookup-flights.js'
 import {
-  DEFAULT_PACING,
   LookupScheduler,
   ProviderPausedError,
   TRANSIENT_CODES,
@@ -40,7 +37,6 @@ const FAILURE_TTL_MS = MINUTE
 const LOOKUP_GUARD_MS = LOOKUP_TIMEOUT_MS + 5_000
 export const FILE_NAME_LIMIT = 200
 const BACKGROUND_ATTEMPTS = 3
-export const HASH_LOOKUP_PACING: Readonly<LookupPacing> = DEFAULT_PACING
 
 const connectionFingerprints = (config: Config) =>
   Object.fromEntries(
@@ -64,7 +60,7 @@ export class HashLookupParts {
     this.now = options.now
     this.fetch = options.fetch
     this.cache = new PersistentUsenetCache(options.cacheFile)
-    this.scheduler = new LookupScheduler({ ...HASH_LOOKUP_PACING, ...options.pacing }, this.now)
+    this.scheduler = new LookupScheduler(options.pacing, this.now)
     for (const provider of USENET_PROVIDER_IDS) this.scheduler.describe(provider, USENET_PROVIDERS[provider].label)
   }
 
@@ -114,12 +110,10 @@ interface RefreshExtras {
 type LookupResult = { kind: 'settled'; lookup: ProviderLookup; checkedAt: number } | typeof CANCELLED
 const CANCELLED = { kind: 'cancelled' } as const
 
-const isAbsence = (lookup: ProviderLookup | undefined) => lookup?.kind === 'no_match' || lookup?.kind === 'deleted'
-
 function ttlFor(lookup: ProviderLookup, negativeStreak = 1): number {
   if (lookup.kind === 'match') return POSITIVE_TTL_MS
   if (lookup.kind === 'processing') return PROCESSING_TTL_MS
-  if (isAbsence(lookup))
+  if (lookup.kind === 'no_match')
     return NEGATIVE_TTL_STEPS_MS[Math.min(Math.max(negativeStreak, 1), NEGATIVE_TTL_STEPS_MS.length) - 1]
   return FAILURE_TTL_MS
 }
@@ -225,9 +219,7 @@ async function sharedLookup(
         flight.abort()
         return { kind: 'settled', lookup, checkedAt: 0 }
       }
-      const negativeStreak = isAbsence(lookup)
-        ? (isAbsence(previous?.lookup) ? previous?.negativeStreak || 1 : 0) + 1
-        : 0
+      const negativeStreak = lookup.kind === 'no_match' ? (previous?.negativeStreak ?? 0) + 1 : 0
       parts().cache.set(
         {
           provider,
@@ -250,11 +242,10 @@ async function sharedLookup(
 const retryDue = (record: UsenetCacheRecord, now: number): boolean =>
   now >= record.retryAt || now < record.lastAttemptAt
 
-function hashState(provider: UsenetProvider, lookup: ProviderLookup): UsenetHashAvailability {
+function hashState(provider: UsenetProvider, lookup: ProviderLookup): Omit<UsenetHashAvailability, 'hash'> {
   switch (lookup.kind) {
     case 'match':
       return {
-        hash: lookup.match.source_hash,
         state: 'available',
         provider,
         entry_id: lookup.match.entry_id,
@@ -267,20 +258,10 @@ function hashState(provider: UsenetProvider, lookup: ProviderLookup): UsenetHash
           : {}),
       }
     case 'processing':
-      return {
-        hash: lookup.source_hash,
-        state: 'processing',
-        provider,
-        entry_id: lookup.entry_id,
-        ...(lookup.title ? { title: lookup.title } : {}),
-      }
-    case 'deleted':
-      return { hash: '', state: 'no_match', provider, entry_id: lookup.entry_id }
     case 'no_match':
-      return { hash: '', state: 'no_match', provider }
+      return { state: lookup.kind, provider }
     case 'failed':
       return {
-        hash: '',
         state: 'lookup_failed',
         provider,
         error_code: lookup.code,
@@ -329,7 +310,7 @@ function withoutMatch(
   return { hash, state: absent, ...metadata }
 }
 
-const isoTime = (time: number | undefined): string => (time ? new Date(time).toISOString() : '')
+export const isoTime = (time: number | undefined): string => (time ? new Date(time).toISOString() : '')
 
 export async function resolveUsenetHash(
   config: Config,
@@ -467,18 +448,6 @@ export function aggregateHashStates(states: UsenetUnitState[]): UsenetUnitState 
   if (states.includes('unverified')) return 'unverified'
   if (states.includes('not_checked')) return 'not_checked'
   return 'no_match'
-}
-
-export async function resolveUsenetRelease(
-  config: Config,
-  release: EstimatableRelease,
-  refresh = false,
-  background = false,
-): Promise<{ hashes: UsenetHashAvailability[]; aggregate: UsenetUnitState }> {
-  const hashes = torrentHashes(release)
-  if (!hashes.length) return { hashes: [{ hash: '', state: 'unsupported_hash' }], aggregate: 'unsupported_hash' }
-  const results = await Promise.all(hashes.map(hash => resolveUsenetHash(config, hash, refresh, background)))
-  return { hashes: results, aggregate: aggregateHashStates(results.map(result => result.state)) }
 }
 
 export class UsenetSelectionError extends HttpError {

@@ -12,6 +12,7 @@ import {
   aggregateHashStates,
   availabilityMetadata,
   FILE_NAME_LIMIT,
+  isoTime,
   observeUsenetHash,
   resolveUsenetHash,
   UsenetSelectionError,
@@ -167,8 +168,6 @@ interface CallState {
   started: Set<string>
   lookups: SourceLookups
 }
-
-const isoTime = (time: number): string => (time ? new Date(time).toISOString() : '')
 
 function storedCopy(config: Config, sourceId: string): UsenetHashAvailability {
   const snapshot = searchSnapshot(config, sourceId)
