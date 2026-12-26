@@ -374,8 +374,10 @@ test('the SABnzbd connection test names the read that failed', async t => {
       /Connected to SABnzbd 4.3.0, but it has no category named "radarr-anime"/,
     ],
   ]
+  let answers: Record<string, SabAnswer> = {}
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => sabAnswer(new URL(String(input)), answers))
   for (const [name, changed, message] of cases) {
-    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => sabAnswer(new URL(String(input)), changed))
+    answers = changed
     await assert.rejects(testIntegration(baseConfig(), 'sabnzbd'), { message }, name)
   }
 })
