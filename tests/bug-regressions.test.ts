@@ -35,7 +35,6 @@ import type { SeaDexEntry } from '../server/types.js'
 import { join } from 'node:path'
 import { assessTitle, listedScope, assessedSeason } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
-import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { episodeFromFilename, episodeRangeLabel, episodeTitle } from '../shared/releases.js'
 
 async function preserveFiles(files: string[], action: () => void | Promise<void>) {
@@ -678,11 +677,6 @@ test('notifications delivered before interruption remain marked as delivered', a
   await assert.rejects(interrupted(), /Interrupted/)
   await assert.rejects(interrupted(), /Interrupted/)
   assert.deepEqual(sent, [['one', 'two'], ['two']])
-})
-
-test('qBittorrent reports forced uploads as seeding and stopped uploads as complete', () => {
-  assert.equal(qbPhase('forcedUP', 1), 'seeding')
-  assert.equal(qbPhase('stoppedUP', 1), 'complete')
 })
 
 test('release uploads without known episode coverage stay separate from complementary batches', () => {

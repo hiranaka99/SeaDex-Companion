@@ -189,6 +189,23 @@ describe('upgrade available and wanted parts', () => {
         expected.map(reason => reason === 'wanted'),
       )
     })
+
+  test('a part offers the best release a client can fetch, and keeps one none can fetch for the review', () => {
+    const part = (torrent_available: boolean) =>
+      release({
+        part: 'Cour 1',
+        releaseGroup: 'One',
+        torrent_available,
+        info_hashes: torrent_available ? ['1'.repeat(40)] : [],
+      })
+    const offered = (...releases: Release[]) =>
+      wantedParts(split({ releases })).map(({ torrent_available, options }) => [
+        torrent_available,
+        options.map(option => option.index),
+      ])
+    assert.deepEqual(offered(part(true), part(false)), [[true, [0]]])
+    assert.deepEqual(offered(part(false)), [[false, [0]]])
+  })
 })
 
 describe('notifications announce wanted parts', () => {

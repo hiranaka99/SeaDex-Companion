@@ -1,72 +1,38 @@
 import assert from 'node:assert/strict'
-import { existsSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
-import { beforeEach, describe, test } from 'node:test'
+import { beforeEach, describe, test, afterEach } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { DATA_DIR } from '../server/paths.js'
 import {
   qbAddTorrent,
   qbControlUntil,
   qbEnableTorrentFiles,
   qbRemoveTorrents,
   QbittorrentAmbiguousError,
+  resetQbRuntime,
 } from '../server/qbittorrent.js'
-import { resetRuntimeForTests } from './support/runtime.js'
-import { partRecord } from './support/results.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 
 import { testIntegration } from '../server/integration-tests.js'
-import { wantedParts, type RecommendationSeason } from '../shared/download-plan.js'
 
-beforeEach(() => {
-  resetRuntimeForTests()
-  if (existsSync(join(DATA_DIR, 'scan_schedule_state.json'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json'))
-  if (existsSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))
+const config = {
+  ...DEFAULT_CONFIG,
+  qbittorrent_url: 'http://qb.example',
+  qbittorrent_user: 'admin',
+  qbittorrent_pass: 'secret',
+}
+const originalFetch = globalThis.fetch
+beforeEach(resetQbRuntime)
+afterEach(() => {
+  globalThis.fetch = originalFetch
 })
 
 describe('qBittorrent torrent controls', () => {
-  test('selects only downloadable best releases from upgradable seasons', () => {
-    const upgradeSeason: RecommendationSeason = {
-      key: 'upgrade-season',
-      status: 'upgrade',
-      parts: [partRecord()],
-      releases: [
-        {
-          kind: 'best',
-          torrent_available: true,
-          releaseGroup: 'Group',
-          info_hashes: ['a'.repeat(40)],
-          selected_files: ['Cour 1/episode.mkv'],
-        },
-        { kind: 'alt', torrent_available: true, releaseGroup: 'Group', info_hashes: ['b'.repeat(40)] },
-        { kind: 'best', torrent_available: false, releaseGroup: 'Group', info_hashes: ['c'.repeat(40)] },
-      ],
-    }
-    const parts = wantedParts(upgradeSeason)
-    assert.deepEqual(
-      parts.map(part => [part.part, part.torrent_available]),
-      [['', true]],
-    )
-    assert.deepEqual(
-      parts[0].options.map(option => option.index),
-      [0],
-      'Only the downloadable best release is offered for submission',
-    )
-    assert.deepEqual(
-      wantedParts({
-        key: 'owned-season',
-        status: 'best',
-        parts: [partRecord()],
-        releases: [{ kind: 'best', torrent_available: true, releaseGroup: 'Group', info_hashes: ['d'.repeat(40)] }],
-      }),
-      [],
-    )
-    assert.deepEqual(wantedParts({ key: 'missing-season', status: 'missing', releases: [] }), [])
-  })
-
   test('normalizes qBittorrent states into download phases', () => {
     assert.equal(qbPhase('pausedDL', 0.5), 'paused')
     assert.equal(qbPhase('stoppedDL', 0.5), 'paused')
+    assert.equal(qbPhase('pausedUP', 1), 'complete')
+    assert.equal(qbPhase('stoppedUP', 1), 'complete')
+    assert.equal(qbPhase('forcedUP', 1), 'seeding')
+    assert.equal(qbPhase('checkingUP', 1), 'verifying')
     assert.equal(qbPhase('uploading', 1), 'seeding')
     assert.equal(qbPhase('checkingDL', 0.5), 'verifying')
     assert.equal(qbPhase('checkingResumeData', 0), 'verifying')
@@ -78,7 +44,6 @@ describe('qBittorrent torrent controls', () => {
   })
 
   test('pauses torrents and removes them with the selected file behavior', async () => {
-    const originalFetch = globalThis.fetch
     const requests: { url: string; body: string }[] = []
     globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
@@ -88,20 +53,10 @@ describe('qBittorrent torrent controls', () => {
       }
       return new Response('', { status: 200 })
     }
-    const config = {
-      ...DEFAULT_CONFIG,
-      qbittorrent_url: 'http://qb.example',
-      qbittorrent_user: 'admin',
-      qbittorrent_pass: 'secret',
-    }
-    try {
-      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
-      await qbRemoveTorrents(config, ['a'.repeat(40)], true)
-      await qbRemoveTorrents(config, ['a'.repeat(40)], false)
-      await assert.rejects(qbRemoveTorrents(config, ['all'], true), /No valid torrent hashes/)
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
+    await qbRemoveTorrents(config, ['a'.repeat(40)], true)
+    await qbRemoveTorrents(config, ['a'.repeat(40)], false)
+    await assert.rejects(qbRemoveTorrents(config, ['all'], true), /No valid torrent hashes/)
 
     assert.equal(requests[1].url, 'http://qb.example/api/v2/torrents/stop')
     assert.equal(new URLSearchParams(requests[1].body).get('hashes'), 'a'.repeat(40))
@@ -113,7 +68,6 @@ describe('qBittorrent torrent controls', () => {
   })
 
   test('remembers the legacy control endpoints of a qBittorrent v4 server', async () => {
-    const originalFetch = globalThis.fetch
     const posts: { path: string; status: number }[] = []
     globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
@@ -128,26 +82,16 @@ describe('qBittorrent torrent controls', () => {
       if (init?.method === 'POST') posts.push({ path: url.pathname.replace('/api/v2/torrents/', ''), status })
       return new Response(status === 404 ? 'Not Found' : 'Ok.', { status })
     }
-    const config = {
-      ...DEFAULT_CONFIG,
-      qbittorrent_url: 'http://qb-v4.example',
-      qbittorrent_user: 'admin',
-      qbittorrent_pass: 'secret',
-    }
-    try {
-      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
-      assert.deepEqual(
-        posts.map(post => post.path),
-        ['stop', 'pause'],
-        'the first control discovers the legacy endpoint',
-      )
-      posts.length = 0
-      await qbControlUntil(config, 'a'.repeat(40), 'resume', () => true)
-      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
-      await qbAddTorrent(config, { hash: 'b'.repeat(40) }, 'sonarr-anime', ['Show.S01E02.mkv'])
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
+    assert.deepEqual(
+      posts.map(post => post.path),
+      ['stop', 'pause'],
+      'the first control discovers the legacy endpoint',
+    )
+    posts.length = 0
+    await qbControlUntil(config, 'a'.repeat(40), 'resume', () => true)
+    await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
+    await qbAddTorrent(config, { hash: 'b'.repeat(40) }, 'sonarr-anime', ['Show.S01E02.mkv'])
     assert.deepEqual(
       posts.filter(post => post.status === 404),
       [],
@@ -160,7 +104,6 @@ describe('qBittorrent torrent controls', () => {
   })
 
   test('returns to the modern control endpoints once a remembered legacy endpoint is gone', async () => {
-    const originalFetch = globalThis.fetch
     const posts: { path: string; status: number }[] = []
     let upgraded = false
     globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -172,21 +115,11 @@ describe('qBittorrent torrent controls', () => {
       if (init?.method === 'POST') posts.push({ path: url.pathname.replace('/api/v2/torrents/', ''), status })
       return new Response(status === 404 ? 'Not Found' : 'Ok.', { status })
     }
-    const config = {
-      ...DEFAULT_CONFIG,
-      qbittorrent_url: 'http://qb-upgraded.example',
-      qbittorrent_user: 'admin',
-      qbittorrent_pass: 'secret',
-    }
-    try {
-      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
-      upgraded = true
-      posts.length = 0
-      await qbControlUntil(config, 'a'.repeat(40), 'resume', () => true)
-      await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
+    upgraded = true
+    posts.length = 0
+    await qbControlUntil(config, 'a'.repeat(40), 'resume', () => true)
+    await qbControlUntil(config, 'a'.repeat(40), 'pause', () => true)
     assert.deepEqual(posts, [
       { path: 'resume', status: 404 },
       { path: 'start', status: 200 },
@@ -196,7 +129,6 @@ describe('qBittorrent torrent controls', () => {
 
   test('polls for magnet metadata at growing intervals, up to a second apart', async t => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-    const originalFetch = globalThis.fetch
     const polls: number[] = []
     globalThis.fetch = async (input: string | URL | Request) => {
       const url = new URL(String(input))
@@ -209,28 +141,14 @@ describe('qBittorrent torrent controls', () => {
       return new Response('Ok.')
     }
     let settled = false
-    try {
-      const added = qbAddTorrent(
-        {
-          ...DEFAULT_CONFIG,
-          qbittorrent_url: 'http://qb-metadata.example',
-          qbittorrent_user: 'admin',
-          qbittorrent_pass: 'secret',
-        },
-        { hash: 'a'.repeat(40) },
-        'sonarr-anime',
-        ['Show.S01E01.mkv'],
-      ).finally(() => {
-        settled = true
-      })
-      while (!settled) {
-        await new Promise(resolve => setImmediate(resolve))
-        t.mock.timers.runAll()
-      }
-      await added
-    } finally {
-      globalThis.fetch = originalFetch
+    const added = qbAddTorrent(config, { hash: 'a'.repeat(40) }, 'sonarr-anime', ['Show.S01E01.mkv']).finally(() => {
+      settled = true
+    })
+    while (!settled) {
+      await new Promise(resolve => setImmediate(resolve))
+      t.mock.timers.runAll()
     }
+    await added
     assert.deepEqual(
       polls.slice(1).map((time, index) => time - polls[index]),
       [100, 150, 250, 400, 600, 1000, 1000, 1000],
@@ -238,7 +156,6 @@ describe('qBittorrent torrent controls', () => {
   })
 
   test('downloads only selected cour files after magnet metadata arrives', async () => {
-    const originalFetch = globalThis.fetch
     const requests: { url: string; body: string }[] = []
     globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
@@ -259,21 +176,7 @@ describe('qBittorrent torrent controls', () => {
       return new Response('', { status: 200 })
     }
 
-    try {
-      await qbAddTorrent(
-        {
-          ...DEFAULT_CONFIG,
-          qbittorrent_url: 'http://qb.example',
-          qbittorrent_user: 'admin',
-          qbittorrent_pass: 'secret',
-        },
-        { hash: 'a'.repeat(40) },
-        'sonarr-anime',
-        ['Show.S01E02.mkv'],
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    await qbAddTorrent(config, { hash: 'a'.repeat(40) }, 'sonarr-anime', ['Show.S01E02.mkv'])
 
     const add = requests.find(request => request.url.endsWith('/api/v2/torrents/add'))!
     assert.equal(new URLSearchParams(add.body).get('paused'), 'true')
@@ -294,7 +197,6 @@ describe('qBittorrent torrent controls', () => {
   })
 
   test('rejects a pre-existing torrent without claiming ownership', async () => {
-    const originalFetch = globalThis.fetch
     let addRequested = false
     const hash = 'd'.repeat(40)
     globalThis.fetch = async (input: string | URL | Request) => {
@@ -305,38 +207,21 @@ describe('qBittorrent torrent controls', () => {
       return new Response('', { status: 200 })
     }
     let recorded = false
-    try {
-      await assert.rejects(
-        () =>
-          qbAddTorrent(
-            {
-              ...DEFAULT_CONFIG,
-              qbittorrent_url: 'http://qb.example',
-              qbittorrent_user: 'admin',
-              qbittorrent_pass: 'secret',
-            },
-            { hash },
-            '',
-            [],
-            undefined,
-            {
-              record: () => {
-                recorded = true
-              },
-              forget: () => undefined,
-            },
-          ),
-        /already exists/,
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    await assert.rejects(
+      () =>
+        qbAddTorrent(config, { hash }, '', [], undefined, {
+          record: () => {
+            recorded = true
+          },
+          forget: () => undefined,
+        }),
+      /already exists/,
+    )
     assert.equal(addRequested, false)
     assert.equal(recorded, false)
   })
 
   test('removes a newly added torrent when ownership recording fails', async () => {
-    const originalFetch = globalThis.fetch
     const requests: string[] = []
     const hash = 'e'.repeat(40)
     globalThis.fetch = async (input: string | URL | Request) => {
@@ -346,218 +231,139 @@ describe('qBittorrent torrent controls', () => {
       if (url.includes('/api/v2/torrents/info')) return new Response('[]', { status: 200 })
       return new Response('Ok.', { status: 200 })
     }
-    try {
-      await assert.rejects(
-        () =>
-          qbAddTorrent(
-            {
-              ...DEFAULT_CONFIG,
-              qbittorrent_url: 'http://qb.example',
-              qbittorrent_user: 'admin',
-              qbittorrent_pass: 'secret',
-            },
-            { hash },
-            '',
-            [],
-            undefined,
-            {
-              record: () => {
-                throw new Error('disk full')
-              },
-              forget: () => undefined,
-            },
-          ),
-        /disk full/,
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    await assert.rejects(
+      () =>
+        qbAddTorrent(config, { hash }, '', [], undefined, {
+          record: () => {
+            throw new Error('disk full')
+          },
+          forget: () => undefined,
+        }),
+      /disk full/,
+    )
     assert.ok(requests.some(url => url.endsWith('/api/v2/torrents/delete')))
   })
 
   test('forgets accepted torrent ownership only after fresh confirmed cleanup absence', async () => {
-    const originalFetch = globalThis.fetch
-    const config = {
-      ...DEFAULT_CONFIG,
-      qbittorrent_url: 'http://cleanup.example',
-      qbittorrent_user: 'admin',
-      qbittorrent_pass: 'secret',
-    }
     const hash = 'f'.repeat(40)
-    try {
-      for (const read of ['absent', 'present', 'offline', 'malformed'] as const) {
-        let owned = false
-        let forgotten = 0
-        const deletions: URLSearchParams[] = []
-        // The read before the add finds nothing; what `read` names answers the one after the removal.
-        globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
-          const url = String(input)
-          if (url.endsWith('/api/v2/auth/login')) return new Response('Ok.')
-          if (url.includes('/api/v2/torrents/info?')) {
-            if (!deletions.length) return Response.json([])
-            if (read === 'offline') throw new TypeError('cleanup read offline')
-            if (read === 'malformed') return Response.json({ invalid: true })
-            return Response.json(read === 'present' ? [{ hash }] : [])
-          }
-          if (url.includes('/api/v2/torrents/files?')) return Response.json([])
-          if (url.endsWith('/api/v2/torrents/delete')) deletions.push(new URLSearchParams(String(init?.body || '')))
-          return new Response('Ok.')
+    for (const read of ['absent', 'present', 'offline', 'malformed'] as const) {
+      let owned = false
+      let forgotten = 0
+      const deletions: URLSearchParams[] = []
+      // The read before the add finds nothing; what `read` names answers the one after the removal.
+      globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/api/v2/auth/login')) return new Response('Ok.')
+        if (url.includes('/api/v2/torrents/info?')) {
+          if (!deletions.length) return Response.json([])
+          if (read === 'offline') throw new TypeError('cleanup read offline')
+          if (read === 'malformed') return Response.json({ invalid: true })
+          return Response.json(read === 'present' ? [{ hash }] : [])
         }
-        await assert.rejects(
-          () =>
-            qbAddTorrent(config, { hash }, '', ['01.mkv'], read === 'absent' ? 120 : 0, {
-              record: () => {
-                owned = true
-              },
-              forget: () => {
-                owned = false
-                forgotten += 1
-              },
-            }),
-          read === 'present'
-            ? /torrent is still present/
-            : read === 'offline'
-              ? /cleanup read offline/
-              : read === 'malformed'
-                ? /invalid torrent list/
-                : /metadata fetching failed/i,
-        )
-        assert.equal(forgotten, read === 'absent' ? 1 : 0)
-        assert.equal(owned, read !== 'absent', 'Unproven cleanup must retain accepted ownership')
-        assert.equal(deletions.length, 1, 'One caller owns cleanup after metadata failure')
-        assert.equal(deletions[0].get('hashes'), hash)
-        assert.equal(deletions[0].get('deleteFiles'), 'false')
+        if (url.includes('/api/v2/torrents/files?')) return Response.json([])
+        if (url.endsWith('/api/v2/torrents/delete')) deletions.push(new URLSearchParams(String(init?.body || '')))
+        return new Response('Ok.')
       }
-    } finally {
-      globalThis.fetch = originalFetch
+      await assert.rejects(
+        () =>
+          qbAddTorrent(config, { hash }, '', ['01.mkv'], read === 'absent' ? 120 : 0, {
+            record: () => {
+              owned = true
+            },
+            forget: () => {
+              owned = false
+              forgotten += 1
+            },
+          }),
+        read === 'present'
+          ? /torrent is still present/
+          : read === 'offline'
+            ? /cleanup read offline/
+            : read === 'malformed'
+              ? /invalid torrent list/
+              : /metadata fetching failed/i,
+      )
+      assert.equal(forgotten, read === 'absent' ? 1 : 0)
+      assert.equal(owned, read !== 'absent', 'Unproven cleanup must retain accepted ownership')
+      assert.equal(deletions.length, 1, 'One caller owns cleanup after metadata failure')
+      assert.equal(deletions[0].get('hashes'), hash)
+      assert.equal(deletions[0].get('deleteFiles'), 'false')
     }
   })
 
   test('retains accepted ownership when confirmed cleanup cannot persist its removal', async () => {
-    const originalFetch = globalThis.fetch
     let owned = false
     globalThis.fetch = async (input: string | URL | Request) => {
       const url = String(input)
       if (url.includes('/api/v2/torrents/info')) return Response.json([])
       return new Response('Ok.')
     }
-    try {
-      await assert.rejects(
-        () =>
-          qbAddTorrent(
-            {
-              ...DEFAULT_CONFIG,
-              qbittorrent_url: 'http://persist-cleanup.example',
-              qbittorrent_user: 'admin',
-              qbittorrent_pass: 'secret',
-            },
-            { hash: 'c'.repeat(40) },
-            '',
-            ['01.mkv'],
-            0,
-            {
-              record: () => {
-                owned = true
-              },
-              forget: () => {
-                throw new Error('ledger write failed')
-              },
-            },
-          ),
-        /ledger write failed/,
-      )
-      assert.equal(owned, true)
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    await assert.rejects(
+      () =>
+        qbAddTorrent(config, { hash: 'c'.repeat(40) }, '', ['01.mkv'], 0, {
+          record: () => {
+            owned = true
+          },
+          forget: () => {
+            throw new Error('ledger write failed')
+          },
+        }),
+      /ledger write failed/,
+    )
+    assert.equal(owned, true)
   })
 
   test('classifies ambiguous qBittorrent dispatch and body failures without claiming acceptance', async () => {
-    const originalFetch = globalThis.fetch
     const hash = 'b'.repeat(40)
-    try {
-      for (const failure of ['dispatch', 'body', 'unknown-response', 'rejected', 'pre-add'] as const) {
-        let addCalled = false
-        let recorded = false
-        globalThis.fetch = async (input: string | URL | Request) => {
-          const url = String(input)
-          if (url.endsWith('/api/v2/auth/login')) return new Response('Ok.')
-          if (url.includes('/api/v2/torrents/info')) {
-            if (failure === 'pre-add') throw new TypeError('existing read offline')
-            return Response.json([])
-          }
-          if (url.endsWith('/api/v2/torrents/add')) {
-            addCalled = true
-            if (failure === 'dispatch') throw new TypeError('submission connection lost')
-            if (failure === 'body')
-              return new Response(
-                new ReadableStream({
-                  start(controller) {
-                    controller.error(new Error('submission body lost'))
-                  },
-                }),
-              )
-            return new Response(failure === 'rejected' ? 'Fails.' : 'Not Ok')
-          }
-          throw new Error(`Unexpected request: ${url}`)
+    for (const failure of ['dispatch', 'body', 'unknown-response', 'rejected', 'pre-add'] as const) {
+      let addCalled = false
+      let recorded = false
+      globalThis.fetch = async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url.endsWith('/api/v2/auth/login')) return new Response('Ok.')
+        if (url.includes('/api/v2/torrents/info')) {
+          if (failure === 'pre-add') throw new TypeError('existing read offline')
+          return Response.json([])
         }
-        await assert.rejects(
-          () =>
-            qbAddTorrent(
-              {
-                ...DEFAULT_CONFIG,
-                qbittorrent_url: `http://${failure}.qb.example`,
-                qbittorrent_user: 'admin',
-                qbittorrent_pass: 'secret',
-              },
-              { hash },
-              '',
-              [],
-              undefined,
-              {
-                record: () => {
-                  recorded = true
+        if (url.endsWith('/api/v2/torrents/add')) {
+          addCalled = true
+          if (failure === 'dispatch') throw new TypeError('submission connection lost')
+          if (failure === 'body')
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(new Error('submission body lost'))
                 },
-                forget: () => undefined,
-              },
-            ),
-          (error: unknown) => {
-            assert.equal(error instanceof QbittorrentAmbiguousError, failure !== 'rejected' && failure !== 'pre-add')
-            return true
-          },
-        )
-        assert.equal(addCalled, failure !== 'pre-add')
-        assert.equal(recorded, false, 'Unknown dispatch outcomes must not claim confirmed acceptance')
+              }),
+            )
+          return new Response(failure === 'rejected' ? 'Fails.' : 'Not Ok')
+        }
+        throw new Error(`Unexpected request: ${url}`)
       }
-    } finally {
-      globalThis.fetch = originalFetch
+      await assert.rejects(
+        () =>
+          qbAddTorrent({ ...config, qbittorrent_url: `http://${failure}.qb.example` }, { hash }, '', [], undefined, {
+            record: () => {
+              recorded = true
+            },
+            forget: () => undefined,
+          }),
+        (error: unknown) => {
+          assert.equal(error instanceof QbittorrentAmbiguousError, failure !== 'rejected' && failure !== 'pre-add')
+          return true
+        },
+      )
+      assert.equal(addCalled, failure !== 'pre-add')
+      assert.equal(recorded, false, 'Unknown dispatch outcomes must not claim confirmed acceptance')
     }
   })
 
   test('rejects misleading qBittorrent login responses', async () => {
-    const originalFetch = globalThis.fetch
     globalThis.fetch = async () => new Response('Not Ok', { status: 200 })
-    try {
-      await assert.rejects(
-        () =>
-          testIntegration(
-            {
-              ...DEFAULT_CONFIG,
-              qbittorrent_url: 'http://qb.example',
-              qbittorrent_user: 'admin',
-              qbittorrent_pass: 'secret',
-            },
-            'qbittorrent',
-          ),
-        /login failed/,
-      )
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    await assert.rejects(() => testIntegration(config, 'qbittorrent'), /login failed/)
   })
 
   test('a file asked for by its exact path leaves a same-named file in a subfolder off', async () => {
-    const originalFetch = globalThis.fetch
     const switchedOn: (string | null)[] = []
     const files = ['Show/01.mkv', 'Show/Extras/Show/01.mkv', 'Show/02.mkv', 'Pack/NC/03.mkv']
     globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -567,31 +373,21 @@ describe('qBittorrent torrent controls', () => {
         ? Response.json(files.map((name, index) => ({ index, name, priority: 0 })))
         : new Response('Ok.')
     }
-    try {
-      const config = { ...DEFAULT_CONFIG, qbittorrent_url: 'http://qb-exact.example' }
-      await qbEnableTorrentFiles(config, 'a'.repeat(40), ['Show/01.mkv', 'NC/03.mkv'])
-      assert.deepEqual(switchedOn, ['0|3'], 'A path no file has still matches under other leading folders')
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    const config = { ...DEFAULT_CONFIG, qbittorrent_url: 'http://qb-exact.example' }
+    await qbEnableTorrentFiles(config, 'a'.repeat(40), ['Show/01.mkv', 'NC/03.mkv'])
+    assert.deepEqual(switchedOn, ['0|3'], 'A path no file has still matches under other leading folders')
   })
 
   test('does not automatically follow credential-bearing redirects', async () => {
-    const originalFetch = globalThis.fetch
     let redirect: RequestRedirect | undefined
     globalThis.fetch = async (_input: string | URL | Request, init?: RequestInit) => {
       redirect = init?.redirect
       return new Response('', { status: 302, headers: { Location: 'https://attacker.example/' } })
     }
-    try {
-      await assert.rejects(
-        () =>
-          testIntegration({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr.example', sonarr_key: 'secret' }, 'sonarr'),
-        /HTTP 302/,
-      )
-      assert.equal(redirect, 'manual')
-    } finally {
-      globalThis.fetch = originalFetch
-    }
+    await assert.rejects(
+      () => testIntegration({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr.example', sonarr_key: 'secret' }, 'sonarr'),
+      /HTTP 302/,
+    )
+    assert.equal(redirect, 'manual')
   })
 })

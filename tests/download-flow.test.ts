@@ -19,7 +19,6 @@ import {
 import { findTorrentRecord } from './support/ledger.js'
 import { collectDownloadProgress, cancelRecords, controlRecord } from '../server/download-progress.js'
 import { OwnershipError } from '../server/download-client-types.js'
-import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { historyPhase, queuePhase } from '../server/sabnzbd-adapter.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
 import type { Config, ResultItem } from '../server/types.js'
@@ -552,12 +551,7 @@ test('cancellation only ever touches app-owned records and audits removal', asyn
   }
 })
 
-test('phase maps cover the client-specific vocabularies', () => {
-  assert.equal(qbPhase('missingFiles', 0.5), 'error')
-  assert.equal(qbPhase('uploading', 1), 'seeding')
-  assert.equal(qbPhase('pausedUP', 1), 'complete')
-  assert.equal(qbPhase('queuedDL', 0), 'queued')
-  assert.equal(qbPhase('checkingUP', 1), 'verifying')
+test('SABnzbd queue and history states are named as download phases', () => {
   assert.equal(queuePhase('Propagating'), 'queued')
   assert.equal(queuePhase('Paused'), 'paused')
   assert.equal(historyPhase('QuickCheck'), 'verifying')

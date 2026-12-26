@@ -256,4 +256,61 @@ describe('qBittorrent session cookies', () => {
     assert.equal(logins, 3)
     assert.equal(requests, 2, 'An unrecoverable 403 must not cause an unbounded retry loop')
   })
+
+  test('metadata loading does not block status reads or controls for another torrent', async () => {
+    const { promise: gate, resolve: unblock } = Promise.withResolvers<void>()
+    const { promise: ready, resolve: entered } = Promise.withResolvers<void>()
+    const controls: string[] = []
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/auth/login')) return new Response('Ok.', { headers: { 'Set-Cookie': 'SID=test' } })
+      if (url.pathname.endsWith('/torrents/files')) {
+        entered()
+        await gate
+        return Response.json([{ index: 0, name: '01.mkv' }])
+      }
+      if (url.pathname.endsWith('/torrents/info'))
+        return Response.json(url.searchParams.get('hashes') === otherHash ? [{ hash: otherHash }] : [])
+      if (url.pathname.endsWith('/torrents/stop')) controls.push(new URLSearchParams(String(init?.body)).get('hashes')!)
+      return new Response('Ok.')
+    }
+    const add = qbAddTorrent(config, { hash }, 'anime', ['01.mkv'])
+    let deadline: ReturnType<typeof setTimeout> | undefined
+    let sameHashControl: Promise<void> | undefined
+    let sameHashFinished = false
+    try {
+      await ready
+      sameHashControl = qbControlUntil(
+        { ...config, qbittorrent_pass: 'updated-password' },
+        hash,
+        'pause',
+        () => true,
+      ).then(() => {
+        sameHashFinished = true
+      })
+      await Promise.race([
+        Promise.all([
+          qbReadTorrents(config, [otherHash]).then(torrents => assert.equal(torrents[0].hash, otherHash)),
+          qbControlUntil(config, otherHash, 'pause', () => true),
+        ]),
+        new Promise((_, reject) => {
+          deadline = setTimeout(
+            () => reject(new Error('Independent reads and controls were blocked by metadata')),
+            1000,
+          )
+        }),
+      ])
+      assert.ok(controls.includes(otherHash))
+      assert.equal(
+        sameHashFinished,
+        false,
+        'Credential changes must retain the mutation lock for the same endpoint and hash',
+      )
+    } finally {
+      clearTimeout(deadline)
+      unblock()
+      await add
+      await sameHashControl
+    }
+  })
 })
