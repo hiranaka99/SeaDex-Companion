@@ -5606,7 +5606,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `(() => { const row = [...document.querySelectorAll('article [data-history-row]')].find(row => row.textContent.includes('To LOVE-Ru')); return row && row.textContent.includes('Torrent replaced') && row.textContent.includes('Old group (AB) → New group (Nyaa)') && row.textContent.includes('Season 2') })()`,
+        `(() => { const row = [...document.querySelectorAll('article [data-history-row]')].find(row => row.textContent.includes('To LOVE-Ru')); return row && row.textContent.includes('Best release changed') && row.textContent.includes('Old group (AB) → New group (Nyaa)') && row.textContent.includes('Season 2') })()`,
       ),
       'Compact history shows the action, season and both release groups',
     )
