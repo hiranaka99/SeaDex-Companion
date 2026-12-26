@@ -179,12 +179,22 @@ function mergedPrivateTitle(): ResultItem[] {
             source_files: files,
             private_sources: files.map(file => ({ id: filesSourceId([file]), files: [file] })),
           },
+          {
+            releaseGroup: 'Public',
+            tracker: 'Nyaa',
+            quality: '1080p',
+            tags: [],
+            size: 160,
+            file_count: 2,
+            info_hashes: ['b'.repeat(40)],
+            is_best: false,
+          },
         ]),
       ],
     ]),
     libraryKey: 'Sonarr:item0',
     arrUrl: null,
-    settings: { ...DEFAULT_ASSESSMENT, trackers: 'private' },
+    settings: { ...DEFAULT_ASSESSMENT, trackers: 'reachable' },
   })
 }
 
@@ -225,6 +235,7 @@ test('a scanned title survives adding, saving and reloading unchanged, every fie
   const titles = await scannedTitles()
   const results = titles.flat()
   const releases = results.flatMap(result => result.releases)
+  assert.ok(releases.some(release => release.excluded_kind === 'unreachable_tracker'))
   const parts = results.flatMap(result => result.parts || [])
   assert.deepEqual(
     {

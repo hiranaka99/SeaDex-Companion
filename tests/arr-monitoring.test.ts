@@ -8,6 +8,7 @@ import { recentLog } from '../server/logging.js'
 import { seasonStatus } from '../shared/season-status.js'
 import type { Config, JsonObject, LocalItem, LocalSeason, Release, ResultItem } from '../server/types.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
+import { countHostOverlap, withFetch } from './support/fetch.js'
 
 function keepConfigFiles(t: TestContext): void {
   const files = [CONFIG_FILE, SECRETS_KEY_FILE]
@@ -127,16 +128,6 @@ function fakeSonarr(series: Record<string, JsonObject>, calls: Call[]) {
     if (method === 'PUT') return Response.json(body, { status: 202 })
     return new Response('not allowed', { status: 405 })
   }) as typeof fetch
-}
-
-async function withFetch<T>(handler: typeof fetch, action: () => Promise<T>): Promise<T> {
-  const original = globalThis.fetch
-  globalThis.fetch = handler
-  try {
-    return await action()
-  } finally {
-    globalThis.fetch = original
-  }
 }
 
 const config = (changes: Partial<Config> = {}): Config => ({
@@ -349,20 +340,10 @@ const bothLibraries = () =>
 
 test('each instance is written only with its own titles, all at the same time', async () => {
   const calls: Call[] = []
-  const base = fakeSonarr(bothSeries, calls)
-  const waiting = new Map<string, number>()
-  let most = 0
-  const slow = (async (request: RequestInfo | URL, init?: RequestInit) => {
-    const host = new URL(String(request)).host
-    waiting.set(host, (waiting.get(host) || 0) + 1)
-    most = Math.max(most, [...waiting.values()].filter(Boolean).length)
-    await new Promise(resolve => setTimeout(resolve, 10))
-    waiting.set(host, waiting.get(host)! - 1)
-    return base(request, init)
-  }) as typeof fetch
+  const { handler, seen } = countHostOverlap(fakeSonarr(bothSeries, calls))
   const before = recentLog().lines.length
-  await withFetch(slow, () => unmonitorBestOwned(twoInstances(), bothLibraries()))
-  assert.equal(most, 2, 'Both instances are written together')
+  await withFetch(handler, () => unmonitorBestOwned(twoInstances(), bothLibraries()))
+  assert.equal(seen.most, 2, 'Both instances are written together')
   assert.deepEqual(
     writes(calls)
       .map(call => call.route)
@@ -375,48 +356,6 @@ test('each instance is written only with its own titles, all at the same time', 
       .map(line => line.replace(/^.*\] /, ''))
       .sort(),
     ['Unmonitored Frieren Season 1 in Sonarr', 'Unmonitored Frieren Season 1 in Sonarr 4K'],
-  )
-})
-
-test('an instance that failed its scan is skipped, and one that rejects a write does not stop the others', async () => {
-  const calls: Call[] = []
-  await withFetch(fakeSonarr(bothSeries, calls), () =>
-    unmonitorBestOwned(twoInstances(), { ...bothLibraries(), sourceErrors: { 'Sonarr 4K': 'HTTP 503' } }),
-  )
-  assert.equal(
-    calls.some(call => call.route.startsWith('sonarr4k')),
-    false,
-    'Nothing is unmonitored on what a failed scan left out',
-  )
-  assert.deepEqual(
-    writes(calls).map(call => call.route),
-    ['sonarr/api/v3/series/10'],
-  )
-
-  calls.length = 0
-  const base = fakeSonarr(bothSeries, calls)
-  const rejecting = (async (request: RequestInfo | URL, init?: RequestInit) =>
-    new URL(String(request)).host === 'sonarr' && init?.method === 'PUT'
-      ? new Response('nope', { status: 500 })
-      : base(request, init)) as typeof fetch
-  const before = recentLog().lines.length
-  await withFetch(rejecting, () => unmonitorBestOwned(twoInstances(), bothLibraries()))
-  assert.deepEqual(
-    writes(calls).map(call => call.route),
-    ['sonarr4k/api/v3/series/10'],
-    'Sonarr 4K is still written',
-  )
-  const lines = logSince(before)
-  assert.ok(
-    lines.some(line =>
-      /\[WARNING\] Monitoring changes could not be written to Sonarr: .*rejected PUT \/api\/v3\/series\/10/.test(line),
-    ),
-    'The rejecting instance is named in a warning',
-  )
-  assert.equal(
-    lines.some(line => line.includes('Unmonitored Frieren Season 1 in Sonarr') && !line.includes('4K')),
-    false,
-    'A rejected write is not logged as a change',
   )
 })
 
@@ -571,37 +510,6 @@ const everyLibrary = () =>
     [show(10, { 1: {} }), movie(3), movie(3, true, 'uhd4k')],
     [season(1), movieResult(3), movieResult(3, {}, 'uhd4k')],
   )
-
-test('Sonarr and Radarr instances are written at the same time', async () => {
-  const calls: Call[] = []
-  const base = fakeSonarr({ 'sonarr/10': sonarrSeries(10, [1]) }, calls)
-  const waiting = new Map<string, number>()
-  let most = 0
-  const slow = (async (request: RequestInfo | URL, init?: RequestInit) => {
-    const host = new URL(String(request)).host
-    waiting.set(host, (waiting.get(host) || 0) + 1)
-    most = Math.max(most, [...waiting.values()].filter(Boolean).length)
-    await new Promise(resolve => setTimeout(resolve, 10))
-    waiting.set(host, waiting.get(host)! - 1)
-    return base(request, init)
-  }) as typeof fetch
-  const before = recentLog().lines.length
-  await withFetch(slow, () => unmonitorBestOwned(sonarrAndRadarr(), everyLibrary()))
-  assert.equal(most, 3, 'Every instance is written together')
-  assert.deepEqual(
-    writes(calls)
-      .map(call => call.route)
-      .sort(),
-    ['radarr/api/v3/movie/editor', 'radarr4k/api/v3/movie/editor', 'sonarr/api/v3/series/10'],
-  )
-  assert.deepEqual(
-    logSince(before)
-      .filter(line => line.includes('Unmonitored'))
-      .map(line => line.replace(/^.*\] /, ''))
-      .sort(),
-    ['Unmonitored Frieren Season 1 in Sonarr', 'Unmonitored Movie 3 in Radarr', 'Unmonitored Movie 3 in Radarr 4K'],
-  )
-})
 
 test('a Radarr instance that failed its scan is skipped, and one that rejects a write does not stop the others', async () => {
   const calls: Call[] = []

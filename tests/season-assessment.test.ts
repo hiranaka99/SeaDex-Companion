@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { seriesEpisodes } from '../server/library.js'
-import { normalizeResults } from '../server/result-model.js'
 import { applyUserRulesToResults } from '../server/user-rules.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
@@ -649,14 +648,6 @@ function resized(listed: ReleaseCandidate, name: string, length: number): Releas
   }
 }
 
-test('saved results keep the bundled specials each release is downloaded with', () => {
-  const [saved] = normalizeResults(JSON.parse(JSON.stringify([erisSeason([thighs()])])))
-  assert.deepEqual(row(saved, 'Thighs', 'Cour 2').bundled_specials, [
-    { episode: 1, title: 'Eris the Goblin Slayer', file: ERIS },
-  ])
-  assert.equal(row(saved, 'Thighs', 'Cour 1').bundled_specials, undefined)
-})
-
 test('a bundled special plays no part in the pick, the per-episode limit or missing episodes', () => {
   const batch = resized(thighs(GB), ERIS, 20 * GB)
   const plain = release('Plain', unlabelled('Plain', range(1, 23)), 1.5 * GB)
@@ -1027,4 +1018,93 @@ test('a part that is only the leading episode before the season lists the releas
       ['Cour 2', 'Batch'],
     ],
   )
+})
+
+test('a release that does not fit never takes the place of its fitting copy on a private tracker', () => {
+  const segments = release('Group', labelled('Group', 1, range(1, 26)))
+  const fitting = release('Group', labelled('Group', 1, range(1, 13)))
+  const copy: ReleaseCandidate = {
+    ...fitting,
+    tracker: 'AB',
+    info_hashes: [],
+    torrent_files: [],
+    private_sources: [{ id: `files:${'a'.repeat(40)}`, files: fitting.source_files! }],
+  }
+  const result = assess({
+    seasons: { 1: 13 },
+    season: 1,
+    chain: [entry(1, 100, 13)],
+    best: new Map([[100, seadexEntry([segments, copy])]]),
+  })
+  assert.deepEqual(
+    result.releases.map(listed => [listed.tracker, listed.target, listed.excluded_kind]),
+    [['AB', true, undefined]],
+  )
+  assert.equal(result.status, 'upgrade')
+})
+
+test('specials, extras and NC files are not counted as episodes of the season', () => {
+  const bonus = release('Bonus', [
+    ...labelled('Bonus', 1, range(1, 13)),
+    ...labelled('Bonus', 0, range(1, 6)),
+    ...labelled('Bonus', 1, range(31, 38)).map(name => `Extras/${name}`),
+    'Bonus.NCOP.S01E40.mkv',
+  ])
+  const result = assess({
+    seasons: { 1: 13 },
+    season: 1,
+    chain: [entry(1, 100, 13)],
+    best: new Map([[100, seadexEntry([bonus])]]),
+  })
+  assert.equal(row(result, 'Bonus').excluded_by, undefined)
+})
+
+test('a fitting alternative becomes the target when SeaDex’s best does not fit', () => {
+  const segments = release('Segments', labelled('Segments', 1, range(1, 26)))
+  const combined = { ...release('Combined', labelled('Combined', 1, range(1, 13))), is_best: false }
+  const result = assess({
+    seasons: { 1: 13 },
+    season: 1,
+    chain: [entry(1, 100, 13)],
+    best: new Map([[100, seadexEntry([segments, combined])]]),
+    preferences: { accept_alternatives: true },
+  })
+  assert.equal(row(result, 'Segments').excluded_kind, 'episode_order')
+  assert.equal(row(result, 'Segments').target, undefined)
+  assert.equal(row(result, 'Combined').target, true)
+  assert.equal(result.best_group, 'Combined')
+})
+
+test('a release the preferences exclude keeps its preference reason and is not taken for an episode-order misfit', () => {
+  const listed = ['Ignored', 'Other'].map(group => release(group, labelled(group, 1, range(1, 13))))
+  const result = assess({
+    seasons: { 1: 13 },
+    season: 1,
+    chain: [entry(1, 100, 13)],
+    best: new Map([[100, seadexEntry(listed)]]),
+    preferences: { ignored_groups: ['Ignored'] },
+  })
+  const ignored = row(result, 'Ignored')
+  assert.equal(ignored.excluded_by, 'Ignored release group')
+  assert.equal(ignored.excluded_kind, 'preferences')
+  assert.equal(ignored.episode_misfit, undefined)
+  assert.equal(row(result, 'Other').target, true)
+})
+
+test('a movie is never judged by episode order', () => {
+  const movie = release(
+    'Film',
+    range(1, 30).map(part => `Movie.S01E${pad(part)}.mkv`),
+  )
+  const result = assessedSeason(
+    assessTitle({
+      item: { arr: 'Radarr', id: 1, title: 'Movie', seasons: { 0: { groups: [], size: 0 } } },
+      chain: [entry(0, 100, 1)],
+      catalog: new Map([[100, seadexEntry([movie])]]),
+      libraryKey: 'Radarr:item1',
+      arrUrl: null,
+    }),
+    0,
+  )
+  assert.equal(row(result, 'Film').excluded_by, undefined)
 })

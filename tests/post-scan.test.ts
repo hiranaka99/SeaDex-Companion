@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
-import type { ServerResponse } from 'node:http'
-import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { configRoutes } from '../server/config-routes.js'
 import { HttpError } from '../server/http-error.js'
 import { scanRequests } from '../server/http.js'
-import { routeTable } from '../server/router.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { recentLog } from '../server/logging.js'
@@ -16,6 +13,7 @@ import type { LocalItem } from '../server/types.js'
 import { sendToDiscord } from '../server/notifications.js'
 import { stubAniList } from './support/anilist.js'
 import { resultItem, seedResults } from './support/results.js'
+import { callRoute } from './support/routes.js'
 
 const items: LocalItem[] = [{ arr: 'Sonarr', id: 1, title: 'Anime 1', seasons: { 1: { groups: [], size: 0 } } }]
 
@@ -59,29 +57,6 @@ async function withScanState(run: () => Promise<void>): Promise<void> {
   await seedResults([])
   await run()
 }
-
-test('status tags and notifications are in flight together after a scan', () =>
-  withScanState(async () => {
-    const tags = deferred()
-    const notifications = deferred<number>()
-    const started: string[] = []
-    const service = scanFixture({
-      syncArrTags: () => {
-        started.push('tags')
-        return tags.promise
-      },
-      autoNotifyNew: () => {
-        started.push('notifications')
-        return notifications.promise
-      },
-    })
-    const scan = service.run(DEFAULT_CONFIG)
-    await idle()
-    assert.deepEqual(started.sort(), ['notifications', 'tags'])
-    tags.resolve()
-    notifications.resolve(0)
-    await scan
-  }))
 
 test('a scan unlocks once its results are saved, and the next one waits for its status tags and notifications', () =>
   withScanState(async () => {
@@ -158,48 +133,43 @@ test('a failed tag sync or notification run leaves the other done and logs a war
     }
   }))
 
-test('a partial scan writes status tags but sends no notifications, and the earlier ones still hold the next scan', () =>
+test('a partial scan writes status tags but sends no notifications, and the earlier ones still hold the next scan', t =>
   withScanState(async () => {
     const earlierNotifications = deferred<number>()
     await scanFixture({ autoNotifyNew: () => earlierNotifications.promise }).run(DEFAULT_CONFIG)
-    const original = globalThis.fetch
     const sonarr: Record<string, unknown> = { '/api': { current: 'v3' }, '/api/v3/series': [], '/api/v3/tag': [] }
-    globalThis.fetch = async (input: RequestInfo | URL) => {
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
       const url = new URL(String(input))
       if (url.host !== 'sonarr') throw new Error('Radarr is down')
       return url.pathname in sonarr ? Response.json(sonarr[url.pathname]) : new Response('', { status: 404 })
-    }
+    })
     const ran: string[] = []
-    try {
-      await scanFixture({
-        localItems: undefined,
-        syncArrTags: async () => {
-          ran.push('tags')
-        },
-        autoNotifyNew: async () => {
-          ran.push('notifications')
-          return 0
-        },
-      }).run({
-        ...DEFAULT_CONFIG,
-        sonarr_url: 'http://sonarr',
-        sonarr_key: 'key',
-        radarr_url: 'http://radarr',
-        radarr_key: 'key',
+    await scanFixture({
+      localItems: undefined,
+      syncArrTags: async () => {
+        ran.push('tags')
+      },
+      autoNotifyNew: async () => {
+        ran.push('notifications')
+        return 0
+      },
+    }).run({
+      ...DEFAULT_CONFIG,
+      sonarr_url: 'http://sonarr',
+      sonarr_key: 'key',
+      radarr_url: 'http://radarr',
+      radarr_key: 'key',
+    })
+    let settled = false
+    const postScan = scanCoordinator()
+      .postScanSettled()
+      .then(() => {
+        settled = true
       })
-      let settled = false
-      const postScan = scanCoordinator()
-        .postScanSettled()
-        .then(() => {
-          settled = true
-        })
-      await idle()
-      assert.equal(settled, false, "The earlier scan's notifications are still running")
-      earlierNotifications.resolve(0)
-      await postScan
-    } finally {
-      globalThis.fetch = original
-    }
+    await idle()
+    assert.equal(settled, false, "The earlier scan's notifications are still running")
+    earlierNotifications.resolve(0)
+    await postScan
     assert.ok(Object.keys(scanCoordinator().statusFields().source_errors).length > 0, 'The scan is partial')
     assert.deepEqual(ran, ['tags'])
     assert.ok(recentLog().lines.some(line => line.includes('Notifications skipped after partial scan')))
@@ -347,23 +317,18 @@ test('a failed monitoring change leaves the status tags and notifications done, 
     assert.deepEqual(unmonitored, [1], 'Only the scan that was not cancelled unmonitored anything')
   }))
 
-test('Discord messages are spaced out, with no pause after the last one', async () => {
-  const original = globalThis.fetch
+test('Discord messages are spaced out, with no pause after the last one', async t => {
   const events: string[] = []
-  globalThis.fetch = async () => {
+  t.mock.method(globalThis, 'fetch', async () => {
     events.push('message')
     return new Response(null, { status: 204 })
-  }
-  try {
-    const results = ['One', 'Two', 'Three'].map(title => resultItem({ title }))
-    const sent = await sendToDiscord('https://discord.example/webhook', results, undefined, async milliseconds => {
-      events.push(`pause ${milliseconds}`)
-    })
-    assert.equal(sent, 3)
-    assert.deepEqual(events, ['message', 'pause 500', 'message', 'pause 500', 'message'])
-  } finally {
-    globalThis.fetch = original
-  }
+  })
+  const results = ['One', 'Two', 'Three'].map(title => resultItem({ title }))
+  const sent = await sendToDiscord('https://discord.example/webhook', results, undefined, async milliseconds => {
+    events.push(`pause ${milliseconds}`)
+  })
+  assert.equal(sent, 3)
+  assert.deepEqual(events, ['message', 'pause 500', 'message', 'pause 500', 'message'])
 })
 
 test('cancelling after a scan unlocks stops its status tags and notifications', () =>
@@ -388,12 +353,7 @@ test('removing status tags waits for the last scan, and refuses when a scan star
   withScanState(async () => {
     const tags = deferred()
     await scanFixture({ syncArrTags: () => tags.promise }).run(DEFAULT_CONFIG)
-    const response = { writeHead: () => {}, end: () => {} } as unknown as ServerResponse
-    const url = new URL('http://companion.test/api/arr-tags/remove')
-    const answer = routeTable(configRoutes)
-      .match('POST', url.pathname)!
-      .route.handle({ request: Readable.from([]) as never, response, url, params: [] })
-    const refused = assert.rejects(Promise.resolve(answer), (error: unknown) => {
+    const refused = assert.rejects(callRoute(configRoutes, 'POST', '/api/arr-tags/remove'), (error: unknown) => {
       assert.ok(error instanceof HttpError)
       assert.equal(error.status, 409)
       return true

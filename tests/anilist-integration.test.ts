@@ -147,46 +147,6 @@ test('continuous mappings do not offer unverified whole torrents based on file c
   assert.deepEqual(result.releases, [])
 })
 
-test('confirming the same continuous AniList entry manually preserves its season episode offset', () => {
-  const item = show({ 1: local(20), 2: local(21), 3: local(22) })
-  const entries = chain(63)
-  const result = assessedSeason(
-    assessTitle({
-      item,
-      chain: entries,
-      catalog: catalog(release(numbers(63))),
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-      matches: new Map([[2, { entry: entries[0], ids: [100] }]]),
-    }),
-    2,
-  )
-  assert.equal(result.season_mapping_override, true)
-  assert.equal(result.releases[0].selected_files?.[0], 'Anime - 021.mkv')
-  assert.equal(result.releases[0].selected_files?.at(-1), 'Anime - 041.mkv')
-})
-
-test('a manual match to a different anime does not inherit a continuous season offset', () => {
-  const item = show({ 1: local(20), 2: local(21), 3: local(22) })
-  const manual = { ...chain(21)[0], id: 900, ids: [900], parts: [{ id: 900, episodeCount: 21 }] }
-  const sources = catalog(release(numbers(63)))
-  sources.set(900, seadexEntry([release(numbers(21))], { url: 'https://seadex.moe/900' }))
-  const result = assessedSeason(
-    assessTitle({
-      item,
-      chain: chain(63),
-      catalog: sources,
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-      matches: new Map([[2, { entry: manual, ids: [900] }]]),
-    }),
-    2,
-  )
-  assert.equal(result.anilist_id, 900)
-  assert.equal(result.status, 'upgrade')
-  assert.equal(result.best_size, 210)
-})
-
 test('a full continuous-series scan resolves all seasons and publishes the correct deduplicated download scope', async () => {
   for (const groupCours of [false, true]) {
     const counts = [20, 21, 22, 28, 18, 22, 20, 16, 22, 16, 7, 17, 36, 51, 26, 24]

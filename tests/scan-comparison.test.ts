@@ -278,6 +278,21 @@ test('a part stops being available only when SeaDex stops offering it, not when 
     library: [],
   })
   assert.deepEqual(lines(unlisted, listed), { seadex: ['New best release: Best', 'Now covered'], library: [] })
+  assert.deepEqual(
+    [compareScans([listed], [unlisted]), compareScans([unlisted], [listed])].map(({ seasons }) =>
+      seasons[0].releaseChanges.map(({ kind, part }) => [kind, part]),
+    ),
+    [
+      [
+        ['removed', ''],
+        ['removed', ''],
+      ],
+      [
+        ['best', ''],
+        ['updated', ''],
+      ],
+    ],
+  )
   const ruledOut = season({ status: 'missing', best_group: null, parts: [{ outcome: 'outside_preferences' }] })
   assert.deepEqual(lines(unlisted, ruledOut), {
     seadex: ['New best release: Best', 'Now covered'],

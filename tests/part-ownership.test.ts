@@ -47,6 +47,8 @@ const DEFAULT_RULE: SettlementRule = { strict: false, acceptAlternatives: false 
 interface Case {
   name: string
   holdings: Partial<PartHoldings>
+  /** A movie's file names no episode. */
+  movie?: boolean
   target: HeldCandidate
   alternatives?: HeldCandidate[]
   blocked?: boolean
@@ -123,6 +125,12 @@ const holdingBoth = (second: number) => ({
   named: ['Best'],
   partial: ['Best'],
 })
+
+/** Sonarr names the episodes of each group's files, unless they are not known (`wholeSeason: false`). */
+const namedByEpisode = ({ named = [], wholeSeason = true }: Partial<PartHoldings>): Partial<PartHoldings> =>
+  named.length && wholeSeason
+    ? { episodes: [1, 2], episodesByGroup: new Map(named.map(group => [groupKey(group), new Set([1, 2])])) }
+    : {}
 
 const cases: Case[] = [
   {
@@ -240,6 +248,7 @@ const cases: Case[] = [
   {
     name: 'holding another movie of a multi-movie torrent reads as a mismatch',
     holdings: { files: [{ size: gb(10), episodes: [], group: 'Best' }], named: ['Best'], partial: ['Best'] },
+    movie: true,
     target: multiMovie,
     ownership: ['mismatched'],
     settled: false,
@@ -317,6 +326,7 @@ const cases: Case[] = [
 for (const {
   name,
   holdings,
+  movie = false,
   target,
   alternatives = [],
   blocked = false,
@@ -327,7 +337,11 @@ for (const {
 } of cases)
   test(name, () => {
     const candidates = [target, ...alternatives]
-    const owned = partOwnership({ wholeSeason: true, named: [], partial: [], size: 0, ...holdings }, verify).settle(
+    const byEpisode = movie ? {} : namedByEpisode(holdings)
+    const owned = partOwnership(
+      { wholeSeason: true, named: [], partial: [], size: 0, ...byEpisode, ...holdings },
+      verify,
+    ).settle(
       {
         candidates,
         target: blocked ? undefined : target,

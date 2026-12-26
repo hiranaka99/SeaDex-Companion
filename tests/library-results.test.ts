@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import type { ServerResponse } from 'node:http'
 import { test } from 'node:test'
 import type { LibraryResult, Release, ResultItem, ResultsResponse } from '../shared/contracts.js'
 import type { DownloadProgress } from '../shared/download-contracts.js'
@@ -15,8 +14,8 @@ import type { Release as BrowserRelease, ResultItem as BrowserResult } from '../
 import { currentResults } from '../server/current-results.js'
 import { libraryResults } from '../server/results-view.js'
 import { libraryRoutes } from '../server/library-routes.js'
-import { routeTable } from '../server/router.js'
 import { seasonResult, seedResults } from './support/results.js'
+import { callRoute } from './support/routes.js'
 
 const GiB = 1024 ** 3
 const hash = (letter: string) => letter.repeat(40)
@@ -168,16 +167,7 @@ test('editing one season refreshes its card and keeps unrelated summaries and ti
 })
 
 async function readResults(): Promise<{ text: string; body: ResultsResponse }> {
-  let text = ''
-  const response = {
-    req: { headers: {} },
-    writeHead: () => undefined,
-    end: (data: Buffer) => void (text = data.toString('utf8')),
-  } as unknown as ServerResponse
-  const url = new URL('http://companion.test/api/results')
-  await routeTable(libraryRoutes)
-    .match('GET', url.pathname)!
-    .route.handle({ request: {} as never, response, url, params: [] })
+  const { text } = await callRoute(libraryRoutes, 'GET', '/api/results')
   return { text, body: JSON.parse(text) }
 }
 

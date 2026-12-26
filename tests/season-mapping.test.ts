@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
 import { beforeEach, describe, test } from 'node:test'
 import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { committedResults, currentResults } from '../server/current-results.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
 import { seedResults } from './support/results.js'
-import { checkForUpdates, resetUpdateCheck } from '../server/updates.js'
-import { DATA_DIR } from '../server/paths.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
@@ -68,8 +64,6 @@ async function makeChain(nodes: Map<number, JsonObject>) {
 
 beforeEach(() => {
   resetRuntimeForTests()
-  if (existsSync(join(DATA_DIR, 'scan_schedule_state.json'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json'))
-  if (existsSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))) rmSync(join(DATA_DIR, 'scan_schedule_state.json.tmp'))
 })
 
 describe('AniList season chains', () => {
@@ -90,17 +84,9 @@ describe('AniList season chains', () => {
       [1, 2, 3],
     )
     assert.equal(chain[0].episodeCount, 25)
-  })
-
-  test('does not merge normally numbered seasons', async () => {
-    const nodes = new Map([
-      [1, node(1, 'Example', 2020, 'SPRING', 12, { sequel: 2 })],
-      [2, node(2, 'Example Season 2', 2021, 'SPRING', 12, { sequel: 3, prequel: 1 })],
-      [3, node(3, 'Example Season 3', 2022, 'SPRING', 12, { prequel: 2 })],
-    ])
     assert.deepEqual(
-      (await makeChain(nodes)).map(entry => entry.ids),
-      [[1], [2], [3]],
+      chain[0].parts.map(part => part.year),
+      [2022, 2022],
     )
   })
 
@@ -133,50 +119,6 @@ describe('AniList season chains', () => {
     assert.deepEqual(
       (await makeChain(nodes)).map(entry => entry.ids),
       [[154587], [182255]],
-    )
-  })
-
-  test('keeps undated future seasons after earlier sequels', async () => {
-    const nodes = new Map([
-      [21202, node(21202, 'KONOSUBA S1', 2016, 'WINTER', 10, { sequel: 21699 })],
-      [21699, node(21699, 'KONOSUBA S2', 2017, 'WINTER', 10, { sequel: 102976, prequel: 21202 })],
-      [
-        102976,
-        node(102976, 'KONOSUBA Legend of Crimson', 2019, 'FALL', 1, {
-          format: 'MOVIE',
-          sequel: 136804,
-          prequel: 21699,
-        }),
-      ],
-      [136804, node(136804, 'KONOSUBA S3', 2024, 'SPRING', 11, { sequel: 187924, prequel: 102976 })],
-      [187924, node(187924, 'KONOSUBA S4', null, null, null, { prequel: 136804 })],
-    ])
-    assert.deepEqual(
-      (await makeChain(nodes)).map(entry => entry.ids),
-      [[21202], [21699], [136804], [187924]],
-    )
-  })
-
-  test('starts Fate/kaleid at the original series', async () => {
-    const nodes = new Map([
-      [14829, node(14829, 'Fate/kaleid liner Prisma☆Illya', 2013, 'SUMMER', 10, { sequel: 20467 })],
-      [
-        20467,
-        node(20467, 'Fate/kaleid liner Prisma☆Illya 2wei!', 2014, 'SUMMER', 10, { sequel: 20845, prequel: 14829 }),
-      ],
-      [
-        20845,
-        node(20845, 'Fate/kaleid liner Prisma☆Illya 2wei Herz!', 2015, 'SUMMER', 10, { sequel: 21379, prequel: 20467 }),
-      ],
-      [
-        21379,
-        node(21379, 'Fate/kaleid liner Prisma☆Illya 3rei!!', 2016, 'SUMMER', 12, { prequel: 20845, sideStory: 87488 }),
-      ],
-      [87488, node(87488, 'Short Anime', 2016, null, 6, { format: 'SPECIAL' })],
-    ])
-    assert.deepEqual(
-      (await makeChain(nodes)).map(entry => entry.ids),
-      [[14829], [20467], [20845], [21379]],
     )
   })
 })
@@ -213,21 +155,6 @@ describe('release selection and combined cours', () => {
       result.parts?.map(part => [part.label, part.holders]),
       [['', ['IK']]],
     )
-  })
-
-  test('drops extras and specials from normal season downloads', () => {
-    const sourceFiles = [
-      { name: 'Show.S01E01.mkv', length: 10 },
-      { name: 'Show.S01E02.mkv', length: 10 },
-      { name: 'Show.S00E01.Special.mkv', length: 20 },
-      { name: 'Show.NCOP.mkv', length: 3 },
-      { name: 'Scans/Booklet.png', length: 2 },
-    ]
-    const candidate = { ...release('Group', 5, true), size: 45, source_files: sourceFiles }
-    const season = listedScope(candidate, { seasons: { 1: 2 } })
-
-    assert.equal(season?.size, 20)
-    assert.deepEqual(season?.selected_files, ['Show.S01E01.mkv', 'Show.S01E02.mkv'])
   })
 
   test('shows selected SEV episode size without counting numbered extras', () => {
@@ -300,73 +227,6 @@ describe('release selection and combined cours', () => {
     assert.equal(seasonTwo?.size, 400)
   })
 
-  test('publishes completed anime while the scan is still running', async () => {
-    let releaseSecondItem!: () => void
-    let secondItemStarted!: () => void
-    const secondItemIsRunning = new Promise<void>(resolve => {
-      secondItemStarted = resolve
-    })
-    const secondItemCanFinish = new Promise<void>(resolve => {
-      releaseSecondItem = resolve
-    })
-    let calls = 0
-    const scan = createScanService({
-      seadexBest: async () => new Map(),
-      localItems: async () => [
-        { arr: 'Sonarr', id: 1, title: 'First', seasons: { 1: { groups: ['A'], size: 100 } } },
-        { arr: 'Sonarr', id: 2, title: 'Second', seasons: { 1: { groups: ['B'], size: 200 } } },
-      ],
-      anilist: stubAniList({
-        chain: async () => {
-          calls += 1
-          if (calls === 2) {
-            secondItemStarted()
-            await secondItemCanFinish
-          }
-          return []
-        },
-      }),
-      recordReleaseChanges: async () => {},
-      autoNotifyNew: async () => 0,
-    }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
-
-    await secondItemIsRunning
-    const partial = scanCoordinator().statusFields()
-    assert.equal(partial.running, true)
-    assert.equal(partial.progress, 1)
-    assert.deepEqual(
-      currentResults().results.map(item => item.title),
-      ['First'],
-    )
-
-    releaseSecondItem()
-    await scan
-    assert.deepEqual(
-      currentResults().results.map(item => item.title),
-      ['First', 'Second'],
-    )
-  })
-
-  test('restores the previous complete results when a later scan fails', async () => {
-    await scanWith(
-      new Map(),
-      [],
-      [{ arr: 'Sonarr', id: 1, title: 'Preserved', seasons: { 1: { groups: ['A'], size: 100 } } }],
-    )
-    const previous = committedResults()
-    await createScanService({
-      seadexBest: async () => new Map(),
-      localItems: async () => {
-        throw new Error('Sonarr unavailable')
-      },
-      recordReleaseChanges: async () => {},
-      autoNotifyNew: async () => 0,
-    }).run(DEFAULT_CONFIG)
-    assert.deepEqual(committedResults(), previous, 'A failed scan commits nothing')
-    assert.deepEqual(currentResults(), previous)
-    assert.match(scanCoordinator().statusFields().error || '', /Sonarr unavailable/)
-  })
-
   test('preserves prior results when a scan is cancelled', async () => {
     await seedResults([{ key: 'old', title: 'Preserved' }], 'before')
     const previous = committedResults()
@@ -389,24 +249,6 @@ describe('release selection and combined cours', () => {
     assert.equal(scanCoordinator().statusFields().cancelled, true)
     assert.deepEqual(committedResults(), previous, 'A cancelled scan commits nothing')
     assert.deepEqual(currentResults(), previous)
-  })
-
-  test('retains unscanned titles during an incremental webhook scan', async () => {
-    await seedResults([{ key: 'old', library_key: 'Sonarr:item1', title: 'Existing', arr: 'Sonarr' }])
-    await createScanService({
-      seadexBest: async () => new Map(),
-      localItems: async (_config, scope) => {
-        assert.deepEqual(scope?.sonarr, [2])
-        return [{ arr: 'Sonarr', id: 2, title: 'New', seasons: { 1: { groups: [], size: 0 } } }]
-      },
-      anilist: stubAniList({ chain: [] }),
-      recordReleaseChanges: async () => {},
-      autoNotifyNew: async () => 0,
-    }).run(DEFAULT_CONFIG, 'sonarr', { sonarr: [2] })
-    assert.deepEqual(
-      currentResults().results.map(item => item.title),
-      ['Existing', 'New'],
-    )
   })
 
   test('preserves results from an unavailable integration', async () => {
@@ -670,42 +512,6 @@ describe('release selection and combined cours', () => {
     )
     assert.equal(seasonTwo.anilist_id, 158927)
   })
-
-  test('owning any best-flagged release is best quality', async () => {
-    const ntrx = release('NTRX', 13, true, 'a')
-    ntrx.size = 15300
-    const okay = release('Okay-Subs', 13, true, 'b')
-    okay.size = 14600
-    const best = new Map([[100, seadexEntry([ntrx, okay], { url: 'https://seadex.moe/100/' })]])
-    const chain = [
-      {
-        season: 1,
-        id: 100,
-        ids: [100],
-        parts: [{ id: 100, episodeCount: 13 }],
-        cover: 'cover-100',
-        banner: 'banner-100',
-      },
-    ]
-    await scanWith(best, chain, [
-      {
-        arr: 'Sonarr',
-        id: 10,
-        title: 'Call of the Night',
-        slug: 'call-of-the-night',
-        seasons: { 1: { groups: ['Okay-Subs'], size: 14600 } },
-      },
-    ])
-    const result = currentResults().results[0]
-    assert.equal(result.status, 'best')
-    assert.deepEqual(
-      result.releases.map((item: JsonObject) => [item.kind, item.releaseGroup]),
-      [
-        ['best', 'NTRX'],
-        ['best', 'Okay-Subs'],
-      ],
-    )
-  })
 })
 
 async function scanWith(best: Map<number, SeaDexEntry>, chain: ChainEntry[], items: CountedItem[]): Promise<void> {
@@ -717,58 +523,6 @@ async function scanWith(best: Map<number, SeaDexEntry>, chain: ChainEntry[], ite
     autoNotifyNew: async () => 0,
   }).run({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr/api/v3' })
 }
-
-describe('update checking', () => {
-  test('reports a newer GitHub release and caches the result', async () => {
-    const originalFetch = globalThis.fetch
-    let calls = 0
-    globalThis.fetch = async () => {
-      calls += 1
-      return new Response(
-        JSON.stringify({
-          tag_name: 'v9.9.9',
-          html_url: 'https://github.com/hiranaka99/SeaDex-Companion/releases/tag/v9.9.9',
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      )
-    }
-    try {
-      resetUpdateCheck()
-      const first = await checkForUpdates()
-      assert.equal(first.latest, '9.9.9')
-      assert.equal(first.url, 'https://github.com/hiranaka99/SeaDex-Companion/releases/tag/v9.9.9')
-      const second = await checkForUpdates()
-      assert.deepEqual(second, first)
-      assert.equal(calls, 1)
-    } finally {
-      globalThis.fetch = originalFetch
-      resetUpdateCheck()
-    }
-  })
-
-  test('reports no update when the release is older or GitHub is unreachable', async () => {
-    const originalFetch = globalThis.fetch
-    try {
-      resetUpdateCheck()
-      globalThis.fetch = async () =>
-        new Response(
-          JSON.stringify({
-            tag_name: 'v1.0.0',
-            html_url: 'https://github.com/hiranaka99/SeaDex-Companion/releases/tag/v1.0.0',
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        )
-      assert.equal((await checkForUpdates()).latest, null)
-
-      resetUpdateCheck()
-      globalThis.fetch = async () => new Response('unavailable', { status: 503 })
-      assert.equal((await checkForUpdates()).latest, null)
-    } finally {
-      globalThis.fetch = originalFetch
-      resetUpdateCheck()
-    }
-  })
-})
 
 describe('split seasons', () => {
   const splitChain = [

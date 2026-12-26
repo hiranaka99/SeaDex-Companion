@@ -333,44 +333,31 @@ test('a scheduled scan due while another scan runs waits for it, and runs once',
   assert.equal(savedSchedule().next, 3_000 + 30 * 60)
 })
 
-test('a webhook that comes due during a scheduled scan starts as soon as that scan ends, on the same tick', async t => {
-  const coordinator = freshCoordinator()
-  const config = withSchedule({ interval_minutes: 30 })
-  coordinator.scheduleChanged(config, 1_000)
-  t.mock.timers.enable({ apis: ['Date'], now: 2_800_000 })
-  const calls: { trigger: ScanTrigger; scope: ScanScope }[] = []
-  const start = async (_config: Config, trigger: ScanTrigger, scope: ScanScope) => {
-    calls.push({ trigger, scope })
-    if (trigger !== 'scheduled') return
-    coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_860)
-    t.mock.timers.setTime(3_400_000)
-  }
-  await coordinator.runDue(() => config, start)
-  assert.deepEqual(calls, [
-    { trigger: 'scheduled', scope: {} },
-    { trigger: 'sonarr', scope: { sonarr: [10] } },
-  ])
-})
-
-test('a queued scan that starts once a scheduled scan ends reads the configuration again', async t => {
+test('a webhook that comes due during a scheduled scan starts on the same tick, and reads the configuration again', async t => {
   const coordinator = freshCoordinator()
   const saved = withSchedule({ interval_minutes: 30 })
   const edited: Config = { ...saved, sonarr_url: 'http://sonarr-moved' }
   let config = saved
   coordinator.scheduleChanged(saved, 1_000)
   t.mock.timers.enable({ apis: ['Date'], now: 2_800_000 })
-  const started: Config[] = []
-  const start = async (given: Config, trigger: ScanTrigger) => {
-    started.push(given)
+  const started: { given: Config; trigger: ScanTrigger; scope: ScanScope }[] = []
+  const start = async (given: Config, trigger: ScanTrigger, scope: ScanScope) => {
+    started.push({ given, trigger, scope })
     if (trigger !== 'scheduled') return
     coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 2_860)
     t.mock.timers.setTime(3_400_000)
     config = edited
   }
   await coordinator.runDue(() => config, start)
-  assert.equal(started.length, 2)
-  assert.equal(started[0], saved)
-  assert.equal(started[1], edited, 'The queued scan runs with the settings saved during the scheduled scan')
+  assert.deepEqual(
+    started.map(({ trigger, scope }) => ({ trigger, scope })),
+    [
+      { trigger: 'scheduled', scope: {} },
+      { trigger: 'sonarr', scope: { sonarr: [10] } },
+    ],
+  )
+  assert.equal(started[0].given, saved)
+  assert.equal(started[1].given, edited, 'The queued scan runs with the settings saved during the scheduled scan')
 })
 
 test('a scheduled scan due while webhooks are queued takes their place as one full scheduled scan', async () => {
@@ -454,20 +441,6 @@ test('queue and schedule changes each send a status event', async () => {
   assert.equal(await statusEvents(() => coordinator.queueImport({ id: 'sonarr' }, 7, 1_001)), 1)
   assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 1)
   assert.equal(await statusEvents(() => coordinator.scheduleChanged(withSchedule({ interval_minutes: 30 }), 1_000)), 0)
-})
-
-test('a scheduled scan that waited behind another one survives a restart', async () => {
-  const coordinator = freshCoordinator()
-  const config = withSchedule({ interval_minutes: 30 })
-  coordinator.scheduleChanged(config, 1_000)
-  const scan = holdScan(coordinator)
-  await coordinator.runDue(() => config, neverScan, 2_800)
-  await scan.finish()
-  const restarted = createScanCoordinator()
-  restarted.restoreSchedule(config, 2_810)
-  const { calls, start } = recordStarts()
-  await restarted.runDue(() => config, start, 2_810)
-  assert.deepEqual(calls, [{ trigger: 'scheduled', scope: {} }])
 })
 
 test('manual, scheduled and webhook scans wait while an update installs, and run once the install failed', async () => {

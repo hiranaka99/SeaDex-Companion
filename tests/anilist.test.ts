@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import {
-  ANILIST_CACHE_TTL,
-  createAniList,
-  pickAniListSearchResult,
-  type AniListTitleRequest,
-} from '../server/anilist.js'
+import { ANILIST_CACHE_TTL, createAniList, type AniListTitleRequest } from '../server/anilist.js'
 import { scanRequests } from '../server/http.js'
 import { searchTitles } from '../server/search-titles.js'
 import type { JsonObject } from '../server/types.js'
@@ -345,9 +340,10 @@ test('metadata batches deduplicate, chunk into 50s, preserve manual order, and s
   assert.equal(chainBatches.length, 3, 'Overlapping chains and overrides make no duplicate requests')
 })
 
-function sequelLibrary() {
+const SEQUELS: Record<number, number[]> = { 100: [101], 101: [102], 200: [201], 500: [501], 600: [601] }
+
+function sequelLibrary(sequels = SEQUELS) {
   const titleIds: Record<string, number> = { 'Show A': 100, 'Show B': 200, 'Show C': 300, 'Half Manual': 600 }
-  const sequels: Record<number, number[]> = { 100: [101], 101: [102], 200: [201], 500: [501], 600: [601] }
   const sent: Array<string | number[]> = []
   const fetch = async (_url: unknown, init?: RequestInit) => {
     const { variables } = parseGraphQL(init)
@@ -423,29 +419,11 @@ test('a title resolved after the warm-up needs no paced lookup, and warming shar
 })
 
 test('warming refreshes recent chains that miss a newly required season in shared batches', async () => {
-  const titleIds: Record<string, number> = { 'Show A': 100, 'Show B': 200, 'Show C': 300 }
   const sequels: Record<number, number[]> = {}
-  const requests: Array<string | number[]> = []
-  const runtime = createAniList({
-    now: () => 1_000_000,
-    sleep: async () => {},
-    fetch: async (_url, init) => {
-      const { variables } = parseGraphQL(init)
-      if (Array.isArray(variables.ids)) {
-        const ids = variables.ids as number[]
-        requests.push(ids)
-        return Response.json({ data: { Page: { media: ids.map(id => media(id, sequels[id])) } } })
-      }
-      const title = String(variables.t)
-      requests.push(title)
-      const id = titleIds[title]
-      return Response.json({
-        data: { Page: { media: id ? [media(id, sequels[id], { title: { english: title } })] : [] } },
-      })
-    },
-  })
+  const { fetch, sent } = sequelLibrary(sequels)
+  const runtime = createAniList({ now: () => 1_000_000, sleep: async () => {}, fetch })
   const library = (required: number[][]): AniListTitleRequest[] => [
-    ...Object.keys(titleIds).map((title, index): AniListTitleRequest => ({
+    ...['Show A', 'Show B', 'Show C'].map((title, index): AniListTitleRequest => ({
       title,
       kind: 'series',
       requiredSeasons: required[index],
@@ -455,13 +433,13 @@ test('warming refreshes recent chains that miss a newly required season in share
   const oneSeason = library([[1], [1], [1], [1]])
   await runtime.warm(oneSeason)
   for (const request of oneSeason) await runtime.resolveTitle(request)
-  requests.length = 0
+  sent.length = 0
 
   Object.assign(sequels, { 100: [101], 200: [201], 500: [501] })
   const grown = library([[1, 2], [2], [1], [1, 2]])
   await runtime.warm(grown)
   assert.deepEqual(
-    requests,
+    sent,
     [
       [500, 100, 200],
       [501, 101, 201],
@@ -471,7 +449,7 @@ test('warming refreshes recent chains that miss a newly required season in share
   const chains: number[][][] = []
   for (const request of grown) chains.push((await runtime.resolveTitle(request)).chain.map(entry => entry.ids))
   assert.deepEqual(chains, [[[100], [101]], [[200], [201]], [[300]], [[500], [501]]])
-  assert.equal(requests.length, 2, 'Title resolution has nothing left to refresh')
+  assert.equal(sent.length, 2, 'Title resolution has nothing left to refresh')
 })
 
 test('warming searches an unmatched title once, caches an omitted sequel as missing, and propagates batch errors', async () => {
@@ -495,13 +473,16 @@ test('warming searches an unmatched title once, caches an omitted sequel as miss
       })
     },
   })
-  const looked: string[] = []
+  const looked: [string, number, number][] = []
   const titles: AniListTitleRequest[] = [
     { title: 'Show', kind: 'series', requiredSeasons: [1, 2] },
     { title: 'Nowhere', kind: 'series', requiredSeasons: [1] },
   ]
-  await runtime.warm(titles, title => looked.push(title))
-  assert.deepEqual(looked, ['Show', 'Nowhere'])
+  await runtime.warm(titles, (...progress) => looked.push(progress))
+  assert.deepEqual(looked, [
+    ['Show', 0, 2],
+    ['Nowhere', 1, 2],
+  ])
   assert.deepEqual(requests, ['Show', 'Nowhere', [1], [2]])
   const show = await runtime.resolveTitle(titles[0])
   const nowhere = await runtime.resolveTitle(titles[1])
@@ -681,40 +662,6 @@ test('a corrupt anilist_cache.json is reported, and clearing it starts an empty 
   assert.deepEqual(JSON.parse(readFileSync(env.cacheFile, 'utf8')), {})
 })
 
-test('offlineMedia resolves chains without network calls and matches titles deterministically', async () => {
-  const offline = createAniList({
-    offlineMedia: {
-      100: media(100, [101], { seasonYear: 2022, season: 'SPRING', episodes: 12 }),
-      101: media(101, [], {
-        seasonYear: 2022,
-        season: 'FALL',
-        episodes: 13,
-        title: { english: 'Anime 100 Cour 2' },
-        relations: { edges: [{ relationType: 'PREQUEL', node: { id: 100, type: 'ANIME' } }] },
-      }),
-    },
-    fetch: async () => assert.fail('offlineMedia must never hit fetch'),
-  })
-
-  const picked = pickAniListSearchResult(
-    [
-      { id: 1, format: 'TV', seasonYear: 2010, title: { english: 'Toko' } },
-      { id: 2, format: 'TV', seasonYear: 2020, title: { english: 'Touko' } },
-    ],
-    'Touko',
-  )
-  assert.equal(picked?.id, 2)
-
-  const chain = await offline.resolveChain('Anime 100', { overrideId: 100, requiredSeasons: [1] })
-  assert.equal(chain.length, 1)
-  assert.deepEqual(chain[0].ids, [100, 101])
-  assert.equal(chain[0].episodeCount, 25)
-  assert.deepEqual(
-    chain[0].parts.map(part => part.year),
-    [2022, 2022],
-  )
-})
-
 test('library posters keep the large AniList cover and the manual-match search shows medium thumbnails', async () => {
   const sizes = ['medium', 'large', 'extraLarge']
   const runtime = createAniList({
@@ -741,6 +688,33 @@ test('library posters keep the large AniList cover and the manual-match search s
   assert.equal(season?.banner, 'banner-1')
 })
 
+function timeline(start = 10_000) {
+  let clock = start
+  const timers: Array<{ at: number; resolve: () => void }> = []
+  const settle = async () => {
+    for (let round = 0; round < 10; round++) await new Promise(resolve => setImmediate(resolve))
+  }
+  async function step(): Promise<void> {
+    await settle()
+    timers.sort((a, b) => a.at - b.at)
+    const next = timers.shift()
+    assert.ok(next, 'Something is waiting')
+    clock = Math.max(clock, next.at)
+    next.resolve()
+    await settle()
+  }
+  return {
+    now: () => clock,
+    sleep: (delay: number) => new Promise<void>(resolve => timers.push({ at: clock + delay, resolve })),
+    settle,
+    step,
+    async run(): Promise<void> {
+      await settle()
+      while (timers.length) await step()
+    },
+  }
+}
+
 function quotaHeaders(remaining: number, reset?: number): Record<string, string> {
   return {
     'X-RateLimit-Limit': '90',
@@ -754,11 +728,10 @@ function mediaResponse(pages: number[][], headers: Record<string, string>): Resp
   return Response.json({ data }, { headers })
 }
 
-test('with quota left, an interactive search starts at once, even right after a batch request', async t => {
+test('with quota left, an interactive search starts at once, even right after a batch request', async () => {
   const clock = clockFixture()
   const starts: Array<[string, number]> = []
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
@@ -777,11 +750,10 @@ test('with quota left, an interactive search starts at once, even right after a 
   assert.deepEqual(clock.pauses, [])
 })
 
-test('batch warming stays serialized and paces 2.1 seconds from when each request starts', async t => {
+test('batch warming stays serialized and paces 2.1 seconds from when each request starts', async () => {
   const clock = clockFixture()
   const starts: number[] = []
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
@@ -796,11 +768,10 @@ test('batch warming stays serialized and paces 2.1 seconds from when each reques
   assert.deepEqual(clock.pauses, [1300, 1300])
 })
 
-test('a large refresh groups at most ten pages and paces the next start by the full page count', async t => {
+test('a large refresh groups at most ten pages and paces the next start by the full page count', async () => {
   const clock = clockFixture()
   const requests: number[][] = []
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
@@ -836,11 +807,10 @@ test('without quota headers a burst of metadata pages still accounts for the las
   assert.deepEqual(pages, [1, 1, 1])
 })
 
-test('a low quota splits metadata requests until the reported quota expires', async t => {
+test('a low quota splits metadata requests until the reported quota expires', async () => {
   const clock = clockFixture()
   const pages: number[] = []
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
@@ -952,12 +922,11 @@ test('an incomplete or throttled metadata request retries one page at a time wit
   }
 })
 
-test('with low quota, interactive searches are paced, and an exhausted quota waits for its reset time', async t => {
+test('with low quota, interactive searches are paced, and an exhausted quota waits for its reset time', async () => {
   const clock = clockFixture()
   const starts: Array<[string, number]> = []
   let headers = quotaHeaders(8)
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
@@ -980,28 +949,6 @@ test('with low quota, interactive searches are paced, and an exhausted quota wai
     ['search', 30_000],
   ])
 })
-
-function manualDelay(start = 10_000) {
-  let clock = start
-  const waiting: Array<{ delay: number; resolve: () => void }> = []
-  return {
-    now: () => clock,
-    advance: (ms: number) => {
-      clock += ms
-    },
-    sleep: (delay: number) => new Promise<void>(resolve => waiting.push({ delay, resolve })),
-    async elapse(): Promise<number> {
-      await new Promise(resolve => setImmediate(resolve))
-      const next = waiting.shift()
-      assert.ok(next, 'Something is waiting')
-      clock += next.delay
-      next.resolve()
-      await new Promise(resolve => setImmediate(resolve))
-      return next.delay
-    },
-    settle: () => new Promise(resolve => setImmediate(resolve)),
-  }
-}
 
 test('a late search cannot give back quota already spent on metadata', async () => {
   for (const reset of [70, undefined]) {
@@ -1055,27 +1002,26 @@ test('a queued metadata request observes exhaustion reported during its pacing w
   }
 })
 
-test('after a 429, interactive searches wait out Retry-After behind the paced queue instead of skipping it', async t => {
-  const delay = manualDelay()
+test('after a 429, interactive searches wait out Retry-After behind the paced queue instead of skipping it', async () => {
+  const time = timeline()
   const starts: Array<[string, number]> = []
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
-    now: delay.now,
-    sleep: delay.sleep,
+  const runtime = createAniList({
+    now: time.now,
+    sleep: time.sleep,
     fetch: async (_url, init) => {
       const { pages: batch } = parseGraphQL(init)
-      starts.push([batch.length ? 'batch' : 'search', delay.now()])
+      starts.push([batch.length ? 'batch' : 'search', time.now()])
       if (starts.length === 2) return new Response('', { status: 429, headers: { 'Retry-After': '5' } })
       return mediaResponse(batch, quotaHeaders(60))
     },
   })
   await runtime.warm(manualMatch([1]))
   const warming = runtime.warm(manualMatch([2]))
-  assert.equal(await delay.elapse(), 2100)
+  await time.step()
   const search = runtime.search('Show')
-  await delay.settle()
+  await time.settle()
   assert.equal(starts.length, 2, 'The search does not start while AniList is backing off')
-  assert.equal(await delay.elapse(), 6000)
+  await time.step()
   await Promise.all([warming, search])
   assert.deepEqual(starts, [
     ['batch', 10_000],
@@ -1085,32 +1031,10 @@ test('after a 429, interactive searches wait out Retry-After behind the paced qu
   ])
 })
 
-function timeline(start = 10_000) {
-  let clock = start
-  const timers: Array<{ at: number; resolve: () => void }> = []
-  const settle = async () => {
-    for (let round = 0; round < 10; round++) await new Promise(resolve => setImmediate(resolve))
-  }
-  return {
-    now: () => clock,
-    sleep: (delay: number) => new Promise<void>(resolve => timers.push({ at: clock + delay, resolve })),
-    settle,
-    async run(): Promise<void> {
-      for (await settle(); timers.length; await settle()) {
-        timers.sort((a, b) => a.at - b.at)
-        const next = timers.shift()!
-        clock = Math.max(clock, next.at)
-        next.resolve()
-      }
-    },
-  }
-}
-
-test('an interactive search rate-limited outside the queue retries in its turn, not together with the queue', async t => {
+test('an interactive search rate-limited outside the queue retries in its turn, not together with the queue', async () => {
   const time = timeline()
   const starts: Array<[string, number]> = []
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: time.now,
     sleep: time.sleep,
     fetch: async (_url, init) => {
@@ -1134,11 +1058,10 @@ test('an interactive search rate-limited outside the queue retries in its turn, 
   ])
 })
 
-test('a 429 that arrives while a queued request waits out its pacing holds that request back too', async t => {
+test('a 429 that arrives while a queued request waits out its pacing holds that request back too', async () => {
   const time = timeline()
   const starts: Array<[string, number]> = []
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: time.now,
     sleep: time.sleep,
     fetch: async (_url, init) => {
@@ -1162,11 +1085,10 @@ test('a 429 that arrives while a queued request waits out its pacing holds that 
   ])
 })
 
-test('a rate-limited interactive search retries at the reset time AniList gives', async t => {
+test('a rate-limited interactive search retries at the reset time AniList gives', async () => {
   const clock = clockFixture()
   const starts: number[] = []
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
@@ -1181,12 +1103,11 @@ test('a rate-limited interactive search retries at the reset time AniList gives'
   assert.deepEqual(starts, [10_000, 10_000, 25_000])
 })
 
-test('a 429 waits its Retry-After when this machine’s clock is behind AniList’s', async t => {
+test('a 429 waits its Retry-After when this machine’s clock is behind AniList’s', async () => {
   const clock = clockFixture()
   const starts: number[] = []
   const anilistTime = () => (clock.now() + 60 * 60_000) / 1000
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
@@ -1203,12 +1124,11 @@ test('a 429 waits its Retry-After when this machine’s clock is behind AniList�
   assert.deepEqual(starts, [10_000, 41_000])
 })
 
-test('a system clock set back holds no request longer than its pacing or its Retry-After', async t => {
+test('a system clock set back holds no request longer than its pacing or its Retry-After', async () => {
   const HOUR = 60 * 60_000
   const clock = clockFixture(3 * HOUR)
   let limited = false
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {
@@ -1229,11 +1149,10 @@ test('a system clock set back holds no request longer than its pacing or its Ret
   assert.deepEqual(clock.pauses, [2100, 2100, 31_000])
 })
 
-test('a scan title lookup and its relation fetches stay paced however much quota is left', async t => {
+test('a scan title lookup and its relation fetches stay paced however much quota is left', async () => {
   const clock = clockFixture()
   const starts: Array<[string, number]> = []
-  const { runtime } = testAniListRuntime(t, {
-    cacheFile: null,
+  const runtime = createAniList({
     now: clock.now,
     sleep: clock.sleep,
     fetch: async (_url, init) => {

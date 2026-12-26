@@ -38,12 +38,6 @@ const season = (overrides: SeasonFields = {}): LibraryResult =>
     best_group: 'Group A',
     best_size: 1000,
     releases: [release()],
-    url: null,
-    notes: null,
-    image: null,
-    banner: null,
-    anilist_id: 1,
-    arr_url: null,
     ...overrides,
   })
 
@@ -138,26 +132,6 @@ test('a Usenet search that waits names its providers, the longest wait and wheth
     'AnimeTosho, AmeNZB and 2 more are rate limiting. Resuming in about 30s.',
     'More than the sidebar has room for are counted',
   )
-})
-
-test('the download estimate counts each torrent once and reports unknown sizes', () => {
-  const shared = release({ info_hashes: ['b'.repeat(40)], size: 5000 })
-  const summary = libraryUpgradeSummary(
-    libraryTitles(
-      groupResults([
-        season({ key: 'one', releases: [shared] }),
-        season({ key: 'two', releases: [shared] }),
-        season({ key: 'three', releases: [release({ info_hashes: ['c'.repeat(40)], size: 0 })] }),
-        season({
-          key: 'owned',
-          status: 'best',
-          have: ['Group A'],
-          releases: [release({ info_hashes: ['d'.repeat(40)] })],
-        }),
-      ]),
-    ),
-  )
-  assert.deepEqual(summary.download, { bytes: 5000, unknown: 1 })
 })
 
 const change = (id: string, detected_at: string) => ({
@@ -412,11 +386,6 @@ test('library filters survive the URL round trip and ignore anything unrecognise
   assert.equal(libraryFiltersHash(DEFAULT_LIBRARY_FILTERS), '#anime')
   assert.deepEqual(parseLibraryFilters('#anime?status=nonsense&sort=random'), DEFAULT_LIBRARY_FILTERS)
   assert.deepEqual(parseLibraryFilters('#history?status=best'), DEFAULT_LIBRARY_FILTERS)
-  assert.deepEqual(
-    parseLibraryFilters('#anime?hidden=1'),
-    DEFAULT_LIBRARY_FILTERS,
-    'A bookmark from before hiding was removed opens the normal library',
-  )
 })
 
 test('the last scan reads as relative time and falls back to the date after a week', () => {

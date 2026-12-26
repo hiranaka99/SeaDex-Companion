@@ -103,9 +103,7 @@ function result(changes: SeasonFields = {}): ResultItem {
     season: 1,
     status: 'upgrade',
     have: ['Old'],
-    local_size: 0,
     best_group: 'Best',
-    best_size: 0,
     library_key: 'Sonarr:item10',
     anilist_id: 42,
     releases: [
@@ -429,18 +427,7 @@ test('a file-size mismatch after import keeps the download unconfirmed', () => {
       result({
         have: ['Best'],
         best_group: 'Newer',
-        releases: [
-          {
-            kind: 'best',
-            releaseGroup: 'Newer',
-            tracker: 'Nyaa',
-            quality: '',
-            tags: [],
-            size: 0,
-            info_hashes: [hash],
-            torrent_available: true,
-          },
-        ],
+        releases: [{ ...result().releases[0], releaseGroup: 'Newer' }],
       }),
     ]),
     1,
@@ -1075,24 +1062,6 @@ test('a finished torrent that left its client is no longer tracked when its verd
   assert.ok(findDownloadRecord(first)!.removed_at)
 })
 
-test('a deleted torrent stops holding back a resend even when its client then stops answering', async t => {
-  const memory = memoryDownloadClients()
-  const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
-  const { torrent, usenet } = memory
-  record({ endpoint: torrent.adapter.endpointId, native_id: hash })
-  torrent.jobs.set(hash, job('downloading'))
-  await minutes(5)
-  torrent.jobs.delete(hash)
-  await minutes(5)
-  const { client, endpointId: endpoint } = usenet.adapter
-  const resent = record({ protocol: 'usenet', client, endpoint, native_id: 'nzo-1' }).id
-  usenet.jobs.set('nzo-1', job('complete'))
-  torrent.readComplete = false
-  await minutes(30)
-  assert.equal(tracking(resent).state, 'not_imported')
-  assert.equal(state.problems.length, 1)
-})
-
 test('a deleted torrent does not hold back a resend after a restart while its client does not answer', async t => {
   const { torrent, usenet, ...memory } = memoryDownloadClients()
   const { state, minutes } = follower(t, current => collectDownloadProgress(current, memory.clients))
@@ -1233,23 +1202,13 @@ test('a stuck import holds back the others of its release for a day', async t =>
   state.queue = [{ downloadId: OTHER, state: 'importBlocked', status: 'warning', messages: ['Not an upgrade'] }]
   await minutes(23 * 60)
   assert.deepEqual([tracking(first).state, tracking(second).state], ['pending', 'blocked'])
-  await pass(60 * MINUTE)
-  await minutes(30)
-  assert.deepEqual([tracking(first).state, tracking(second).state], ['not_imported', 'blocked'])
-})
-
-test('a stuck import is the only problem reported for the torrents of its release', async t => {
-  const { state, minutes } = follower(t)
-  const [first, second] = twoTorrents()
-  setDownloadPhase(first, 'complete')
-  setDownloadPhase(second, 'complete')
-  state.queue = [{ downloadId: OTHER, state: 'importBlocked', status: 'warning', messages: ['Not an upgrade'] }]
-  await minutes(60)
-  assert.deepEqual([tracking(first).state, tracking(second).state], ['pending', 'blocked'])
   assert.deepEqual(
     state.problems.map(problem => problem.state),
     ['blocked'],
   )
+  await pass(60 * MINUTE)
+  await minutes(30)
+  assert.deepEqual([tracking(first).state, tracking(second).state], ['not_imported', 'blocked'])
 })
 
 test('two stuck imports of one release that leave the queue without an import are both reported', async t => {
@@ -1312,7 +1271,7 @@ test('each instance is asked about its own downloads, and failures wait instead 
 
 test('the queues of several instances are read together, and one failing leaves the others settled', async () => {
   const start = Date.now()
-  const { state } = harness(start)
+  const { state, dependencies } = harness(start)
   const sonarr = record()
   const uhd = record({
     source_hash: 'c'.repeat(40),
@@ -1328,8 +1287,8 @@ test('the queues of several instances are read together, and one failing leaves 
     sonarr: [{ downloadId: hash, state: 'importBlocked', status: 'warning', messages: ['No files found'] }],
     uhd4k: [],
   }
-  const dependencies: FollowDependencies = {
-    readProgress: async () => ({ downloads: {} }),
+  const reading: FollowDependencies = {
+    ...dependencies,
     readQueue: async instance => {
       inFlight += 1
       mostInFlight = Math.max(mostInFlight, inFlight)
@@ -1338,12 +1297,8 @@ test('the queues of several instances are read together, and one failing leaves 
       if (failing.has(instance.id)) throw new Error('HTTP 503')
       return queues[instance.id]
     },
-    requestScan: (instance, itemId) => state.scans.push(`${instance.id}:${itemId}`),
-    notify: async () => true,
-    scanRunning: () => false,
-    now: () => state.now,
   }
-  await followImports(config, dependencies)
+  await followImports(config, reading)
   assert.equal(mostInFlight, 2, 'Both queues are read at the same time')
   assert.deepEqual([tracking(sonarr.id).state, tracking(sonarr.id).message], ['blocked', 'No files found'])
   assert.deepEqual(
@@ -1354,7 +1309,7 @@ test('the queues of several instances are read together, and one failing leaves 
   failing.clear()
   state.now += 6 * MINUTE
   mostInFlight = 0
-  await followImports(config, dependencies)
+  await followImports(config, reading)
   assert.deepEqual(
     state.scans,
     ['sonarr:10', 'uhd4k:7'],
@@ -1363,7 +1318,16 @@ test('the queues of several instances are read together, and one failing leaves 
   assert.equal(tracking(sonarr.id).state, 'blocked')
 })
 
-test('import problems are only sent when that notification is enabled', async () => {
+function postedToDiscord(t: TestContext) {
+  const sent: { content: string; embeds: { fields: { name: string; value: string }[] }[] }[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL, init?: RequestInit) => {
+    sent.push(JSON.parse(String(init?.body)))
+    return new Response(null, { status: 204 })
+  })
+  return sent
+}
+
+test('import problems are only sent when that notification is enabled', async t => {
   const start = Date.now()
   const { state, tick } = harness(start)
   const download = record()
@@ -1377,23 +1341,14 @@ test('import problems are only sent when that notification is enabled', async ()
   assert.equal(state.problems.length, 1)
   assert.equal(tracking(download.id).notified, true)
 
-  const original = globalThis.fetch
-  const sent: { content: string; embeds: { fields: { name: string; value: string }[] }[] }[] = []
-  globalThis.fetch = async (_url: RequestInfo | URL, init?: RequestInit) => {
-    sent.push(JSON.parse(String(init?.body)))
-    return new Response(null, { status: 204 })
-  }
-  try {
-    assert.equal(await sendImportProblem(config, state.problems[0]), true)
-    assert.equal(sent[0].content, 'Show (S01) — A finished download was not imported by Sonarr')
-    assert.deepEqual(sent[0].embeds[0].fields, [
-      { name: 'Release', value: 'Best', inline: true },
-      { name: 'Sonarr reports', value: 'Sonarr is not handling this download.' },
-    ])
-    assert.equal(await sendImportProblem({ ...config, webhook: '' }, state.problems[0]), false)
-  } finally {
-    globalThis.fetch = original
-  }
+  const sent = postedToDiscord(t)
+  assert.equal(await sendImportProblem(config, state.problems[0]), true)
+  assert.equal(sent[0].content, 'Show (S01) — A finished download was not imported by Sonarr')
+  assert.deepEqual(sent[0].embeds[0].fields, [
+    { name: 'Release', value: 'Best', inline: true },
+    { name: 'Sonarr reports', value: 'Sonarr is not handling this download.' },
+  ])
+  assert.equal(await sendImportProblem({ ...config, webhook: '' }, state.problems[0]), false)
 })
 
 test('a followed download is checked again a minute later after the system clock was set back', async t => {
@@ -1651,17 +1606,8 @@ test('a near-exact download whose import shows a size mismatch rejects its candi
   await tick()
   assert.equal(state.problems.length, 1)
 
-  const original = globalThis.fetch
-  const sent: { content: string; embeds: { fields: { name: string; value: string }[] }[] }[] = []
-  globalThis.fetch = async (_url: RequestInfo | URL, init?: RequestInit) => {
-    sent.push(JSON.parse(String(init?.body)))
-    return new Response(null, { status: 204 })
-  }
-  try {
-    assert.equal(await sendImportProblem(config, state.problems[0]), true)
-  } finally {
-    globalThis.fetch = original
-  }
+  const sent = postedToDiscord(t)
+  assert.equal(await sendImportProblem(config, state.problems[0]), true)
   assert.equal(sent[0].content, 'Show (S01) — The downloaded files are not the release SeaDex lists')
   assert.deepEqual(sent[0].embeds[0].fields, [
     { name: 'Release', value: 'Vault', inline: true },

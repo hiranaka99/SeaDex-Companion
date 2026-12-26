@@ -4,6 +4,7 @@ import { pickPart, type PartPick, type PickedPart } from '../../server/part-pick
 import type { ChainEntry, LocalFile, ReleaseCandidate, ResultItem, ScopedCandidate } from '../../server/types.js'
 import type { Release } from '../../shared/contracts.js'
 import { DEFAULT_RELEASE_PREFERENCES, DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
+import { groupKey } from '../../shared/season-parts.js'
 import { withEpisodes, type CountedItem } from './library-items.js'
 import { listingViolations } from './listing-invariants.js'
 import { seadexEntry } from './seadex-entry.js'
@@ -57,6 +58,7 @@ export function pickWhole(
   } = {},
 ): PartPick {
   const { season = 1, owned = [] } = options
+  const numbers = Array.from({ length: episodes }, (_, index) => index + 1)
   return pickPart(
     {
       label: options.label ?? null,
@@ -64,6 +66,9 @@ export function pickWhole(
       candidates: releases.map(release => listedWhole(release, episodes)),
       holdings: {
         ...(options.files ? { files: options.files } : {}),
+        ...(owned.length
+          ? { episodes: numbers, episodesByGroup: new Map(owned.map(group => [groupKey(group), new Set(numbers)])) }
+          : {}),
         wholeSeason: !options.label,
         named: owned,
         partial: owned,

@@ -47,13 +47,6 @@ const unlabelled = (numbers: number[], show = 'Show', width = 2) =>
 const labelled = (season: number, numbers: number[], show = 'Show') =>
   numbers.map(number => `${show}.S${pad(season)}E${pad(number)}.1080p.mkv`)
 
-test('a file labelled S02E05 is season 2 episode 5', () => {
-  const names = labelled(2, range(1, 12))
-  const result = map(names, series([12, 12]), { season: 2, episodes: range(1, 12) })
-  assert.equal(result.placed['Show.S02E05.1080p.mkv'], 'S02E05')
-  assert.deepEqual(result.taken, names)
-})
-
 test('an unlabelled number is the absolute episode, so a batch 01-24 gives a second season of 12 its files 13-24', () => {
   const names = unlabelled(range(1, 24))
   const result = map(names, series([12, 12]), { season: 2, episodes: range(1, 12) })

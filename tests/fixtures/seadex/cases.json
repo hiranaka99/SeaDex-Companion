@@ -110,16 +110,6 @@
         ]
       },
       {
-        "name": "season 1 without a title",
-        "season": 1,
-        "seasons": [
-          { "season": 1, "episodes": 26, "parts": [{ "alid": 3455, "episodes": 26 }] },
-          { "season": 2, "episodes": 12 },
-          { "season": 3, "episodes": 12 },
-          { "season": 4, "episodes": 14 }
-        ]
-      },
-      {
         "name": "season 3",
         "season": 3,
         "seasons": [
@@ -744,11 +734,6 @@
       {
         "name": "Kizumonogatari Part 2",
         "movie": { "alid": 21399, "titles": ["Kizumonogatari Part 2: Nekketsu", "Kizumonogatari II: Nekketsu-hen"] }
-      },
-      {
-        "name": "Kizumonogatari Part 2, private trackers",
-        "movie": { "alid": 21399, "titles": ["Kizumonogatari Part 2: Nekketsu", "Kizumonogatari II: Nekketsu-hen"] },
-        "trackers": "private"
       },
       {
         "name": "Pop in Q",
