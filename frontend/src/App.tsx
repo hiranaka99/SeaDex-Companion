@@ -1,6 +1,6 @@
 import { formatLocaleTime } from '../../shared/datetime-format.js'
 import { errorMessage } from '../../shared/errors.js'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import TopBar from './components/TopBar'
 import AnimeTab from './components/AnimeTab'
 import ConfirmDialog from './components/ConfirmDialog'
@@ -102,18 +102,15 @@ function AuthenticatedApp({ username, onLogout }: AuthenticatedAppProps) {
   const reloadShownResults = useCallback(() => void loadResults(), [loadResults])
   const retryConfig = useCallback(() => void loadConfig(), [loadConfig])
 
-  const operations = useMemo(
-    () => ({
-      status,
-      scanCompleted,
-      scanCancelledDismissed,
-      onCancelScan: cancelScan,
-      onRetryScan: runScan,
-      onOpenConfig: openConfig,
-      onDismissScan: dismissScan,
-    }),
-    [status, scanCompleted, scanCancelledDismissed, cancelScan, runScan, openConfig, dismissScan],
-  )
+  const operations = {
+    status,
+    scanCompleted,
+    scanCancelledDismissed,
+    onCancelScan: cancelScan,
+    onRetryScan: runScan,
+    onOpenConfig: openConfig,
+    onDismissScan: dismissScan,
+  }
 
   return (
     <div

@@ -9,7 +9,8 @@ import type { IgnoreRule, PartReleases, SummaryLink } from '../season-summary'
 import { cardKey } from '../../../shared/ids'
 import { useResultsEdits } from '../useResultsEdits'
 import Icon from './Icons'
-import DetailsReading, { PRECISE_ICONS, PRECISE_TONES } from './DetailsReading'
+import { STATUS_PRESENTATION } from '../status-presentation'
+import DetailsReading from './DetailsReading'
 import ReleaseDetails from './ReleaseDetails'
 import SeasonComparison from './SeasonComparison'
 import LazyDetails from './LazyDetails'
@@ -249,7 +250,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
       {summary.unavailable && <p className="mb-3 text-sm text-muted">{summary.unavailable}</p>}
       <ReleaseNotes notes={summary.notes} />
       {summary.unscopedFiles && (
-        <p className="details-season-note mb-3 flex items-start gap-1.5 text-xs text-muted" role="note">
+        <p className="mb-3 flex items-start gap-1.5 text-xs text-muted">
           <Icon name="info" size={14} className="mt-0.5 shrink-0" />
           <span className="min-w-0">
             Your season files could not be matched to single cours, so no cour below is confirmed as owned. Check which
@@ -319,11 +320,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
           </LazyDetails>
         )
       })}
-      <div
-        className="details-secondary-actions details-season-actions"
-        role="group"
-        aria-label={`${seasonName} options`}
-      >
+      <div className="details-secondary-actions" role="group" aria-label={`${seasonName} options`}>
         {summary.links.map(link => (
           <SummaryLinkAnchor key={link.href} link={link} />
         ))}
@@ -348,13 +345,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
   )
 
   return (
-    <section
-      id={sectionId}
-      tabIndex={-1}
-      className="details-season min-w-0"
-      aria-label={seasonName}
-      data-needs-review={precise.kind === 'review' || undefined}
-    >
+    <section id={sectionId} tabIndex={-1} className="details-season min-w-0" aria-label={seasonName}>
       {inline ? (
         <>
           <SeasonComparison season={r} summary={summary} />
@@ -391,9 +382,9 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
                         return (
                           <span key={part.key} className="details-owned-cour" title={`${part.name}: ${owned}`}>
                             <Icon
-                              name={PRECISE_ICONS[status.kind]}
+                              name={STATUS_PRESENTATION[status.kind].icon}
                               size={13}
-                              className={cx('details-owned-cour-glyph', PRECISE_TONES[status.kind])}
+                              className={cx('details-owned-cour-glyph', STATUS_PRESENTATION[status.kind].tone)}
                             />
                             <span className="sr-only">{status.label}, </span>
                             <span className="details-owned-cour-text">

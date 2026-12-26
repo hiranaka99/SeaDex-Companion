@@ -6547,7 +6547,7 @@ try {
     )
     await click('Download selected')
     await wait(
-      `document.querySelector('.upgrade-plan')?.textContent.includes('Could not be added — review the operation error details')`,
+      `document.querySelector('.upgrade-plan')?.textContent.includes('Could not be added. The reason is under Error details in the download status.')`,
     )
     assert.ok(
       await evaluate(
@@ -6951,7 +6951,9 @@ try {
       preflightPlans.clear()
       const batches = bulkRequests.length
       await click('Download selected')
-      await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Submission complete')`)
+      await wait(
+        `[...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Back to library')`,
+      )
       assert.equal(bulkRequests.length, batches + 1, 'An expired review is checked again and sent without asking')
       await click('Back to library')
       console.log(

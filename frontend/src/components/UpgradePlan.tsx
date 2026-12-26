@@ -50,7 +50,7 @@ function TitleButton({
     <button
       type="button"
       className={cx(
-        'plan-title-link touch-target min-w-0 cursor-pointer text-left wrap-anywhere hover:text-accent-bright hover:underline',
+        'touch-target min-w-0 cursor-pointer text-left wrap-anywhere hover:text-accent-bright hover:underline',
         className,
       )}
       aria-label={`Details for ${title}`}
@@ -92,7 +92,7 @@ function SeasonBadge({ season, part, className }: { season: string; part: string
 }
 
 function Usenet({ line }: { line: UsenetLine | null }) {
-  return line ? <UsenetStatus row={line.row} loading={line.loading} planned={line.planned} /> : null
+  return line ? <UsenetStatus {...line} /> : null
 }
 
 function Notes({ notes }: { notes: string[] }) {
@@ -215,7 +215,7 @@ const UpgradeRow = memo(function UpgradeRow({
           )}
           <Usenet line={row.usenet} />
           <Notes notes={row.notes} />
-          <OutcomeLabel status={status} protocols={row.outcome.protocols} />
+          <OutcomeLabel {...row.outcome} />
         </div>
       </div>
       {choice?.expanded && (
@@ -297,7 +297,7 @@ function UpgradeTitle({ rows, locked, dispatch, onOpenTitle }: UpgradeListProps)
         ) : (
           <button
             type="button"
-            className="plan-toggle touch-target min-h-9 text-xs font-semibold whitespace-nowrap text-muted tabular-nums enabled:cursor-pointer enabled:hover:text-ink"
+            className="touch-target min-h-9 text-xs font-semibold whitespace-nowrap text-muted tabular-nums enabled:cursor-pointer enabled:hover:text-ink"
             disabled={locked}
             aria-label={`${all ? 'Deselect' : 'Select'} all shown upgrades for ${title}, ${count} of ${rows.length} selected`}
             onClick={() => dispatch({ type: 'include-rows', rows: rows.map(row => row.id), included: !all })}
@@ -533,13 +533,6 @@ export default function UpgradePlan({
             </button>
           )}
         </div>
-        {stage !== 'review' && (
-          <p className="mb-3 text-sm text-muted">
-            {stage === 'sending'
-              ? 'Downloads continue in the background if you close this plan.'
-              : 'Submission complete. Review each outcome below.'}
-          </p>
-        )}
         {query && (
           <p className="mb-3 text-xs text-muted" role="status">
             {onIssues
@@ -711,7 +704,7 @@ export default function UpgradePlan({
           <div className={bulkDialog.footerActions}>
             {view.progress ? (
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-                <span className="text-xs text-muted" role="status">
+                <span className="text-xs text-muted">
                   Sending… {view.progress.settled}/{view.progress.total}
                 </span>
                 <button

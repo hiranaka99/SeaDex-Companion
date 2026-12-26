@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import * as api from './api'
 import { bulkJobStore } from './bulk-job-store'
 import { bulkOperation } from './bulk-operation'
@@ -22,11 +22,7 @@ const browserPorts = (username: string, notify: BulkSessionPorts['notify']): Bul
 
 export function useBulkSession(active: boolean, username: string) {
   const toast = useToast()
-  const latest = useRef(toast)
-  latest.current = toast
-  const [session] = useState(() =>
-    createBulkSession(browserPorts(username, (message, tone) => latest.current.show(message, tone))),
-  )
+  const [session] = useState(() => createBulkSession(browserPorts(username, toast.show)))
   const view = useSyncExternalStore(session.subscribe, session.getSnapshot)
   useEffect(() => {
     if (!active && session.getSnapshot().reviewing === 'cancel') session.close()

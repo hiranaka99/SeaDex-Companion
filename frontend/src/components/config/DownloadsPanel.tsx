@@ -280,7 +280,7 @@ export default function DownloadsPanel({
               set={set}
             />
             {draft.prowlarr_enabled && draft.tracker_mode === 'public' && (
-              <p className="m-0 flex items-start gap-1.5 text-xs text-warn" role="note">
+              <p className="m-0 flex items-start gap-1.5 text-xs text-warn">
                 <Icon name="info" size={14} className="mt-0.5 shrink-0" />
                 <span>
                   Release preferences use public trackers only, so Prowlarr is not used until you include private

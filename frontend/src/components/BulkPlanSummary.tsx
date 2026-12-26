@@ -1,4 +1,4 @@
-import type { DownloadPreflight } from '../api'
+import type { BulkReviewView } from '../bulk-review'
 import { protocolClientNames } from '../download-entry'
 import { cx } from '../styles'
 import { formatBytes } from '../utils'
@@ -6,15 +6,7 @@ import { nearExactNote } from '../usenet-review'
 import Icon from './Icons'
 import { DiskLine, spaceAckDetail } from './PlanReview'
 
-interface Props {
-  growth: number | null
-  selectionCount: number
-  preflight: DownloadPreflight | null
-  error: string | null
-  checking: boolean
-  finished: boolean
-  wholeSource: boolean
-  diskSpace: boolean
+type Props = BulkReviewView['plan'] & {
   onWholeSource: (acknowledged: boolean) => void
   onDiskSpace: (acknowledged: boolean) => void
 }
@@ -46,18 +38,18 @@ const VERDICT_LABEL: Record<Verdict, string> = {
 export default function BulkPlanSummary({
   growth,
   selectionCount,
-  preflight: currentPreflight,
-  error: checkError,
+  preflight,
+  error,
   checking,
   finished,
   wholeSource,
   diskSpace,
-  onWholeSource: setWholeSource,
-  onDiskSpace: setDiskSpace,
+  onWholeSource,
+  onDiskSpace,
 }: Props) {
-  const newUnits = (currentPreflight?.new_torrents || 0) + (currentPreflight?.new_nzbs || 0)
-  const lowSpace = currentPreflight?.disk_space.some(check => check.sufficient === false)
-  const unverifiedSpace = Boolean(checkError || currentPreflight?.requires_space_ack)
+  const newUnits = (preflight?.new_torrents || 0) + (preflight?.new_nzbs || 0)
+  const lowSpace = preflight?.disk_space.some(check => check.sufficient === false)
+  const unverifiedSpace = Boolean(error || preflight?.requires_space_ack)
   const verdict: Verdict = checking
     ? 'checking'
     : lowSpace
@@ -67,14 +59,14 @@ export default function BulkPlanSummary({
         : newUnits > 0
           ? 'ok'
           : 'idle'
-  const needsWhole = currentPreflight?.requires_whole_ack === true
-  const needsSpace = currentPreflight?.requires_space_ack === true
-  const nearExact = nearExactNote(currentPreflight)
-  const sizeText = currentPreflight
-    ? `${currentPreflight.approximate_bytes ? '≈ ' : ''}${formatBytes(currentPreflight.total_new_bytes) || '0 B'}${currentPreflight.unknown_bytes ? ' + unknown' : ''}`
+  const needsWhole = preflight?.requires_whole_ack === true
+  const needsSpace = preflight?.requires_space_ack === true
+  const nearExact = nearExactNote(preflight)
+  const sizeText = preflight
+    ? `${preflight.approximate_bytes ? '≈ ' : ''}${formatBytes(preflight.total_new_bytes) || '0 B'}${preflight.unknown_bytes ? ' + unknown' : ''}`
     : ''
   const existingIn = protocolClientNames(
-    (currentPreflight?.units ?? []).flatMap(unit =>
+    (preflight?.units ?? []).flatMap(unit =>
       unit.status === 'existing' ? [unit.existing_protocol ?? unit.protocol] : [],
     ),
   )
@@ -87,22 +79,22 @@ export default function BulkPlanSummary({
         </div>
         <div>
           <dt className="text-xs text-muted">New torrents</dt>
-          <dd className="m-0 text-sm font-bold tabular-nums">{currentPreflight?.new_torrents ?? '—'}</dd>
+          <dd className="m-0 text-sm font-bold tabular-nums">{preflight?.new_torrents ?? '—'}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">New NZBs</dt>
-          <dd className="m-0 text-sm font-bold tabular-nums">{currentPreflight?.new_nzbs ?? '—'}</dd>
+          <dd className="m-0 text-sm font-bold tabular-nums">{preflight?.new_nzbs ?? '—'}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">New download size</dt>
           <dd
             className={cx(
               'm-0 text-sm font-bold tabular-nums',
-              currentPreflight?.unknown_bytes ? 'text-warn' : 'text-accent-bright',
+              preflight?.unknown_bytes ? 'text-warn' : 'text-accent-bright',
             )}
             data-testid="bulk-download-size"
           >
-            {checking ? 'Checking…' : currentPreflight ? sizeText : '—'}
+            {checking ? 'Checking…' : preflight ? sizeText : '—'}
           </dd>
         </div>
         <div>
@@ -113,8 +105,8 @@ export default function BulkPlanSummary({
         </div>
         <div>
           <dt className="text-xs text-muted">Already in {existingIn}</dt>
-          <dd className={cx('m-0 text-sm font-bold tabular-nums', checkError ? 'text-warn' : 'text-ink')}>
-            {checking || checkError ? '—' : (currentPreflight?.existing_units ?? 0)}
+          <dd className={cx('m-0 text-sm font-bold tabular-nums', error ? 'text-warn' : 'text-ink')}>
+            {checking || error ? '—' : (preflight?.existing_units ?? 0)}
           </dd>
         </div>
       </dl>
@@ -138,22 +130,20 @@ export default function BulkPlanSummary({
               {VERDICT_LABEL[verdict]}
             </span>
           </div>
-          {checkError && (
-            <p className="m-0 text-warn">
-              Check unavailable: {checkError}. Run the review again before starting the batch.
-            </p>
+          {error && (
+            <p className="m-0 text-warn">Check unavailable: {error}. Run the review again before starting the batch.</p>
           )}
-          {currentPreflight?.disk_space.length ? (
+          {preflight?.disk_space.length ? (
             <ul className="m-0 list-none divide-y divide-line">
-              {currentPreflight.disk_space.map((check, index) => (
+              {preflight.disk_space.map((check, index) => (
                 <DiskLine key={`${check.client}-${index}`} check={check} showRemaining />
               ))}
             </ul>
           ) : (
             !checking &&
-            !checkError && <p className="m-0 text-muted">No disk-space data available from the configured clients.</p>
+            !error && <p className="m-0 text-muted">No disk-space data available from the configured clients.</p>
           )}
-          {currentPreflight?.approximate_bytes && (
+          {preflight?.approximate_bytes && (
             <p className="m-0 text-muted">Usenet sizes are provider estimates; repair and unpacking need extra room.</p>
           )}
           {nearExact && <p className="m-0 text-muted">{nearExact}</p>}
@@ -163,7 +153,7 @@ export default function BulkPlanSummary({
                 type="checkbox"
                 className="mt-0.5 size-4 shrink-0 accent-warn"
                 checked={wholeSource}
-                onChange={event => setWholeSource(event.target.checked)}
+                onChange={event => onWholeSource(event.target.checked)}
               />
               <span className="min-w-0">
                 <span className="block font-bold">Download whole Usenet sources</span>
@@ -180,11 +170,11 @@ export default function BulkPlanSummary({
                 type="checkbox"
                 className="mt-0.5 size-4 shrink-0 accent-warn"
                 checked={diskSpace}
-                onChange={event => setDiskSpace(event.target.checked)}
+                onChange={event => onDiskSpace(event.target.checked)}
               />
               <span className="min-w-0">
                 <span className="block font-bold">Continue without confirmed free space</span>
-                <span className="mt-0.5 block text-[0.6875rem] text-muted">{spaceAckDetail(currentPreflight)}</span>
+                <span className="mt-0.5 block text-[0.6875rem] text-muted">{spaceAckDetail(preflight)}</span>
               </span>
             </label>
           )}

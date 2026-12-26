@@ -19,17 +19,15 @@ const TONES: Record<PartKind, { classes: string; color: string; icon: IconName }
 function SeasonBadge({
   season,
   summary,
-  className,
-  animeTitle = season.title,
+  animeTitle,
   onSelect,
   onIntent,
   selected,
 }: {
   season: ResultItem
   summary: SeasonSummary
-  className: string
-  animeTitle?: string
-  onSelect?: (season: ResultItem) => void
+  animeTitle: string
+  onSelect: (season: ResultItem) => void
   onIntent?: () => void
   selected?: boolean
 }) {
@@ -37,11 +35,6 @@ function SeasonBadge({
   const tones = segments.map(reading => TONES[reading.kind])
   const tone = tones[0]
   const mixed = segments.some(reading => reading.kind !== segments[0].kind)
-
-  const badgeClass = cx(
-    className,
-    'season-badge relative inline-flex min-h-8 min-w-11 items-center justify-center text-ink',
-  )
 
   const gradient = (opacity: number) =>
     `linear-gradient(to right, ${tones
@@ -51,15 +44,14 @@ function SeasonBadge({
       })
       .join(', ')})`
 
-  const Tag = onSelect ? 'button' : 'span'
   return (
-    <Tag
-      {...(onSelect
-        ? { type: 'button' as const, onClick: () => onSelect(season), onPointerEnter: onIntent, onFocus: onIntent }
-        : {})}
+    <button
+      type="button"
+      onClick={() => onSelect(season)}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       className={cx(
-        badgeClass,
-        onSelect && 'touch-target cursor-pointer transition-colors hover:border-accent-bright',
+        'season-badge touch-target relative inline-flex min-h-8 min-w-11 cursor-pointer items-center justify-center rounded-md border px-2 py-1 text-xs font-extrabold text-ink transition-colors hover:border-accent-bright',
         mixed ? 'border-transparent' : tone.classes,
       )}
       title={title}
@@ -95,8 +87,8 @@ function SeasonBadge({
           {summary.reading.label}
         </span>
       )}
-      {onSelect && selected === undefined && <span className="sr-only">; opens Details</span>}
-    </Tag>
+      {selected === undefined && <span className="sr-only">; opens Details</span>}
+    </button>
   )
 }
 

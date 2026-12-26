@@ -1,16 +1,15 @@
 import type { IconName } from './components/Icons'
-import type { StatusKind } from '../../shared/season-status'
+import type { PreciseKind, StatusKind } from '../../shared/season-status'
 
-export const STATUS_PRESENTATION: Record<StatusKind, { icon: IconName; tone: string }> = {
+export const STATUS_PRESENTATION: Record<PreciseKind, { icon: IconName; tone: string }> = {
   review: { icon: 'search', tone: 'text-warn' },
   upgrade: { icon: 'arrow-up', tone: 'text-accent-bright' },
   partial: { icon: 'alert', tone: 'text-warn' },
+  incomplete: { icon: 'alert', tone: 'text-warn' },
   missing: { icon: 'minus', tone: 'text-muted' },
   best: { icon: 'check', tone: 'text-good' },
   ignored: { icon: 'eye-off', tone: 'text-muted' },
 }
-
-export const STATUS_ORDER: StatusKind[] = ['review', 'upgrade', 'partial', 'missing', 'best', 'ignored']
 
 export const STATUS_MEANING: Record<StatusKind | 'episodes' | 'unseen', string> = {
   review: 'The AniList match is uncertain. Confirm or correct it in Details before trusting anything else on the card.',

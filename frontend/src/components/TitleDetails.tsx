@@ -7,7 +7,7 @@ import Icon, { type IconName } from './Icons'
 import Modal from './Modal'
 import { DetailsSeason, MappingDialog } from '../deferred-parts'
 import { preloadOnIntent } from '../deferred'
-import { PRECISE_ICONS } from './DetailsReading'
+import { STATUS_PRESENTATION } from '../status-presentation'
 import { type groupReleaseChanges, presentReleaseChange } from '../release-changes'
 import ReleaseChangeLine from './ReleaseChangeLine'
 import type { CardSnapshot, Dispatch } from '../release-actions'
@@ -20,8 +20,8 @@ export const POSTER_HEIGHT = 345
 const WALK_ICONS: Record<TitleWalk['kind'], IconName> = {
   review: 'refresh',
   upgrade: 'arrow-up',
-  partial: PRECISE_ICONS.partial,
-  incomplete: PRECISE_ICONS.incomplete,
+  partial: STATUS_PRESENTATION.partial.icon,
+  incomplete: STATUS_PRESENTATION.incomplete.icon,
 }
 
 const detailsSectionId = (titleId: string, index: number) => `${titleId}-season-${index}`
@@ -225,12 +225,7 @@ export default function TitleDetails({
         }}
       >
         <aside className="anime-details-panel flex min-h-0 min-w-0 w-full flex-col overflow-hidden rounded-2xl bg-canvas shadow-[0_24px_60px_rgba(0,0,0,.45)]">
-          <div
-            className={cx(
-              'anime-details-hero relative shrink-0 border-b border-line',
-              group.banner && 'anime-details-hero-art',
-            )}
-          >
+          <div className="relative shrink-0 border-b border-line">
             {group.banner && (
               <div
                 className="anime-details-banner pointer-events-none absolute inset-0 bg-panel bg-cover bg-center"
@@ -285,8 +280,8 @@ export default function TitleDetails({
           >
             <div className="anime-details-content">
               <section className="details-verdict" data-quality={overview.kind} aria-label="Release quality summary">
-                <Icon name={PRECISE_ICONS[overview.kind]} size={20} className="details-verdict-icon shrink-0" />
-                <div className="details-verdict-copy min-w-0">
+                <Icon name={STATUS_PRESENTATION[overview.kind].icon} size={20} className="shrink-0" />
+                <div className="min-w-0">
                   <h3 className="m-0 text-base font-extrabold tracking-tight wrap-anywhere">{overview.title}</h3>
                   {facts && <p className="details-verdict-facts m-0 text-xs wrap-anywhere">{facts}</p>}
                 </div>

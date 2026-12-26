@@ -81,7 +81,7 @@ export function describeUsenet(
     return {
       usable: false,
       label: 'Usenet needs SABnzbd',
-      detail: 'Set up SABnzbd in Settings to download over Usenet.',
+      detail: 'Set up SABnzbd in Configuration to download over Usenet.',
     }
   if (row.aggregate === 'unverified')
     return {
@@ -131,6 +131,7 @@ export function describeUsenet(
         detail: reason || 'Add a Usenet indexer to Prowlarr to search for private-tracker releases.',
       }
   }
+  const fallback = row.fallback === 'prowlarr'
   if (row.aggregate === 'available') {
     const foundOn = providerNames(row.hashes.map(item => item.provider))
     const extras = files ? ` · ${plural(files, 'file')}` : ''
@@ -158,9 +159,12 @@ export function describeUsenet(
     const who = checked.length ? checked.join(' and ') : 'The enabled hash indexers'
     return {
       usable: false,
-      label: checked.length ? `Not found on ${checked.join(' or ')}` : 'Not found on Usenet indexers',
+      label:
+        fallback && row.refreshing
+          ? 'Searching Prowlarr…'
+          : `Not found on ${checked.join(' or ') || 'Usenet indexers'}${fallback ? '; Prowlarr not searched yet' : ''}`,
       detail: `${who} ${checked.length === 1 ? 'has' : 'have'} no NZB for this release's torrent hash.${
-        row.fallback === 'prowlarr'
+        fallback
           ? ' Search Prowlarr to look on your other Usenet indexers.'
           : prowlarr
             ? ' SeaDex lists no file sizes for it, so a copy found through Prowlarr could not be checked.'
@@ -187,42 +191,13 @@ export function describeUsenet(
   if (row.aggregate === 'not_checked')
     return {
       usable: false,
-      label: row.refreshing ? 'Checking Usenet sources…' : 'Usenet: not checked',
+      label: !row.refreshing ? 'Usenet: not checked' : fallback ? 'Searching Prowlarr…' : 'Checking Usenet sources…',
       detail: 'No provider result is available yet. Re-check the sources to try again.',
     }
   return {
     usable: false,
     label: 'Usenet not set up',
-    detail: 'Enable a Usenet source (AnimeTosho or AmeNZB) in Settings.',
-  }
-}
-
-export function reviewStatusLabel(row: UsenetAvailabilityResult, planned?: UsenetProof): string {
-  switch (row.aggregate) {
-    case 'available': {
-      const proof = planned ?? rowProof(row)
-      return proof ? proofLabel(proof) : 'Usenet source found'
-    }
-    case 'unverified':
-      return row.refreshing ? 'Checking Usenet results…' : unverifiedLabel(candidateCount(row))
-    case 'not_checked':
-      if (row.search === 'prowlarr' || row.fallback === 'prowlarr')
-        return row.refreshing ? 'Searching Prowlarr…' : 'Usenet: not searched yet'
-      return row.refreshing ? 'Checking Usenet sources…' : 'Usenet: not checked'
-    case 'no_match':
-      if (row.fallback === 'prowlarr')
-        return row.refreshing ? 'Searching Prowlarr…' : 'Not on the hash indexers; Prowlarr not searched yet'
-      return 'No Usenet match'
-    case 'processing':
-      return 'Usenet source processing'
-    case 'incomplete':
-      return 'Usenet source uncertain'
-    case 'unsupported_hash':
-      return 'Usenet unavailable'
-    case 'not_configured':
-      return 'Usenet not set up'
-    case 'lookup_failed':
-      return 'Usenet lookup failed'
+    detail: 'Enable a Usenet source (AnimeTosho or AmeNZB) in Configuration.',
   }
 }
 
