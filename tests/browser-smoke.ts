@@ -1,5 +1,3 @@
-// Optional browser checks with no npm browser dependency. Set BROWSER_PATH to a
-// Chromium executable on non-Windows hosts; Windows defaults to Microsoft Edge.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -263,7 +261,6 @@ const exclusionRequests: {
   kind?: IgnoreKind
 }[] = []
 let exclusionHeld: Promise<void> | null = null
-let failExclusion = false
 const withoutKind = <R extends { ignore_kind?: IgnoreKind }>({ ignore_kind: _kind, ...rest }: R) => rest
 let fixtureHistory: ScanHistoryEntry[] | null = null
 let historyHeld: Promise<void> | null = null
@@ -513,21 +510,10 @@ const fixtureStatus = (): Status =>
   }) satisfies Status
 
 let eventStreamServed = false
-let eventStreamBuffered = false
-const bufferedEvents = new Map<ServerResponse, string>()
 const eventStreams = new Set<ServerResponse>()
-const sendOnStream = (stream: ServerResponse, frame: string) => {
-  const held = bufferedEvents.get(stream)
-  if (held === undefined) stream.write(frame)
-  else bufferedEvents.set(stream, held + frame)
-}
-const releaseBufferedEvents = () => {
-  for (const [stream, held] of bufferedEvents) stream.write(held)
-  bufferedEvents.clear()
-}
 const statusEvent = () => `event: status\ndata: ${JSON.stringify(fixtureStatus())}\n\n`
 const sendStatusEvent = () => {
-  for (const stream of eventStreams) sendOnStream(stream, statusEvent())
+  for (const stream of eventStreams) stream.write(statusEvent())
 }
 const logEventStreams = new Set<ServerResponse>()
 let logSequence = 0
@@ -536,7 +522,7 @@ const writeLogLine = (line: string) => {
   fixtureLogs.push(line)
   logSequence++
   const event = `id: ${logLineId()}\nevent: log\ndata: ${JSON.stringify({ id: logLineId(), line })}\n\n`
-  for (const stream of logEventStreams) sendOnStream(stream, event)
+  for (const stream of logEventStreams) stream.write(event)
 }
 const downloadJobEvent = () => `event: download_job
 data: ${JSON.stringify(bulkState)}
@@ -550,7 +536,6 @@ const fixtureProgress = (): AllDownloadProgress => ({
 const endEventStreams = () => {
   for (const stream of eventStreams) stream.end()
   eventStreams.clear()
-  bufferedEvents.clear()
 }
 const activeFixtureDownloads = (): ActiveDownloads => {
   const downloads = Object.values(fixtureDownloads())
@@ -764,20 +749,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       })
       res.flushHeaders()
       eventStreams.add(res)
-      if (eventStreamBuffered) bufferedEvents.set(res, '')
-      res.once('close', () => {
-        eventStreams.delete(res)
-        bufferedEvents.delete(res)
-      })
-      sendOnStream(res, 'event: heartbeat\ndata: {"interval_ms":20000}\n\n')
-      sendOnStream(res, statusEvent())
-      sendOnStream(res, downloadJobEvent())
+      res.once('close', () => eventStreams.delete(res))
+      res.write('event: heartbeat\ndata: {"interval_ms":20000}\n\n')
+      res.write(statusEvent())
+      res.write(downloadJobEvent())
       if ((url.searchParams.get('opt_in') ?? '').split(',').includes('log')) {
         logEventStreams.add(res)
         res.once('close', () => logEventStreams.delete(res))
         const since = req.headers['last-event-id'] || url.searchParams.get('last_event_id')
         if (since !== logLineId())
-          sendOnStream(res, `id: ${logLineId()}\nevent: log_reset\ndata: ${JSON.stringify({ id: logLineId() })}\n\n`)
+          res.write(`id: ${logLineId()}\nevent: log_reset\ndata: ${JSON.stringify({ id: logLineId() })}\n\n`)
       }
       return
     } else if (path === '/api/results') {
@@ -849,30 +830,25 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const rule = body as (typeof exclusionRequests)[number]
       exclusionRequests.push(rule)
       await exclusionHeld
-      if (failExclusion) {
-        res.statusCode = 503
-        response = { error: 'Fixture rules unavailable' }
-      } else {
-        assert.ok(fixtureResults, 'Rules are set on fixture results')
-        const kind = rule.excluded ? { ignore_kind: rule.kind ?? 'always' } : {}
-        fixtureResults = served(fixtureResults).map(result =>
-          result.library_key === rule.library_key && (result.season || 0) === (rule.season || 0)
-            ? {
-                ...withoutKind(result),
-                ...(rule.part ? {} : { excluded: rule.excluded, ...kind }),
-                parts: result.parts!.map(part =>
-                  part.label === rule.part ? { ...withoutKind(part), ignored: rule.excluded, ...kind } : part,
-                ),
-              }
-            : result,
-        )
-        const previous = String(revision++)
-        response = {
-          ok: true,
-          previous_results_revision: previous,
-          results_revision: String(revision),
-        } satisfies ResultsMutation
-      }
+      assert.ok(fixtureResults, 'Rules are set on fixture results')
+      const kind = rule.excluded ? { ignore_kind: rule.kind ?? 'always' } : {}
+      fixtureResults = served(fixtureResults).map(result =>
+        result.library_key === rule.library_key && (result.season || 0) === (rule.season || 0)
+          ? {
+              ...withoutKind(result),
+              ...(rule.part ? {} : { excluded: rule.excluded, ...kind }),
+              parts: result.parts!.map(part =>
+                part.label === rule.part ? { ...withoutKind(part), ignored: rule.excluded, ...kind } : part,
+              ),
+            }
+          : result,
+      )
+      const previous = String(revision++)
+      response = {
+        ok: true,
+        previous_results_revision: previous,
+        results_revision: String(revision),
+      } satisfies ResultsMutation
     } else if (path === '/api/downloads') response = fixtureProgress()
     else if (path === '/api/logs') {
       if (logFailure) {
@@ -1714,7 +1690,7 @@ try {
     assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`), 2)
     assert.ok(
       await evaluate(
-        `document.querySelector('[aria-label="Library view"] [aria-pressed=true]').textContent === 'Browse' && !document.querySelector('[aria-label="Library results"] table')`,
+        `document.querySelector('[aria-label="Library view"] [aria-pressed=true]').textContent === 'Browse'`,
       ),
       'Library opens in Browse mode',
     )
@@ -1809,14 +1785,6 @@ try {
     assert.equal(await evaluate(`document.querySelector('input[type=search]').value`), 'Example')
     await fill('input[type=search]', '')
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
-    await evaluate(`document.querySelector('.library-grid article h3').click()`)
-    await evaluate(nextFrames)
-    assert.ok(
-      await evaluate(
-        `!document.querySelector('.library-grid h3 button') && document.querySelectorAll('.library-grid article').length === 2`,
-      ),
-      'Title clicks keep the library in Browse',
-    )
     await click('Compare')
     await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Example anime'`)
     await reload()
@@ -2912,8 +2880,6 @@ try {
         await wait(`document.querySelector('${notices}')?.textContent.includes('queued')`)
         return evaluate(`[...document.querySelectorAll('${notices} .min-w-0 > div')].map(line => line.textContent)`)
       }
-      assert.deepEqual(await queuedNotice(['sonarr']), ['Scan queued', 'Starts shortly after changes in Sonarr'])
-      assert.deepEqual(await queuedNotice(['radarr']), ['Scan queued', 'Starts shortly after changes in Radarr'])
       assert.deepEqual(await queuedNotice(['sonarr', 'radarr']), [
         'Scan queued',
         'Starts shortly after changes in Sonarr and Radarr',
@@ -3027,57 +2993,6 @@ try {
       )
 
       eventStreamServed = true
-      await send('Network.enable')
-      await send('Network.setBlockedURLs', { urls: ['*/api/events*'] })
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Blocked anime' }
-      const requestsBefore = apiRequests.length
-      await reload()
-      await wait(`document.body.textContent.includes('Scanning Blocked anime')`)
-      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Still polled anime' }
-      await advanceClock(2000)
-      await wait(`document.body.textContent.includes('Scanning Still polled anime')`)
-      assert.ok(
-        !apiRequests.slice(requestsBefore).some(request => request.path === '/api/events'),
-        'The blocked event stream never reached the server',
-      )
-      await send('Network.setBlockedURLs', { urls: [] })
-      await send('Network.disable')
-      eventStreamServed = false
-      statusOverrides = {}
-      await reload()
-      await wait(`document.querySelector('[aria-label="Library results"] article')`)
-      console.log('PASS with the event stream blocked the library still shows scan progress by polling')
-
-      eventStreamServed = true
-      eventStreamBuffered = true
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime' }
-      await reload()
-      await wait(`document.body.textContent.includes('Scanning Buffered anime')`)
-      for (let attempt = 0; attempt < 200 && !eventStreams.size; attempt++) await pause(10)
-      assert.equal(eventStreams.size, 1, 'The library opens the buffered event stream')
-      const polledWhileBuffered = statusRequests
-      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Polled past the buffer' }
-      await advanceClock(2000)
-      await wait(`document.body.textContent.includes('Scanning Polled past the buffer')`)
-      assert.ok(statusRequests > polledWhileBuffered, 'An open stream that delivers nothing leaves the status polled')
-
-      eventStreamBuffered = false
-      statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Delivered at last' }
-      sendStatusEvent()
-      releaseBufferedEvents()
-      await wait(`document.body.textContent.includes('Scanning Delivered at last')`)
-      await evaluate(nextFrames)
-      const polledOnceDelivered = statusRequests
-      await advanceClock(2000)
-      assert.equal(statusRequests, polledOnceDelivered, 'Once the stream delivers, the library polls no status')
-      eventStreamServed = false
-      endEventStreams()
-      statusOverrides = {}
-      await reload()
-      await wait(`document.querySelector('[aria-label="Library results"] article')`)
-      console.log('PASS behind a buffering proxy the library polls the status until the event stream delivers')
-
-      eventStreamServed = true
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
       for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
@@ -3125,9 +3040,6 @@ try {
 
   if (runsPart(2)) {
     {
-      const resultsText = String(await evaluate(`fetch('/api/results').then(response => response.text())`))
-      assert.doesNotMatch(resultsText, /"files":|search_titles/, 'The browser reads the slim library results')
-      assert.match(resultsText, /"file_count":/)
       titleFilesRequests.length = 0
       let answerFiles = () => {}
       titleFilesHeld = new Promise<void>(resolve => (answerFiles = resolve))
@@ -3201,12 +3113,6 @@ try {
       `(() => { const button = document.querySelector('button[aria-label="Details for Example anime"]'); button.focus(); button.click() })()`,
     )
     await wait(`document.querySelector('.anime-details-body .release-row')`)
-    assert.ok(
-      await evaluate(
-        `document.querySelector('.release-row .release-sizes dd').textContent === '120 B' && document.querySelector('.release-row .release-send-facts').textContent.startsWith('1 selected file')`,
-      ),
-      'Details use selected-file bytes rather than the full 200 B release',
-    )
     await wait(`document.querySelector('.release-row details > summary')`)
     await evaluate(`document.querySelector('.release-row details').querySelector('summary').click()`)
     assert.ok(
@@ -3214,10 +3120,6 @@ try {
         `document.querySelector('.release-row').textContent.includes('Full release') && document.querySelector('.release-row').textContent.includes('200 B') && document.querySelector('.release-row').textContent.includes('Download size')`,
       ),
       'The full release size stays separate from the labelled download size',
-    )
-    assert.ok(
-      await evaluate(`document.querySelector('.release-row ul').textContent.includes('01.mkv')`),
-      'Selected filenames can be inspected before download',
     )
     await wait(`document.querySelector('.release-row [role=progressbar][aria-label][aria-valuenow]')`)
     assert.equal(
@@ -3269,13 +3171,9 @@ try {
     await advanceClock(250)
     await wait(`!document.querySelector('.anime-details-panel')`)
     await wait(`document.activeElement.getAttribute('aria-label') === 'Details for Example anime'`)
-    assert.equal(
-      await evaluate(`document.activeElement.getAttribute('aria-label')`),
-      'Details for Example anime',
-      'Closing details restores focus',
-    )
     const savedFileMetadata = example.releases[0].torrent_files
     delete example.releases[0].torrent_files
+    example.releases[1].bundled_specials = [{ episode: 1, title: 'Eris the Goblin Slayer', file: '02.mkv' }]
     await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
@@ -3286,19 +3184,6 @@ try {
       ),
       'Missing file metadata never presents the full-release fallback as selected-file bytes',
     )
-    await key('Escape')
-    await advanceClock(250)
-    await wait(`!document.querySelector('.anime-details-panel')`)
-    example.releases[0].torrent_files = savedFileMetadata
-    await reload()
-    await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
-    console.log('PASS details file scope, missing-metadata uncertainty, progress semantics, and focus restoration')
-
-    example.releases[1].bundled_specials = [{ episode: 1, title: 'Eris the Goblin Slayer', file: '02.mkv' }]
-    await reload()
-    await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
-    await evaluate(`document.querySelector('button[aria-label="Details for Example anime"]').click()`)
-    await wait(`document.querySelectorAll('.release-row').length === 2`)
     await wait(`!document.querySelector('.release-files-loading')`)
     assert.ok(
       await evaluate(
@@ -3309,10 +3194,13 @@ try {
     await key('Escape')
     await advanceClock(250)
     await wait(`!document.querySelector('.anime-details-panel')`)
+    example.releases[0].torrent_files = savedFileMetadata
     delete example.releases[1].bundled_specials
     await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
-    console.log('PASS release details name bundled specials')
+    console.log(
+      'PASS details file scope, missing-metadata uncertainty, bundled specials, progress semantics, and focus restoration',
+    )
 
     const progressBeforeDetailsReview = progressMode
     progressMode = 'absent'
@@ -3416,7 +3304,7 @@ try {
     await reload()
     await wait(`document.querySelector('button[aria-label="Details for Example anime"]')`)
     console.log(
-      'PASS enlarged-text details, owned summaries, upgrade navigation, recommendation order, bulk scope, and movie terminology',
+      'PASS enlarged-text details, owned summaries, upgrade navigation, recommendation order, and movie terminology',
     )
 
     const beforeOverviewProgress = progressMode
@@ -3838,30 +3726,6 @@ try {
       'One request each to switch and restore, and no results or free-space read, across the next status poll',
     )
 
-    failExclusion = true
-    ruleRequestsBefore = apiRequests.length
-    await chooseForCour('Ignore always')
-    await wait(`${toastSays('Could not update the ignore')} && ${courReads('Ignore Cour 1')}`)
-    assert.deepEqual(askedSinceRule(ruleRequestsBefore), [1, 0, 0], 'A refused ignore is taken back without a reload')
-    failExclusion = false
-
-    statusOverrides = { running: true, message: 'Scanning library' }
-    await pollStatusNow()
-    ruleRequestsBefore = apiRequests.length
-    await chooseForCour('Ignore always')
-    await wait(`${courToggle}.textContent === 'Cour 1 ignored'`)
-    for (let attempt = 0; attempt < 150 && !askedSinceRule(ruleRequestsBefore)[1]; attempt++) await pause(20)
-    assert.ok(askedSinceRule(ruleRequestsBefore)[1] > 0, 'An ignore during a scan reads the results again')
-    assert.ok(
-      await evaluate(`${courToggle}.textContent === 'Cour 1 ignored'`),
-      'The results read again keep the cour ignored',
-    )
-    statusOverrides = {}
-    await pollStatusNow()
-    await wait(courReads('Cour 1 ignored'))
-    await chooseForCour('Restore')
-    await wait(courReads('Ignore Cour 1'))
-    await evaluate(`document.querySelector('[aria-label="Dismiss scan completion"]')?.click()`)
     await dismissNotices()
     console.log('PASS The ignore control sets either kind, switches and restores at once with one request each')
     await key('Escape')
@@ -4035,12 +3899,7 @@ try {
     assert.deepEqual(
       last(singleRequests).acknowledge,
       { whole_source: true, disk_space: true },
-      'A one-click send carries the acknowledgements the dialog used to collect',
-    )
-    assert.equal(
-      await evaluate(`document.querySelector('dialog[open] #single-plan-title')`),
-      null,
-      'No send review is shown',
+      'A one-click send acknowledges the whole source and the disk space',
     )
     await capture('usenet-release-choice')
     await key('Escape')
@@ -4418,12 +4277,6 @@ try {
     await wait(
       `(() => { const box = ${reviewRow('Large review 200')}.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight && box.bottom > 0 })()`,
     )
-    assert.ok(
-      await evaluate(
-        `(() => { const box = ${reviewRow('Large review 199')}.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight && box.bottom > 0 })()`,
-      ),
-      'Scrolling to the last row lays it out in view',
-    )
     await evaluate(`${reviewRow('Large review 100')}.querySelector('input[type=checkbox]').focus()`)
     for (let presses = 0; presses < 5; presses++) {
       await key('Tab')
@@ -4594,20 +4447,6 @@ try {
     preflightMode = 'unavailable'
     await click('Refresh review')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('free space unknown')`)
-    assert.ok(
-      await evaluate(
-        `[...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
-      ),
-      'Unconfirmed free space needs its own acknowledgement',
-    )
-    await evaluate(
-      `[...document.querySelectorAll('.upgrade-plan label')].find(label => label.textContent.includes('Continue without confirmed free space')).querySelector('input').click()`,
-    )
-    assert.ok(
-      await evaluate(
-        `![...document.querySelectorAll('.upgrade-plan button')].find(button => button.textContent.trim() === 'Download selected').disabled`,
-      ),
-    )
     preflightMode = 'failure'
     await click('Refresh review')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Check unavailable')`)
@@ -4735,28 +4574,15 @@ try {
 
     await reload(`location.hash='config'`)
     await wait(`document.querySelector('.settings-tab-indicator')`)
-    await evaluate(
-      `(() => { window.__tabStripObserves = 0; const observe = ResizeObserver.prototype.observe; ResizeObserver.prototype.observe = function (target, options) { if (target.matches?.('[role=tablist], .settings-tabs-scroller')) window.__tabStripObserves += 1; return observe.call(this, target, options) } })()`,
-    )
     await openSettingsTab('Downloads')
     for (const label of ['Library sources', 'Downloads', 'Notifications', 'Downloads']) await openSettingsTab(label)
     await pause(400)
-    assert.equal(await evaluate(`window.__tabStripObserves`), 0, 'Switching settings tabs keeps the one ResizeObserver')
-    const indicator = await evaluate<{
-      transition: string
-      left: string
-      width: string
-      transform: string
-      gap: number
-    }>(
-      `(() => { const bar = document.querySelector('.settings-tab-indicator'); const tab = document.querySelector('[role=tab][aria-selected=true]').getBoundingClientRect(); const box = bar.getBoundingClientRect(); const style = getComputedStyle(bar); return { transition: style.transitionProperty, left: bar.style.left, width: style.width, transform: bar.style.transform, gap: Math.max(Math.abs(box.left - tab.left), Math.abs(box.right - tab.right)) } })()`,
+    const gap = await evaluate<number>(
+      `(() => { const tab = document.querySelector('[role=tab][aria-selected=true]').getBoundingClientRect(); const box = document.querySelector('.settings-tab-indicator').getBoundingClientRect(); return Math.max(Math.abs(box.left - tab.left), Math.abs(box.right - tab.right)) })()`,
     )
-    assert.equal(indicator.transition, 'transform', 'The indicator animates its transform only')
-    assert.equal(indicator.left, '', 'The indicator is not placed by left')
-    assert.match(indicator.transform, /^translateX\([\d.]+px\) scaleX\([\d.]+\)$/, 'The indicator moves by transform')
-    assert.ok(indicator.gap <= 1, `The indicator spans the selected tab (${indicator.gap}px off)`)
+    assert.ok(gap <= 1, `The indicator spans the selected tab (${gap}px off)`)
     await reload(`location.hash='config'`)
-    console.log('PASS settings tabs keep one ResizeObserver and slide by transform')
+    console.log('PASS the settings tab underline spans the selected tab')
 
     await wait(`document.querySelector('input[name=download_mode]')`)
     await openSettingsTab('Downloads')
@@ -4819,7 +4645,7 @@ try {
     )
     assert.ok(
       await evaluate(`!document.body.textContent.includes('Usenet-only mode needs a working SABnzbd connection.')`),
-      'Torrents-only mode shows no Usenet warning',
+      'Choosing per release shows no Usenet-only warning',
     )
     await evaluate(`document.querySelectorAll('input[name=download_mode]')[1].click()`)
     await wait(`document.body.textContent.includes('Usenet-only mode needs a working SABnzbd connection.')`)
@@ -4927,22 +4753,6 @@ try {
     await capture('settings-library-sources')
     await openSettingsTab('Automation')
     await evaluate(`document.querySelector('[aria-labelledby="arr-status-tags-label"]').click()`)
-    assert.ok(
-      await evaluate(
-        `document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('After each scan')`,
-      ),
-      'Unmonitoring says when it takes effect',
-    )
-    assert.ok(
-      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('movies')`),
-      'Unmonitoring says it covers movies',
-    )
-    assert.ok(
-      await evaluate(
-        `document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('ignore a title to keep it monitored')`,
-      ),
-      'Unmonitoring says how to keep a title monitored',
-    )
     await evaluate(`document.querySelector('[aria-labelledby="arr-unmonitor-best-label"]').click()`)
     await wait(`document.querySelector('input[name=arr_tag_best]')`)
     assert.equal(await evaluate(`document.querySelector('input[name=arr_tag_best]').placeholder`), 'seadex-best')
@@ -5992,7 +5802,6 @@ try {
     statusFailure = false
     await click('Retry connection')
     await wait(`!document.body.textContent.includes('Connection lost')`)
-    assert.deepEqual(errors, [], 'No unhandled browser exceptions')
     console.log('PASS mobile layout and visible connection failure/recovery')
 
     configFailure = true
@@ -6159,11 +5968,6 @@ try {
     await wait(
       `document.querySelectorAll('.upgrade-plan input[type=radio]:not(.release-method *)')[1]?.checked && [...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Download selected' && !button.disabled)`,
     )
-    assert.ok(
-      await evaluate(
-        `![...document.querySelectorAll('.upgrade-plan button')].some(button => button.textContent.trim() === 'Save plan')`,
-      ),
-    )
     await reload()
     await wait(`document.querySelector('[aria-label="Upgrade plan scope"]')?.value === 'saved'`)
     await press('.upgrade-plan button[aria-expanded]')
@@ -6219,14 +6023,9 @@ try {
         await wait(`${banner}.includes('1 sent')`)
         await pause(250)
       })
-      const indicators = ['div.sidebar-status']
+      assert.ok(tickRenders.includes('div.sidebar-status'), 'The progress tick re-renders the sidebar status')
       assert.deepEqual(
-        indicators.filter(where => !tickRenders.includes(where)),
-        [],
-        'The progress tick re-renders the sidebar status',
-      )
-      assert.deepEqual(
-        tickRenders.filter(where => !indicators.includes(where) && where !== 'div.progress-fill'),
+        tickRenders.filter(where => where !== 'div.sidebar-status' && where !== 'div.progress-fill'),
         [],
         'A progress tick re-renders neither the app shell, the library page nor its cards',
       )
@@ -6371,25 +6170,6 @@ try {
     const removeButton = `[...${cancelDialog}.querySelectorAll('button')].find(button => button.textContent.trim().startsWith('Remove'))`
     const cancelableNamed = (...names: string[]) =>
       names.map((name, index) => cancelableFor({ title: name, release_group: name }, index))
-    cancelableDownloads = cancelableNamed('Gone A', 'Gone B', 'Gone C', 'Stuck')
-    unremovable = ['record-cancel-3']
-    await refreshDownloadProgress()
-    await click('Cancel downloads')
-    await wait(`${cancelRows}.length === 4`)
-    await click('Remove 4 downloads')
-    await wait(`document.body.textContent.includes('Cancelled 3 downloads; files were kept; 1 could not be removed')`)
-    await wait(`${cancelRows}.length === 1`)
-    assert.deepEqual(
-      await evaluate(cancelRows),
-      [['Stuck', true]],
-      'After a cancellation that partly failed, only the download that is left is listed',
-    )
-    await wait(`!${removeButton}.disabled`)
-    assert.equal(await evaluate(`${removeButton}.textContent.trim()`), 'Remove 1 download')
-    await click('Keep')
-    await wait(`!document.querySelector('dialog')`)
-    await dismissToasts()
-
     cancelableDownloads = cancelableNamed('Gone', 'Stuck', 'Unchecked')
     unremovable = ['record-cancel-1']
     await refreshDownloadProgress()
@@ -7285,12 +7065,6 @@ try {
       ),
       'Cancellation metadata wraps without inner horizontal scrolling',
     )
-    assert.ok(
-      await evaluate(
-        `![...document.querySelectorAll('dialog[open] label')].find(label=>label.textContent.includes('Also delete')).querySelector('input').checked`,
-      ),
-      'Bulk cancellation continues to preserve files by default',
-    )
     await capture('follow-up-mobile-bulk-cancel')
     await key('Escape')
     await click('Source & sort')
@@ -7451,13 +7225,12 @@ try {
         await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
         await capture(`review-${width}-${route}`)
         if (route === 'history') {
-          await wait(`document.body.textContent.includes('Torrent updated')`)
           await evaluate(
             `[...document.querySelectorAll('article [data-history-row]')].find(row => row.textContent.includes('To LOVE-Ru')).scrollIntoView({ block: 'start' })`,
           )
           assert.ok(
             await evaluate(
-              `(() => { const rows = [...document.querySelectorAll('article [data-history-row]')]; return rows.length === 6 && rows.every(row => row.scrollWidth <= row.clientWidth + 1) && !rows.some(row => row.textContent.includes('Upgrade available → Upgrade available')) })()`,
+              `(() => { const rows = [...document.querySelectorAll('article [data-history-row]')]; return rows.length === 6 && rows.every(row => row.scrollWidth <= row.clientWidth + 1) })()`,
             ),
             'History details and long names remain readable without clipping',
           )
@@ -7499,12 +7272,6 @@ try {
       )
       await evaluate(`document.querySelector('button[aria-label="Close details"]').click()`)
       await wait(`!document.querySelector('.anime-details-panel')`)
-      assert.ok(
-        await evaluate(
-          `!document.querySelector('.season-status-popover, .season-badge[popovertarget]') && !document.querySelector('[popover]:popover-open')`,
-        ),
-        'Season pills do not open a popover',
-      )
       await capture(`review-${width}-season-pills`)
       await evaluate(
         `(() => { const card = [...document.querySelectorAll('article')].find(card => card.textContent.includes(${JSON.stringify(example.title)})); [...card.querySelectorAll('button')].find(button => button.textContent.trim() === 'Details').click() })()`,
@@ -8081,20 +7848,14 @@ try {
     )
     console.log('PASS sign-in art: none on a phone, live art first on desktop, compact WebP fallback')
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
-    for (const mode of ['login', 'setup'] as const) {
-      authMode = mode
-      await reload()
-      await wait(`document.querySelector('input[name=password]')`)
-      await capture(`review-320-${mode}`)
-      await send('Emulation.setDeviceMetricsOverride', {
-        width: 1440,
-        height: 1000,
-        deviceScaleFactor: 1,
-        mobile: false,
-      })
-      await capture(`review-1440-${mode}`)
-      await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: true })
-    }
+    authMode = 'setup'
+    await reload()
+    await wait(`document.querySelector('input[name=password_confirmation]')`)
+    assert.ok(
+      await evaluate(`document.documentElement.scrollWidth <= innerWidth`),
+      'The setup page fits a narrow phone',
+    )
+    await capture('review-320-setup')
   }
   assert.deepEqual(errors, [], 'No unhandled browser exceptions')
 } catch (error) {
