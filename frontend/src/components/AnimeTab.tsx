@@ -1063,13 +1063,15 @@ function AnimeTab({
         <PlanTitleDetails key={planGroup.key} group={planGroup} config={config} onClosed={() => setPlanTitle(null)} />
       )}
       <ErrorBoundary resetKey={bulk.reviewing} onError={dialogFailed('The download cancellation review')}>
-        <BulkCancelDialog
-          open={active && bulk.reviewing === 'cancel'}
-          results={results}
-          busy={bulk.busy === 'cancel'}
-          onConfirm={(recordIds, deleteFiles) => void bulkSession.cancel(recordIds, deleteFiles)}
-          onClose={bulkSession.close}
-        />
+        {active && bulk.reviewing === 'cancel' && (
+          <BulkCancelDialog
+            open
+            results={results}
+            busy={bulk.busy === 'cancel'}
+            onConfirm={(recordIds, deleteFiles) => void bulkSession.cancel(recordIds, deleteFiles)}
+            onClose={bulkSession.close}
+          />
+        )}
       </ErrorBoundary>
     </section>
   )

@@ -103,8 +103,8 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
     )
   }, [toast])
 
-  const { reloadResults, loadConfig, dismissScan } = library
-  const reloadShownResults = useCallback(() => void reloadResults(), [reloadResults])
+  const { loadResults, loadConfig, dismissScan } = library
+  const reloadShownResults = useCallback(() => void loadResults(), [loadResults])
   const retryConfig = useCallback(() => void loadConfig(), [loadConfig])
 
   const operations = useMemo(
@@ -156,7 +156,7 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                     <button
                       type="button"
                       className="cursor-pointer font-bold text-accent-bright"
-                      onClick={library.restartPolling}
+                      onClick={library.restartStatus}
                     >
                       Retry connection
                     </button>

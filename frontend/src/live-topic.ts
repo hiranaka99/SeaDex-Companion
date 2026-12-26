@@ -66,13 +66,15 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     topic
       .read()
       .then(answer => answered(current, asked, answer))
-      .catch((error: unknown) => readFailed(current, error))
+      .catch((error: unknown) => readFailed(current, asked, error))
   }
+
+  /** A whole-state event that arrived after a read was asked is newer than the read, whether that answers or fails. */
+  const overtaken = (asked: number) => wholeState && !topic.ordered && asked !== arrived
 
   function answered(current: number, asked: number, answer: Answer): void {
     if (current !== reads || stopped) return
-    // A whole-state event that arrived after this read was asked is newer than its answer.
-    if (wholeState && !topic.ordered && asked !== arrived) {
+    if (overtaken(asked)) {
       reading = false
       return next(null)
     }
@@ -83,9 +85,10 @@ export function followLiveTopic<Answer, N extends LiveEventName>(
     next(delay)
   }
 
-  function readFailed(current: number, error: unknown): void {
+  function readFailed(current: number, asked: number, error: unknown): void {
     if (current !== reads || stopped) return
     reading = false
+    if (overtaken(asked)) return next(null)
     const delay = topic.failed(error)
     const due = followUp === true || !!followUp?.()
     followUp = due ? true : null

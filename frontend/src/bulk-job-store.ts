@@ -9,11 +9,6 @@ const RETRY_FINISHED_MS = 10_000
 
 export interface BulkJobStore {
   watchDownloadJob(this: void, callback: (job: DownloadJobStatus) => void): () => void
-  waitForDownloadJob(
-    this: void,
-    job: DownloadJobStatus,
-    onProgress?: (job: DownloadJobStatus) => void,
-  ): Promise<DownloadJobStatus>
   followDownloadJob(this: void, id: string, onProgress?: (job: DownloadJobStatus) => void): Promise<DownloadJobStatus>
 }
 
@@ -36,20 +31,8 @@ export function createBulkJobStore({
   let stopStatus: (() => void) | undefined
 
   function publish(job: DownloadJobStatus): void {
-    let text: string | undefined
-    if (
-      latest &&
-      job.id === latest.id &&
-      job.finished === latest.finished &&
-      job.pending.length === latest.pending.length &&
-      job.added.length === latest.added.length &&
-      job.failures.length === latest.failures.length &&
-      job.existing.length === latest.existing.length
-    ) {
-      latestText ??= JSON.stringify(latest)
-      text = JSON.stringify(job)
-      if (text === latestText) return
-    }
+    const text = JSON.stringify(job)
+    if (text === latestText) return
     latest = job
     latestText = text
     for (const callback of [...subscribers]) callback(job)
@@ -102,7 +85,7 @@ export function createBulkJobStore({
     stopStatus = undefined
   }
 
-  function untilFinished(id: string | null, onProgress?: (job: DownloadJobStatus) => void): Promise<DownloadJobStatus> {
+  function untilFinished(id: string, onProgress?: (job: DownloadJobStatus) => void): Promise<DownloadJobStatus> {
     return new Promise((resolve, reject) => {
       let settled = false
       let reading = false
@@ -120,7 +103,7 @@ export function createBulkJobStore({
         }
       }
       const readOvertaken = () => {
-        if (!id || reading || settled || selectedId === id) return
+        if (reading || settled || selectedId === id) return
         reading = true
         const again = () => {
           reading = false
@@ -149,18 +132,12 @@ export function createBulkJobStore({
       else if (joining) follower?.readNow()
       return () => unsubscribe(callback)
     },
-    waitForDownloadJob(job, onProgress) {
-      selectedId = job.id || undefined
-      follower?.restart()
-      if (latest?.id !== job.id) publish(job)
-      return untilFinished(job.id, onProgress)
-    },
     followDownloadJob(id, onProgress) {
       selectedId = id
       follower?.restart()
       if (latest?.id !== id) {
         latest = null
-        latestText = 'null'
+        latestText = undefined
       }
       return untilFinished(id, onProgress)
     },

@@ -74,7 +74,7 @@ The server's review of the selection (the bulk preflight) runs shortly after the
 
 The server keeps a reviewed plan for 15 minutes. When it refuses one as expired, the session asks the review to `renew` it: the same selection is checked again and sent at once if it would download the same and needs no new acknowledgement (a disk now too small needs its own, whatever was confirmed while the free space or the size was unknown), and otherwise the batch does not start and the summary is refreshed. A Usenet choice whose source went away stays chosen and blocks the batch until the person picks Torrent or leaves the row out. Refresh review bypasses cached provider answers in both the observation and the preflight, and lets rows be checked once more.
 
-The store reaches the outside world through four ports: the bulk preflight (`api.ts`), Usenet availability (`usenet-observation.ts`, the availability revision and `cancelUsenetChecks`), the session's submission, and a timer for the preflight's wait. During a send the review reuses rows whose inputs and outcomes are unchanged. The job store compares IDs, completion and unit counts before serializing two possibly identical snapshots. `tests/bulk-review.test.ts` drives it through its interface with an in-memory adapter of those ports.
+The store reaches the outside world through four ports: the bulk preflight (`api.ts`), Usenet availability (`usenet-observation.ts`, the availability revision and `cancelUsenetChecks`), the session's submission, and a timer for the preflight's wait. During a send the review reuses rows whose inputs and outcomes are unchanged. `tests/bulk-review.test.ts` drives it through its interface with an in-memory adapter of those ports.
 
 ## Upgrade plan
 

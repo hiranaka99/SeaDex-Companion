@@ -755,7 +755,7 @@ function HistoryTab({
     try {
       const response = await api.getScanHistory()
       if (current === request.current) {
-        setScans(response.scans || [])
+        setScans(response.scans)
         setError('')
         if (readAfterRun.current !== undefined) setAnnouncement('Scan history updated')
         readAfterRun.current = scan.lastRun

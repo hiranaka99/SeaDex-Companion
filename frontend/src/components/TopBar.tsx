@@ -432,7 +432,7 @@ function TopBar({
         </>
       )}
 
-      {update && <UpdateDialog open={updateOpen} info={update} onClose={() => setUpdateOpen(false)} />}
+      {update && updateOpen && <UpdateDialog open info={update} onClose={() => setUpdateOpen(false)} />}
     </>
   )
 }

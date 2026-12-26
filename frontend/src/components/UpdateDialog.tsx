@@ -109,12 +109,7 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
   const failure = info.last_failure?.version === latest ? info.last_failure : null
 
   useEffect(() => {
-    if (!open) return
-    if (!busy) setPhase({ step: 'idle' })
     closeRef.current?.focus()
-  }, [open])
-
-  useEffect(() => {
     const mounted = new AbortController()
     mountedRef.current = mounted
     return () => mounted.abort()

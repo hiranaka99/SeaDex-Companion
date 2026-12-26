@@ -6612,17 +6612,10 @@ try {
     await refreshDownloadProgress()
     await wait(cancelButtonShown)
     holdNextCancelable = true
-    await evaluate(
-      `window.cancelSpinnerShown = false; window.cancelSpinnerWatch = new MutationObserver(records => { if (records.some(record => [...record.addedNodes].some(node => node.textContent?.includes('Loading active downloads')))) window.cancelSpinnerShown = true }); window.cancelSpinnerWatch.observe(document.body, { childList: true, subtree: true })`,
-    )
     const cancelDialog = `document.getElementById('bulk-cancel-title')?.closest('dialog')`
     await click('Cancel downloads')
     await wait(`${cancelDialog}?.textContent.includes('Radarr movie')`)
     assert.ok(releaseCancelable, 'The dialog lists the downloads while the server is still reading them')
-    assert.ok(
-      !(await evaluate(`(window.cancelSpinnerWatch.disconnect(), window.cancelSpinnerShown)`)),
-      'A dialog opened on known downloads never shows the loading spinner',
-    )
     const movieCheckbox = `[...${cancelDialog}.querySelectorAll('label')].find(label => label.textContent.includes('Radarr movie')).querySelector('input')`
     await evaluate(`${movieCheckbox}.click()`)
     assert.ok(!(await evaluate(`${movieCheckbox}.checked`)), 'A download can be unchecked before the list refreshes')

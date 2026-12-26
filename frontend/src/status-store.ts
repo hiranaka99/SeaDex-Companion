@@ -13,15 +13,14 @@ const POLL_RETRY_MS = 3000
 const statusPollDelay = (polled: Status): number =>
   polled.running ? POLL_SCANNING_MS : polled.usenet_prefetch?.running ? POLL_PREFETCHING_MS : POLL_IDLE_MS
 
-export interface StatusSubscriber<T = undefined> {
-  asking?(): T
-  take(status: Status, asked: T): unknown
-  failed?(error: unknown, asked: T): void
+export interface StatusSubscriber {
+  take(status: Status): unknown
+  failed?(error: unknown): void
   starting?(): void
 }
 
 export interface StatusStore {
-  subscribeStatus<T>(this: void, subscriber: StatusSubscriber<T>): () => void
+  subscribeStatus(this: void, subscriber: StatusSubscriber): () => void
   observeStatus(this: void, observer: (status: Status) => void): () => void
   restartStatus(this: void): void
   startScan(this: void, libraryKey?: string): Promise<void>
@@ -37,23 +36,9 @@ export interface StatusStoreOptions extends LiveTab {
 export type StatusFeed = Pick<StatusStore, 'subscribeStatus'>
 
 interface Taker {
-  subscriber: StatusSubscriber<unknown>
-  waiting: { polled: Status; asked?: { value: unknown } } | null
+  subscriber: StatusSubscriber
+  waiting: Status | null
   taking: boolean
-}
-
-type ReadAsked = Map<Taker, { value: unknown } | null>
-
-interface StatusRead {
-  polled: Status
-  asked: ReadAsked
-}
-
-class StatusReadFailure {
-  constructor(
-    readonly error: unknown,
-    readonly asked: ReadAsked,
-  ) {}
 }
 
 /**
@@ -83,11 +68,11 @@ export function createStatusStore({
     taker.taking = true
     const step = (): void => {
       while (taker.waiting && takers.has(taker)) {
-        const { polled, asked } = taker.waiting
+        const status = taker.waiting
         taker.waiting = null
         let taking: unknown
         try {
-          taking = taker.subscriber.take(polled, asked ? asked.value : taker.subscriber.asking?.())
+          taking = taker.subscriber.take(status)
         } catch {
           continue
         }
@@ -101,7 +86,7 @@ export function createStatusStore({
     step()
   }
 
-  function deliver(status: Status, asked?: ReadAsked): void {
+  function deliver(status: Status): void {
     setUpdatedAt(new Date())
     scanRevision = status.scan_revision
     for (const observer of [...observers]) {
@@ -112,40 +97,23 @@ export function createStatusStore({
       }
     }
     for (const taker of [...takers]) {
-      taker.waiting = { polled: status, asked: asked?.get(taker) ?? undefined }
+      taker.waiting = status
       takeWaiting(taker)
     }
   }
 
   function follow(): LiveTopicFollower {
-    return followLiveTopic<StatusRead, 'status'>(
+    return followLiveTopic<Status, 'status'>(
       {
         events: ['status'],
-        read: async () => {
-          const asked: ReadAsked = new Map()
-          for (const taker of takers)
-            if (taker.subscriber.asking) asked.set(taker, taker.taking ? null : { value: taker.subscriber.asking() })
-          try {
-            return { polled: await read(), asked }
-          } catch (error) {
-            throw new StatusReadFailure(error, asked)
-          }
-        },
-        takeRead: ({ polled, asked }) => {
-          deliver(polled, asked)
-          return statusPollDelay(polled)
+        read,
+        takeRead: status => {
+          deliver(status)
+          return statusPollDelay(status)
         },
         takeEvent: ({ data }) => deliver(data),
-        failed: failure => {
-          if (!(failure instanceof StatusReadFailure)) return null
-          for (const [taker, asked] of failure.asked) {
-            if (!takers.has(taker) || (!asked && taker.taking)) continue
-            try {
-              taker.subscriber.failed?.(failure.error, asked ? asked.value : taker.subscriber.asking?.())
-            } catch {
-              /* the read is still tried again */
-            }
-          }
+        failed: error => {
+          for (const { subscriber, taking } of takers) if (!taking) subscriber.failed?.(error)
           return POLL_RETRY_MS
         },
       },
@@ -155,7 +123,7 @@ export function createStatusStore({
   }
 
   return {
-    subscribeStatus<T>(subscriber: StatusSubscriber<T>) {
+    subscribeStatus(subscriber) {
       const taker: Taker = { subscriber, waiting: null, taking: false }
       takers.add(taker)
       follower ??= follow()

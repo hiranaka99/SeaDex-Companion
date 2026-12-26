@@ -153,7 +153,8 @@ test('a dismissed job stays dismissed after a reload, while a newer job appears'
     assert.deepEqual(reloaded.paths, ['latest'])
     assert.equal(reloaded.banner.getSnapshot().operation, null)
 
-    await reloaded.jobs.waitForDownloadJob(job('newer-job', { finished: true, existing: [unit('b')] }))
+    current = job('newer-job', { finished: true, existing: [unit('b')] })
+    await reloaded.jobs.followDownloadJob('newer-job')
     const operation = reloaded.banner.getSnapshot().operation
     assert.equal(operation?.jobId, 'newer-job')
     assert.equal(operation?.message, '0 sent · 1 already in qBittorrent')

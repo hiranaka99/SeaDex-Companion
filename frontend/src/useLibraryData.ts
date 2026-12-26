@@ -22,12 +22,6 @@ const INITIAL_STATUS: Status = {
   webhook_scan: { queued: false, due_at: null, sources: [] },
 }
 
-interface StatusAsked {
-  generation: number
-  changesBefore: number
-  changing: boolean
-}
-
 export function useLibraryData() {
   const [status, setStatus] = useState<Status>(INITIAL_STATUS)
   const [statusError, setStatusError] = useState('')
@@ -41,7 +35,6 @@ export function useLibraryData() {
   const [scanCancelledDismissed, setScanCancelledDismissed] = useState(false)
 
   const mounted = useRef(true)
-  const pollGeneration = useRef(0)
   const resultsRequest = useRef(0)
   const pendingResults = useRef<Promise<void> | null>(null)
   const lastLoadedRevision = useRef<string | undefined>(undefined)
@@ -55,10 +48,9 @@ export function useLibraryData() {
   const lastSeenRun = useRef<string | null>(null)
   const shownResults = useRef<ResultItem[]>([])
   /**
-   * Changes sent so far, and how many are not answered yet. A status read while a change was on its way may name the
-   * revision before it, so it does not read the results again: the change's answer says whether they are current.
+   * A status taken while a change is on its way may name the revision before it, so it does not read the results again:
+   * the change's answer says whether they are current.
    */
-  const changesSent = useRef(0)
   const changesPending = useRef(0)
 
   const showResults = useCallback((next: ResultItem[]) => {
@@ -66,45 +58,37 @@ export function useLibraryData() {
     setResults(next)
   }, [])
 
-  const loadResults = useCallback(
-    (generation?: number) => {
-      const request = ++resultsRequest.current
-      const current = () =>
-        mounted.current &&
-        request === resultsRequest.current &&
-        (generation === undefined || generation === pollGeneration.current)
-      const read = async () => {
-        try {
-          const data = await api.getResults()
-          if (!current()) return
-          takeRevision(data.results_revision)
-          lastResultsLoad.current = Date.now()
-          showResults(data.results || [])
-          setLastRun(data.last_run || null)
-          setResultsError('')
-        } catch (error) {
-          if (!current()) return
-          console.error('Failed to load results:', error)
-          setResultsError(error instanceof Error ? error.message : 'Could not load scanned results')
-        } finally {
-          if (current()) setResultsLoading(false)
-        }
+  const loadResults = useCallback(() => {
+    const request = ++resultsRequest.current
+    const current = () => mounted.current && request === resultsRequest.current
+    const read = async () => {
+      try {
+        const data = await api.getResults()
+        if (!current()) return
+        takeRevision(data.results_revision)
+        lastResultsLoad.current = Date.now()
+        showResults(data.results)
+        setLastRun(data.last_run)
+        setResultsError('')
+      } catch (error) {
+        if (!current()) return
+        console.error('Failed to load results:', error)
+        setResultsError(error instanceof Error ? error.message : 'Could not load scanned results')
+      } finally {
+        if (current()) setResultsLoading(false)
       }
-      const load = read().finally(() => {
-        if (pendingResults.current === load) pendingResults.current = null
-      })
-      pendingResults.current = load
-      return load
-    },
-    [showResults, takeRevision],
-  )
+    }
+    const load = read().finally(() => {
+      if (pendingResults.current === load) pendingResults.current = null
+    })
+    pendingResults.current = load
+    return load
+  }, [showResults, takeRevision])
 
   const takeStatus = useCallback(
-    async (polled: Status, { generation, changesBefore, changing }: StatusAsked): Promise<boolean> => {
-      const current = () => mounted.current && generation === pollGeneration.current
+    async (polled: Status): Promise<void> => {
       const { active_downloads: _activeDownloads, active_download_job_id: _activeJob, ...next } = polled
-      if (!current()) return false
-      const crossedChange = changing || changesSent.current !== changesBefore
+      const crossesChange = changesPending.current > 0
       if (next.running || !next.cancelled) setScanCancelledDismissed(false)
       if (next.running || next.error || next.cancelled) setScanCompleted(null)
       const completedSinceLastPoll =
@@ -117,17 +101,15 @@ export function useLibraryData() {
       setStatus(shown => keepUnchangedStatus(shown, next))
       setStatusError('')
       if (pendingResults.current) await pendingResults.current
-      if (!current()) return false
+      if (!mounted.current) return
       const shown = { revision: lastLoadedRevision.current, loadedAt: lastResultsLoad.current }
-      if (!crossedChange && resultsReadDue(next, shown, Date.now())) await loadResults(generation)
-      return current()
+      if (!crossesChange && resultsReadDue(next, shown, Date.now())) await loadResults()
     },
     [loadResults],
   )
 
-  const statusFailed = useCallback((error: unknown, { generation }: StatusAsked): void => {
+  const statusFailed = useCallback((error: unknown): void => {
     console.error('Status poll failed:', error)
-    if (!mounted.current || generation !== pollGeneration.current) return
     setStatusError(error instanceof Error ? error.message : 'Could not connect to the server')
   }, [])
 
@@ -135,8 +117,6 @@ export function useLibraryData() {
     scanWasRunning.current = true
     setStatus({ ...INITIAL_STATUS, running: true, message: 'Starting scan…' })
   }, [])
-
-  const restartPolling = useCallback(() => restartStatus(), [])
 
   const loadConfig = useCallback(async () => {
     try {
@@ -154,19 +134,9 @@ export function useLibraryData() {
     mounted.current = true
     void loadConfig()
     void loadResults()
-    const stopStatus = subscribeStatus<StatusAsked>({
-      asking: () => ({
-        generation: ++pollGeneration.current,
-        changesBefore: changesSent.current,
-        changing: changesPending.current > 0,
-      }),
-      take: takeStatus,
-      failed: statusFailed,
-      starting: scanStarting,
-    })
+    const stopStatus = subscribeStatus({ take: takeStatus, failed: statusFailed, starting: scanStarting })
     return () => {
       mounted.current = false
-      pollGeneration.current += 1
       stopStatus()
     }
   }, [loadConfig, loadResults, takeStatus, statusFailed, scanStarting])
@@ -176,10 +146,6 @@ export function useLibraryData() {
     await requestScan(libraryKey)
     setScanCancelledDismissed(false)
   }, [])
-
-  const reloadResults = useCallback(async () => {
-    await loadResults()
-  }, [loadResults])
 
   /**
    * Shown at once. If the server made the change to the very revision shown, the new revision is adopted without a
@@ -194,7 +160,6 @@ export function useLibraryData() {
       const patched = patch(previous)
       if (patched !== previous) showResults(patched)
       const request = resultsRequest.current
-      changesSent.current += 1
       changesPending.current += 1
       try {
         const answer = await send()
@@ -258,9 +223,9 @@ export function useLibraryData() {
     scanCompleted,
     scanCancelledDismissed,
     loadConfig,
-    reloadResults,
+    loadResults,
     changeResults,
-    restartPolling,
+    restartStatus,
     startScan,
     dismissScan,
     applySavedConfig,
