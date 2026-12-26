@@ -40,7 +40,7 @@ Nothing in a release says whether it counts such a special in the middle of the 
 
 ## Which file an episode takes
 
-Where files of several series land on one Sonarr episode, only the series named most like the part's titles keeps its files ([Multi-series releases](#multi-series-releases)). Of several files of one series, the episode takes one (`fileOfEach`), by version and then by name. A number that may belong to the title loses to one a dash sets apart: "Infinite Stratos 2 - OVA" reads as episode 2 of Infinite Stratos and must not replace "Infinite Stratos - 02".
+Where files of several series land on one Sonarr episode, only the series named most like the part's titles keeps its files ([Multi-series releases](#multi-series-releases)). Of several files of one series, the episode takes one (`fileOfEach`), by version and then by name, the plain file before a variant ("13 (Extended)"). A number that may belong to the title loses to one a dash sets apart: "Infinite Stratos 2 - OVA" reads as episode 2 of Infinite Stratos and must not replace "Infinite Stratos - 02".
 
 A **split episode** (see `GLOSSARY.md`) takes every piece of it (`splitEpisodes`): "15 Part 1" and "15 Part 2" of Kare Kano, or "09a" and "09b". A release that also holds the episode whole, in the same cut, takes that file alone, so a bonus "05b - Picnic" never replaces "05 - A Long Title". A lone "Part 1" is an episode like any other, as an episode's title can be "Part 1".
 
