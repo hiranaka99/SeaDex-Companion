@@ -334,6 +334,13 @@ test('webhooks sign in to an account whose username or password holds a colon', 
   assert.equal((await webhook(baseUrl, 'home', `admin:${PASSWORD}`)).status, 401)
 })
 
+test('mistakes during account setup never lock the owner out', async t => {
+  const baseUrl = await serve(t)
+  const setup = (password: string) => post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password })
+  for (let attempt = 0; attempt < 6; attempt++) assert.equal((await setup('short')).status, 400)
+  assert.equal((await setup(PASSWORD)).status, 201)
+})
+
 test('account setup that a full disk stopped can be repeated once space is freed', async t => {
   const baseUrl = await serve(t)
   const setup = () => post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })

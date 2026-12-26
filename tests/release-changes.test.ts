@@ -123,7 +123,7 @@ test('best replacement shows before and after, while a same-group replacement st
       kind: 'best',
       part: '',
       description: 'Best release changed: Group A → Group B',
-      release_replacement: { previous: 'Group A (Nyaa)', next: 'Group B (Nyaa)', torrent_changed: false },
+      release_replacement: { previous: 'Group A (Nyaa)', next: 'Group B (Nyaa)' },
     },
   ])
   assert.match(
@@ -167,19 +167,19 @@ test('cour changes retain their affected part and notes/coverage edits remain vi
   const changes = changesOf(old, next)
   assert.equal(changes[0].part, 'Cour 2')
   assert(changes.some(change => change.description.includes('notes updated')))
-  assert(changes.some(change => change.part === 'Cour 3' && change.description.includes('now covered')))
+  assert(changes.some(change => change.part === 'Cour 3' && change.description === 'Now covered'))
 })
 
-test('the unnamed part is reported after its season when it stops or starts being listed', () => {
+test('a part that stops or starts being listed is not named again in the description', () => {
   const listed = result({ parts: [{}] })
   const unlisted = result({ status: 'missing', best_group: null, releases: [], parts: [{ outcome: 'not_listed' }] })
   assert.deepEqual(changesOf(listed, unlisted), [
     { kind: 'removed', part: '', description: 'Best release removed: Group A' },
-    { kind: 'removed', part: 'S01', description: 'S01 no longer available on SeaDex' },
+    { kind: 'removed', part: '', description: 'No longer available on SeaDex' },
   ])
   assert.deepEqual(changesOf(unlisted, listed), [
     { kind: 'best', part: '', description: 'New best release: Group A' },
-    { kind: 'updated', part: 'S01', description: 'S01 now covered' },
+    { kind: 'updated', part: '', description: 'Now covered' },
   ])
 })
 
@@ -242,7 +242,6 @@ test('history and unseen changes keep the same before/after data after a later s
     assert.deepEqual(replacement.release_replacement, {
       previous: 'Group A (Nyaa)',
       next: 'Group B (AB)',
-      torrent_changed: true,
     })
     assert.equal(editedNote.part, 'Cour 1')
     assert.deepEqual(editedNote.note_change, { previous: previousNote, next: currentNote })

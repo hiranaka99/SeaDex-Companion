@@ -229,7 +229,7 @@ export interface ReleaseChangeDetail {
   kind: 'best' | 'alternative' | 'updated' | 'removed' | 'regression'
   description: string
   part?: string
-  release_replacement?: { previous: string; next: string; torrent_changed: boolean }
+  release_replacement?: { previous: string; next: string }
   note_change?: { previous: string | null; next: string | null }
 }
 

@@ -31,6 +31,7 @@ interface Props {
   active: boolean
   draft: Pick<ConfigDraft, (typeof AUTOMATION_FIELDS)[number]>
   schedule: ScanSchedule
+  savedSchedule: ScanSchedule
   scheduleErrors: readonly string[]
   tagProblems: Record<ArrTagKey, string>
   nextCheck: number | null
@@ -74,6 +75,7 @@ function AutomationPanel({
   active,
   draft,
   schedule,
+  savedSchedule,
   scheduleErrors,
   tagProblems,
   nextCheck,
@@ -89,6 +91,7 @@ function AutomationPanel({
     <SettingsPanel base={base} tab="automation" active={active}>
       <ScheduleEditor
         schedule={schedule}
+        savedSchedule={savedSchedule}
         errors={scheduleErrors}
         nextCheck={nextCheck}
         onChange={onScheduleChange}

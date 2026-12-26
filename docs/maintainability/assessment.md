@@ -24,7 +24,7 @@ A part with releases to judge carries its leading **target** (see `GLOSSARY.md`)
 
 Every rule that decides a part's target lives there: the exclusions, SeaDex's own pick when all are excluded, reachable-mode displacement, a movie's lack of a per-episode limit, and the outcome `outside_preferences` of a blocked part the library does not settle.
 
-The title assessment (`assessSeason`) looks each part's entry up in the catalog and combines the part values into the season: its status, `best_group`, `best_size`, `upgrade_available`, notes and part records, and the batch the library holds that every part lists as best (`commonBestRelease`). Strict mode accepts that batch only when every part is settled and the batch is the target of each part that has one, compared by its torrents and not by its group's name.
+The title assessment (`assessSeason`) looks each part's entry up in the catalog and combines the part values into the season: its status, `best_group`, `best_size`, `upgrade_available`, notes and part records, and the batch the library holds that every part lists as best (`commonBestRelease`). Strict mode accepts that batch only when every part is settled and the batch is the target of each part that has one, compared by its torrents and not by its group's name. The batch's size is every part's own files of it added up.
 
 A release row that takes an episode the release holds in several cuts lists them (`cuts`, from the scope's `alternate_cuts` through `server/episode-cuts.ts`), the one in `selected_files` first. `tests/part-pick.test.ts` tests the rules through `pickPart`, with releases taken whole (`pickWhole` in `tests/support/assessment.ts`); the title assessment's tests cover how parts combine.
 

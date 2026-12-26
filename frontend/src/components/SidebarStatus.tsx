@@ -5,7 +5,13 @@ import { usenetPauseText } from '../utils'
 import { sweepProgress } from '../usenet-review'
 import Icon from './Icons'
 import ProgressFill from './ProgressFill'
-import { bulkOperationSummary, bulkOperationTitle, isScanNoticeVisible, queuedScanNotice } from './OperationCenter'
+import {
+  bulkOperationSummary,
+  bulkOperationTitle,
+  isScanNoticeVisible,
+  queuedScanNotice,
+  scanNotice,
+} from './OperationCenter'
 import { useBulkOperation } from '../useBulkOperation'
 
 interface Props {
@@ -44,7 +50,7 @@ export default function SidebarStatus({
   const progress = status.total ? Math.min(100, Math.round((status.progress / status.total) * 100)) : 0
   const bulkProgress = bulk?.total ? Math.min(100, Math.round((bulk.settled / bulk.total) * 100)) : 0
   const usenetProgress = sweep?.total ? Math.min(100, Math.round((sweep.checked / sweep.total) * 100)) : 0
-  const failed = (status.error || status.cancelled) && !status.running
+  const scan = scanNotice(status)
   const bulkTitle = bulk ? bulkOperationTitle(bulk) : ''
   const bulkSummary = bulk ? bulkOperationSummary(bulk) : ''
 
@@ -55,30 +61,18 @@ export default function SidebarStatus({
           <button
             type="button"
             onClick={onExpand}
-            title={
-              status.running
-                ? status.message || 'Scanning library…'
-                : status.error
-                  ? 'Scan failed'
-                  : status.cancelled
-                    ? 'Scan cancelled'
-                    : 'Scan complete'
-            }
-            aria-label={
-              status.running
-                ? status.message || 'Scanning library…'
-                : status.error
-                  ? 'Scan failed — expand sidebar for details'
-                  : status.cancelled
-                    ? 'Scan cancelled'
-                    : 'Scan complete'
-            }
+            title={scan.title}
+            aria-label={status.error && !status.running ? `${scan.title} — expand sidebar for details` : scan.title}
             className="relative grid size-11 cursor-pointer place-items-center rounded-xl bg-panel text-accent-bright transition-colors hover:bg-panel-raised"
           >
             {status.running ? (
               <span className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
             ) : (
-              <Icon name={failed ? 'alert' : 'check'} size={18} className={failed ? 'text-bad' : 'text-good'} />
+              <Icon
+                name={scan.icon}
+                size={18}
+                className={scan.failed ? 'text-bad' : scan.done ? 'text-good' : 'text-accent-bright'}
+              />
             )}
             {status.error && <span className="absolute right-1 top-1 size-2 rounded-full bg-bad" />}
           </button>
@@ -141,9 +135,9 @@ export default function SidebarStatus({
             <span
               className={cx(
                 'grid size-7 shrink-0 place-items-center rounded-lg',
-                failed
+                scan.failed
                   ? 'bg-bad/12 text-bad'
-                  : scanCompleted && !status.running
+                  : scan.done
                     ? 'bg-good/12 text-good'
                     : 'bg-accent/12 text-accent-bright',
               )}
@@ -151,21 +145,11 @@ export default function SidebarStatus({
               {status.running ? (
                 <span className="size-3.5 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
               ) : (
-                <Icon name={failed ? 'alert' : 'check'} size={15} />
+                <Icon name={scan.icon} size={15} />
               )}
             </span>
             <div className="min-w-0">
-              <div className="text-[0.8125rem] font-extrabold leading-snug text-ink wrap-anywhere">
-                {status.running
-                  ? status.message || 'Scanning library…'
-                  : queuedScan
-                    ? queuedScan.title
-                    : status.cancelled
-                      ? 'Scan cancelled'
-                      : status.error
-                        ? 'Scan failed'
-                        : 'Scan complete'}
-              </div>
+              <div className="text-[0.8125rem] font-extrabold leading-snug text-ink wrap-anywhere">{scan.title}</div>
               <div className="mt-0.5 whitespace-pre-wrap text-[0.6875rem] leading-snug text-muted wrap-anywhere">
                 {status.running
                   ? status.total

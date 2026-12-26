@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import { Readable } from 'node:stream'
 import { afterEach, test } from 'node:test'
 import { qbEndpointId, sabEndpoint } from '../server/client-identity.js'
 import { downloadClients } from '../server/download-clients.js'
+import { downloadRoutes } from '../server/download-routes.js'
 import { cancelRecords, collectDownloadProgress, controlRecord } from '../server/download-progress.js'
 import { addDownloadRecord, findDownloadRecord, resetOwnedRuntime } from '../server/download-store.js'
+import { HttpError } from '../server/http-error.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'
+import { routeTable } from '../server/router.js'
 import type { Config } from '../server/types.js'
 import { baseConfig, purgeTestDataDir, QB, SAB } from './support/download-fixtures.js'
 import { countLedgerWrites, withFailingLedgerWrites } from './support/ledger.js'
@@ -139,6 +143,22 @@ test('cancelling 20 qBittorrent downloads sends one delete request for all of th
   assert.deepEqual(sent[0].body.get('hashes')!.split('|').sort(), records.map(record => record.source_hash).sort())
   assert.equal(sent[0].body.get('deleteFiles'), 'true')
   assert.equal(fake.torrents.size, 0)
+})
+
+test('a cancel request that names no downloads is refused rather than cancelling every one', async () => {
+  const fake = installClients()
+  addTorrent(baseConfig(), fake, 1)
+  const url = new URL('http://companion.test/api/downloads/cancel')
+  const { route } = routeTable(downloadRoutes).match('POST', url.pathname)!
+  for (const body of [{}, { remove_files: true }, { record_ids: 'all' }, { record_ids: [1] }]) {
+    const request = Readable.from([Buffer.from(JSON.stringify(body))])
+    await assert.rejects(
+      async () => route.handle({ request: request as never, response: undefined as never, url, params: [] }),
+      (error: unknown) => error instanceof HttpError && error.status === 400,
+      JSON.stringify(body),
+    )
+  }
+  assert.equal(fake.torrents.size, 1)
 })
 
 test('SABnzbd removes each job on its own, a few at a time, and confirms them all with one read', async () => {

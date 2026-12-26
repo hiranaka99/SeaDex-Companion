@@ -1,3 +1,4 @@
+import { errorMessage } from '../shared/errors.js'
 import { forEachBounded } from './concurrency.js'
 import { log } from './logging.js'
 import { liveChanged } from './live-changes.js'
@@ -195,8 +196,8 @@ async function runSweep(
       return snapshot.stale && !snapshot.running
     })
     if (due.length) await searchStage(run, due, listed, hashProgress)
-  } catch {
-    if (ownsProgress()) log('WARNING', 'Usenet availability prefetch failed')
+  } catch (error) {
+    if (ownsProgress()) log('WARNING', `Usenet availability prefetch failed: ${errorMessage(error)}`)
   } finally {
     if (ownsProgress()) sweep.progress = idle()
   }

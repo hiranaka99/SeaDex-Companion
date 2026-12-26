@@ -675,6 +675,7 @@ function ConfigTab({
               active={settingsTab === 'automation'}
               draft={automationDraft}
               schedule={schedule}
+              savedSchedule={config.scan_schedule}
               scheduleErrors={scheduleProblems}
               tagProblems={tagProblems}
               nextCheck={status.next_check}

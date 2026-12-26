@@ -895,8 +895,7 @@ details[open] > summary .disclosure-chevron {
   .anime-details-banner::after {
     background: rgb(9 13 19 / 0.86);
   }
-  .anime-details-body button,
-  .anime-details-body a {
+  .anime-details-body :is(button, a):not(.touch-target) {
     min-width: 0;
   }
   .details-verdict {
@@ -1116,7 +1115,7 @@ details[open] > summary .disclosure-chevron {
   aspect-ratio: 2 / 3;
   overflow: hidden;
   border-radius: var(--radius-lg);
-  background: var(--color-canvas-soft);
+  background-color: var(--color-canvas-soft);
 }
 .library-card-info {
   display: flex;

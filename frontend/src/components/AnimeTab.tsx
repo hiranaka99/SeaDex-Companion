@@ -609,7 +609,7 @@ function AnimeTab({
               </label>
               <select
                 aria-label="Filter by status"
-                className={cx(control, 'hidden min-w-0 flex-1 cursor-pointer max-[600px]:block')}
+                className={cx(control, 'min-w-0 flex-1 cursor-pointer min-[601px]:hidden')}
                 value={statusFilter}
                 onChange={event => update('statusFilter', event.target.value as LibraryStatusFilter)}
               >
