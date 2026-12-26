@@ -7,7 +7,6 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip, gunzipSync, gzip } from 'node:zlib'
-import type { UsenetSearchSummary } from '../shared/contracts.js'
 import { errorMessage } from '../shared/errors.js'
 import { isRecord } from '../shared/guards.js'
 import { FILES_SOURCE_PATTERN, INFO_HASH_PATTERN } from '../shared/ids.js'
@@ -338,35 +337,6 @@ function storedRecord(value: unknown, dropped: Dropped): SearchRecord | undefine
   }
 }
 
-function storedSummary(value: unknown): UsenetSearchSummary | undefined {
-  if (
-    !isRecord(value) ||
-    typeof value.finished_at !== 'string' ||
-    value.finished_at.length > 40 ||
-    Number.isNaN(Date.parse(value.finished_at)) ||
-    !whole(value.searched) ||
-    !whole(value.with_candidates) ||
-    !whole(value.without_candidates) ||
-    !whole(value.failed) ||
-    !whole(value.deferred) ||
-    !Array.isArray(value.queries)
-  )
-    return undefined
-  const queries: UsenetSearchSummary['queries'] = []
-  for (const entry of value.queries.slice(0, INDEXER_LIMIT))
-    if (isRecord(entry) && typeof entry.indexer === 'string' && whole(entry.count))
-      queries.push({ indexer: safeText(entry.indexer, NAME_LIMIT), count: entry.count })
-  return {
-    finished_at: new Date(Date.parse(value.finished_at)).toISOString(),
-    searched: value.searched,
-    with_candidates: value.with_candidates,
-    without_candidates: value.without_candidates,
-    failed: value.failed,
-    deferred: value.deferred,
-    queries,
-  }
-}
-
 const nzbReferences = (record: SearchRecord | undefined): string =>
   (record?.candidates ?? [])
     .flatMap(candidate => (candidate.check?.nzb_sha256 ? [candidate.check.nzb_sha256] : []))
@@ -381,7 +351,6 @@ const nzbReferences = (record: SearchRecord | undefined): string =>
 export class UsenetSearchStore {
   private readonly stored = new Map<string, SearchRecord>()
   private readonly counters = new Map<string, UsageSeries>()
-  private latest?: { summary: UsenetSearchSummary; fingerprint?: string }
   private nzbs?: Map<string, number | null>
   private readonly pending = new Map<string, number>()
   private readonly writing = new Map<string, Promise<string>>()
@@ -461,14 +430,6 @@ export class UsenetSearchStore {
       bucket.searches += value.searches
       bucket.fetches += value.fetches
     }
-    const summary = storedSummary(stored.summary)
-    if (summary) {
-      const fingerprint = stored.summary_fingerprint
-      this.latest = {
-        summary,
-        ...(typeof fingerprint === 'string' && FINGERPRINT_PATTERN.test(fingerprint) ? { fingerprint } : {}),
-      }
-    } else if (stored.summary !== undefined) dropped.entries++
   }
 
   private replay(dropped: Dropped): void {
@@ -611,10 +572,6 @@ export class UsenetSearchStore {
     for (const [key, series] of this.counters) {
       if (series.fingerprint === fingerprint) continue
       this.counters.delete(key)
-      other = true
-    }
-    if (this.latest && (fingerprint === null || (this.latest.fingerprint ?? fingerprint) !== fingerprint)) {
-      this.latest = undefined
       other = true
     }
     return { removed, other }
@@ -854,20 +811,6 @@ export class UsenetSearchStore {
     return now
   }
 
-  summary(): UsenetSearchSummary | undefined {
-    this.load()
-    return this.latest && structuredClone(this.latest.summary)
-  }
-
-  setSummary(summary: UsenetSearchSummary | undefined, fingerprint?: string): void {
-    this.load()
-    const next = summary === undefined ? undefined : storedSummary(summary)
-    if ((summary !== undefined && !next) || (fingerprint !== undefined && !FINGERPRINT_PATTERN.test(fingerprint)))
-      throw new TypeError('Usenet search store was given an invalid summary')
-    this.latest = next && { summary: next, ...(fingerprint ? { fingerprint } : {}) }
-    this.changed()
-  }
-
   private changed(): void {
     this.changes++
     this.schedule(WRITE_DELAY_MS)
@@ -901,12 +844,6 @@ export class UsenetSearchStore {
       journal_seq: this.sequence,
       records: [...this.stored.values()],
       usage,
-      ...(this.latest
-        ? {
-            summary: this.latest.summary,
-            ...(this.latest.fingerprint ? { summary_fingerprint: this.latest.fingerprint } : {}),
-          }
-        : {}),
     }
   }
 
@@ -962,7 +899,6 @@ export class UsenetSearchStore {
     this.stored.clear()
     this.counters.clear()
     this.pending.clear()
-    this.latest = undefined
     this.nzbs = undefined
     this.loaded = !restoreFromDisk
     this.changes = 0

@@ -11,14 +11,14 @@ import { clearResults, commitResults, committedResults } from '../server/current
 import { createScanService } from '../server/scan.js'
 import { setExclusion } from '../server/user-rules.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
-import { cachedHashState, HASH_LOOKUP_PACING, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
+import { HASH_LOOKUP_PACING, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import type { SearchRecord } from '../server/usenet-search-store.js'
 import { scheduleStartupSweep } from '../server/usenet-runtime.js'
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { heldTitle, seasonCandidate } from './support/scanned-library.js'
 import { seadexEntry } from './support/seadex-entry.js'
-import { testUsenetRuntime } from './support/usenet-runtime.js'
+import { cachedHashState, testUsenetRuntime } from './support/usenet-runtime.js'
 
 const HASH = 'c'.repeat(40)
 const OTHER = 'd'.repeat(40)

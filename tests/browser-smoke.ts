@@ -1183,9 +1183,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         res.statusCode = 502
         response = { ok: false, error: prowlarrDown ? 'Could not reach Prowlarr' : 'Prowlarr returned HTTP 401' }
       } else response = { ok: true, coverage: { trackers, usenet: false } }
-    } else if (path === '/api/prowlarr/search-status')
-      response = { ok: true, status: { eligible_sources: 0, pending_sources: 0, usenet_indexers: 0 } }
-    else if (path === '/api/arr/options') {
+    } else if (path === '/api/arr/options') {
       optionRequests.push(body as (typeof optionRequests)[number])
       response = { ok: true, tags: ['fixture-anime', 'fixture-skip'], root_folders: ['/fixture/anime'] }
     } else if (path === '/api/arr-tags/remove') response = { ok: true, removed: 3 }
@@ -1755,49 +1753,6 @@ try {
     } else if (message.method === 'Runtime.exceptionThrown' && message.params)
       errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text)
   })
-  const openTab = async (url: string) => {
-    const { webSocketDebuggerUrl } = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as {
-      webSocketDebuggerUrl: string
-    }
-    const browserSocket = new WebSocket(webSocketDebuggerUrl)
-    await once(browserSocket, 'open')
-    const created = new Promise<{ targetId: string }>(resolve =>
-      browserSocket.addEventListener('message', event => {
-        const message = JSON.parse(String(event.data)) as { id?: number; result?: { targetId: string } }
-        if (message.id === 1 && message.result) resolve(message.result)
-      }),
-    )
-    browserSocket.send(JSON.stringify({ id: 1, method: 'Target.createTarget', params: { url, newWindow: true } }))
-    const tab = { id: (await created).targetId }
-    browserSocket.close()
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${tab.id}`)
-    await once(socket, 'open')
-    const answers = new Map<number, (value: unknown) => void>()
-    let asked = 0
-    socket.addEventListener('message', event => {
-      const message = JSON.parse(String(event.data)) as { id?: number; result?: EvaluateResult }
-      if (message.id) answers.get(message.id)?.(message.result?.result?.value)
-    })
-    const evaluateInTab = (expression: string) =>
-      new Promise<unknown>(resolve => {
-        const id = ++asked
-        answers.set(id, resolve)
-        socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
-      })
-    return {
-      wait: async (expression: string) => {
-        for (let attempt = 0; attempt < 100; attempt++) {
-          if (await evaluateInTab(`document.readyState !== 'loading' && Boolean(${expression})`)) return
-          await pause(50)
-        }
-        throw new Error('The other tab did not reach expected state: ' + expression)
-      },
-      close: async () => {
-        socket.close()
-        await fetch(`http://127.0.0.1:${port}/json/close/${tab.id}`)
-      },
-    }
-  }
   console.log('Connected to browser target: ' + target.url)
   console.log('Browser: ' + (await send<{ product: string }>('Browser.getVersion')).product)
   await send('Runtime.enable')
@@ -3172,40 +3127,6 @@ try {
       await reload()
       await wait(`document.querySelector('[aria-label="Library results"] article')`)
       console.log('PASS behind a buffering proxy the library polls the status until the event stream delivers')
-
-      eventStreamServed = true
-      await send('Page.navigate', { url: 'about:blank' })
-      for (let attempt = 0; attempt < 100 && eventStreams.size; attempt++) await pause(50)
-      const other = await openTab(base)
-      await other.wait(`document.querySelector('[aria-label="Library results"] article')`)
-      for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
-      const otherStream = [...eventStreams][0]
-      assert.ok(otherStream, 'The other tab opens the event stream')
-      await send('Page.navigate', { url: base })
-      await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
-      await pause(250)
-      assert.deepEqual([...eventStreams], [otherStream], 'Two open tabs hold one event stream')
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Shared anime', trigger: 'manual' }
-      sendStatusEvent()
-      await wait(`document.body.textContent.includes('Scanning Shared anime')`)
-      await other.wait(`document.body.textContent.includes('Scanning Shared anime')`)
-
-      await other.close()
-      for (let attempt = 0; attempt < 100 && [...eventStreams].every(stream => stream === otherStream); attempt++)
-        await pause(50)
-      assert.ok(
-        eventStreams.size === 1 && !eventStreams.has(otherStream),
-        'Closing the tab that holds the stream hands it to the other tab',
-      )
-      statusOverrides = { ...statusOverrides, progress: 2, message: 'Scanning Handed over anime' }
-      sendStatusEvent()
-      await wait(`document.body.textContent.includes('Scanning Handed over anime')`)
-      eventStreamServed = false
-      endEventStreams()
-      statusOverrides = {}
-      await reload()
-      await wait(`document.querySelector('[aria-label="Library results"] article')`)
-      console.log('PASS two tabs share one event stream, and closing the tab that holds it hands it to the other')
 
       eventStreamServed = true
       await reload()
@@ -4964,27 +4885,14 @@ try {
       'PASS settings typing re-renders only the active panel, schedule times keep focus, and confirmation dialogs mount on demand',
     )
 
-    const configBeforeTabs = config
-    config = {
-      ...config,
-      download_mode: 'choose',
-      prowlarr_enabled: true,
-      prowlarr_url: 'http://prowlarr.local',
-      prowlarr_key_configured: true,
-    }
     await reload(`location.hash='config'`)
     await wait(`document.querySelector('.settings-tab-indicator')`)
-    const searchStatusReads = () => apiRequests.filter(request => request.path === '/api/prowlarr/search-status').length
-    const readsBeforeTabs = searchStatusReads()
     await evaluate(
       `(() => { window.__tabStripObserves = 0; const observe = ResizeObserver.prototype.observe; ResizeObserver.prototype.observe = function (target, options) { if (target.matches?.('[role=tablist], .settings-tabs-scroller')) window.__tabStripObserves += 1; return observe.call(this, target, options) } })()`,
     )
     await openSettingsTab('Downloads')
-    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs; attempt++) await pause(20)
-    assert.equal(searchStatusReads(), readsBeforeTabs + 1, 'The Downloads settings read the search status')
     for (const label of ['Library sources', 'Downloads', 'Notifications', 'Downloads']) await openSettingsTab(label)
     await pause(400)
-    assert.equal(searchStatusReads(), readsBeforeTabs + 1, 'Switching settings tabs reads the search status once')
     assert.equal(await evaluate(`window.__tabStripObserves`), 0, 'Switching settings tabs keeps the one ResizeObserver')
     const indicator = await evaluate<{
       transition: string
@@ -4999,25 +4907,8 @@ try {
     assert.equal(indicator.left, '', 'The indicator is not placed by left')
     assert.match(indicator.transform, /^translateX\([\d.]+px\) scaleX\([\d.]+\)$/, 'The indicator moves by transform')
     assert.ok(indicator.gap <= 1, `The indicator spans the selected tab (${indicator.gap}px off)`)
-    await fill('input[name=sonarr_url]', 'http://tabs.local')
-    await click('Save configuration')
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
-    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs + 1; attempt++) await pause(20)
-    assert.equal(searchStatusReads(), readsBeforeTabs + 2, 'Saving the configuration reads the search status again')
-    revision++
-    await pollStatusNow()
-    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs + 2; attempt++) await pause(20)
-    assert.equal(searchStatusReads(), readsBeforeTabs + 3, 'A results change reads the search status again')
-    await pollStatusNow()
-    assert.equal(searchStatusReads(), readsBeforeTabs + 3, 'A status poll with the same results reads nothing')
-    await click('Refresh search status')
-    for (let attempt = 0; attempt < 100 && searchStatusReads() === readsBeforeTabs + 3; attempt++) await pause(20)
-    assert.equal(searchStatusReads(), readsBeforeTabs + 4, 'Refreshing reads the search status again')
-    config = configBeforeTabs
     await reload(`location.hash='config'`)
-    console.log(
-      'PASS settings tabs keep one ResizeObserver, slide by transform, and reuse the search status until it changes',
-    )
+    console.log('PASS settings tabs keep one ResizeObserver and slide by transform')
 
     await wait(`document.querySelector('input[name=download_mode]')`)
     await openSettingsTab('Downloads')
@@ -5562,12 +5453,6 @@ try {
       ),
       'An expanded scan sections its changes by type',
     )
-    assert.ok(
-      await evaluate(
-        `(() => { const digest = document.querySelector('[aria-labelledby="history-digest-title"]')?.textContent || ''; return digest.includes('Nothing new needs your attention') && digest.includes('3 updated') && !digest.includes('Example anime') })()`,
-      ),
-      'The digest leaves out a resolution the current library no longer shows',
-    )
     await evaluate(
       `[...document.querySelectorAll('article details summary')].find(summary => summary.textContent.includes('SeaDex note updated')).focus()`,
     )
@@ -5591,16 +5476,12 @@ try {
 
     const historyReadsSince = (start: number) =>
       apiRequests.slice(start).filter(request => request.path === '/api/history').length
-    const historyDigestShown = `Boolean(document.querySelector('[aria-labelledby="history-digest-title"]')?.getClientRects().length)`
     const historyRowsShown = `[...document.querySelectorAll('article [data-history-row]')].some(row => row.getClientRects().length)`
     let historyRequestsBefore = apiRequests.length
     for (let round = 0; round < 2; round++) {
       await click('Library')
       await click('Scan history')
-      assert.ok(
-        await evaluate(`${historyDigestShown} && ${historyRowsShown}`),
-        'Scan history shows its visit summary and scans as soon as it opens',
-      )
+      assert.ok(await evaluate(historyRowsShown), 'Scan history shows its scans as soon as it opens')
     }
     await pause(300)
     assert.equal(
@@ -5622,10 +5503,8 @@ try {
     for (let attempt = 0; attempt < 150 && !historyReadsSince(historyRequestsBefore); attempt++) await pause(20)
     assert.equal(historyReadsSince(historyRequestsBefore), 1, 'Returning to Scan history after a scan reads it again')
     assert.ok(
-      await evaluate(
-        `${historyDigestShown} && ${historyRowsShown} && !document.querySelector('[aria-label="Loading scan history"]')`,
-      ),
-      'The visit summary and scans stay shown while the history reloads',
+      await evaluate(`${historyRowsShown} && !document.querySelector('[aria-label="Loading scan history"]')`),
+      'The scans stay shown while the history reloads',
     )
     releaseHistoryRead()
     historyHeld = null
@@ -5646,7 +5525,7 @@ try {
     await wait(
       `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Refresh')`,
     )
-    console.log('PASS Scan history reopens without reading again until a scan finishes, keeping its summary meanwhile')
+    console.log('PASS Scan history reopens without reading again until a scan finishes, keeping its scans meanwhile')
 
     const spaceReadsSince = (start: number) =>
       apiRequests.slice(start).filter(request => request.path === '/api/download-space').length

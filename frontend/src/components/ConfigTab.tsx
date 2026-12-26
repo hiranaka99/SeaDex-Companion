@@ -25,7 +25,6 @@ import GeneralPanel, { GENERAL_FIELDS } from './config/GeneralPanel'
 import MaintenancePanel from './config/MaintenancePanel'
 import { UnsavedChanges } from './config/unsaved-changes'
 import { connectionOf, useConnectionTests } from '../useConnectionTests'
-import { useProwlarrSearchStatus } from '../useProwlarrCoverage'
 import { useShallowStable, useStableCallback } from '../useStable'
 import {
   clearedSecrets,
@@ -134,18 +133,6 @@ function ConfigTab({
   const toast = useToast()
   const tests = useConnectionTests(form, cleared)
   const { connections, connection, testingAll, test, failed } = tests
-  const [searchStatusRefreshes, setSearchStatusRefreshes] = useState(0)
-  const refreshSearchStatus = useCallback(() => setSearchStatusRefreshes(count => count + 1), [])
-  const searchStatus = useProwlarrSearchStatus(
-    config,
-    active && settingsTab === 'downloads',
-    JSON.stringify([
-      status.running ? null : status.results_revision,
-      Boolean(status.usenet_prefetch?.running),
-      searchStatusRefreshes,
-    ]),
-  )
-
   const showConfig = useCallback((shown: Config) => {
     const next: ConfigDraft = {
       ...shown,
@@ -662,8 +649,6 @@ function ConfigTab({
               draft={downloadsDraft}
               configured={configured}
               connections={connections}
-              searchStatus={searchStatus}
-              onRefreshSearchStatus={refreshSearchStatus}
               set={set}
               onClearSecret={setPendingClear}
               onTest={test}
