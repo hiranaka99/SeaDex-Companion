@@ -198,17 +198,6 @@ export function ScheduleEditor({
               </label>
             </>
           )}
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-semibold text-ink">If a scan was missed while offline</span>
-            <select
-              className={cx(control, 'w-full bg-canvas-soft')}
-              value={schedule.missed_run}
-              onChange={event => onChange({ missed_run: event.target.value as ScanSchedule['missed_run'] })}
-            >
-              <option value="run_once">Run once after startup</option>
-              <option value="skip">Skip it</option>
-            </select>
-          </label>
           {errors.map(error => (
             <p key={error} className="m-0 text-xs font-bold text-bad">
               {error}

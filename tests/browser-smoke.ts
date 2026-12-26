@@ -216,7 +216,6 @@ let config: FixtureConfig = {
     times: ['03:00'],
     weekdays: [0],
     timezone: 'UTC',
-    missed_run: 'skip',
   },
 }
 let storedConfig = DEFAULT_CONFIG

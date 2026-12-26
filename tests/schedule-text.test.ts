@@ -11,7 +11,6 @@ const saved: ScanSchedule = {
   times: ['03:00'],
   weekdays: [1],
   timezone: 'UTC',
-  missed_run: 'run_once',
 }
 const now = Date.UTC(2026, 10, 22, 12)
 const HOUR = 3_600_000
@@ -22,7 +21,7 @@ test('an unedited schedule shows the time the server runs it, and an edited one 
   const nextCheck = (now + HOUR) / 1000
   assert.deepEqual(nextScanLine(saved, saved, nextCheck, now), { edited: false, time: shown(now + HOUR) })
   assert.deepEqual(
-    nextScanLine({ ...saved, missed_run: 'skip', times: ['05:00'] }, saved, nextCheck, now),
+    nextScanLine({ ...saved, times: ['05:00'] }, saved, nextCheck, now),
     { edited: false, time: shown(now + HOUR) },
     'Settings that do not move an interval are no edit of its timing',
   )

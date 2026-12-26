@@ -19,7 +19,6 @@ const saved: ConfigDraft = {
     times: ['03:00'],
     weekdays: [0],
     timezone: 'UTC',
-    missed_run: 'skip',
   },
   arr_instances: [],
 }

@@ -19,7 +19,6 @@ import {
 import { encryptSecretValues, type SecretValues } from '../server/config-secrets.js'
 import { requireReadableCredentials, saveSettings } from '../server/config-service.js'
 import { DEFAULT_SCAN_SCHEDULE } from '../server/config-schedule.js'
-import { commitResults } from '../server/current-results.js'
 import { addDownloadRecord, setDownloadPhase } from '../server/download-store.js'
 import { CONFIG_FILE, DATA_DIR, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
@@ -407,7 +406,7 @@ test('scans and imports wait until every Sonarr and Radarr key lost is entered a
   const { restoreKey } = loseKey(t)
   restoreKey()
   const config = loadConfig()
-  await commitResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', {
+  await seedResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', {
     assessment: assessmentSignature(config),
     library: librarySignature(config),
   })
@@ -481,15 +480,14 @@ test('import follow-through asks neither Sonarr, Radarr nor a client while the c
 
 const DUE = Date.now() / 1000 - 3600
 
-/** An app that was stopped during a scheduled scan, with another one due since. */
-function leaveScheduleDue(t: TestContext, missed_run: 'run_once' | 'skip' = 'run_once') {
-  const { restoreKey } = loseKey(t, { stored: { scan_schedule: { ...DEFAULT_SCAN_SCHEDULE, missed_run } } })
+function leaveScheduleDue(t: TestContext) {
+  const { restoreKey } = loseKey(t, { stored: { scan_schedule: DEFAULT_SCAN_SCHEDULE } })
   t.after(() => {
     rmSync(SCHEDULE_FILE, { force: true })
     resetRuntimeForTests()
   })
-  const signature = JSON.stringify(readOnlyConfig().scan_schedule)
-  const state = { signature, next: DUE, pending: false, running: true }
+  const signature = JSON.stringify({ ...readOnlyConfig().scan_schedule, missed_run: 'run_once' })
+  const state = { signature, next: DUE }
   writeFileSync(SCHEDULE_FILE, JSON.stringify(state))
   return {
     restoreKey,
@@ -503,7 +501,7 @@ function leaveScheduleDue(t: TestContext, missed_run: 'run_once' | 'skip' = 'run
   }
 }
 
-test('a scheduled scan due or interrupted at a start without the key runs once the key is back', async t => {
+test('a scheduled scan due at a start without the key runs once the key is back', async t => {
   const { restoreKey, state, savedState, started } = leaveScheduleDue(t)
   clearInterval(startScheduler())
   assert.deepEqual(savedState(), state)
@@ -513,38 +511,20 @@ test('a scheduled scan due or interrupted at a start without the key runs once t
   assert.deepEqual(await started(), ['scheduled'])
 })
 
-test('a start without the key skips a missed scheduled scan when the schedule says so', async t => {
-  const { restoreKey, savedState, started } = leaveScheduleDue(t, 'skip')
-  clearInterval(startScheduler())
-  assert.ok(savedState().next > DUE + 3600)
+test('a start without readable settings keeps a missed scan, which runs once they can be read', async t => {
+  const { restoreKey, state, savedState, started } = leaveScheduleDue(t)
   restoreKey()
-  assert.deepEqual(await started(), [])
+  const stored = readFileSync(CONFIG_FILE, 'utf8')
+  writeFileSync(CONFIG_FILE, 'broken')
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const scheduler = startScheduler()
+  t.after(() => clearInterval(scheduler))
+  t.mock.timers.tick(5_000)
+  assert.deepEqual(savedState(), state)
+  assert.equal(scanCoordinator().statusFields().next_check, DUE)
+  writeFileSync(CONFIG_FILE, stored)
+  assert.deepEqual(await started(), ['scheduled'])
 })
-
-for (const { missed_run, runs } of [
-  { missed_run: 'run_once', runs: ['scheduled'] },
-  { missed_run: 'skip', runs: [] },
-] as const)
-  test(`a start without readable settings keeps a missed scan, which "${missed_run}" settles once they can be read`, async t => {
-    const { restoreKey, state, savedState, started } = leaveScheduleDue(t, missed_run)
-    restoreKey()
-    const stored = readFileSync(CONFIG_FILE, 'utf8')
-    writeFileSync(CONFIG_FILE, 'broken')
-    t.mock.timers.enable({ apis: ['setInterval'] })
-    const scheduler = startScheduler()
-    t.after(() => clearInterval(scheduler))
-    t.mock.timers.tick(5_000)
-    assert.deepEqual(savedState(), state)
-    assert.equal(scanCoordinator().statusFields().next_check, DUE)
-    writeFileSync(CONFIG_FILE, stored)
-    if (missed_run === 'skip') {
-      t.mock.timers.tick(5_000)
-      const { running, next_check } = scanCoordinator().statusFields()
-      assert.equal(running, false)
-      assert.notEqual(next_check, DUE)
-    }
-    assert.deepEqual(await started(), runs)
-  })
 
 test('settings saved after the key went missing keep a due scheduled scan, but may turn it off', async t => {
   const { restoreKey, started } = leaveScheduleDue(t)
@@ -585,7 +565,7 @@ test('the library is not called outdated because its credentials cannot be read'
   const { restoreKey } = loseKey(t)
   restoreKey()
   const config = loadConfig()
-  await commitResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', {
+  await seedResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-03-04T05:06:07.000Z', {
     assessment: assessmentSignature(config),
     library: librarySignature(config),
   })

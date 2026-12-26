@@ -272,7 +272,6 @@ export interface ScanHistoryEntry {
   trigger?: ScanTrigger
   duration_seconds?: number
   outcome?: 'success' | 'partial' | 'cancelled' | 'failed'
-  scanned_titles?: number
   source_errors?: Record<string, string>
   error?: string
   counts: Record<string, number>
@@ -296,7 +295,6 @@ export interface ScanSchedule {
   times: string[]
   weekdays: number[]
   timezone: string
-  missed_run: 'run_once' | 'skip'
 }
 
 export interface Config {

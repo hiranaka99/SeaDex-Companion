@@ -1,6 +1,6 @@
 import { isRecord } from '../shared/guards.js'
 import { existsSync, readFileSync } from 'node:fs'
-import { arrBaseUrl, forgetSonarrApiRoots } from './arr-urls.js'
+import { arrBaseUrl } from './arr-urls.js'
 import { DEFAULT_SCAN_SCHEDULE, normalizeScanSchedule } from './config-schedule.js'
 import {
   CredentialFileReadError,
@@ -280,10 +280,9 @@ function configFrom(
   for (const key of SECRET_CONFIG_KEYS) {
     if (typeof stored[key] === 'string' && stored[key]) plaintextSecrets[key] = stored[key]
   }
-  const scanSchedule = normalizeScanSchedule(stored.scan_schedule)
   const { arr_instance_keys: instanceKeys = {}, ...namedSecrets } = encryptedSecrets
   const config = {
-    ...applyConfigUpdate({ ...DEFAULT_CONFIG, scan_schedule: scanSchedule }, stored),
+    ...applyConfigUpdate(DEFAULT_CONFIG, stored),
     ...namedSecrets,
     ...plaintextSecrets,
   }
@@ -333,7 +332,6 @@ function writeConfig(stored: JsonObject, secrets: SecretValues, problem: Credent
     config: freezeOutsideProduction(configFrom(structuredClone(stored) as StoredConfig, secrets, problem)),
     problem,
   }
-  forgetSonarrApiRoots()
 }
 
 export function saveConfig({ lost_credentials: lost, ...config }: Config): void {
