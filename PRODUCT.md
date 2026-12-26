@@ -35,7 +35,7 @@ Connects SeaDex release recommendations to the user's actual Sonarr/Radarr libra
 - Preserve existing workflows, matching details, and download safeguards. This is an explicit user commitment for future UI work.
 - Explain a recommendation through the user's own season, cour, episodes and release details.
 - Keep confirmed information distinct from missing, partial, stale or uncertain information.
-- Preserve the distinctions between Upgrade available, Best owned, Partially on SeaDex, Not on SeaDex, and Match needs review, together with missing-episode information.
+- Preserve the distinctions between Upgrade available, Best owned, Partially on SeaDex, Not on SeaDex, Ignored, and Match needs review, together with missing-episode information.
 - Keep split seasons, cours, multi-part releases, current-versus-target sizes, and release identities understandable.
 - Ownership of a release is confirmed by exact file sizes where both sides provide them; a matching group name with different files is not the listed release. Keep verified, mismatched, and unverified ownership distinct.
 - Preferences never hide a release. A release they exclude stays listed with its reason and remains available for an explicit single download; the upgrade plan never offers it.

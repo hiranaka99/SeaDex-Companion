@@ -87,7 +87,7 @@ Enable **On Series Add** / **On Movie Added**, **On File Import**, and **On File
 
 ### Keep Sonarr and Radarr from replacing your best releases
 
-Sonarr and Radarr can replace a best release you own with one your quality profile scores higher. To stop this, turn on **Unmonitor Best owned seasons and movies** under **Configuration → Automation** (off by default). SeaDex Companion never monitors anything again, including when you turn the setting off. The user guide lists [which seasons and movies it unmonitors](docs/user-guide.md#unmonitor-best-owned-seasons-and-movies).
+Sonarr and Radarr can replace a best release you own with one your quality profile scores higher. To stop this, turn on **Unmonitor Best owned seasons and movies** under **Configuration → Automation** (off by default). SeaDex Companion never turns monitoring back on, even when you turn the setting off. The user guide lists [which seasons and movies it unmonitors](docs/user-guide.md#unmonitor-best-owned-seasons-and-movies).
 
 ### Ignore upgrades you don't want
 

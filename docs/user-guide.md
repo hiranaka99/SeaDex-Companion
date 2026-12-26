@@ -75,7 +75,7 @@ In **Browse**, select a season badge to open **Details** at that season. Close t
 
 ### Search, filters, and sort
 
-Search finds titles by name, season or release group. **Episodes missing** and **Unseen changes** narrow any status further. **Source & sort** holds the source filter and the sort order; on a phone it also holds the episodes filter.
+Search finds titles by name, season or release group. Filter by status, and use **Episodes missing** and **Unseen changes** to narrow any status further. **Source & sort** holds the source filter and the sort order; on a phone it also holds the episodes filter.
 
 Your search, filters, and sort are kept in the page address, so reloading the page or opening a bookmark returns to the same view.
 

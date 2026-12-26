@@ -200,7 +200,7 @@ Rules for a check in the browser smoke test:
 
 A Node.js major update also needs `node-version` in every workflow, `engines` in `package.json`, and `@types/node` changed in the same pull request. Leave a Node.js major's pull request open until that major is LTS (October of its release year); closing it makes Dependabot ignore the version.
 
-Dependabot security updates are separate from this schedule. They open a pull request as soon as an advisory affects a locked version, with no cooldown.
+Dependabot security updates are separate from this schedule. They open a pull request as soon as an advisory affects a locked version, without the waiting period that `dependabot.yml` sets for new releases.
 
 A production package update in the root `package-lock.json` changes the container runtime, so the next release needs a new image instead of an in-app update (see [In-app update package](#in-app-update-package)). Batch these updates into one release where possible. Frontend packages and development packages do not affect the runtime.
 
