@@ -5,7 +5,6 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { bumpGeneration } from '../server/config-generation.js'
 import {
   PersistentUsenetCache,
   USENET_CACHE_LIMIT,
@@ -103,12 +102,11 @@ async function fixture(
   })
 }
 
-test('fresh persisted provider facts survive a restart and generation changes without provider traffic', async t => {
+test('fresh persisted provider facts survive a restart without provider traffic', async t => {
   await fixture(t, async state => {
     const checked = await resolveUsenetHash(config(), HASH)
     assert.equal(state.usenet.runtime.flush(), true)
     state.usenet.restart()
-    bumpGeneration()
     const restored = await state.snapshot()
     assert.equal(restored.aggregate, 'available')
     assert.equal(restored.checked_at, checked.checked_at)
@@ -374,7 +372,6 @@ test('provider URL and key changes remove only incompatible records while unrela
     await resolveUsenetHash(cfg, HASH)
     await resolveUsenetHash(cfg, OTHER)
     assert.equal(state.calls.length, 3)
-    bumpGeneration()
     state.usenet.runtime.configChanged(cfg, { ...cfg, datetime_format: 'DD.MM.YYYY HH:mm' })
     assert.equal((await state.snapshot([HASH, OTHER], false, cfg)).aggregate, 'available')
     assert.equal(state.calls.length, 3)

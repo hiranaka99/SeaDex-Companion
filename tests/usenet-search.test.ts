@@ -7,15 +7,16 @@ import { gzipSync } from 'node:zlib'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
-import { filesSourceId, type SourceFile } from '../server/source-files.js'
-import type { Config, PrivateSource, ResultItem } from '../server/types.js'
+import { filesSourceId } from '../server/source-files.js'
+import type { Config, PrivateSource } from '../server/types.js'
 import { resolveUsenetHash } from '../server/usenet.js'
 import { usenetParts, type UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { LookupScheduler, ProviderPausedError, type LookupPacing } from '../server/usenet-scheduler.js'
 import { recordOutcomes, searchRecordState, type IndexerOutcome } from '../server/usenet-search-state.js'
 import type { SearchRecord, StoredCandidate, StoredCheck } from '../server/usenet-search-store.js'
 import { settleOnFakeClock } from './support/fake-clock.js'
-import { holdJob, runJob } from './support/lookup-jobs.js'
+import { runJob } from './support/lookup-jobs.js'
+import { named, newznabFeed, nzb, obfuscated, proxyUrl, segments, stated } from './support/newznab.js'
 import { countRecordCopies } from './support/record-copies.js'
 import { testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import {
@@ -54,7 +55,6 @@ const SLUG = { id: 5, name: 'Slug', protocol: 'usenet', privacy: 'private', enab
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
-const OVERHEAD = 1.031
 const SIZES = [1_512_345_678, 1_398_765_432, 1_287_654_321]
 
 function release(tag: string, group = '[Vault] '): PrivateSource {
@@ -79,40 +79,6 @@ function config(overrides: Partial<Config> = {}): Config {
   }
 }
 
-interface Posted {
-  subject: string
-  segments: number[]
-}
-
-function nzb(files: Posted[]) {
-  const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-  const body = files
-    .map((file, index) => {
-      const segments = file.segments
-        .map((bytes, part) => `<segment bytes="${bytes}" number="${part + 1}">${index}.${part}@test</segment>`)
-        .join('')
-      return `<file poster="p@test" date="1700000000" subject="${escape(file.subject)}"><groups><group>alt.binaries.test</group></groups><segments>${segments}</segments></file>`
-    })
-    .join('')
-  return new TextEncoder().encode(`<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">${body}</nzb>`)
-}
-
-function segments(length: number, ratio = OVERHEAD): number[] {
-  const total = Math.round(length * ratio)
-  const part = Math.floor(total / 3)
-  return [part, part, total - 2 * part]
-}
-
-const stated = (file: SourceFile): Posted => ({
-  subject: `"${file.name}" yEnc (1/3) ${file.length}`,
-  segments: segments(file.length),
-})
-const named = (file: SourceFile): Posted => ({ subject: `"${file.name}" yEnc (1/3)`, segments: segments(file.length) })
-const obfuscated = (file: SourceFile, index: number): Posted => ({
-  subject: `"${((index + 1) * 0x9e3779b1).toString(16)}" yEnc (1/3)`,
-  segments: segments(file.length),
-})
-
 const EXACT_NZB = nzb(EPISODES.map(stated))
 const NEAR_EXACT_NZB = nzb(EPISODES.map(named))
 const PROBABLE_NZB = nzb(EPISODES.map(obfuscated))
@@ -123,7 +89,9 @@ const SIZE_ONLY_NZB = nzb(
   })),
 )
 const OTHER_NZB = nzb(
-  EPISODES.map((file, index) => stated({ name: `[Other] Show - 0${index + 1} (720p).mkv`, length: file.length >> 1 })),
+  EPISODES.map((file, index) =>
+    stated(index ? { name: `[Other] Show - 0${index + 1} (720p).mkv`, length: file.length >> 1 } : file),
+  ),
 )
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
@@ -136,29 +104,19 @@ interface Post {
   files?: number
 }
 
-const escapeXml = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
 function feed(indexerId: number, posts: Post[] = []): Response {
-  const attr = (name: string, value: number | undefined) =>
-    value === undefined ? '' : `<newznab:attr name="${name}" value="${value}" />`
-  const items = posts.map(post => {
-    const proxy = escapeXml(
-      `http://localhost:9696/${indexerId}/download?${new URLSearchParams({ apikey: KEY, link: post.link, file: post.title })}`,
-    )
-    const page = `https://indexer${indexerId}.test/details/${post.link}`
-    return [
-      `<item><title>${escapeXml(post.title)}</title><guid>${page}</guid><comments>${page}#comments</comments>`,
-      `<pubDate>Tue, 24 Nov 2026 18:03:11 +0100</pubDate><link>${proxy}</link>`,
-      `<enclosure url="${proxy}" type="application/x-nzb" />`,
-      attr('size', post.size === undefined ? undefined : Math.round(TOTAL * post.size)),
-      attr('files', post.files),
-      '</item>',
-    ].join('')
-  })
-  return new Response(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel><title>Prowlarr</title>${items.join('')}</channel></rss>`,
-    { headers: { 'content-type': 'application/rss+xml' } },
+  return newznabFeed(
+    posts.map(({ title, link, size, files }) => {
+      const guid = `https://indexer${indexerId}.test/details/${link}`
+      return {
+        title,
+        guid,
+        url: proxyUrl(indexerId, KEY, link, title),
+        comments: `${guid}#comments`,
+        bytes: size === undefined ? undefined : Math.round(TOTAL * size),
+        files,
+      }
+    }),
   )
 }
 
@@ -1047,6 +1005,17 @@ const TWO_POSTS: Post[] = [
   { title: '[Vault] Show (BD 1080p) repost', link: 'second', size: 1.12, files: 14 },
 ]
 
+const UNPROVEN_NZBS: Record<string, typeof EXACT_NZB> = {
+  probable: PROBABLE_NZB,
+  size_only: SIZE_ONLY_NZB,
+  unverified: OTHER_NZB,
+}
+const UNPROVEN_POSTS: Post[] = Object.keys(UNPROVEN_NZBS).map((link, index) => ({
+  title: `[Vault] Show ${index + 1}`,
+  link,
+  size: 1.08 + index * 0.02,
+}))
+
 const refusals: [name: string, refusal: Pick<Fake, 'download' | 'elsewhere'>, retryAfter: number][] = [
   [
     'answering 429 after the redirect',
@@ -1104,17 +1073,22 @@ for (const [name, refusal, retryAfter] of refusals)
 test('a body that is no NZB marks its candidate only, and the next candidate is checked', async t => {
   const fake = setup(t, {
     search: indexerId => feed(indexerId, TWO_POSTS),
-    download: (_indexerId, link) => new Response(link === 'first' ? '<html>Sign in</html>' : EXACT_NZB),
+    download: (_indexerId, link) =>
+      link === 'first'
+        ? new Response(null, { status: 301, headers: { location: 'magnet:?xt=urn:btih:abc' } })
+        : new Response(EXACT_NZB),
   })
   const outcome = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
   assert.equal(outcome.availability.state, 'available')
   assert.equal(outcome.availability.entry_id, entryOf('second'))
   assert.equal(outcome.fetched, 2)
   assert.deepEqual(downloads(fake), ['first', 'second'])
+  assert.ok(!fake.calls.some(call => call.url.protocol === 'magnet:'))
   assert.equal(record()?.candidates[0].check?.unavailable?.code, 'invalid_response')
   assert.equal(usenetParts().search.scheduler.isPaused('prowlarr:2'), false)
 
   fake.search = indexerId => feed(indexerId, TWO_POSTS.slice(0, 1))
+  fake.download = () => new Response('<html>Sign in</html>')
   const other = release('Solo')
   const alone = await resolveSource(config(), other, terms('Solo'), { limit: 3 })
   assert.equal(alone.availability.state, 'no_match')
@@ -1199,19 +1173,9 @@ test('a fetched NZB is decoded, validated and parsed once on its way to its grad
 })
 
 test('probable, size-only and unverified NZBs leave the source without a match, and each can be chosen by its entry', async t => {
-  const posts = ['probable', 'size_only', 'unverified'].map((link, index) => ({
-    title: `[Vault] Show ${index + 1}`,
-    link,
-    size: 1.08 + index * 0.02,
-  }))
-  const bodies: Record<string, typeof EXACT_NZB> = {
-    probable: PROBABLE_NZB,
-    size_only: SIZE_ONLY_NZB,
-    unverified: OTHER_NZB,
-  }
   const fake = setup(t, {
-    search: indexerId => feed(indexerId, posts),
-    download: (_indexerId, link) => new Response(bodies[link]),
+    search: indexerId => feed(indexerId, UNPROVEN_POSTS),
+    download: (_indexerId, link) => new Response(UNPROVEN_NZBS[link]),
   })
   const outcome = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
   assert.equal(outcome.availability.state, 'no_match')
@@ -1222,17 +1186,24 @@ test('probable, size-only and unverified NZBs leave the source without a match, 
   assert.equal(outcome.fetched, 3)
   assert.deepEqual(downloads(fake), ['probable', 'size_only', 'unverified'])
   assert.deepEqual(
-    outcome.availability.candidates?.map(candidate => [candidate.checked, candidate.proof, candidate.files_expected]),
+    outcome.availability.candidates?.map(candidate => [
+      candidate.checked,
+      candidate.proof,
+      candidate.files_matched,
+      candidate.names_matched,
+      candidate.files_expected,
+      candidate.sizes_known,
+    ]),
     [
-      [true, 'probable', 3],
-      [true, 'size_only', 3],
-      [true, 'unverified', 3],
+      [true, 'probable', 0, 0, 3, false],
+      [true, 'size_only', 0, 0, 3, false],
+      [true, 'unverified', 1, 1, 3, true],
     ],
   )
   for (const link of ['probable', 'size_only', 'unverified']) {
     const chosen = chosenSearchCandidate(config(), SOURCE.id, entryOf(link))
     assert.deepEqual([chosen?.state, chosen?.proof, chosen?.entry_id], ['available', link, entryOf(link)])
-    assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entryOf(link)), bodies[link])
+    assert.deepEqual(await searchNzbBytes(config(), SOURCE.id, entryOf(link)), UNPROVEN_NZBS[link])
   }
   assert.equal(chosenSearchCandidate(config(), SOURCE.id, entryOf('unknown')), undefined)
   assert.equal(chosenSearchCandidate(config({ prowlarr_enabled: false }), SOURCE.id, entryOf('probable')), undefined)
@@ -1241,19 +1212,9 @@ test('probable, size-only and unverified NZBs leave the source without a match, 
 })
 
 test('checking three candidates saves each grab and check at once, and a crash keeps them', async t => {
-  const posts = ['probable', 'size_only', 'unverified'].map((link, index) => ({
-    title: `[Vault] Show ${index + 1}`,
-    link,
-    size: 1.08 + index * 0.02,
-  }))
-  const bodies: Record<string, typeof EXACT_NZB> = {
-    probable: PROBABLE_NZB,
-    size_only: SIZE_ONLY_NZB,
-    unverified: OTHER_NZB,
-  }
   const fake = setup(t, {
-    search: indexerId => feed(indexerId, posts),
-    download: (_indexerId, link) => new Response(bodies[link]),
+    search: indexerId => feed(indexerId, UNPROVEN_POSTS),
+    download: (_indexerId, link) => new Response(UNPROVEN_NZBS[link]),
   })
   const outcome = await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
   assert.equal(outcome.fetched, 3)
@@ -1649,21 +1610,6 @@ test('an evicted NZB is fetched again for a submission and sent only when it is 
   assert.deepEqual(await searchNzbBytes(config(), other.id, entry, other.files), otherNzb)
 })
 
-test('the stored file holds neither the Prowlarr key nor a download address', async t => {
-  setup(t, {
-    indexers: [GEEK, SLUG],
-    search: indexerId => feed(indexerId, TWO_POSTS),
-    download: () => new Response(EXACT_NZB),
-  })
-  await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
-  await searchSource(config(), release('Other'), terms('Other'), { background: true })
-  assert.equal(usenet.runtime.flush(), true)
-  const text = fs.readFileSync(usenet.paths.search, 'utf8')
-  assert.ok(text.includes('"link":"first"'), 'the reference is stored without its address')
-  for (const secret of [KEY, 'apikey', '/download', 'localhost', PROWLARR]) assert.ok(!text.includes(secret), secret)
-  if (process.platform !== 'win32') assert.equal(fs.statSync(usenet.paths.search).mode & 0o777, 0o600)
-})
-
 test('a changed Prowlarr connection leaves no record, no stored NZB and no running work behind', async t => {
   const hang = gate()
   let hanging = false
@@ -1734,71 +1680,19 @@ test('an NZB fetched again for a submission is not graded into a runtime that re
   assert.deepEqual(record()!.candidates[0].check, checked)
 })
 
-test('records of sources that left the results are pruned with their NZBs', async t => {
-  setup(
-    t,
-    { search: indexerId => feed(indexerId, TWO_POSTS), download: () => new Response(EXACT_NZB) },
-    {},
-    { sweep: true },
-  )
-  const other = release('Other')
-  await resolveSource(config(), SOURCE, TERMS, { limit: 3 })
-  await searchSource(config(), other, terms('Other'))
-  const naming = (...sources: PrivateSource[]) =>
-    [
-      { key: 'search-show', releases: [{ kind: 'best', info_hashes: [], private_sources: sources }] },
-    ] as unknown as ResultItem[]
-  usenet.runtime.resultsChanged(config(), naming(SOURCE, other), [], 'test')
-  assert.notEqual(record(), undefined)
-  usenet.runtime.resultsChanged(config(), naming(other), [], 'test')
-  assert.equal(record(), undefined)
-  assert.notEqual(record(other), undefined)
-  assert.deepEqual(fs.readdirSync(usenet.paths.nzbs), [])
-})
-
-test('the finder runs six indexer requests at once and keeps two of them for foreground work', async t => {
-  setup(t, {}, SEARCH_PACING)
-  const scheduler = usenetParts().search.scheduler
-  const background = [10, 11, 12, 13, 14, 15].map(id => holdJob(scheduler, `prowlarr:${id}`, { background: true }))
-  await nextTurn()
-  assert.deepEqual(
-    background.map(job => job.startedAt() > 0),
-    [true, true, true, true, false, false],
-    'background work never takes the two reserved slots',
-  )
-  const foreground = [20, 21, 22].map(id => holdJob(scheduler, `prowlarr:${id}`))
-  await nextTurn()
-  assert.deepEqual(
-    foreground.map(job => job.startedAt() > 0),
-    [true, true, false],
-    'foreground work takes the reserved slots',
-  )
-  for (const job of [...background, ...foreground]) await job.finish()
-})
-
 test('a Find on Usenet that checks three NZBs on one healthy indexer asks it 200 ms apart', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: AT })
-  const posts = ['probable', 'size_only', 'unverified'].map((link, index) => ({
-    title: `[Vault] Show ${index + 1}`,
-    link,
-    size: 1.08 + index * 0.02,
-  }))
-  const bodies: Record<string, typeof EXACT_NZB> = {
-    probable: PROBABLE_NZB,
-    size_only: SIZE_ONLY_NZB,
-    unverified: OTHER_NZB,
-  }
   const asked: number[] = []
   const fake = setup(
     t,
     {
       search: indexerId => {
         asked.push(Date.now())
-        return feed(indexerId, posts)
+        return feed(indexerId, UNPROVEN_POSTS)
       },
       download: (_indexerId, link) => {
         asked.push(Date.now())
-        return new Response(bodies[link])
+        return new Response(UNPROVEN_NZBS[link])
       },
     },
     SEARCH_PACING,

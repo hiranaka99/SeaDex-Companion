@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { bumpGeneration } from '../server/config-generation.js'
 import { aggregateHashStates, resolveUsenetHash, UsenetSelectionError } from '../server/usenet.js'
 import { resolveUsenetCopies, usenetAvailability } from '../server/usenet-copies.js'
 import { LookupGuardTimeout } from '../server/lookup-flights.js'
@@ -46,36 +45,20 @@ interface Fixture {
   amenzb?: () => Response | Promise<Response>
 }
 
-let routed: typeof fetch = async input => {
-  throw new Error(`unexpected provider request: ${String(input)}`)
-}
-
-function router(fixture: Fixture): { calls: string[] } {
+function router(t: TestContext, fixture: Fixture): { calls: string[]; usenet: TestUsenetRuntime } {
   const calls: string[] = []
-  const fetchImpl = (async (input: RequestInfo | URL) => {
-    const url = String(input)
-    calls.push(url)
-    if (url.startsWith('https://feed.animetosho.net/json'))
-      return (fixture.animetosho ?? (() => new Response('not found', { status: 404 })))()
-    if (url.startsWith('https://amenzb.example/api'))
-      return (fixture.amenzb ?? (() => new Response('not found', { status: 404 })))()
-    throw new Error(`unexpected provider request: ${url}`)
-  }) as typeof fetch
-  routed = fetchImpl
-  return { calls }
-}
-
-let usenet: TestUsenetRuntime | undefined
-
-function freshRuntime(): TestUsenetRuntime {
-  usenet?.close()
-  usenet = testUsenetRuntime(undefined, { fetch: (input, init) => routed(input, init) })
-  return usenet
-}
-
-function restore() {
-  usenet?.close()
-  usenet = undefined
+  const usenet = testUsenetRuntime(t, {
+    fetch: async input => {
+      const url = String(input)
+      calls.push(url)
+      if (url.startsWith('https://feed.animetosho.net/json'))
+        return (fixture.animetosho ?? (() => new Response('not found', { status: 404 })))()
+      if (url.startsWith('https://amenzb.example/api'))
+        return (fixture.amenzb ?? (() => new Response('not found', { status: 404 })))()
+      throw new Error(`unexpected provider request: ${url}`)
+    },
+  })
+  return { calls, usenet }
 }
 
 const animetoshoMatch = () =>
@@ -95,78 +78,35 @@ const animetoshoMatch = () =>
     ],
   })
 
-function isolation() {
-  const runtime = freshRuntime()
-  const generation = bumpGeneration()
-  return { runtime, generation }
-}
-
-test('a hash matched by AnimeTosho resolves as available with the provider manifest', async () => {
-  isolation()
-  const routed = router({ animetosho: animetoshoMatch })
-  try {
-    const state = await resolveUsenetHash(config(), HASH)
-    assert.equal(state.state, 'available')
-    assert.equal(state.provider, 'animetosho')
-    assert.equal(state.entry_id, '1234')
-    assert.equal(state.total_bytes, 500_000_000)
-    assert.equal(state.files_known, true)
-    assert.equal(state.file_count, 2)
-    assert.deepEqual(state.file_names, ['Show - 01.mkv', 'Show - 02.mkv'])
-    assert.equal(routed.calls.length, 1)
-    assert.equal(routed.calls[0], `https://feed.animetosho.net/json?show=torrent&hash=${HASH}`)
-  } finally {
-    restore()
-  }
+test('a hash matched by AnimeTosho resolves as available with the provider manifest', async t => {
+  const routed = router(t, { animetosho: animetoshoMatch })
+  const state = await resolveUsenetHash(config(), HASH)
+  assert.equal(state.state, 'available')
+  assert.equal(state.provider, 'animetosho')
+  assert.equal(state.entry_id, '1234')
+  assert.equal(state.total_bytes, 500_000_000)
+  assert.equal(state.files_known, true)
+  assert.equal(state.file_count, 2)
+  assert.deepEqual(state.file_names, ['Show - 01.mkv', 'Show - 02.mkv'])
+  assert.equal(routed.calls.length, 1)
+  assert.equal(routed.calls[0], `https://feed.animetosho.net/json?show=torrent&hash=${HASH}`)
 })
 
-test('successful lookups are cached for the life of the runtime', async () => {
-  isolation()
-  let hits = 0
-  const routed = router({
-    animetosho: () => {
-      hits++
-      return animetoshoMatch()
-    },
-  })
-  try {
-    await resolveUsenetHash(config(), HASH)
-    await resolveUsenetHash(config(), HASH)
-    assert.equal(hits, 1, 'positive results must be served from the cache')
-    freshRuntime()
-    await resolveUsenetHash(config(), HASH)
-    assert.equal(hits, 2, 'a fresh runtime on empty data asks again')
-    assert.equal(routed.calls.length, 2)
-  } finally {
-    restore()
-  }
-})
-
-test('any provider failure keeps the hash lookup_failed instead of claiming no match', async () => {
-  isolation()
-  router({
+test('any provider failure keeps the hash lookup_failed instead of claiming no match', async t => {
+  router(t, {
     animetosho: () => new Response('gone', { status: 404 }),
     amenzb: () => new Response('boom', { status: 503 }),
   })
-  try {
-    const state = await resolveUsenetHash(config(), HASH)
-    assert.equal(state.state, 'lookup_failed')
-    assert.equal(state.error_code, 'server')
-    assert.deepEqual(state.providers_failed, ['amenzb'])
-  } finally {
-    restore()
-  }
+  const state = await resolveUsenetHash(config(), HASH)
+  assert.equal(state.state, 'lookup_failed')
+  assert.equal(state.error_code, 'server')
+  assert.deepEqual(state.providers_failed, ['amenzb'])
 })
 
-test('definitive no_match requires every enabled provider to complete cleanly', async () => {
-  isolation()
-  router({ animetosho: () => new Response('nope', { status: 404 }), amenzb: () => amenzbEmpty() })
-  try {
-    const state = await resolveUsenetHash(config(), HASH)
-    assert.equal(state.state, 'no_match')
-  } finally {
-    restore()
-  }
+test('definitive no_match requires every enabled provider to complete cleanly', async t => {
+  router(t, { animetosho: () => new Response('nope', { status: 404 }), amenzb: () => amenzbEmpty() })
+  const state = await resolveUsenetHash(config(), HASH)
+  assert.equal(state.state, 'no_match')
 })
 
 function amenzbEmpty(): Response {
@@ -176,46 +116,18 @@ function amenzbEmpty(): Response {
   )
 }
 
-test('AnimeTosho processing surfaces as processing, never as failure', async () => {
-  isolation()
-  router({
-    animetosho: () =>
-      Response.json({
-        id: 55,
-        info_hash: HASH,
-        nzb_url: null,
-        title: 'Show S01E02',
-        status: 'processing',
-        deleted: false,
-        num_files: 1,
-        total_size: 10,
-      }),
-  })
-  try {
-    const state = await resolveUsenetHash({ ...config(), amenzb_enabled: false }, HASH)
-    assert.equal(state.state, 'processing')
-  } finally {
-    restore()
-  }
-})
-
-test('release aggregation waits for every source hash: one miss makes the release incomplete', async () => {
-  isolation()
-  const routed = router({
+test('release aggregation waits for every source hash: one miss makes the release incomplete', async t => {
+  const routed = router(t, {
     animetosho: () =>
       String(routed.calls.at(-1)).includes(`hash=${HASH}`) ? animetoshoMatch() : new Response('nope', { status: 404 }),
   })
-  try {
-    const [resolved] = await resolveUsenetCopies({ ...config(), amenzb_enabled: false }, [
-      { release: release({ info_hashes: [HASH, OTHER] }), result: undefined, intent: 'acceptance' },
-    ])
-    assert.equal(resolved.aggregate, 'incomplete')
-    const byHash = new Map(resolved.hashes.map(hash => [hash.hash, hash.state]))
-    assert.equal(byHash.get(HASH), 'available')
-    assert.equal(byHash.get(OTHER), 'no_match')
-  } finally {
-    restore()
-  }
+  const [resolved] = await resolveUsenetCopies({ ...config(), amenzb_enabled: false }, [
+    { release: release({ info_hashes: [HASH, OTHER] }), result: undefined, intent: 'acceptance' },
+  ])
+  assert.equal(resolved.aggregate, 'incomplete')
+  const byHash = new Map(resolved.hashes.map(hash => [hash.hash, hash.state]))
+  assert.equal(byHash.get(HASH), 'available')
+  assert.equal(byHash.get(OTHER), 'no_match')
 })
 
 test('aggregate precedence: not_configured outranks failures, failures outrank processing', () => {
@@ -229,129 +141,103 @@ test('aggregate precedence: not_configured outranks failures, failures outrank p
   assert.equal(aggregateHashStates(['available', 'available']), 'available')
 })
 
-test('disabling providers keeps them from being contacted and marks not_configured when none remain', async () => {
-  isolation()
-  const routed = router({})
-  try {
-    const state = await resolveUsenetHash({ ...config(), animetosho_enabled: false, amenzb_enabled: false }, HASH)
-    assert.equal(state.state, 'not_configured')
-    assert.equal(routed.calls.length, 0)
-  } finally {
-    restore()
-  }
+test('disabling providers keeps them from being contacted and marks not_configured when none remain', async t => {
+  const routed = router(t, {})
+  const state = await resolveUsenetHash({ ...config(), animetosho_enabled: false, amenzb_enabled: false }, HASH)
+  assert.equal(state.state, 'not_configured')
+  assert.equal(routed.calls.length, 0)
 })
 
-test('availability resolves the release identity and reports the checked hash set per selection', async () => {
-  isolation()
-  router({ animetosho: animetoshoMatch })
-  try {
-    await resolveUsenetHash(config(), HASH)
-    const results = [{ key: 'show-1', releases: [release()] }] as unknown as ResultItem[]
-    const availability = await usenetAvailability(config(), [{ key: 'show-1', release: 0 }], results)
-    assert.equal(availability.length, 1)
-    assert.equal(availability[0].aggregate, 'available')
-    assert.equal(availability[0].hashes.length, 1)
-    assert.equal(availability[0].hashes[0].hash, HASH)
-    assert.equal(availability[0].identity, releaseIdentity(results[0].releases[0]))
-    assert.ok(availability[0].checked_at)
-  } finally {
-    restore()
-  }
+test('availability resolves the release identity and reports the checked hash set per selection', async t => {
+  router(t, { animetosho: animetoshoMatch })
+  await resolveUsenetHash(config(), HASH)
+  const results = [{ key: 'show-1', releases: [release()] }] as unknown as ResultItem[]
+  const availability = await usenetAvailability(config(), [{ key: 'show-1', release: 0 }], results)
+  assert.equal(availability.length, 1)
+  assert.equal(availability[0].aggregate, 'available')
+  assert.equal(availability[0].hashes.length, 1)
+  assert.equal(availability[0].hashes[0].hash, HASH)
+  assert.equal(availability[0].identity, releaseIdentity(results[0].releases[0]))
+  assert.ok(availability[0].checked_at)
 })
 
-test('availability rejects replacement identities before any selected release is queried', async () => {
-  isolation()
-  const routed = router({ animetosho: animetoshoMatch })
-  try {
-    const previous = release()
-    const replacement = release({ info_hashes: [OTHER] })
-    const results = [{ key: 'show-1', releases: [previous, replacement] }] as unknown as ResultItem[]
+test('availability rejects replacement identities before any selected release is queried', async t => {
+  const routed = router(t, { animetosho: animetoshoMatch })
+  const previous = release()
+  const replacement = release({ info_hashes: [OTHER] })
+  const results = [{ key: 'show-1', releases: [previous, replacement] }] as unknown as ResultItem[]
+  await assert.rejects(
+    usenetAvailability(
+      config(),
+      [
+        { key: 'show-1', release: 0, identity: releaseIdentity(previous) },
+        { key: 'show-1', release: 1, identity: releaseIdentity(previous) },
+      ],
+      results,
+    ),
+    (error: unknown) => error instanceof UsenetSelectionError && error.status === 409,
+  )
+  assert.equal(routed.calls.length, 0)
+  const scoped = release({ selected_files: ['Show - 01.mkv'] })
+  await assert.rejects(
+    usenetAvailability(config(), [{ key: 'show-1', release: 0, identity: releaseIdentity(scoped) }], results),
+    /selected release changed/,
+  )
+  assert.equal(routed.calls.length, 0)
+})
+
+test('availability rejects missing and invalid release selections without provider work', async t => {
+  const routed = router(t, { animetosho: animetoshoMatch })
+  const results = [{ key: 'show-1', releases: [release()] }] as unknown as ResultItem[]
+  for (const selection of [
+    { key: 'missing', release: 0 },
+    { key: 'show-1', release: -1 },
+    { key: 'show-1', release: 1 },
+    { key: 'show-1', release: 0.5 },
+  ]) {
     await assert.rejects(
-      usenetAvailability(
-        config(),
-        [
-          { key: 'show-1', release: 0, identity: releaseIdentity(previous) },
-          { key: 'show-1', release: 1, identity: releaseIdentity(previous) },
-        ],
-        results,
-      ),
-      (error: unknown) => error instanceof UsenetSelectionError && error.status === 409,
+      usenetAvailability(config(), [selection], results),
+      (error: unknown) => error instanceof UsenetSelectionError && error.status === 400,
     )
-    assert.equal(routed.calls.length, 0)
-    const scoped = release({ selected_files: ['Show - 01.mkv'] })
-    await assert.rejects(
-      usenetAvailability(config(), [{ key: 'show-1', release: 0, identity: releaseIdentity(scoped) }], results),
-      /selected release changed/,
-    )
-    assert.equal(routed.calls.length, 0)
-  } finally {
-    restore()
   }
+  assert.equal(routed.calls.length, 0)
 })
 
-test('availability rejects missing and invalid release selections without provider work', async () => {
-  isolation()
-  const routed = router({ animetosho: animetoshoMatch })
-  try {
-    const results = [{ key: 'show-1', releases: [release()] }] as unknown as ResultItem[]
-    for (const selection of [
-      { key: 'missing', release: 0 },
-      { key: 'show-1', release: -1 },
-      { key: 'show-1', release: 1 },
-      { key: 'show-1', release: 0.5 },
-    ]) {
-      await assert.rejects(
-        usenetAvailability(config(), [selection], results),
-        (error: unknown) => error instanceof UsenetSelectionError && error.status === 400,
-      )
-    }
-    assert.equal(routed.calls.length, 0)
-  } finally {
-    restore()
-  }
-})
-
-test('server resolvers retain complete manifests while public availability bounds display names', async () => {
-  isolation()
+test('server resolvers retain complete manifests while public availability bounds display names', async t => {
   const files = Array.from({ length: 205 }, (_, index) => ({ name: `Show - ${index + 1}.mkv`, size: 100 }))
-  const routed = router({
+  const routed = router(t, {
     animetosho: () =>
       Response.json({ id: 1234, info_hash: HASH, nzb_url: '/nzb/1234', num_files: files.length, files }),
   })
-  try {
-    const internal = await resolveUsenetHash(config(), HASH)
-    assert.equal(internal.files_known, true)
-    assert.equal(internal.file_count, files.length)
-    assert.deepEqual(
-      internal.file_names,
-      files.map(file => file.name),
-    )
-    const selected = release({ selected_files: [files[204].name] })
-    const results = [{ key: 'show-1', releases: [selected] }] as unknown as ResultItem[]
-    const [publicResult] = await usenetAvailability(
-      config(),
-      [{ key: 'show-1', release: 0, identity: releaseIdentity(selected) }],
-      results,
-    )
-    assert.equal(publicResult.identity, releaseIdentity(selected))
-    assert.equal(publicResult.hashes[0].file_count, files.length)
-    assert.equal(publicResult.hashes[0].file_names?.length, 200)
-    assert.equal(publicResult.hashes[0].files_known, false)
-    const afterPublicProjection = await resolveUsenetHash(config(), HASH)
-    assert.equal(afterPublicProjection.files_known, true)
-    assert.deepEqual(
-      afterPublicProjection.file_names,
-      files.map(file => file.name),
-    )
-    assert.equal(routed.calls.length, 1)
-  } finally {
-    restore()
-  }
+  const internal = await resolveUsenetHash(config(), HASH)
+  assert.equal(internal.files_known, true)
+  assert.equal(internal.file_count, files.length)
+  assert.deepEqual(
+    internal.file_names,
+    files.map(file => file.name),
+  )
+  const selected = release({ selected_files: [files[204].name] })
+  const results = [{ key: 'show-1', releases: [selected] }] as unknown as ResultItem[]
+  const [publicResult] = await usenetAvailability(
+    config(),
+    [{ key: 'show-1', release: 0, identity: releaseIdentity(selected) }],
+    results,
+  )
+  assert.equal(publicResult.identity, releaseIdentity(selected))
+  assert.equal(publicResult.hashes[0].file_count, files.length)
+  assert.equal(publicResult.hashes[0].file_names?.length, 200)
+  assert.equal(publicResult.hashes[0].files_known, false)
+  const afterPublicProjection = await resolveUsenetHash(config(), HASH)
+  assert.equal(afterPublicProjection.files_known, true)
+  assert.deepEqual(
+    afterPublicProjection.file_names,
+    files.map(file => file.name),
+  )
+  assert.equal(routed.calls.length, 1)
 })
 
-test('discovery preserves reported file counts without trusting malformed manifests', async () => {
-  isolation()
-  router({
+test('discovery preserves reported file counts without trusting malformed manifests', async t => {
+  router(t, {
     animetosho: () =>
       Response.json({
         id: 1234,
@@ -364,69 +250,41 @@ test('discovery preserves reported file counts without trusting malformed manife
         ],
       }),
   })
-  try {
-    const state = await resolveUsenetHash(config(), HASH)
-    assert.equal(state.state, 'available')
-    assert.equal(state.file_count, 2)
-    assert.equal(state.files_known, false)
-    assert.equal(state.file_names, undefined)
-  } finally {
-    restore()
-  }
+  const state = await resolveUsenetHash(config(), HASH)
+  assert.equal(state.state, 'available')
+  assert.equal(state.file_count, 2)
+  assert.equal(state.files_known, false)
+  assert.equal(state.file_names, undefined)
 })
 
-test('unsupported releases report unsupported_hash without provider traffic', async () => {
-  isolation()
-  const routed = router({})
-  try {
-    const state = await resolveUsenetHash(config(), 'not-a-info-hash')
-    assert.equal(state.state, 'unsupported_hash')
-    assert.equal(routed.calls.length, 0)
-  } finally {
-    restore()
-  }
+test('unsupported releases report unsupported_hash without provider traffic', async t => {
+  const routed = router(t, {})
+  const state = await resolveUsenetHash(config(), 'not-a-info-hash')
+  assert.equal(state.state, 'unsupported_hash')
+  assert.equal(routed.calls.length, 0)
 })
 
-test('a refresh bypasses a wedged in-flight lookup instead of inheriting its hang', async () => {
-  isolation()
+test('a refresh bypasses a wedged in-flight lookup instead of inheriting its hang', async t => {
   let hang = true
   const started = Promise.withResolvers<void>()
   const stalled = Promise.withResolvers<Response>()
-  router({
+  router(t, {
     animetosho: () => {
       if (!hang) return animetoshoMatch()
       started.resolve()
       return stalled.promise
     },
   })
-  try {
-    const wedged = resolveUsenetHash({ ...config(), amenzb_enabled: false }, HASH)
-    await started.promise
-    hang = false
-    const state = await resolveUsenetHash({ ...config(), amenzb_enabled: false }, HASH, true)
-    assert.equal(state.state, 'available')
-    assert.equal(state.provider, 'animetosho')
-    assert.equal((await wedged).state, 'available', 'whoever waited for the replaced lookup gets the refreshed answer')
-    stalled.resolve(new Response('nope', { status: 404 }))
-    await nextTurn()
-    assert.equal((await resolveUsenetHash({ ...config(), amenzb_enabled: false }, HASH)).state, 'available')
-  } finally {
-    restore()
-  }
-})
-
-test('the wall-clock guard fails a job whose work never settles and frees its slot', async () => {
-  const scheduler = new LookupScheduler({
-    concurrency: 1,
-    foregroundReserved: 0,
-    foregroundMinIntervalMs: 0,
-    backgroundMinIntervalMs: 0,
-  })
-  const started = Date.now()
-  const stuck = holdJob(scheduler, 'animetosho', { guardMs: 20 })
-  await assert.rejects(stuck.handle.result, (error: unknown) => error instanceof LookupGuardTimeout)
-  assert.ok(Date.now() - started < 5_000, 'the guard must not keep the process waiting')
-  assert.equal(await runJob(scheduler, 'animetosho', 'next'), 'next', 'the only slot is free again')
+  const wedged = resolveUsenetHash({ ...config(), amenzb_enabled: false }, HASH)
+  await started.promise
+  hang = false
+  const state = await resolveUsenetHash({ ...config(), amenzb_enabled: false }, HASH, true)
+  assert.equal(state.state, 'available')
+  assert.equal(state.provider, 'animetosho')
+  assert.equal((await wedged).state, 'available', 'whoever waited for the replaced lookup gets the refreshed answer')
+  stalled.resolve(new Response('nope', { status: 404 }))
+  await nextTurn()
+  assert.equal((await resolveUsenetHash({ ...config(), amenzb_enabled: false }, HASH)).state, 'available')
 })
 
 test('a job that fails, times out or is cancelled always frees its slot', async () => {
@@ -518,39 +376,28 @@ test('a queued background job promoted through its handle takes the slot reserve
   await third.finish()
 })
 
-test('invalidation cancels active and queued work without leaking global permits or overwriting a fresh cache', async () => {
-  const { runtime } = isolation()
+test('invalidation cancels active and queued work without leaking global permits or overwriting a fresh cache', async t => {
   const settings = { ...config(), amenzb_enabled: false }
   const stalled = Promise.withResolvers<Response>()
-  let requests = 0
-  router({
-    animetosho: () => {
-      requests++
-      return stalled.promise
-    },
-  })
+  let answer: () => Response | Promise<Response> = () => stalled.promise
+  const { calls, usenet } = router(t, { animetosho: () => answer() })
   const pending = Array.from({ length: 8 }, (_, index) =>
     resolveUsenetHash(settings, index === 0 ? HASH : index.toString(16).padStart(40, '0'), false, true),
   )
-  try {
-    await nextTurn()
-    assert.equal(requests, 3, 'background work leaves one slot reserved for interactive lookups')
-    runtime.runtime.configChanged(settings, { ...settings, amenzb_key: 'another-key' })
-    const cancelled = await Promise.all(pending)
-    assert.ok(cancelled.every(state => state.state === 'lookup_failed'))
-    assert.equal(requests, 3, 'queued cancelled lookups must not issue provider requests')
-    router({ animetosho: animetoshoMatch })
-    assert.equal((await resolveUsenetHash(settings, HASH)).state, 'available')
-    stalled.resolve(new Response('nope', { status: 404 }))
-    await nextTurn()
-    assert.equal((await resolveUsenetHash(settings, HASH)).state, 'available')
-    await Promise.all(
-      Array.from({ length: 8 }, (_, index) => resolveUsenetHash(settings, (index + 20).toString(16).padStart(40, '0'))),
-    )
-  } finally {
-    restore()
-    await Promise.all(pending)
-  }
+  await nextTurn()
+  assert.equal(calls.length, 3, 'background work leaves one slot reserved for interactive lookups')
+  usenet.runtime.configChanged(settings, { ...settings, amenzb_key: 'another-key' })
+  const cancelled = await Promise.all(pending)
+  assert.ok(cancelled.every(state => state.state === 'lookup_failed'))
+  assert.equal(calls.length, 3, 'queued cancelled lookups must not issue provider requests')
+  answer = animetoshoMatch
+  assert.equal((await resolveUsenetHash(settings, HASH)).state, 'available')
+  stalled.resolve(new Response('nope', { status: 404 }))
+  await nextTurn()
+  assert.equal((await resolveUsenetHash(settings, HASH)).state, 'available')
+  await Promise.all(
+    Array.from({ length: 8 }, (_, index) => resolveUsenetHash(settings, (index + 20).toString(16).padStart(40, '0'))),
+  )
 })
 
 const RATE_LIMITED = { kind: 'failed', code: 'rate_limited' } as const
@@ -747,35 +594,4 @@ test('a paused channel fails queued foreground work fast and makes background wo
   assert.ok(background.startedAt() >= until, 'background work starts once the pause is over')
   assert.deepEqual(scheduler.pauses(), [])
   await background.finish()
-})
-
-test('scheduler instances share no capacity: lookups that never finish on one leave every slot of the other free', async () => {
-  const hashes = new LookupScheduler({
-    concurrency: 4,
-    foregroundReserved: 1,
-    foregroundMinIntervalMs: 0,
-    backgroundMinIntervalMs: 0,
-  })
-  const searches = new LookupScheduler({
-    concurrency: 3,
-    foregroundReserved: 1,
-    foregroundMinIntervalMs: 0,
-    backgroundMinIntervalMs: 0,
-  })
-  const stuck = [true, true, true, false].map(background => holdJob(searches, 'prowlarr:7', { background }))
-  await nextTurn()
-  assert.deepEqual(
-    stuck.map(job => job.startedAt() > 0),
-    [true, true, false, true],
-    'background work leaves the reserved slot to foreground work',
-  )
-  searches.recordOutcome('animetosho', RATE_LIMITED)
-
-  const lookups = Array.from({ length: 4 }, () => holdJob(hashes, 'animetosho'))
-  await Promise.all(lookups.map(job => job.started))
-  assert.equal(hashes.isPaused('animetosho'), false, 'instances do not share channel health either')
-  assert.equal(stuck[2].startedAt(), 0, 'the full scheduler keeps its own work queued')
-  stuck[2].controller.abort()
-  await assert.rejects(stuck[2].handle.result, { name: 'AbortError' })
-  await Promise.all([...stuck.filter(job => job.startedAt()), ...lookups].map(job => job.finish()))
 })

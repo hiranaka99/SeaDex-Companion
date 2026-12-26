@@ -51,6 +51,7 @@ import { consumePlan } from '../server/download-plans.js'
 import { acceptDownloadPlan } from '../server/download-submit.js'
 import { countLedgerWrites, withFailingLedgerWrites } from './support/ledger.js'
 import { memoryDownloadClients } from './support/download-clients.js'
+import { named, newznabFeed, nzb, proxyUrl, stated } from './support/newznab.js'
 
 const ledgerFile = join(DATA_DIR, 'owned_downloads.json')
 const cleanLedger = () => {
@@ -253,6 +254,7 @@ test('a download widened long after it was sent is followed from the widening', 
     labels: ['Show S02 [Best]'],
   })
   assert.equal(findDownloadRecord(download.id)?.added_at, longAgo, 'The record keeps the date of its send')
+  assert.deepEqual(findDownloadRecord(download.id)?.labels, ['Show S01 [Best]', 'Show S02 [Best]'])
   assert.equal(importsToFollow(config), true, 'The wait starts again with the files added to it')
 })
 
@@ -1506,36 +1508,19 @@ const TOTAL = EPISODE_SIZES.reduce((sum, size) => sum + size, 0)
 const pageOf = (link: string) => `https://indexer2.test/details/${link}`
 const entryOf = (link: string) => candidateEntryId(2, pageOf(link))
 
-function nzbOf(withSizes: boolean) {
-  const files = EPISODES.map((file, index) => {
-    const total = Math.round(file.length * 1.031)
-    const part = Math.floor(total / 3)
-    const segments = [part, part, total - 2 * part]
-      .map((bytes, number) => `<segment bytes="${bytes}" number="${number + 1}">${index}.${number}@test</segment>`)
-      .join('')
-    const subject = `&quot;${file.name}&quot; yEnc (1/3)${withSizes ? ` ${file.length}` : ''}`
-    return `<file poster="p@test" date="1700000000" subject="${subject}"><groups><group>alt.binaries.test</group></groups><segments>${segments}</segments></file>`
-  })
-  return new TextEncoder().encode(
-    `<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">${files.join('')}</nzb>`,
-  )
-}
-
 function feed(): Response {
-  const items = [
+  const posts = [
     { title: '[Vault] Show (BD 1080p)', link: 'first', size: 1.08 },
     { title: '[Vault] Show (BD 1080p) repost', link: 'second', size: 1.12 },
-  ].map(post => {
-    const proxy = `http://localhost:9696/2/download?${new URLSearchParams({ apikey: PROWLARR_KEY, link: post.link, file: post.title })}`
-    return [
-      `<item><title>${post.title}</title><guid>${pageOf(post.link)}</guid><link>${proxy.replace(/&/g, '&amp;')}</link>`,
-      `<enclosure url="${proxy.replace(/&/g, '&amp;')}" type="application/x-nzb" />`,
-      `<newznab:attr name="size" value="${Math.round(TOTAL * post.size)}" /><newznab:attr name="files" value="14" /></item>`,
-    ].join('')
-  })
-  return new Response(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel><title>Prowlarr</title>${items.join('')}</channel></rss>`,
-    { headers: { 'content-type': 'application/rss+xml' } },
+  ]
+  return newznabFeed(
+    posts.map(({ title, link, size }) => ({
+      title,
+      guid: pageOf(link),
+      url: proxyUrl(2, PROWLARR_KEY, link, title),
+      bytes: Math.round(TOTAL * size),
+      files: 14,
+    })),
   )
 }
 
@@ -1550,7 +1535,7 @@ function finder(t: TestContext): { fetched: string[] } {
     if (url.pathname === '/2/download') {
       const link = url.searchParams.get('link') ?? ''
       fetched.push(link)
-      return new Response(nzbOf(link === 'second'))
+      return new Response(nzb(EPISODES.map(link === 'second' ? stated : named)))
     }
     throw new Error(`unexpected request: ${url.pathname}`)
   }

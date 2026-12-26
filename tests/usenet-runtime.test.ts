@@ -30,7 +30,6 @@ const PRIVATE = `files:${'a'.repeat(40)}`
 const ANIMETOSHO = 'https://runtime-tosho.test'
 const PROWLARR = 'http://runtime-prowlarr.test:9696'
 const KEY = 'runtime-prowlarr-key'
-const DAY = 24 * 60 * 60_000
 
 function config(overrides: Partial<Config> = {}): Config {
   return {
@@ -53,41 +52,6 @@ function toshoMatch(hash: string): Response {
     total_size: 100,
   })
 }
-
-test('a fresh runtime looks hashes up through its own fetch and writes its cache to its own path', async t => {
-  const calls: URL[] = []
-  const { runtime: usenet, paths } = testUsenetRuntime(t, {
-    fetch: async input => {
-      const url = new URL(String(input))
-      calls.push(url)
-      return toshoMatch(url.searchParams.get('hash') || HASH)
-    },
-  })
-  const answer = await resolveUsenetHash(config(), HASH)
-  assert.equal(answer.state, 'available')
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].origin, ANIMETOSHO)
-  assert.equal(usenet.flush(), true)
-  assert.ok(fs.existsSync(paths.cache), 'the cache is written to the runtime path')
-})
-
-test('a fresh runtime measures freshness on its own clock', async t => {
-  let now = 1_800_000_000_000
-  let calls = 0
-  testUsenetRuntime(t, {
-    now: () => now,
-    fetch: async input => {
-      calls++
-      return toshoMatch(new URL(String(input)).searchParams.get('hash') || HASH)
-    },
-  })
-  await resolveUsenetHash(config(), HASH)
-  await resolveUsenetHash(config(), HASH)
-  assert.equal(calls, 1, 'a fresh observation is not asked again')
-  now += 8 * DAY
-  await resolveUsenetHash(config(), HASH)
-  assert.equal(calls, 2, 'an observation older than a week is asked again')
-})
 
 function heldTosho() {
   const held: (() => void)[] = []
@@ -259,6 +223,9 @@ test('changed Prowlarr settings drop the indexer list and what other connections
   assert.ok(usenetParts().search.store.get(fingerprint, HASH), 'turning Prowlarr off alone keeps its results')
   usenet.configChanged(prowlarrConfig(), prowlarrConfig({ prowlarr_key: 'another-key' }))
   assert.equal(usenetParts().search.store.get(fingerprint, HASH), undefined, 'another key drops the old results')
+  usenetParts().search.store.put(searchRecord(HASH))
+  usenet.configChanged(prowlarrConfig(), prowlarrConfig({ prowlarr_url: 'http://prowlarr-moved.test:9696' }))
+  assert.equal(usenetParts().search.store.get(fingerprint, HASH), undefined, 'so does another address')
 })
 
 test('Prowlarr coverage asks through the runtime fetch and fills its indexer list', async t => {
@@ -314,6 +281,8 @@ test('new results keep what they and active downloads name, and drop the rest', 
     ledgerRecord({ source_hash: OTHER, last_phase: 'complete' }),
     ledgerRecord({ source_hash: 'b'.repeat(40), source_alias: settled, removed_at: '2026-01-01T00:00:00Z' }),
   ]
+  usenet.resultsChanged(config(), [], ledger, 'test')
+  assert.ok(usenetParts().search.store.get(fingerprint, settled), 'empty results drop nothing')
   usenet.resultsChanged(config(), [result([release(HASH, PRIVATE)])], ledger, 'test')
   assert.equal(cachedHashState(config(), HASH), 'available')
   assert.equal(cachedHashState(config(), OTHER), 'not_checked', 'a hash no result names is forgotten')

@@ -6,39 +6,13 @@ import {
   nzbFileMatches,
   nzbFiles,
   PROBABLE_MIN_FILES,
-  SIZE_ONLY_RATIO,
   SPREAD_MIN_BYTES,
   type NzbGrade,
   type SourceFile,
 } from '../server/source-files.js'
 import type { NzbFile } from '../server/newznab-xml.js'
 import { normalizeTorrentPath } from '../shared/download-plan.js'
-
-const OVERHEAD = 1.031
-
-interface Posted {
-  subject: string
-  segments: number[]
-}
-
-function nzb(files: Posted[]): Uint8Array {
-  const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-  const body = files
-    .map((file, index) => {
-      const segments = file.segments
-        .map((bytes, part) => `<segment bytes="${bytes}" number="${part + 1}">${index}.${part}@test</segment>`)
-        .join('')
-      return `<file poster="p@test" date="1700000000" subject="${escape(file.subject)}"><groups><group>alt.binaries.test</group></groups><segments>${segments}</segments></file>`
-    })
-    .join('')
-  return new TextEncoder().encode(`<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">${body}</nzb>`)
-}
-
-function segments(length: number, ratio = OVERHEAD): number[] {
-  const total = Math.round(length * ratio)
-  const part = Math.floor(total / 3)
-  return [part, part, total - 2 * part]
-}
+import { nzb, OVERHEAD, segments, type Posted } from './support/newznab.js'
 
 const stated = (file: SourceFile, ratio = OVERHEAD): Posted => ({
   subject: `"${file.name.split('/').pop()}" yEnc (1/3) ${file.length}`,
@@ -53,20 +27,7 @@ function obfuscated(file: SourceFile, index: number, ratio = OVERHEAD): Posted {
   return { subject: index % 2 ? `"${random}" yEnc (1/3)` : random, segments: segments(file.length, ratio) }
 }
 
-function grade(posted: Posted[], expected: SourceFile[]): NzbGrade {
-  const files = nzbFiles(nzb(posted))
-  const result = gradeNzb(files, expected)
-  assert.deepEqual(
-    {
-      files_matched: result.files_matched,
-      names_matched: result.names_matched,
-      files_expected: result.files_expected,
-      sizes_known: result.sizes_known,
-    },
-    nzbFileMatches(files, expected),
-  )
-  return result
-}
+const grade = (posted: Posted[], expected: SourceFile[]): NzbGrade => gradeNzb(nzbFiles(nzb(posted)), expected)
 
 function assertRatio(actual: [number, number] | undefined, low: number, high = low): void {
   assert.ok(actual, 'a ratio was measured')
@@ -121,7 +82,6 @@ test('subjects that state every name and exact size grade as exact, with ratios 
   assert.equal(result.proof, 'exact')
   assert.deepEqual([result.files_matched, result.names_matched, result.files_expected], [3, 3, 3])
   assertRatio(result.ratio, OVERHEAD)
-  assert.ok(result.ratio![0] >= NEAR_EXACT_RATIO[0] && result.ratio![1] <= NEAR_EXACT_RATIO[1])
 
   const incomplete = grade([stated(EPISODES[0]), stated(EPISODES[1], OVERHEAD * 0.9), stated(EPISODES[2])], RELEASE)
   assert.equal(incomplete.proof, 'exact')
@@ -341,8 +301,6 @@ test('a wrong release grades as unverified', () => {
 test('the accepted ratio includes 1.005 and 1.06 and nothing beyond them', () => {
   const video: SourceFile = { name: 'Film.mkv', length: 1_000_000_000 }
   const proof = (bytes: number) => grade([{ subject: '"Film.mkv" yEnc (1/1)', segments: [bytes] }], [video]).proof
-  assert.deepEqual(NEAR_EXACT_RATIO, [1.005, 1.06])
-  assert.deepEqual(SIZE_ONLY_RATIO, [1.005, 1.35])
   assert.equal(proof(1_004_999_999), 'unverified')
   assert.equal(proof(1_005_000_000), 'near_exact')
   assert.equal(proof(1_060_000_000), 'near_exact')

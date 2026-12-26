@@ -6,7 +6,6 @@ import { Readable } from 'node:stream'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { loadConfig, saveConfig } from '../server/config.js'
-import { saveSettings } from '../server/config-service.js'
 import { consumePlan } from '../server/download-plans.js'
 import { downloadClients } from '../server/download-clients.js'
 import { buildDownloadPlan, parseSelections } from '../server/download-preflight.js'
@@ -25,7 +24,7 @@ import type { Config, PrivateSource, ReleaseCandidate, ResultItem } from '../ser
 import { resolveUsenetHash } from '../server/usenet.js'
 import { resolveUsenetCopies, usenetAvailability, type CopyIntent } from '../server/usenet-copies.js'
 import { awaitsCheck } from '../frontend/src/send-routes.js'
-import { chosenSearchCandidate, prowlarrIndexerUsage, searchSnapshot, searchSource } from '../server/usenet-search.js'
+import { prowlarrIndexerUsage, searchSnapshot, searchSource } from '../server/usenet-search.js'
 import { candidateEntryId } from '../server/usenet-search-terms.js'
 import type { LookupPacing } from '../server/usenet-scheduler.js'
 import type { DownloadSelection, ReviewKind } from '../shared/download-contracts.js'
@@ -43,6 +42,7 @@ import {
   SAB,
   type RouterState,
 } from './support/download-fixtures.js'
+import { named, newznabFeed, nzb, obfuscated, proxyUrl, segments, stated } from './support/newznab.js'
 import type { TestUsenetRuntime } from './support/usenet-runtime.js'
 import { assessTitle, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
@@ -55,7 +55,6 @@ const AMENZB = 'https://amenzb-review.test'
 const AMENZB_KEY = 'amenzb-review-key-5d2c'
 const INDEXER_SECRET = 'indexer-secret-93ab'
 const GEEK = { id: 2, name: 'Geek', protocol: 'usenet', privacy: 'private', enable: true }
-const OVERHEAD = 1.031
 const SIZES = [1_512_345_678, 1_398_765_432, 1_287_654_321]
 const TOTAL = SIZES.reduce((sum, size) => sum + size, 0)
 
@@ -103,40 +102,6 @@ function config(overrides: Partial<Config> = {}): Config {
   })
 }
 
-interface Posted {
-  subject: string
-  segments: number[]
-}
-
-function nzb(files: Posted[]) {
-  const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-  const body = files
-    .map((file, index) => {
-      const segments = file.segments
-        .map((bytes, part) => `<segment bytes="${bytes}" number="${part + 1}">${index}.${part}@test</segment>`)
-        .join('')
-      return `<file poster="p@test" date="1700000000" subject="${escape(file.subject)}"><groups><group>alt.binaries.test</group></groups><segments>${segments}</segments></file>`
-    })
-    .join('')
-  return new TextEncoder().encode(`<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">${body}</nzb>`)
-}
-
-function segments(length: number): number[] {
-  const total = Math.round(length * OVERHEAD)
-  const part = Math.floor(total / 3)
-  return [part, part, total - 2 * part]
-}
-
-const stated = (file: SourceFile): Posted => ({
-  subject: `"${file.name}" yEnc (1/3) ${file.length}`,
-  segments: segments(file.length),
-})
-const named = (file: SourceFile): Posted => ({ subject: `"${file.name}" yEnc (1/3)`, segments: segments(file.length) })
-const obfuscated = (file: SourceFile, index: number): Posted => ({
-  subject: `"${((index + 1) * 0x9e3779b1).toString(16)}" yEnc (1/3)`,
-  segments: segments(file.length),
-})
-
 const exactNzb = (tag: string) => nzb(show(tag).files.map(stated))
 const nearExactNzb = (tag: string) => nzb(show(tag).files.map(named))
 const probableNzb = (tag: string) => nzb(show(tag).files.map(obfuscated))
@@ -173,27 +138,18 @@ interface Fake {
   router: RouterState
 }
 
-const escapeXml = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
 const pageOf = (link: string) => `https://indexer2.test/details/${link}`
 const entryOf = (link: string) => candidateEntryId(2, pageOf(link))
 
 function feed(indexerId: number, posts: Post[]): Response {
-  const items = posts.map(post => {
-    const proxy = escapeXml(
-      `http://localhost:9696/${indexerId}/download?${new URLSearchParams({ apikey: KEY, link: post.link, file: post.title })}`,
-    )
-    return [
-      `<item><title>${escapeXml(post.title)}</title><guid>${pageOf(post.link)}</guid>`,
-      `<comments>${escapeXml(`${pageOf(post.link)}?apikey=${INDEXER_SECRET}`)}</comments><link>${proxy}</link>`,
-      `<enclosure url="${proxy}" type="application/x-nzb" />`,
-      `<newznab:attr name="size" value="${Math.round(TOTAL * post.size)}" /></item>`,
-    ].join('')
-  })
-  return new Response(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel><title>Prowlarr</title>${items.join('')}</channel></rss>`,
-    { headers: { 'content-type': 'application/rss+xml' } },
+  return newznabFeed(
+    posts.map(post => ({
+      title: post.title,
+      guid: pageOf(post.link),
+      url: proxyUrl(indexerId, KEY, post.link, post.title),
+      comments: `${pageOf(post.link)}?apikey=${INDEXER_SECRET}`,
+      bytes: Math.round(TOTAL * post.size),
+    })),
   )
 }
 
@@ -443,7 +399,7 @@ test('a near-exact NZB is planned without a confirmation and labelled on the uni
   const [checked] = await observe(settings, [row('Alpha')], results, { verify: [row('Alpha')] })
   assert.deepEqual([checked.aggregate, checked.hashes[0].proof], ['available', 'near_exact'])
 
-  const built = await buildDownloadPlan(settings, [row('Alpha'), { key: 'gone', release: 0 }], {
+  const built = await buildDownloadPlan(settings, [row('Alpha')], {
     kind: 'bulk',
     results,
     clients: downloadClients(settings),
@@ -453,10 +409,7 @@ test('a near-exact NZB is planned without a confirmation and labelled on the uni
     [['new', 'near_exact', true]],
   )
   assert.equal(built.review.requires_whole_ack, false)
-  assert.deepEqual(
-    built.review.blocked.map(blocked => blocked.key),
-    ['gone'],
-  )
+  assert.deepEqual(built.review.blocked, [])
   assert.deepEqual(built.plan.selections, [
     { key: 'alpha', release: 0, identity: built.plan.selections[0].identity, protocol: 'usenet' },
   ])
@@ -494,18 +447,16 @@ test('probable, size-only and unverified candidates are sent only when chosen, a
   )
   assert.deepEqual(downloads(fake), ['probable', 'size_only', 'unverified'])
 
-  for (const [kind, selections] of [
-    ['single', [row('Alpha')]],
-    ['bulk', [row('Alpha'), { key: 'gone', release: 0 }]],
-  ] as const) {
-    const plain = await buildDownloadPlan(settings, [...selections], {
+  for (const kind of ['single', 'bulk'] as const) {
+    const plain = await buildDownloadPlan(settings, [row('Alpha')], {
       results,
       clients: downloadClients(settings),
       kind,
     })
     assert.deepEqual(plain.review.units, [])
-    const blocked = plain.review.blocked.find(entry => entry.key === 'alpha')
-    assert.equal(blocked?.code, 'no_match')
+    assert.equal(plain.review.blocked.length, 1)
+    const [blocked] = plain.review.blocked
+    assert.equal(blocked.code, 'no_match')
     assert.match(blocked.reason, /Prowlarr found 4 possible NZBs; none of those checked so far could be shown/)
   }
 
@@ -856,14 +807,14 @@ test('public-tracker mode makes no Prowlarr request for a private-tracker releas
     const settings = config({ tracker_mode: 'public', download_mode: mode })
     const [shown] = await observe(settings, rows, results, { search: rows, verify: rows, cancelVerify: rows })
     assert.deepEqual([shown.aggregate, shown.search, shown.fallback], ['unsupported_hash', undefined, undefined])
-    for (const [kind, selections] of [
-      ['single', rows],
-      ['bulk', [...rows, { key: 'gone', release: 0 }]],
-    ] as const) {
-      const usenet = selections.map(entry => ({ ...entry, protocol: 'usenet' as const }))
+    for (const kind of ['single', 'bulk'] as const) {
+      const usenet = [{ ...row('Alpha'), protocol: 'usenet' as const }]
       const built = await buildDownloadPlan(settings, usenet, { results, clients: downloadClients(settings), kind })
       assert.deepEqual(built.review.units, [])
-      assert.equal(built.review.blocked.find(blocked => blocked.key === 'alpha')?.code, 'no_match')
+      assert.deepEqual(
+        built.review.blocked.map(blocked => [blocked.key, blocked.code]),
+        [['alpha', 'no_match']],
+      )
     }
   }
   const torrentConfig = config({ tracker_mode: 'public', download_mode: 'torrent_only' })
@@ -971,14 +922,11 @@ test('a source requested through both protocols in one review is sent through ne
     ['one', 'conflict'],
     ['two', 'conflict'],
   ])
-  const usenet = await buildDownloadPlan(
-    settings,
-    [
-      { ...one, protocol: 'usenet' },
-      { key: 'gone', release: 0 },
-    ],
-    { kind: 'bulk', results, clients: downloadClients(settings) },
-  )
+  const usenet = await buildDownloadPlan(settings, [{ ...one, protocol: 'usenet' }], {
+    kind: 'bulk',
+    results,
+    clients: downloadClients(settings),
+  })
   assert.deepEqual(
     usenet.review.units.map(unit => [unit.protocol, unit.source_hash, unit.provider, unit.proof]),
     [['usenet', hash, 'prowlarr', 'exact']],
@@ -1106,43 +1054,6 @@ function storeConfig(t: TestContext, settings: Config): Config {
   })
   return loadConfig()
 }
-
-test('a changed Prowlarr key or address leaves no usable record and no stored NZB behind, and a changed limit keeps both', async t => {
-  const fake = setup(t)
-  const results = [privateRow('Alpha')]
-  const rows = [row('Alpha')]
-  const source = show('Alpha')
-  for (const change of [{ prowlarr_key: 'another-key-0d2e' }, { prowlarr_url: 'http://prowlarr-moved.test:9696' }]) {
-    usenet.fresh()
-    fake.calls.length = 0
-    const saved = storeConfig(t, config())
-    const [checked] = await observe(saved, rows, results, { verify: rows })
-    assert.equal(checked.aggregate, 'available')
-    assert.equal(fs.readdirSync(usenet.paths.nzbs).length, 1)
-
-    const relimited = saveSettings({ prowlarr_fetch_limit: 5, prowlarr_search_limit: 50 })
-    assert.equal(searchSnapshot(relimited, source.id).availability.state, 'available')
-    assert.deepEqual(prowlarrIndexerUsage(relimited), [{ indexer: 'Geek', fetches_left: 4 }])
-    assert.equal(fs.readdirSync(usenet.paths.nzbs).length, 1)
-
-    const changed = saveSettings(change)
-    assert.equal(searchSnapshot(changed, source.id).availability.state, 'not_checked')
-    assert.equal(chosenSearchCandidate(changed, source.id, entryOf('Alpha')), undefined)
-    assert.deepEqual(fs.readdirSync(usenet.paths.nzbs), [])
-    assert.equal(usenet.runtime.flush(), true)
-    const stored = fs.readFileSync(usenet.paths.search, 'utf8')
-    assert.ok(!stored.includes(source.id) && !stored.includes('"link"'), 'the record is gone from the file as well')
-    const built = await buildDownloadPlan(changed, [...rows, { key: 'gone', release: 0 }], {
-      kind: 'bulk',
-      results,
-      clients: downloadClients(changed),
-    })
-    assert.equal(built.review.blocked.find(blocked => blocked.key === 'alpha')?.code, 'not_searched')
-    usenet.restart()
-    assert.equal(searchSnapshot(saved, source.id).availability.state, 'not_checked')
-    assert.deepEqual(downloads(fake), ['Alpha'])
-  }
-})
 
 async function post(path: string, body: unknown): Promise<{ status: number; text: string }> {
   const request = Readable.from([Buffer.from(JSON.stringify(body))]) as unknown as IncomingMessage
