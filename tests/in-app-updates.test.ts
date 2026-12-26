@@ -153,6 +153,7 @@ describe('installing an update from a release', () => {
 
   function release(
     options: {
+      version?: string
       runtime?: RuntimeIdentity
       corrupt?: boolean
       withManifest?: boolean
@@ -161,7 +162,7 @@ describe('installing an update from a release', () => {
       bundleArrives?: () => Promise<void>
     } = {},
   ) {
-    const version = '9.9.9'
+    const version = options.version ?? '9.9.9'
     const bundleRuntime = options.runtime ?? runtime
     const archive = packTarGz([
       {
@@ -364,6 +365,24 @@ describe('installing an update from a release', () => {
     t.mock.method(performance, 'now', () => later)
     t.mock.method(Date, 'now', () => 0)
     assert.equal((await checkForUpdates()).latest, '9.9.9')
+  })
+
+  test('asks GitHub once for two checks, and offers no older release', async () => {
+    release()
+    const answer = globalThis.fetch
+    const asked: string[] = []
+    globalThis.fetch = (input, init) => {
+      asked.push(String(input))
+      return answer(input, init)
+    }
+    const first = await checkForUpdates()
+    assert.equal(first.url, 'https://github.com/release')
+    assert.deepEqual(await checkForUpdates(), first)
+    assert.equal(asked.filter(url => url.endsWith('/latest')).length, 1)
+
+    resetUpdateCheck()
+    release({ version: '1.0.0' })
+    assert.equal((await checkForUpdates()).latest, null)
   })
 
   test('requires a new image when the release needs a different runtime', async () => {
