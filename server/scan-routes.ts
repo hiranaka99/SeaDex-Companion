@@ -52,7 +52,6 @@ export function currentStatus(): Status {
     message: scans.message,
     error: scans.error,
     cancelled: scans.cancelled,
-    trigger: scans.trigger,
     source_errors: scans.source_errors,
     last_run: committedLastRun(),
     next_check: scans.next_check,

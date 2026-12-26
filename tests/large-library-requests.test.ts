@@ -113,9 +113,8 @@ test('Undo brings back every change that Mark all reviewed marked in a large lib
   const reviewed = await post('/api/release-changes/review', { ids: changes.map(({ change }) => change.id) })
   assert.equal(reviewed.status, 200, 'Marking them reviewed is accepted')
   const restored = await post('/api/release-changes/restore', { changes })
-  const answer = (await restored.json()) as { error?: string; restored?: number }
-  assert.equal(answer.error, undefined)
-  assert.equal(answer.restored, 6000)
+  assert.equal(restored.status, 200)
+  assert.equal((await library()).flatMap(result => result.unseen_changes ?? []).length, 6000)
 })
 
 test('a request that does not grow with the library is still refused above 1 MiB', async () => {

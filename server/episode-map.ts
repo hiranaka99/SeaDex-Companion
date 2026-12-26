@@ -14,9 +14,9 @@ import {
   type ParsedEpisode,
 } from '../shared/releases.js'
 import type { EpisodeMisfit } from '../shared/contracts.js'
+import type { ListedFile } from '../shared/file-summaries.js'
 import type { ReleaseCandidate, SonarrEpisode } from './types.js'
 
-export type ListedFile = { name: string; length: number }
 export interface EpisodeFile {
   file: ListedFile
   episode: Readonly<ParsedEpisode>

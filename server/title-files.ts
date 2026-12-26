@@ -14,12 +14,10 @@ export function titleSeasons(results: readonly ResultItem[]): ReadonlyMap<string
   return index
 }
 
-export function titleFiles(results: readonly ResultItem[], libraryKey: string, revision: string): TitleFiles | null {
+export function titleFiles(results: readonly ResultItem[], libraryKey: string): TitleFiles | null {
   const seasons = titleSeasons(results).get(libraryKey)
   if (!seasons) return null
   return {
-    library_key: libraryKey,
-    results_revision: revision,
     seasons: seasons.map(season => ({
       key: season.key,
       releases: season.releases.map(release => ({

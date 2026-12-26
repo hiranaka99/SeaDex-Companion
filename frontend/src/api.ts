@@ -43,10 +43,8 @@ import {
   type ArrScopeOptions,
   type ConfigUpdate,
   type IgnoreKind,
-  type IgnoreRuleChange,
   type ProwlarrCoverage,
-  type ReleaseChangeRestore,
-  type ReleaseChangeReview,
+  type ResultsMutation,
   type ResultsResponse,
   type SecretConfigKey,
   type TitleFiles,
@@ -231,14 +229,14 @@ export const getTitleFiles = (libraryKey: string, signal?: AbortSignal) =>
 export const getScanHistory = () => api<{ scans: ScanHistoryEntry[] }>('/api/history')
 
 export const reviewReleaseChanges = (ids: string[]) =>
-  api<ReleaseChangeReview>('/api/release-changes/review', {
+  api<ResultsMutation>('/api/release-changes/review', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ids }),
   })
 
 export const restoreReleaseChanges = (changes: readonly ReviewedChange[]) =>
-  api<ReleaseChangeRestore>('/api/release-changes/restore', {
+  api<ResultsMutation>('/api/release-changes/restore', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ changes }),
@@ -287,7 +285,7 @@ export const setExclusion = (
   excluded: boolean,
   kind?: IgnoreKind,
 ) =>
-  api<IgnoreRuleChange>('/api/exclusions', {
+  api<ResultsMutation>('/api/exclusions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ library_key: libraryKey, season, part, excluded, ...(kind ? { kind } : {}) }),

@@ -26,7 +26,7 @@ const status = {
   message: 'Idle',
   source_errors: {},
   next_check: null,
-  webhook_scan: { queued: false, due_at: null, sources: [] },
+  webhook_scan: { queued: false, sources: [] },
   active_downloads: { count: 0, revision: '1', finished: '1' },
   active_download_job_id: null,
 }

@@ -218,7 +218,7 @@ function memoryWorld(options: WorldOptions = {}) {
   const answerFiles = (libraryKey: string) => {
     if (filesMode === 'hold') return setFiles(libraryKey, { state: 'loading' })
     if (filesMode === 'fail') return setFiles(libraryKey, { state: 'failed', error: 'Manifest unavailable' })
-    const files = titleFiles(served, libraryKey, 'r1')
+    const files = titleFiles(served, libraryKey)
     setFiles(libraryKey, files ? { state: 'ready', files } : { state: 'failed', error: 'Library title not found' })
   }
   const calls = {
@@ -334,7 +334,7 @@ function memoryWorld(options: WorldOptions = {}) {
       filesMode = 'answer'
       for (const [libraryKey, state] of fileStates) if (state.state === 'loading') answerFiles(libraryKey)
     },
-    deliverFiles: (files: TitleFiles) => setFiles(files.library_key, { state: 'ready', files }),
+    deliverFiles: (libraryKey: string, files: TitleFiles) => setFiles(libraryKey, { state: 'ready', files }),
     bumpRevision() {
       revision++
       for (const listener of [...revisionListeners]) listener()
@@ -1631,10 +1631,10 @@ test('a manifest about other releases than the results shown is not applied to t
   const world = memoryWorld({ files: 'hold' })
   const shown = season([publicRelease])
   const { row } = await openCard(config('torrent_only'), [shown], world)
-  const other = titleFiles([season([{ ...publicRelease, info_hashes: ['f'.repeat(40)] }])], 'Sonarr:show', 'r2')!
-  world.deliverFiles(other)
+  const other = titleFiles([season([{ ...publicRelease, info_hashes: ['f'.repeat(40)] }])], 'Sonarr:show')!
+  world.deliverFiles('Sonarr:show', other)
   assert.deepEqual(row().files, { state: 'loading' }, 'The files wait for the results of that revision')
-  world.deliverFiles(titleFiles([shown], 'Sonarr:show', 'r3')!)
+  world.deliverFiles('Sonarr:show', titleFiles([shown], 'Sonarr:show')!)
   assert.equal(row().files?.state, 'ready')
 })
 
@@ -1656,7 +1656,7 @@ test('a manifest arriving rebuilds only the seasons of its title', async () => {
   const seasons = [season([publicRelease]), season([publicRelease], { key: 'other', library_key: 'Sonarr:other' })]
   const { card } = await openCard(config('torrent_only'), seasons, world)
   const before = card.getSnapshot().details!.seasons
-  world.deliverFiles(titleFiles(seasons, 'Sonarr:other', 'r1')!)
+  world.deliverFiles('Sonarr:other', titleFiles(seasons, 'Sonarr:other')!)
   const after = card.getSnapshot().details!.seasons
   assert.equal(after.show, before.show, 'The other title keeps its view')
   assert.notEqual(after.other, before.other)

@@ -14,9 +14,8 @@ export type {
   ReleasePreferences,
   PrivateSource,
 } from '../shared/contracts.js'
-import type { BundledSpecial, EpisodeMisfit, ExclusionKind, PrivateSource, ScanTrigger } from '../shared/contracts.js'
-import type { TorrentFiles } from '../shared/file-summaries.js'
-import type { ListedFile } from './episode-map.js'
+import type { BundledSpecial, EpisodeMisfit, ExclusionKind, PrivateSource } from '../shared/contracts.js'
+import type { ListedFile, TorrentFiles } from '../shared/file-summaries.js'
 
 export interface ScanScope {
   sonarrIds?: number[]
@@ -31,7 +30,6 @@ export interface ScanState {
   message: string
   error: string | null
   cancelled: boolean
-  trigger: ScanTrigger | null
   source_errors: Record<string, string>
 }
 

@@ -126,8 +126,8 @@ export type ExclusionKind = 'preferences' | 'unreachable_tracker' | 'episode_ord
  * - `partial`: only some episodes are held from this release.
  * - `none`: none of the episodes are held from this release.
  */
-export type Ownership = 'verified' | 'sibling' | 'mismatched' | 'named' | 'partial' | 'none'
-export const OWNERSHIPS: readonly Ownership[] = ['verified', 'sibling', 'mismatched', 'named', 'partial', 'none']
+export type Ownership = (typeof OWNERSHIPS)[number]
+export const OWNERSHIPS = ['verified', 'sibling', 'mismatched', 'named', 'partial', 'none'] as const
 
 export interface EpisodeMisfit {
   release_episodes: number
@@ -135,16 +135,15 @@ export interface EpisodeMisfit {
   episode_order?: string
 }
 
-export type PartOutcome =
-  'listed' | 'not_listed' | 'no_releases' | 'none_in_scope' | 'private_only' | 'outside_preferences'
-export const PART_OUTCOMES: readonly PartOutcome[] = [
+export const PART_OUTCOMES = [
   'listed',
   'not_listed',
   'no_releases',
   'none_in_scope',
   'private_only',
   'outside_preferences',
-]
+] as const
+export type PartOutcome = (typeof PART_OUTCOMES)[number]
 
 export interface SeaDexRelease {
   group: string
@@ -183,8 +182,8 @@ export interface PartRecord {
   ignore_kind?: IgnoreKind
 }
 
-export type IgnoreKind = 'always' | 'until_targets_change'
-export const IGNORE_KINDS: readonly IgnoreKind[] = ['always', 'until_targets_change']
+export const IGNORE_KINDS = ['always', 'until_targets_change'] as const
+export type IgnoreKind = (typeof IGNORE_KINDS)[number]
 
 export interface ResultItem {
   unseen_changes?: ReleaseChange[]
@@ -240,17 +239,9 @@ export interface ReleaseChange extends ReleaseChangeDetail {
 
 export type ScanTrigger = 'manual' | 'scheduled' | 'sonarr' | 'radarr' | 'sonarr+radarr' | 'import'
 
-export type ScanChangeType = 'regression' | 'upgrade' | 'resolved' | 'changed' | 'new' | 'removed'
-
 /** Most important first: a scan with more changes than its history entry holds loses the last ones. */
-export const SCAN_CHANGE_TYPES: readonly ScanChangeType[] = [
-  'regression',
-  'upgrade',
-  'resolved',
-  'changed',
-  'new',
-  'removed',
-]
+export const SCAN_CHANGE_TYPES = ['regression', 'upgrade', 'resolved', 'changed', 'new', 'removed'] as const
+export type ScanChangeType = (typeof SCAN_CHANGE_TYPES)[number]
 
 export interface ScanHistoryChange {
   library_key?: string
@@ -402,8 +393,6 @@ export interface SeasonFiles {
 }
 
 export interface TitleFiles {
-  library_key: string
-  results_revision: string
   seasons: SeasonFiles[]
 }
 
@@ -411,18 +400,6 @@ export interface ResultsMutation {
   ok: boolean
   previous_results_revision: string
   results_revision: string
-}
-
-export interface IgnoreRuleChange extends ResultsMutation {
-  excluded: boolean
-}
-
-export interface ReleaseChangeReview extends ResultsMutation {
-  reviewed: number
-}
-
-export interface ReleaseChangeRestore extends ResultsMutation {
-  restored: number
 }
 
 export interface Status {
@@ -435,11 +412,10 @@ export interface Status {
   message: string
   error: string | null
   cancelled: boolean
-  trigger: ScanTrigger | null
   source_errors: Record<string, string>
   last_run: string | null
   next_check: number | null
-  webhook_scan: { queued: boolean; due_at: number | null; sources: Array<'sonarr' | 'radarr'> }
+  webhook_scan: { queued: boolean; sources: Array<'sonarr' | 'radarr'> }
   usenet_prefetch?: UsenetPrefetchProgress
   active_downloads?: ActiveDownloads
   active_download_job_id?: string | null

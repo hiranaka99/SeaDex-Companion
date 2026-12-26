@@ -13,14 +13,12 @@ import type {
   ActiveDownloads,
   ConfigUpdate,
   IgnoreKind,
-  IgnoreRuleChange,
   PublicConfig,
   Release,
   ReleaseChange,
   ReleaseChangeDetail,
-  ReleaseChangeRestore,
-  ReleaseChangeReview,
   ResultItem,
+  ResultsMutation,
   ResultsResponse,
   ScanHistoryChange,
   ScanHistoryEntry,
@@ -517,11 +515,10 @@ const fixtureStatus = (): Status =>
     message: 'Idle',
     error: null,
     cancelled: false,
-    trigger: null,
     source_errors: {},
     last_run: '2026-10-02 12:00:00',
     next_check: null,
-    webhook_scan: { queued: false, due_at: null, sources: [] },
+    webhook_scan: { queued: false, sources: [] },
     active_downloads: activeFixtureDownloads(),
     active_download_job_id: bulkState.finished ? null : bulkState.id,
     ...statusOverrides,
@@ -821,7 +818,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const libraryKey = decodeURIComponent(path.split('/')[3])
       titleFilesRequests.push(libraryKey)
       await titleFilesHeld
-      const manifest = titleFiles(servedResults(), libraryKey, String(revision))
+      const manifest = titleFiles(servedResults(), libraryKey)
       if (titleFilesFailures > 0) {
         titleFilesFailures--
         res.statusCode = 503
@@ -847,10 +844,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         const previous = String(revision++)
         response = {
           ok: true,
-          reviewed: reviewed.size,
           previous_results_revision: previous,
           results_revision: String(revision),
-        } satisfies ReleaseChangeReview
+        } satisfies ResultsMutation
       }
     } else if (path === '/api/release-changes/restore') {
       const { changes } = body as { changes: { key: string; change: ReleaseChange }[] }
@@ -871,10 +867,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       const previous = String(revision++)
       response = {
         ok: true,
-        restored: changes.length,
         previous_results_revision: previous,
         results_revision: String(revision),
-      } satisfies ReleaseChangeRestore
+      } satisfies ResultsMutation
     } else if (path === '/api/exclusions') {
       const rule = body as (typeof exclusionRequests)[number]
       exclusionRequests.push(rule)
@@ -899,10 +894,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         const previous = String(revision++)
         response = {
           ok: true,
-          excluded: rule.excluded,
           previous_results_revision: previous,
           results_revision: String(revision),
-        } satisfies IgnoreRuleChange
+        } satisfies ResultsMutation
       }
     } else if (path === '/api/downloads') response = fixtureProgress()
     else if (path === '/api/logs') {
@@ -2954,7 +2948,7 @@ try {
         statusOverrides = {}
         await pollStatusNow()
         await wait(`!document.querySelector('${notices}')?.textContent.includes('queued')`)
-        statusOverrides = { webhook_scan: { queued: true, due_at: null, sources } }
+        statusOverrides = { webhook_scan: { queued: true, sources } }
         await pollStatusNow()
         await wait(`document.querySelector('${notices}')?.textContent.includes('queued')`)
         return evaluate(`[...document.querySelectorAll('${notices} .min-w-0 > div')].map(line => line.textContent)`)
@@ -3007,7 +3001,7 @@ try {
         'On desktop, an idle poll that reports no change re-renders nothing',
       )
 
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Example anime' }
       await pollStatusNow()
       await wait(`document.body.textContent.includes('Scanning Example anime')`)
       assert.deepEqual(
@@ -3054,7 +3048,7 @@ try {
       assert.equal(eventStreams.size, 1, 'The library opens one event stream')
       await evaluate(nextFrames)
       const polledBefore = statusRequests
-      statusOverrides = { running: true, progress: 2, total: 4, message: 'Scanning Streamed anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 2, total: 4, message: 'Scanning Streamed anime' }
       sendStatusEvent()
       await wait(`document.body.textContent.includes('Scanning Streamed anime')`)
       statusOverrides = { ...statusOverrides, progress: 3, message: 'Scanning Next streamed anime' }
@@ -3076,7 +3070,7 @@ try {
       eventStreamServed = true
       await send('Network.enable')
       await send('Network.setBlockedURLs', { urls: ['*/api/events*'] })
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Blocked anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Blocked anime' }
       const requestsBefore = apiRequests.length
       await reload()
       await wait(`document.body.textContent.includes('Scanning Blocked anime')`)
@@ -3097,7 +3091,7 @@ try {
 
       eventStreamServed = true
       eventStreamBuffered = true
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Buffered anime' }
       await reload()
       await wait(`document.body.textContent.includes('Scanning Buffered anime')`)
       for (let attempt = 0; attempt < 200 && !eventStreams.size; attempt++) await pause(10)
@@ -3128,7 +3122,7 @@ try {
       await reload()
       await wait(`document.querySelectorAll('[aria-label="Library results"] article').length === 2`)
       for (let attempt = 0; attempt < 100 && !eventStreams.size; attempt++) await pause(50)
-      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Seen anime', trigger: 'manual' }
+      statusOverrides = { running: true, progress: 1, total: 4, message: 'Scanning Seen anime' }
       for (const stream of eventStreams) stream.write(`id: 41\n${statusEvent()}`)
       await wait(`document.body.textContent.includes('Scanning Seen anime')`)
       await setPageHidden(true)

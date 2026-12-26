@@ -75,9 +75,6 @@ const files = (libraryKey: string, headers: Record<string, string> = {}) =>
     headers: { Cookie: session, ...headers },
   })
 
-const results = async (): Promise<ResultsResponse> =>
-  (await fetch(`${server.baseUrl}/api/results`, { headers: { Cookie: session } })).json()
-
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'seadex-title-files-'))
   server = await startServer({ DATA_DIR: dataDir })
@@ -101,11 +98,8 @@ test("a title's manifest holds every season's complete file lists, exactly as th
   const response = await files('Sonarr:item10')
   assert.equal(response.status, 200)
   const manifest = (await response.json()) as TitleFiles
-  const current = await results()
   const seasons = saved.map(releases => ({ releases }))
 
-  assert.equal(manifest.library_key, 'Sonarr:item10')
-  assert.equal(manifest.results_revision, current.results_revision)
   assert.deepEqual(
     manifest.seasons.map(season => season.key),
     ['Sonarr:item10:1', 'Sonarr:item10:2'],
@@ -213,7 +207,7 @@ test("a new results revision gives the manifest a new tag: a scan's results, an 
     headers: { 'Content-Type': 'application/json', Cookie: session },
     body: JSON.stringify({ ids: [change.id] }),
   })
-  assert.equal((await review.json()).reviewed, 1)
+  assert.equal(review.status, 200)
   await changed()
 })
 

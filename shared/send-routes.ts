@@ -67,26 +67,7 @@ export function trackerCoverage(covered: readonly string[]): (tracker: string | 
   }
 }
 
-export const SEND_ROUTE_REASONS = [
-  'episode_order',
-  'usenet_only_mode',
-  'private_tracker',
-  'tracker_uncovered',
-  'chosen_nzb',
-  'torrent_only_mode',
-  'sabnzbd_missing',
-  'hash_indexer_missing',
-  'private_trackers_off',
-  'prowlarr_usenet_missing',
-  'no_usenet_source',
-  'usenet_unchecked',
-  'no_usenet_copy',
-  'split_season',
-  'episode_selection',
-  'inseparable',
-  'inseparable_no_whole_release',
-] as const
-export type SendRouteReason = (typeof SEND_ROUTE_REASONS)[number]
+export type SendRouteReason = keyof typeof SEND_ROUTE_WORDING
 
 export type TorrentReason = Extract<
   SendRouteReason,
@@ -105,7 +86,7 @@ export type UsenetReason = Exclude<
 
 export type InseparableReason = Extract<SendRouteReason, 'inseparable' | 'inseparable_no_whole_release'>
 
-export const SEND_ROUTE_WORDING: Record<SendRouteReason, string> = {
+const SEND_ROUTE_WORDING = {
   episode_selection: 'Only a torrent can fetch the selected episodes. An NZB downloads the whole release',
   inseparable: 'The files cannot be separated safely. Use Download whole release to include all episodes',
   inseparable_no_whole_release:

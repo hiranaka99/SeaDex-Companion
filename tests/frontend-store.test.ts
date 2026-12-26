@@ -1057,11 +1057,10 @@ const polledStatus = (): Status => ({
   message: 'Scanning Show',
   error: null,
   cancelled: false,
-  trigger: 'manual',
   source_errors: { sonarr: 'Timed out' },
   last_run: '2026-12-01T10:00:00.000Z',
   next_check: 1_800_000_000,
-  webhook_scan: { queued: false, due_at: null, sources: ['sonarr'] },
+  webhook_scan: { queued: false, sources: ['sonarr'] },
   usenet_prefetch: { running: true, checked: 1, total: 4, search: { checked: 0, total: 2 } },
 })
 
@@ -1077,8 +1076,8 @@ test('a status poll that reports any change replaces the status shown', () => {
     { message: 'Scanning Other' },
     { source_errors: {} },
     { source_errors: { sonarr: 'Refused' } },
-    { webhook_scan: { queued: true, due_at: null, sources: ['sonarr'] } },
-    { webhook_scan: { queued: false, due_at: null, sources: ['sonarr', 'radarr'] } },
+    { webhook_scan: { queued: true, sources: ['sonarr'] } },
+    { webhook_scan: { queued: false, sources: ['sonarr', 'radarr'] } },
     { usenet_prefetch: undefined },
     { usenet_prefetch: { running: true, checked: 1, total: 4, search: { checked: 1, total: 2 } } },
     { settings_changed: true },

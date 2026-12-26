@@ -352,7 +352,6 @@ async function performScan(
     )
     report({
       cancelled: false,
-      trigger,
       source_errors: {},
       error: null,
       progress: 0,

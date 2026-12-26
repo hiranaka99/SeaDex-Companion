@@ -67,11 +67,10 @@ const status = (message: string): Status => ({
   message,
   error: null,
   cancelled: false,
-  trigger: null,
   source_errors: {},
   last_run: null,
   next_check: null,
-  webhook_scan: { queued: false, due_at: null, sources: [] },
+  webhook_scan: { queued: false, sources: [] },
 })
 
 function statusTopic(reads: ReturnType<typeof fakeReads<string>>, pace: number | null = 10_000) {

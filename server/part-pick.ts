@@ -1,6 +1,6 @@
 import { groupKey } from '../shared/season-parts.js'
-import type { PartOutcome, PrivateSource } from '../shared/contracts.js'
-import { isDownloadable, releaseForbidden, type Ownership } from '../shared/download-plan.js'
+import type { Ownership, PartOutcome, PrivateSource } from '../shared/contracts.js'
+import { isDownloadable, releaseForbidden } from '../shared/download-plan.js'
 import type { ListedFile, TorrentFiles } from '../shared/file-summaries.js'
 import { episodeMisfitReason } from '../shared/episode-order.js'
 import { releaseComparison } from '../shared/releases.js'

@@ -1,4 +1,5 @@
 import { boundedMemo } from './bounded-memo.js'
+import type { ListedFile } from './file-summaries.js'
 import { INFO_HASH_PATTERN } from './ids.js'
 import { sameGroup } from './season-parts.js'
 import { getOrCreate } from './maps.js'
@@ -414,7 +415,6 @@ export function episodeNumbersLabel(numbers: readonly number[], limit = Infinity
   return `${numbers.length === 1 ? 'Ep' : 'Eps'} ${ranges.join(', ')}`
 }
 
-type ListedFile = { name: string; length: number }
 interface Listing {
   releaseGroup: string
   info_hashes?: string[]

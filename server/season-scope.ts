@@ -24,11 +24,11 @@ import {
   titleWords,
   type EpisodeAnchor,
   type EpisodeFile,
-  type ListedFile,
   type ListingSeason,
   type PartUpload,
   type PlacedFile,
 } from './episode-map.js'
+import type { ListedFile } from '../shared/file-summaries.js'
 
 /**
  * Raise with every change to the rules that decide which AniList entry a title is matched to, which releases a season

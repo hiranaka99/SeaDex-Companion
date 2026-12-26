@@ -15,11 +15,10 @@ const INITIAL_STATUS: Status = {
   message: 'Idle',
   error: null,
   cancelled: false,
-  trigger: null,
   source_errors: {},
   last_run: null,
   next_check: null,
-  webhook_scan: { queued: false, due_at: null, sources: [] },
+  webhook_scan: { queued: false, sources: [] },
 }
 
 interface StatusAsked {
