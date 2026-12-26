@@ -55,7 +55,7 @@ const UNCONFIGURED_WORDING: Record<UsenetCopies['by'], { reason: string }> = {
   file_list: { reason: sendRouteSentence('prowlarr_usenet_missing') },
 }
 
-const SEARCH_PROWLARR_HINT = 'Search Prowlarr for this release in its details to look beyond the hash indexers.'
+const SEARCH_PROWLARR_HINT = 'Search Prowlarr for this release in its details to look on your other Usenet indexers.'
 
 function usenetRowPlan(copies: UsenetCopies): UsenetRowPlan {
   const { hashes, fileListSources: listed } = copies

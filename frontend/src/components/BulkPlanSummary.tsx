@@ -160,7 +160,9 @@ export default function BulkPlanSummary({
             <p className="m-0 text-muted">Nothing new to send. Existing downloads are kept unchanged.</p>
           )}
           {currentPreflight?.approximate_bytes && (
-            <p className="m-0 text-muted">Usenet sizes are provider estimates; repair and unpacking need extra room.</p>
+            <p className="m-0 text-muted">
+              Usenet sizes are estimates from the indexers; repair and unpacking need extra room.
+            </p>
           )}
           {nearExact && <p className="m-0 text-muted">{nearExact}</p>}
           {needsWhole && (

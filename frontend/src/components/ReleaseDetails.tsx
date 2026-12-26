@@ -849,15 +849,13 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           )}
           {usenet.firstCheck && (
             <span className="basis-full text-muted" role="status">
-              Checking Usenet sources. No previous provider check.
+              Checking Usenet sources…
             </span>
           )}
           {usenet.refreshError && (
             <span className="basis-full text-warn wrap-anywhere" role="status">
               Refresh failed: {usenet.refreshError.message}.{' '}
-              {usenet.refreshError.usable
-                ? 'Last-known availability is still shown. The download review revalidates the source.'
-                : 'Re-check the sources to try again.'}
+              {usenet.refreshError.usable ? 'The last known result is shown.' : 'Re-check the sources to try again.'}
             </span>
           )}
           {candidates && (

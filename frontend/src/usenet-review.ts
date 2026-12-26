@@ -102,7 +102,7 @@ export function describeUsenet(
         label: `${proofLabel(proof)}${size}`,
         detail:
           proof === 'near_exact'
-            ? `The NZB names every file of this release, and each size fits the listed one once the overhead of a Usenet post is allowed for. ${WHOLE_UPLOAD}`
+            ? `The NZB names every file of this release and the sizes fit. ${WHOLE_UPLOAD}`
             : `The NZB names every file of this release with its exact size. ${WHOLE_UPLOAD}`,
       }
     }
@@ -152,11 +152,11 @@ export function describeUsenet(
     return {
       usable: false,
       label: 'Usenet source uncertain',
-      detail: 'Providers returned partial results for this release.',
+      detail: 'The indexers returned incomplete results for this release.',
     }
   if (row.aggregate === 'no_match') {
     const checked = providerNames(row.hashes.flatMap(item => item.providers_checked || []))
-    const who = checked.length ? checked.join(' and ') : 'The enabled hash indexers'
+    const who = checked.length ? checked.join(' and ') : 'Your Usenet indexers'
     return {
       usable: false,
       label: checked.length ? `Not found on ${checked.join(' or ')}` : 'Not found on Usenet indexers',
@@ -189,7 +189,7 @@ export function describeUsenet(
     return {
       usable: false,
       label: row.refreshing ? 'Checking Usenet sources…' : 'Usenet: not checked',
-      detail: 'No provider result is available yet. Re-check the sources to try again.',
+      detail: 'Not checked yet. Use Re-check.',
     }
   return {
     usable: false,
@@ -210,10 +210,12 @@ export function reviewStatusLabel(row: UsenetAvailabilityResult, planned?: Usene
       if (row.search === 'prowlarr' || row.fallback === 'prowlarr')
         return row.refreshing ? 'Searching Prowlarr…' : 'Usenet: not searched yet'
       return row.refreshing ? 'Checking Usenet sources…' : 'Usenet: not checked'
-    case 'no_match':
-      if (row.fallback === 'prowlarr')
-        return row.refreshing ? 'Searching Prowlarr…' : 'Not on the hash indexers; Prowlarr not searched yet'
-      return 'No Usenet match'
+    case 'no_match': {
+      if (row.fallback !== 'prowlarr') return 'No Usenet match'
+      if (row.refreshing) return 'Searching Prowlarr…'
+      const checked = providerNames(row.hashes.flatMap(item => item.providers_checked || []))
+      return `Not on ${checked.join(' or ') || 'your Usenet indexers'}; Prowlarr not searched yet`
+    }
     case 'processing':
       return 'Usenet source processing'
     case 'incomplete':
