@@ -117,17 +117,11 @@ test('locale date-time formatting renders exactly what toLocaleString did, from 
   assert.equal(constructed, 0)
 })
 
-test('time zone validation accepts IANA zones, rejects others, and answers repeats from its cache', () => {
+test('time zone validation accepts IANA zones and rejects others', () => {
   assert.equal(isValidTimeZone('Pacific/Chatham'), true)
   assert.equal(isValidTimeZone('UTC'), true)
   assert.equal(isValidTimeZone('Mars/Olympus_Mons'), false)
   assert.equal(isValidTimeZone(''), false)
-  let answers: boolean[] = []
-  const constructed = countFormatters(() => {
-    answers = [isValidTimeZone('Pacific/Chatham'), isValidTimeZone('Mars/Olympus_Mons')]
-  })
-  assert.deepEqual(answers, [true, false])
-  assert.equal(constructed, 0)
 })
 
 test('minute-precision timestamps drop the seconds of whichever format is set', () => {

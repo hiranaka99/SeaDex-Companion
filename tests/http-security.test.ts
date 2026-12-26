@@ -457,23 +457,3 @@ test('large JSON answers are compressed for browsers that accept it, with an exa
     await once(server, 'close')
   }
 })
-
-test('a failure while a JSON answer is being compressed does not start a second response', async () => {
-  const large = { results: Array.from({ length: 200 }, (_, index) => ({ key: `Sonarr:${index}:1`, title: 'Anime' })) }
-  const server = createHttpServer((_request, response) => {
-    sendJson(response, 200, large)
-    sendJson(response, 500, { error: 'Failed after answering' })
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-  assert.ok(address && typeof address !== 'string')
-  try {
-    const response = await fetch(`http://127.0.0.1:${address.port}/`, { headers: { 'Accept-Encoding': 'br' } })
-    assert.equal(response.status, 200)
-    assert.deepEqual(await response.json(), large)
-  } finally {
-    server.close()
-    await once(server, 'close')
-  }
-})

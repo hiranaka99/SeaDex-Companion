@@ -4,7 +4,7 @@
 
 `server/index.ts` composes the server: it builds one route table from the `*-routes.ts` modules, applies the session check, serves static files, and owns startup and shutdown; the order of a graceful shutdown is `server/shutdown.ts`.
 
-A route is a method, a path, an access level, and a handler (`server/router.ts`). `routeTable` finds fixed paths through a map keyed by method and path and tries only the pattern routes in turn; the first route registered for a request still wins. Handlers answer with `sendJson` and refuse by throwing `HttpError` (`server/http-error.ts`) with the status and any extra body fields; `AuthError`, `OwnershipError`, and `UsenetSelectionError` are subclasses. Anything else that is thrown is logged and answered with HTTP 500.
+A route is a method, a path, an access level, and a handler (`server/router.ts`). The first route registered for a request wins (`routeTable`). Handlers answer with `sendJson` and refuse by throwing `HttpError` (`server/http-error.ts`) with the status and any extra body fields; `AuthError`, `OwnershipError`, and `UsenetSelectionError` are subclasses. Anything else that is thrown is logged and answered with HTTP 500.
 
 The rules behind a request live with the data they change (`user-rules.ts`, `config-service.ts`), not in the handlers. Production modules and tests import their owners directly; there is no barrel module.
 
@@ -16,7 +16,7 @@ Identities and guards used on both sides of the API are defined once under `shar
 
 ## JSON responses
 
-`sendJson` compresses bodies of 1 KiB or more with Brotli or gzip, whichever the request's `Accept-Encoding` prefers, off the main thread; smaller bodies, and requests that accept neither, are sent as they are. A response built for one request uses fast settings, Brotli quality 2 and gzip level 2, which keep most of the saving on repetitive JSON for a fraction of the time. Its headers are written only once compression has finished, so every JSON response carries an exact `Content-Length` instead of chunked framing. While the body is compressed, the response counts as answered: a failure in the same request does not start a second response, and if compression fails the body is sent uncompressed.
+`sendJson` compresses bodies of 1 KiB or more with Brotli or gzip, whichever the request's `Accept-Encoding` prefers, off the main thread; smaller bodies, and requests that accept neither, are sent as they are. A response built for one request uses fast settings, Brotli quality 2 and gzip level 2, which keep most of the saving on repetitive JSON for a fraction of the time. Its headers are written only once compression has finished, so every JSON response carries an exact `Content-Length` instead of chunked framing. If compression fails the body is sent uncompressed.
 
 Hot JSON reads are answered through `cachedJson` (`server/cached-json.ts`) instead, which uses weak `ETag` revalidation with revision-keyed compressed buffers: the route passes a revision that changes whenever its answer may change, and the response keeps the latest revision's body, serialized once, plus a Brotli and a gzip copy compressed at the fast settings on first request, so concurrent and later requests for that revision share the same buffers. It sends `Cache-Control: private, no-cache`, `Vary: Accept-Encoding` and a weak `ETag` derived from the app version and the revision, and answers `304 Not Modified` without reading or serializing anything when `If-None-Match` names it. Session routes are checked before the route runs, so a request without a session gets `401` before any `304`.
 
@@ -38,7 +38,7 @@ Scan history (`GET /api/history`) is keyed by `scanHistoryRevision()`, the count
 
 The public configuration (`GET /api/config`) is keyed by `configRevision()`, the configuration generation plus the versions of the configuration, key and secrets files and the reason the saved credentials cannot be read, if any ([saved-data.md](saved-data.md#settings-and-credentials)); it holds only what `publicConfig` returns, so a secret is never in the cached copy. While `config.json` is there but cannot be read it answers an error with the reason instead.
 
-Server logs (`GET /api/logs`) are keyed by `recentLog()`'s revision, a per-process ID plus the log sequence and the number of lines kept, and the number of lines asked for.
+Server logs (`GET /api/logs`) are keyed by the ID of the last line, which names the process, and the number of lines asked for.
 
 The other file versions keep a tag from before a restart from matching a file that changed since; the per-process ID does that for the log. Each of these five tags also names the app version, as an update can change an answer whose files stay the same.
 
@@ -46,7 +46,7 @@ The other file versions keep a tag from before a restart from matching a file th
 
 ## Server log
 
-`server/logging.ts` keeps the last 2,000 log lines in memory and serves the Server log from them, so a poll reads no file. They are seeded from the last 256 KiB of `logs/app.log` on the first read, preceded by the tail of `app.log.1` when that is the whole log and holds fewer lines than are kept (right after a rotation), and again only when the file's identity or size differs from what the app last saw (replaced, truncated, removed or appended to from outside). A read while the writer is idle touches no file: it starts an asynchronous `stat`, and a change it finds is read on the next poll.
+`server/logging.ts` keeps the last 2,000 log lines in memory and serves the Server log from them, so a poll reads no file and a log file changed by hand shows only after a restart. They are seeded from the last 256 KiB of `logs/app.log` on the first read, preceded by the tail of `app.log.1` when that is the whole log and holds fewer lines than are kept (right after a rotation).
 
 Logging a line makes no synchronous filesystem call: the line goes to stdout and a queue, and one asynchronous writer writes queued lines in batches, making the log directory once. For each batch it opens the file, looks at its size through that handle, rotates the file when it has reached 5 MiB (`app.log` becomes `app.log.1`, keeping up to `app.log.3`), and writes the batch at the offset where the file ended rather than appending it.
 
@@ -56,7 +56,7 @@ On process exit, lines the writer has not written, including a batch under way, 
 
 `server/static-files.ts` resolves the static directory once at startup (`staticFiles`, created by `server/index.ts`) and serves it without blocking: a request reads the disk only through asynchronous calls. It serves text assets compressed at the slower `small` setting (Brotli quality 6, gzip level 9; quality 11 makes the files 8% smaller but takes the start from 18 ms to 658 ms) and keeps each compressed copy in memory per file version. The Manrope font is served as WOFF2, which is compressed already and sent as it is, and the entry HTML preloads it. At startup it compresses the entry HTML, the other compressible files at the top of the static directory, and the files under `assets/`, so the first visit after a restart waits for none of them. The font and the brand icons are imported through the bundler, so they are hashed files under `assets/`.
 
-Hashed files under `assets/` are immutable: once read, their headers, `ETag`, bytes and compressed copies stay in memory and the disk is not asked again. Every other file carries `Cache-Control: no-cache` and a weak `ETag` from its size and modification time, so a reload revalidates it with a 304 instead of downloading it again and a new deploy is still picked up at once. Such a file is looked up on every request, and a small one sent as it is (an icon, an image) is held in memory until its size or modification time changes.
+Hashed files under `assets/` are immutable: once read, their headers, `ETag`, bytes and compressed copies stay in memory and the disk is not asked again. Every other file carries `Cache-Control: no-cache` and a weak `ETag` from its size and modification time, so a reload revalidates it with a 304 instead of downloading it again and a new deploy is still picked up at once. Such a file is looked up on every request, and its bytes stay in memory until its size or modification time changes.
 
 ## Connections and shutdown
 

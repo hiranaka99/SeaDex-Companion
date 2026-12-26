@@ -1152,6 +1152,7 @@ async function post(path: string, body: unknown): Promise<{ status: number; text
   request.method = 'POST'
   const answer = { status: 0, text: '' }
   const response = {
+    req: { headers: {} },
     writeHead: (status: number) => {
       answer.status = status
     },
