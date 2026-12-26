@@ -37,7 +37,6 @@ export type IconName =
   | 'arrow-up'
   | 'minus'
   | 'info'
-  | 'more'
   | 'plus'
   | 'plan'
 
@@ -48,13 +47,6 @@ const paths: Record<IconName, ReactElement> = {
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M10 4v16M6 8h1M6 12h1M6 16h1" />
-    </>
-  ),
-  more: (
-    <>
-      <circle cx="5" cy="12" r="1" />
-      <circle cx="12" cy="12" r="1" />
-      <circle cx="19" cy="12" r="1" />
     </>
   ),
   'arrow-up': (

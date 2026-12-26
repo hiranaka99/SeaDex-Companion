@@ -420,8 +420,8 @@ export function sweepProgress(usenet: UsenetPrefetchProgress): SweepProgress {
   }
 }
 
-export const PROWLARR_SEARCH_LIMIT = { max: 10_000, fallback: 100 }
-export const PROWLARR_FETCH_LIMIT = { max: 1_000, fallback: 20 }
+export const PROWLARR_SEARCH_LIMIT = 10_000
+export const PROWLARR_FETCH_LIMIT = 1_000
 
 export function limitValue(text: string, max: number): number {
   const value = Math.floor(Number(text))

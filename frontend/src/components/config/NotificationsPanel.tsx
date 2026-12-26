@@ -1,21 +1,13 @@
-import { memo } from 'react'
 import type { SecretConfigKey } from '../../../../shared/contracts'
-import Icon from '../Icons'
-import type { ConfigDraft, DraftSetter, IntegrationService } from '../../config-services'
+import type { DraftSetter, IntegrationService } from '../../config-services'
+import type { Config } from '../../types'
 import { Field, IntegrationCard, ToggleRow, type ConnectionState } from './parts'
 import { SettingsPanel } from './SettingsTabs'
-
-export const NOTIFICATIONS_FIELDS = [
-  'notify_enabled',
-  'notify_import_problems',
-  'webhook',
-  'webhook_configured',
-] as const satisfies readonly (keyof ConfigDraft)[]
 
 interface Props {
   base: string
   active: boolean
-  draft: Pick<ConfigDraft, (typeof NOTIFICATIONS_FIELDS)[number]>
+  draft: Config
   configured: boolean
   connection: ConnectionState
   set: DraftSetter
@@ -23,7 +15,16 @@ interface Props {
   onTest: (service: IntegrationService) => Promise<boolean>
 }
 
-function NotificationsPanel({ base, active, draft, configured, connection, set, onClearSecret, onTest }: Props) {
+export default function NotificationsPanel({
+  base,
+  active,
+  draft,
+  configured,
+  connection,
+  set,
+  onClearSecret,
+  onTest,
+}: Props) {
   return (
     <SettingsPanel base={base} tab="notifications" active={active}>
       <IntegrationCard
@@ -38,14 +39,14 @@ function NotificationsPanel({ base, active, draft, configured, connection, set, 
         <ToggleRow
           label="Discord notifications"
           hint="Send newly discovered upgrades, and seasons that lose their best release because their files changed"
-          checked={!!draft.notify_enabled}
+          checked={draft.notify_enabled}
           onChange={checked => set('notify_enabled', checked)}
         />
-        {!!draft.notify_enabled && (
+        {draft.notify_enabled && (
           <ToggleRow
             label="Import problems"
             hint="Also notify when Sonarr or Radarr does not import a finished download"
-            checked={draft.notify_import_problems !== false}
+            checked={draft.notify_import_problems}
             onChange={checked => set('notify_import_problems', checked)}
           />
         )}
@@ -54,18 +55,12 @@ function NotificationsPanel({ base, active, draft, configured, connection, set, 
           type="url"
           label="Webhook URL"
           placeholder="https://discord.com/api/webhooks/…"
-          configured={!!draft.webhook_configured}
+          configured={draft.webhook_configured}
           onClear={() => onClearSecret('webhook')}
           form={draft}
           set={set}
         />
-        <div className="text-xs leading-relaxed text-muted">
-          <Icon name="bell" size={15} className="mr-2 inline text-accent-bright" />
-          The test button sends one visible test message to the configured channel.
-        </div>
       </IntegrationCard>
     </SettingsPanel>
   )
 }
-
-export default memo(NotificationsPanel)

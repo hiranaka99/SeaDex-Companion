@@ -122,7 +122,7 @@ export function SettingsTabs({
               tabIndex={selected ? 0 : -1}
               onClick={() => onSelect(tab.id)}
               className={cx(
-                'settings-tab flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-t-control px-3.5 text-sm font-semibold whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none',
+                'settings-tab flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-t-control px-3.5 text-sm font-semibold whitespace-nowrap transition-colors duration-150',
                 selected ? 'text-ink' : 'text-muted hover:bg-panel/70 hover:text-ink',
               )}
             >

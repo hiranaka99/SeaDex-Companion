@@ -8,7 +8,7 @@ export type IntegrationService = Service | `arr:${string}`
 
 export type ConfigDraft = Partial<Config>
 
-export type DraftSetter = <K extends keyof ConfigDraft>(name: K, value: ConfigDraft[K]) => void
+export type DraftSetter = <K extends keyof Config>(name: K, value: Config[K]) => void
 
 export function pickDraft<K extends keyof ConfigDraft>(draft: ConfigDraft, keys: readonly K[]): Pick<ConfigDraft, K> {
   const slice = {} as Pick<ConfigDraft, K>

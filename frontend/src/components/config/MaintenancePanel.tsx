@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import Icon from '../Icons'
 import { buttonBase, cx } from '../../styles'
 import { displayDateTime } from '../../datetime'
@@ -11,11 +10,10 @@ interface Props {
   active: boolean
   scannedData: ScannedDataInfo | null
   cacheInvalid: boolean
-  clearingData: boolean
   onClearData: () => void
 }
 
-function MaintenancePanel({ base, active, scannedData, cacheInvalid, clearingData, onClearData }: Props) {
+export default function MaintenancePanel({ base, active, scannedData, cacheInvalid, onClearData }: Props) {
   return (
     <SettingsPanel base={base} tab="maintenance" active={active}>
       <section className="rounded-2xl border border-bad/30 bg-bad/5 p-5">
@@ -55,19 +53,12 @@ function MaintenancePanel({ base, active, scannedData, cacheInvalid, clearingDat
               'justify-center border-bad/35 bg-bad/10 text-bad hover:bg-bad/18 max-[600px]:col-span-2',
             )}
             onClick={onClearData}
-            disabled={clearingData}
           >
-            {clearingData ? (
-              <span className="size-4 animate-spin rounded-full border-2 border-bad/35 border-t-bad" />
-            ) : (
-              <Icon name="trash" size={16} />
-            )}{' '}
-            {clearingData ? 'Clearing…' : 'Clear scanned data'}
+            <Icon name="trash" size={16} />
+            Clear scanned data
           </button>
         </header>
       </section>
     </SettingsPanel>
   )
 }
-
-export default memo(MaintenancePanel)

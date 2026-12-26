@@ -1,30 +1,23 @@
-import { memo } from 'react'
-import { DEFAULT_RELEASE_PREFERENCES, DEFAULT_TRACKER_MODE } from '../../../../shared/settings'
 import ReleasePreferencesEditor from '../ReleasePreferencesEditor'
-import type { ConfigDraft, DraftSetter } from '../../config-services'
+import type { DraftSetter } from '../../config-services'
+import type { Config } from '../../types'
 import { SettingsPanel } from './SettingsTabs'
-
-export const PREFERENCES_FIELDS = [
-  'release_preferences',
-  'verify_release_files',
-  'tracker_mode',
-] as const satisfies readonly (keyof ConfigDraft)[]
 
 interface Props {
   base: string
   active: boolean
-  draft: Pick<ConfigDraft, (typeof PREFERENCES_FIELDS)[number]>
+  draft: Config
   knownTrackers: string[]
   set: DraftSetter
 }
 
-function PreferencesPanel({ base, active, draft, knownTrackers, set }: Props) {
+export default function PreferencesPanel({ base, active, draft, knownTrackers, set }: Props) {
   return (
     <SettingsPanel base={base} tab="preferences" active={active}>
       <ReleasePreferencesEditor
-        preferences={draft.release_preferences || DEFAULT_RELEASE_PREFERENCES}
-        verify={draft.verify_release_files !== false}
-        trackerMode={draft.tracker_mode || DEFAULT_TRACKER_MODE}
+        preferences={draft.release_preferences}
+        verify={draft.verify_release_files}
+        trackerMode={draft.tracker_mode}
         knownTrackers={knownTrackers}
         onChange={next => set('release_preferences', next)}
         onVerifyChange={checked => set('verify_release_files', checked)}
@@ -33,5 +26,3 @@ function PreferencesPanel({ base, active, draft, knownTrackers, set }: Props) {
     </SettingsPanel>
   )
 }
-
-export default memo(PreferencesPanel)

@@ -54,10 +54,7 @@ export function ScheduleEditor({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className={subheading}>Scheduled scans</h3>
-          <p className="mt-1 mb-0 text-xs text-muted">Choose exactly when library scans run</p>
-        </div>
+        <h3 className={subheading}>Scheduled scans</h3>
         <button
           type="button"
           className={cx(buttonBase, 'border-accent/35 bg-accent/10 text-accent-bright')}

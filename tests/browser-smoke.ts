@@ -75,17 +75,6 @@ const served = (items: FixtureItem[]): FixtureItem[] =>
     const { parts: _parts, ...fields } = item
     return { ...item, parts: seasonResult(fields).parts }
   })
-type FixtureConfig = Partial<PublicConfig> &
-  Pick<
-    PublicConfig,
-    | 'download_mode'
-    | 'qbittorrent_url'
-    | 'sabnzbd_url'
-    | 'sabnzbd_key_configured'
-    | 'sabnzbd_sonarr_category'
-    | 'animetosho_enabled'
-    | 'amenzb_enabled'
-  >
 type ProgressMode = 'downloading' | 'paused' | 'complete' | 'error' | 'absent'
 type PreflightMode = 'low' | 'enough' | 'existing' | 'unavailable' | 'failure'
 type AvailabilityMode = UsenetUnitState | 'mixed' | 'cached_missing'
@@ -181,7 +170,8 @@ let anilistSearchResults: AniListSearchResult[] = [
 ]
 const mappingRequests: MappingOverrideRequest[] = []
 let mappingFailure = false
-let config: FixtureConfig = {
+let config: PublicConfig = {
+  ...publicConfig(DEFAULT_CONFIG),
   sonarr_url: 'http://sonarr.local',
   sonarr_key: '',
   sonarr_key_configured: true,
@@ -1568,6 +1558,7 @@ const pastedText = async () => {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', commands: ['paste'] })
   return evaluate<string>(`(() => { const field = document.activeElement; field.remove(); return field.value })()`)
 }
+const configSaved = `document.querySelector('.configuration-save-controls')?.textContent.includes('Saved')`
 const cancelButtonShown = `[...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === 'Cancel downloads')`
 const asked = (path: string) => apiRequests.filter(request => request.path === path)
 const toldHidden = (hidden: boolean) =>
@@ -1612,10 +1603,6 @@ const renderRecorder = `(() => {
     if (card) return 'card ' + card.dataset.libraryKey
     const historyScan = element.closest('[data-history-scan]')
     if (historyScan) return 'scan ' + historyScan.dataset.historyScan
-    // A part of a settings panel that follows the draft's unsaved changes, apart from the panel around it.
-    if (element.closest('[data-follows-draft]')) return 'draft-state'
-    const settingsPanel = element.closest('[data-settings-tab]')
-    if (settingsPanel) return 'settings-panel ' + settingsPanel.dataset.settingsTab
     const className = typeof element.className === 'string' ? element.className.trim().split(/\\s+/)[0] : ''
     return element.tagName.toLowerCase() + (className ? '.' + className : '')
   }
@@ -2016,7 +2003,7 @@ try {
       `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Find private-tracker releases through Prowlarr').click()`,
     )
     await click('Save configuration')
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
     assert.equal(config.prowlarr_enabled, false, 'Prowlarr is switched off')
     await wait(coverage.allAnswered)
     await evaluate(nextFrames)
@@ -4836,7 +4823,7 @@ try {
     await pollStatusNow()
     assert.equal(scannedDataReads(), scannedDataReadsBefore + 1, 'New results read the scanned-data info once')
     await click('Save configuration')
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
     assert.equal(last(saved).sonarr_url, 'http://draft.local')
     console.log('PASS settings draft survives navigation and saves')
 
@@ -4847,45 +4834,18 @@ try {
       await evaluate(`document.querySelector('input[name=sonarr_url]').matches(':disabled')`),
       'Settings cannot be edited during a pending save',
     )
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
     saveDelay = 0
     console.log('PASS pending settings save protects newer edits')
 
-    const settingsPanelsRendered = (renders: string[]) =>
-      [...new Set(renders.filter(where => where.startsWith('settings-panel ')))].sort()
     assert.equal(
       await evaluate(`document.querySelectorAll('[data-settings-tab]').length`),
       7,
       'Every settings panel stays mounted',
     )
     assert.ok(!(await evaluate<boolean>(`document.body.textContent.includes('Unsaved changes')`)))
-    const typingRenders = await recordRenders(async () => {
-      await fill('input[name=sonarr_url]', 'http://typing.local')
-      await wait(`document.body.textContent.includes('Unsaved changes')`)
-      await fill('input[name=sonarr_url]', 'http://typing.local/library')
-      await pause(100)
-    })
-    assert.deepEqual(
-      settingsPanelsRendered(typingRenders),
-      ['settings-panel library'],
-      'Typing in a library field, from the first keystroke on, re-renders the library panel alone',
-    )
-    assert.ok(typingRenders.includes('draft-state'), 'The status-tag removal follows the unsaved draft')
-    await openSettingsTab('Notifications')
-    const discordSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Discord notifications')`
-    const toggleRenders = await recordRenders(async () => {
-      await evaluate(`${discordSwitch}.click()`)
-      await wait(`${discordSwitch}.getAttribute('aria-checked') === 'true'`)
-      await pause(100)
-    })
-    assert.deepEqual(
-      settingsPanelsRendered(toggleRenders),
-      ['settings-panel notifications'],
-      'Toggling a notification setting re-renders the notifications panel alone',
-    )
-    await evaluate(`${discordSwitch}.click()`)
     await fill('input[name=sonarr_url]', 'http://next.local')
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
 
     await openSettingsTab('Automation')
     const scheduleSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Automatic scans')`
@@ -4913,7 +4873,7 @@ try {
       `(() => { const select = ${scheduleMode}; select.value = 'interval'; select.dispatchEvent(new Event('change', { bubbles: true })) })()`,
     )
     await evaluate(`${scheduleSwitch}.click()`)
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
 
     await openSettingsTab('General')
     const savedBeforeEnter = saved.length
@@ -5131,16 +5091,20 @@ try {
     await openSettingsTab('Automation')
     await evaluate(`document.querySelector('[aria-labelledby="arr-status-tags-label"]').click()`)
     assert.ok(
-      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('next scan')`),
+      await evaluate(
+        `document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('After each scan')`,
+      ),
       'Unmonitoring says when it takes effect',
     )
     assert.ok(
-      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('Radarr movie')`),
-      'Unmonitoring says it covers Radarr movies',
+      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('movies')`),
+      'Unmonitoring says it covers movies',
     )
     assert.ok(
-      await evaluate(`document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('in part')`),
-      'Unmonitoring says a season with an ignored part stays monitored',
+      await evaluate(
+        `document.getElementById('arr-unmonitor-best-label-hint').textContent.includes('ignore a title to keep it monitored')`,
+      ),
+      'Unmonitoring says how to keep a title monitored',
     )
     await evaluate(`document.querySelector('[aria-labelledby="arr-unmonitor-best-label"]').click()`)
     await wait(`document.querySelector('input[name=arr_tag_best]')`)
@@ -5163,7 +5127,7 @@ try {
     )
     await fill('input[name=arr_tag_best]', 'top-release')
     await click('Save configuration')
-    await wait(`document.body.textContent.includes('All configuration changes saved')`)
+    await wait(configSaved)
     assert.ok(
       await evaluate(`document.body.textContent.includes('Scan the library to apply the new scope and preferences')`),
       'Saving scan settings says that a scan applies them',
@@ -5256,7 +5220,7 @@ try {
         await fill(`#${card} input[type=password]`, `${kind} key`)
       }
       await click('Save configuration')
-      await wait(`document.body.textContent.includes('All configuration changes saved')`)
+      await wait(configSaved)
       assert.equal(saved.length, savedBeforeAdding + 1)
       const added = last(saved).arr_instances ?? []
       assert.deepEqual(
@@ -5284,19 +5248,18 @@ try {
 
   if (runsPart(3)) {
     const configBeforeSaves = config
-    const allSaved = `document.body.textContent.includes('All configuration changes saved')`
     const unsaved = `document.body.textContent.includes('Unsaved changes')`
     const saving = `document.body.textContent.includes('Saving…')`
     const openSavedConfig = async (settings: ConfigUpdate = {}) => {
       config = configBeforeSaves
       saveFixtureConfig(settings)
       await reload(`location.hash='config'`)
-      await wait(`document.querySelector('input[name=sonarr_url]') && ${allSaved}`)
+      await wait(`document.querySelector('input[name=sonarr_url]') && ${configSaved}`)
     }
     const saveChanges = async () => {
       await wait(unsaved)
       await click('Save configuration')
-      await wait(allSaved)
+      await wait(configSaved)
     }
     const shown = (selector: string) =>
       evaluate<{ value: string; placeholder: string }>(
@@ -5334,7 +5297,9 @@ try {
     const instanceCard = async () => {
       const key = await shown('#instance-aaaa1111 input[type=password]')
       return {
-        badge: await evaluate<string>(`document.querySelector('#instance-aaaa1111 header > span[title]').textContent`),
+        badge: await evaluate<string>(
+          `document.querySelector('#instance-aaaa1111 header > span:last-child').textContent`,
+        ),
         key: key.placeholder,
       }
     }
@@ -5359,7 +5324,7 @@ try {
     }
     await removeTestedInstance()
     await click('Undo')
-    await wait(`document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    await wait(`document.querySelector('#instance-aaaa1111') && ${configSaved}`)
     assert.deepEqual(
       await instanceCard(),
       { badge: 'Connected', key: storedKeyShown.placeholder },
@@ -5410,7 +5375,7 @@ try {
     }
     await reload(`location.hash='config'`)
     const notice = `document.body.textContent.includes('Your saved credentials cannot be read')`
-    await wait(`${notice} && document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    await wait(`${notice} && document.querySelector('#instance-aaaa1111') && ${configSaved}`)
     assert.equal(
       await evaluate(`document.querySelector('section[aria-label="Connection checklist"]') === null`),
       true,
@@ -5435,7 +5400,7 @@ try {
     const lostNotice = `[...document.querySelectorAll('[role=alert]')].find(alert => alert.textContent.includes('credentials were lost'))`
     const lostNames = () =>
       evaluate(`[...(${lostNotice}?.querySelectorAll('li > span') ?? [])].map(name => name.textContent)`)
-    await wait(`${lostNotice} && document.querySelector('#instance-aaaa1111') && ${allSaved}`)
+    await wait(`${lostNotice} && document.querySelector('#instance-aaaa1111') && ${configSaved}`)
     assert.deepEqual(await lostNames(), ['Sonarr API key', 'qBittorrent password', 'Sonarr 4K API key'])
     assert.equal(await evaluate(`document.querySelector('section[aria-label="Connection checklist"]') === null`), true)
     await fill('input[name=sonarr_key]', 'entered again')
@@ -5475,7 +5440,7 @@ try {
     await wait(`document.querySelector('${tagField}')`)
     assert.equal((await shown(tagField)).value, 'top-release', 'The saved tag names are back in the form')
     await evaluate(`${tagSwitch}.click()`)
-    await wait(allSaved)
+    await wait(configSaved)
     config = configBeforeSaves
     await reload(`location.hash='config'`)
     await wait(`document.querySelector('input[name=sonarr_url]')`)

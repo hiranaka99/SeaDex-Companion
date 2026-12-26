@@ -1,4 +1,3 @@
-import type { ImgHTMLAttributes } from 'react'
 import amenzb from '../assets/brands/amenzb.png'
 import animetosho from '../assets/brands/animetosho.png'
 import discord from '../assets/brands/discord.svg'
@@ -12,13 +11,13 @@ const sources = { sonarr, radarr, prowlarr, qbittorrent, sabnzbd, animetosho, am
 
 export type BrandName = keyof typeof sources
 
-interface Props extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'width' | 'height'> {
+interface Props {
   name: BrandName
   size?: number
   tile?: boolean
 }
 
-export default function BrandLogo({ name, size = 20, tile = false, ...props }: Props) {
+export default function BrandLogo({ name, size = 20, tile = false }: Props) {
   const image = (
     <img
       className={
@@ -30,8 +29,7 @@ export default function BrandLogo({ name, size = 20, tile = false, ...props }: P
               ? 'shrink-0 rounded-md object-contain'
               : 'shrink-0 object-contain'
       }
-      {...props}
-      style={{ ...props.style, width: size, height: size }}
+      style={{ width: size, height: size }}
       src={sources[name]}
       width={size}
       height={size}

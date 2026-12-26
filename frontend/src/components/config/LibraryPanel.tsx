@@ -1,42 +1,19 @@
-import { memo } from 'react'
 import { ARR_NAMES } from '../../../../shared/arr-instances'
 import type { ArrKind, ArrScopeOptions, PublicArrInstance, SecretConfigKey } from '../../../../shared/contracts'
 import { instanceCredential } from '../../../../shared/lost-credentials'
-import { EMPTY_LIBRARY_SCOPE } from '../../../../shared/settings'
 import Icon from '../Icons'
 import LibraryScopeEditor from '../LibraryScopeEditor'
 import { buttonBase, cx } from '../../styles'
-import {
-  instanceConfigured,
-  instanceService,
-  type ConfigDraft,
-  type DraftSetter,
-  type IntegrationService,
-} from '../../config-services'
+import { instanceConfigured, instanceService, type DraftSetter, type IntegrationService } from '../../config-services'
+import type { Config } from '../../types'
 import { connectionOf, type ConnectionStates } from '../../useConnectionTests'
 import { Field, InputField, IntegrationCard } from './parts'
 import { SettingsPanel } from './SettingsTabs'
 
-export const LIBRARY_FIELDS = [
-  'sonarr_url',
-  'sonarr_key',
-  'sonarr_key_configured',
-  'sonarr_category',
-  'sonarr_scope',
-  'radarr_url',
-  'radarr_key',
-  'radarr_key_configured',
-  'radarr_category',
-  'radarr_scope',
-  'arr_instances',
-  'credentials_problem',
-  'lost_credentials',
-] as const satisfies readonly (keyof ConfigDraft)[]
-
 interface Props {
   base: string
   active: boolean
-  draft: Pick<ConfigDraft, (typeof LIBRARY_FIELDS)[number]>
+  draft: Config
   configured: { sonarr: boolean; radarr: boolean }
   connections: ConnectionStates
   guidedSetup: boolean
@@ -53,7 +30,7 @@ interface Props {
   removeInstance: (instance: PublicArrInstance) => void
 }
 
-function LibraryPanel({
+export default function LibraryPanel({
   base,
   active,
   draft,
@@ -72,7 +49,7 @@ function LibraryPanel({
   addInstance,
   removeInstance,
 }: Props) {
-  const instances = draft.arr_instances || []
+  const instances = draft.arr_instances
   const showSonarr = !guidedSetup || librarySource === 'sonarr'
   const showRadarr = !guidedSetup || librarySource === 'radarr'
   return (
@@ -122,7 +99,7 @@ function LibraryPanel({
                 label="API key"
                 placeholder="Enter the Sonarr API key"
                 required={configured.sonarr && !draft.sonarr_key_configured}
-                configured={!!draft.sonarr_key_configured}
+                configured={draft.sonarr_key_configured}
                 onClear={() => onClearSecret('sonarr_key')}
                 form={draft}
                 set={set}
@@ -139,7 +116,7 @@ function LibraryPanel({
               <LibraryScopeEditor
                 kind="sonarr"
                 appName="Sonarr"
-                scope={draft.sonarr_scope || EMPTY_LIBRARY_SCOPE}
+                scope={draft.sonarr_scope}
                 onChange={scope => set('sonarr_scope', scope)}
                 canLoad={configured.sonarr}
                 loadOptions={() => loadScopeOptions('sonarr')}
@@ -171,7 +148,7 @@ function LibraryPanel({
                 label="API key"
                 placeholder="Enter the Radarr API key"
                 required={configured.radarr && !draft.radarr_key_configured}
-                configured={!!draft.radarr_key_configured}
+                configured={draft.radarr_key_configured}
                 onClear={() => onClearSecret('radarr_key')}
                 form={draft}
                 set={set}
@@ -188,7 +165,7 @@ function LibraryPanel({
               <LibraryScopeEditor
                 kind="radarr"
                 appName="Radarr"
-                scope={draft.radarr_scope || EMPTY_LIBRARY_SCOPE}
+                scope={draft.radarr_scope}
                 onChange={scope => set('radarr_scope', scope)}
                 canLoad={configured.radarr}
                 loadOptions={() => loadScopeOptions('radarr')}
@@ -253,7 +230,7 @@ function LibraryPanel({
                       required={
                         !instance.key_configured &&
                         !draft.credentials_problem &&
-                        !draft.lost_credentials?.includes(instanceCredential(instance.id))
+                        !draft.lost_credentials.includes(instanceCredential(instance.id))
                       }
                       configured={instance.key_configured && !instance.key}
                       value={instance.key}
@@ -280,7 +257,7 @@ function LibraryPanel({
                     <LibraryScopeEditor
                       kind={instance.kind}
                       appName={name}
-                      scope={instance.scope || EMPTY_LIBRARY_SCOPE}
+                      scope={instance.scope}
                       onChange={scope => updateInstance(instance.id, { scope })}
                       canLoad={instanceConfigured(instance)}
                       loadOptions={() => loadScopeOptions(instanceService(instance))}
@@ -316,5 +293,3 @@ function LibraryPanel({
     </SettingsPanel>
   )
 }
-
-export default memo(LibraryPanel)

@@ -8,23 +8,13 @@ import { errorMessage } from '../../../../shared/errors.js'
 
 const EMPTY = { currentPassword: '', newPassword: '', confirmPassword: '' }
 
-export default function ChangePasswordForm({
-  username,
-  onAccountUpdated,
-}: {
-  username: string
-  onAccountUpdated: (username: string) => void
-}) {
+export default function ChangePasswordForm({ username }: { username: string }) {
   const [account, setAccount] = useState(EMPTY)
   const [savingAccount, setSavingAccount] = useState(false)
   const toast = useToast()
 
   const saveAccount = async () => {
     if (savingAccount) return
-    if (username.trim().length < 3) {
-      toast.show('Username must contain at least 3 characters', 'error')
-      return
-    }
     if (!account.currentPassword) {
       toast.show('Enter your current password', 'error')
       return
@@ -39,8 +29,7 @@ export default function ChangePasswordForm({
     }
     setSavingAccount(true)
     try {
-      const updated = await api.updateAccount(username.trim(), account.currentPassword, account.newPassword)
-      onAccountUpdated(updated.username || username.trim())
+      await api.updateAccount(username, account.currentPassword, account.newPassword)
       setAccount(EMPTY)
       toast.show('Administrator account updated; other sessions were signed out', 'success')
     } catch (error) {

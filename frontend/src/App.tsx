@@ -37,10 +37,9 @@ function StatusUpdatedAt() {
 interface AuthenticatedAppProps {
   username: string
   onLogout: () => void
-  onAccountUpdated: (username: string) => void
 }
 
-function AuthenticatedApp({ username, onLogout, onAccountUpdated }: AuthenticatedAppProps) {
+function AuthenticatedApp({ username, onLogout }: AuthenticatedAppProps) {
   const { tab, changeTab, visited } = useHashTab()
   const sidebar = useSidebar()
   const library = useLibraryData()
@@ -226,7 +225,6 @@ function AuthenticatedApp({ username, onLogout, onAccountUpdated }: Authenticate
                       username={username}
                       results={library.results}
                       onRunScan={runScan}
-                      onAccountUpdated={onAccountUpdated}
                       onSaved={library.applySavedConfig}
                       onScannedDataCleared={library.clearResults}
                     />
@@ -261,7 +259,6 @@ export default function App() {
   const [auth, setAuth] = useState<AuthState | null>(null)
   const [loadError, setLoadError] = useState('')
   const [logoutOpen, setLogoutOpen] = useState(false)
-  const toast = useToast()
   const authRequest = useRef(0)
 
   const refreshAuth = useCallback(async () => {
@@ -290,20 +287,10 @@ export default function App() {
   }, [refreshAuth])
 
   const openLogout = useCallback(() => setLogoutOpen(true), [])
-  const updateAccount = useCallback(
-    (username: string) => setAuth(current => (current ? { ...current, username } : current)),
-    [],
-  )
-
   const handleLogout = async () => {
-    try {
-      await api.logout()
-      authRequest.current += 1
-      setAuth({ setup_required: false, authenticated: false, username: null })
-    } catch (caught) {
-      toast.show('Could not log out: ' + ((caught instanceof Error && caught.message) || 'Unknown error'), 'error')
-      throw caught
-    }
+    await api.logout()
+    authRequest.current += 1
+    setAuth({ setup_required: false, authenticated: false, username: null })
   }
 
   if (loadError && !auth) {
@@ -335,19 +322,16 @@ export default function App() {
     )
   return (
     <>
-      <AuthenticatedApp
-        username={auth.username || 'Administrator'}
-        onLogout={openLogout}
-        onAccountUpdated={updateAccount}
-      />
-      <ConfirmDialog
-        open={logoutOpen}
-        title="Log out?"
-        description="You will need your administrator password to return."
-        confirmLabel="Log out"
-        onConfirm={handleLogout}
-        onClose={() => setLogoutOpen(false)}
-      />
+      <AuthenticatedApp username={auth.username || 'Administrator'} onLogout={openLogout} />
+      {logoutOpen && (
+        <ConfirmDialog
+          title="Log out?"
+          description="You will need your administrator password to return."
+          confirmLabel="Log out"
+          onConfirm={handleLogout}
+          onClose={() => setLogoutOpen(false)}
+        />
+      )}
     </>
   )
 }
