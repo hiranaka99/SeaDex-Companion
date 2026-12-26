@@ -7,7 +7,7 @@ Usenet lookups for listed releases start in three places: the release details of
 Which releases Usenet may be asked about is decided by [Send routes](downloads.md#send-routes), in pieces each place takes as it needs. None of them asks about a release excluded for its episode numbering.
 
 - **Bulk review** searches only the releases `usenetLookupBlocked` allows, which combines every check.
-- **The sweep** runs only with SABnzbd set up (`usenetReady`). Its hash stage also needs `lookupBlocked.hash` to allow it, and its search stage needs Prowlarr (see [Background search sweep](usenet-finder.md#background-search-sweep)).
+- **The sweep** runs only with a download mode that uses Usenet and SABnzbd set up (`usenetReady`). Its hash stage also needs `lookupBlocked.hash` to allow it, and its search stage needs Prowlarr (see [Background search sweep](usenet-finder.md#background-search-sweep)).
 - **The Usenet copy resolver** (`server/usenet-copies.ts`) offers a private-tracker release's sources for a file-list search only where `lookupBlocked.file_list` allows it. It does not ask whether SABnzbd is set up.
 - **Release details** asks whenever the mode allows Usenet (`usenetAllowed`), so availability shows before SABnzbd is set up.
 
