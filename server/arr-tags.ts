@@ -53,7 +53,7 @@ export async function syncArrTags(config: Config, input: ArrWriteInput): Promise
     await withArrApi(instance, async base => {
       const tagIds = await readTags(instance, base)
       const stateOf = new Map(
-        items.map(item => [Number(item.id), titleTagState(seasonsByTitle.get(libraryItemKey(item)) || [])]),
+        items.map(item => [item.id, titleTagState(seasonsByTitle.get(libraryItemKey(item)) || [])]),
       )
       let added = 0,
         removed = 0
@@ -61,10 +61,10 @@ export async function syncArrTags(config: Config, input: ArrWriteInput): Promise
         const label = config[TAG_SETTINGS[state]]
         let tagId = tagIds.get(label)
         const carries = (tags: number[] | undefined) => tagId !== undefined && Boolean(tags?.includes(tagId))
-        const wanted = (item: LocalItem) => stateOf.get(Number(item.id)) === state
-        const add = items.filter(item => wanted(item) && !carries(item.tags)).map(item => Number(item.id))
+        const wanted = (item: LocalItem) => stateOf.get(item.id) === state
+        const add = items.filter(item => wanted(item) && !carries(item.tags)).map(item => item.id)
         const remove = [
-          ...items.filter(item => !wanted(item) && carries(item.tags)).map(item => Number(item.id)),
+          ...items.filter(item => !wanted(item) && carries(item.tags)).map(item => item.id),
           ...outOfScope.filter(item => carries(item.tags)).map(item => item.id),
         ]
         if (add.length && tagId === undefined) {

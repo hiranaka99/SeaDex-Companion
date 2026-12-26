@@ -172,9 +172,6 @@ function savedSeaDexListing(value: unknown): SeaDexPartListing | undefined {
   }
 }
 
-const episodeNumbers = (value: unknown): number[] =>
-  Array.isArray(value) ? value.filter((episode): episode is number => Number.isSafeInteger(episode) && episode > 0) : []
-
 function savedParts(value: unknown[]): PartRecord[] {
   return value.flatMap(raw => {
     if (!isRecord(raw) || typeof raw.label !== 'string') return []
@@ -182,8 +179,8 @@ function savedParts(value: unknown[]): PartRecord[] {
     const notes = text(raw.notes)
     const size = partSize(raw.local_size)
     const listing = savedSeaDexListing(raw.seadex_listing)
-    const uncovered = episodeNumbers(raw.uncovered_episodes)
-    const inSonarr = episodeNumbers(raw.sonarr_episodes)
+    const uncovered = seasonList(raw.uncovered_episodes)
+    const inSonarr = seasonList(raw.sonarr_episodes)
     return [
       {
         label: raw.label,
@@ -207,11 +204,7 @@ function savedParts(value: unknown[]): PartRecord[] {
 /** A split season's whole releases are linked again rather than taken from what was saved. */
 export function normalizeResults(value: unknown): ResultItem[] {
   if (!Array.isArray(value)) return []
-  return finishResults(decodeResults(value))
-}
-
-export function finishResults(results: readonly ResultItem[]): ResultItem[] {
-  return linkSplitSeasons(results)
+  return linkSplitSeasons(decodeResults(value))
 }
 
 function decodeResults(value: unknown[]): ResultItem[] {

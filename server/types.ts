@@ -83,7 +83,6 @@ export interface ChainPart {
   id: number
   episodeCount: number | null
   year?: number
-  title?: string
   titles?: string[]
   cover?: string
   banner?: string
@@ -107,8 +106,6 @@ export interface LocalFile {
 export interface LocalSeason {
   groups: string[]
   size: number
-  episode_numbers?: number[]
-  episode_count?: number | null
   missing_episode_count?: number
   groups_by_episode?: Record<string, number[]>
   sizes_by_episode?: Record<string, number>

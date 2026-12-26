@@ -574,8 +574,10 @@ describe('Sonarr and Radarr URL normalization', () => {
 
     try {
       const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
-      assert.deepEqual(items[0].seasons[1].episode_numbers, [1, 2])
-      assert.equal(items[0].seasons[1].episode_count, 2)
+      assert.deepEqual(
+        items[0].episodes?.filter(episode => episode.season === 1).map(episode => episode.episode),
+        [1, 2],
+      )
       assert.deepEqual(items[0].seasons[1].groups_by_episode, { IK: [1] })
     } finally {
       globalThis.fetch = originalFetch
@@ -631,8 +633,6 @@ describe('Sonarr and Radarr URL normalization', () => {
       assert.deepEqual(items[0].seasons[1], {
         groups: [],
         size: 0,
-        episode_numbers: Array.from({ length: 12 }, (_, index) => index + 1),
-        episode_count: 12,
         missing_episode_count: 12,
         groups_by_episode: {},
         sizes_by_episode: {},

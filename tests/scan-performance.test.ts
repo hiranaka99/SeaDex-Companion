@@ -25,6 +25,7 @@ import type { Config, JsonObject, LocalItem, ReleaseCandidate, ResultItem } from
 import { metadataPages, parseGraphQL, stubAniList, testAniListRuntime } from './support/anilist.js'
 import { resultItem, seedResults } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
+import { withEpisodes } from './support/library-items.js'
 
 function media(id: number, sequels: number[] = []): JsonObject {
   return {
@@ -643,7 +644,7 @@ test('fully manual seasons skip automatic lookup and retain continuous episode r
   let calls = 0
   const service = scanFixture({
     localItems: async () => [
-      {
+      withEpisodes({
         arr: 'Sonarr',
         id: 1,
         title: 'Unknown title',
@@ -651,7 +652,7 @@ test('fully manual seasons skip automatic lookup and retain continuous episode r
           1: { groups: [], size: 0, episode_count: 2 },
           2: { groups: [], size: 0, episode_count: 2 },
         },
-      },
+      }),
     ],
     loadUserRules: () => ({
       mappings: { 'Sonarr:item1': 900 },
@@ -708,7 +709,7 @@ test('unrelated fully manual matches are batched without inferring a continuous 
   }
   const service = scanFixture({
     localItems: async () => [
-      {
+      withEpisodes({
         arr: 'Sonarr',
         id: 1,
         title: 'Manual title',
@@ -716,7 +717,7 @@ test('unrelated fully manual matches are batched without inferring a continuous 
           1: { groups: [], size: 0, episode_count: 2 },
           2: { groups: [], size: 0, episode_count: 2 },
         },
-      },
+      }),
     ],
     loadUserRules: () => ({
       mappings: {},

@@ -137,8 +137,6 @@ for (const version of [4, 5]) {
             1: {
               groups: [],
               size: 300,
-              episode_numbers: [1, 2],
-              episode_count: 2,
               missing_episode_count: 1,
               groups_by_episode: { IK: [1] },
               sizes_by_episode: { 1: 300 },
@@ -439,8 +437,6 @@ test('episode files come inline with the episodes, and only a series with some l
   const expected = {
     groups: [],
     size: 850,
-    episode_numbers: [1, 2, 3, 4, 5],
-    episode_count: 5,
     missing_episode_count: 1,
     groups_by_episode: { IK: [1, 2], Yameii: [3] },
     sizes_by_episode: { 1: 300, 2: 300, 3: 250 },

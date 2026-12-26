@@ -38,13 +38,13 @@ import type { TrackerMode } from '../shared/contracts.js'
 import type {
   ChainEntry,
   Config,
-  LocalItem,
   LocalSeason,
   ReleaseCandidate,
   ReleasePreferences,
   ScanScope,
   SeaDexEntry,
 } from '../server/types.js'
+import { withEpisodes, type CountedItem, type CountedSeason } from './support/library-items.js'
 
 const GB = 1024 ** 3
 let created = 0
@@ -78,7 +78,7 @@ const encode = candidate('Encode', 1.5)
 const dualAlt = candidate('Dub', 2, { is_best: false, dual_audio: true })
 const privateBest = candidate('Vault', 7, { tracker: 'AB', info_hashes: ['<redacted>'] })
 
-function season(groups: string[] = ['Old']): LocalSeason {
+function season(groups: string[] = ['Old']): CountedSeason {
   const episodes = Array.from({ length: 12 }, (_, index) => index + 1)
   return {
     groups,
@@ -95,12 +95,12 @@ const chain: ChainEntry[] = [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, e
 function assess(
   candidates: ReleaseCandidate[],
   preferences: ReleasePreferences,
-  groups?: string[] | LocalSeason,
+  groups?: string[] | CountedSeason,
   trackers: TrackerMode = 'public',
   coveredTrackers?: string[],
 ) {
   const local = !groups || Array.isArray(groups) ? season(groups) : groups
-  const item: LocalItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
+  const item: CountedItem = { arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }
   const catalog = new Map<number, SeaDexEntry>([
     [42, seadexEntry(candidates, { url: 'https://seadex.moe/42/', notes: '' })],
   ])
@@ -242,7 +242,7 @@ function assessTwoParts(
 ) {
   const episodes = Array.from({ length: 24 }, (_, index) => index + 1)
   const groups = owned || { Old: episodes }
-  const local: LocalSeason = {
+  const local: CountedSeason = {
     groups: Object.keys(groups),
     size: 24 * GB,
     episode_numbers: episodes,
@@ -864,7 +864,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
   const listing = [privateCandidate('Vault', 7), ...publicAlternatives()]
   const service = createScanService({
     seadexBest: async () => new Map([[42, seadexEntry(listing, { url: 'https://seadex.moe/42/', notes: '' })]]),
-    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
+    localItems: async () => [withEpisodes({ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } })],
     anilist: stubAniList({ chain }),
     loadUserRules: () => ({ mappings: {}, exclusions: [] }),
     autoNotifyNew: async () => 0,

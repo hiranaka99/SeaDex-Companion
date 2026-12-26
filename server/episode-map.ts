@@ -33,7 +33,7 @@ const inExtrasFolder = (name: string): boolean =>
 export const episodeVideo = (name: string): boolean =>
   VIDEO_FILE.test(name) && !CREDITLESS.test(name) && !inExtrasFolder(name)
 
-export const holdsUnreadEpisodes = (files: ListedFile[]): boolean =>
+const holdsUnreadEpisodes = (files: ListedFile[]): boolean =>
   files.some(file => episodeVideo(file.name) && !episodeFromFilename(file.name))
 
 export const holdsOnlySpecials = (files: ListedFile[]): boolean => {

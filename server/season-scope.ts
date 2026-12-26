@@ -16,7 +16,6 @@ import {
   episodeVideo,
   heldEpisodes,
   holdsOnlySpecials,
-  holdsUnreadEpisodes,
   listedFiles,
   mapEpisodes,
   numberedEpisodes,
@@ -53,31 +52,17 @@ function readSeason(numbered: EpisodeFile[], season: number): number | null {
   return frequency.has(season) ? season : ([...frequency].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null)
 }
 
-const distinctEpisodes = (files: EpisodeFile[]): number => new Set(files.map(item => item.episode.episode)).size
-
-function episodeBytes(
-  release: ReleaseCandidate,
-  episodeCount?: number | null,
-  season?: number,
-  titles: string[] = [],
-): number {
-  const episodes = seasonEpisodes(release, season ?? 0, titles)
-  const count = distinctEpisodes(episodes)
-  if (count > 0) return episodes.reduce((total, item) => total + (item.file.length || 0), 0) / count
-  return (
-    (release.size || 0) /
-    (episodeCount && episodeCount > 0 ? episodeCount : release.file_count > 0 ? release.file_count : 1)
-  )
+/** The mean size of the episodes whose files can be read, else of all the entry has. */
+function episodeBytes(release: ReleaseCandidate, episodeCount: number, season: number, titles: string[]): number {
+  const episodes = seasonEpisodes(release, season, titles)
+  const count = new Set(episodes.map(item => item.episode.episode)).size
+  if (count > 0) return episodes.reduce((total, item) => total + item.file.length, 0) / count
+  return release.size / (episodeCount || release.file_count || 1)
 }
 
 const uniqueFiles = <Item>(items: Item[], fileOf: (item: Item) => ListedFile): Item[] => [
   ...new Map(items.map(item => [normalizeTorrentPath(fileOf(item).name), item])).values(),
 ]
-
-function unscoped(release: ReleaseCandidate): ReleaseCandidate {
-  const { selected_files: _selected, ...rest } = release
-  return rest
-}
 
 const withFiles = (release: ReleaseCandidate, files: ListedFile[], episodes: number): ReleaseCandidate => ({
   ...release,
@@ -85,37 +70,6 @@ const withFiles = (release: ReleaseCandidate, files: ListedFile[], episodes: num
   size: files.reduce((sum, file) => sum + file.length, 0),
   selected_files: files.map(file => file.name),
 })
-
-interface SpecialsPart {
-  season: number
-  titles: string[]
-  episodes: number | null
-  start: number
-}
-
-function specialsScope(release: ReleaseCandidate, { season, titles, episodes, start }: SpecialsPart): ReleaseCandidate {
-  const listed = listedFiles(release)
-  if (!episodes || episodes <= 0 || !listed.length) return release
-  const numbered = seasonEpisodes(release, season, titles)
-  const numbers = [...new Set(numbered.map(({ episode }) => episode.episode))].sort((left, right) => left - right)
-  if (numbers.length < episodes) return release
-  const from = numbers.length > episodes ? start : 0
-  const chosen = numbers.slice(from, from + episodes)
-  if (!chosen.length || (chosen.length < episodes && holdsUnreadEpisodes(listed))) return release
-  const selected = new Set(chosen)
-  const files = uniqueFiles(
-    numbered.filter(({ episode }) => selected.has(episode.episode)),
-    item => item.file,
-  ).map(item => item.file)
-  if (
-    namesEveryFile(
-      release,
-      files.map(file => file.name),
-    )
-  )
-    return release
-  return withFiles(release, files, chosen.length)
-}
 
 const COMMON_WORDS = new Set(['the', 'and', 'movie', 'part', 'chapter'])
 const COUNT = `(\\d{1,2}|${ROMAN_NUMERALS.join('|')})(?![\\p{L}\\p{N}])`
@@ -213,17 +167,6 @@ function movieCandidate(release: ReleaseCandidate, titles: string[]): ScopedCand
     facts: { size, file_count: 1, complete: true, episode_bytes: size },
     ...(file ? { scope: { size, file_count: 1, selected_files: [file.name], movie_file: file } } : {}),
   }
-}
-
-function labelledSeason(release: ReleaseCandidate, season: number): Pick<ReleaseCandidate, 'size' | 'file_count'> {
-  const numbered = numberedEpisodes(listedFiles(release))
-  const primary = readSeason(numbered, season)
-  if (primary === null) return { size: release.size, file_count: release.file_count }
-  const files = uniqueFiles(
-    numbered.filter(({ episode }) => episode.season === primary),
-    item => item.file,
-  ).map(item => item.file)
-  return { size: files.reduce((sum, file) => sum + (file.length || 0), 0), file_count: files.length }
 }
 
 const releaseSources = (release: ReleaseCandidate): string[] => [
@@ -337,11 +280,10 @@ function mappedSeasonScopes({
       const onOwn = (item: PlacedFile) => item.episode?.season === own.season && ownEpisodes.has(item.episode.episode)
       if (own.entryStart !== undefined && own.episodes.every(episode => unplaced.has(episode))) continue
       if (map.misfit) {
-        const listed = unscoped(candidate)
         scopes[index][at] = {
-          ...listed,
+          ...candidate,
           episode_misfit: map.misfit,
-          season_scope: { file_count: listed.file_count, size: listed.size },
+          season_scope: { file_count: candidate.file_count, size: candidate.size },
         }
         continue
       }
@@ -537,7 +479,7 @@ export type TitleScope = Map<SeasonLayout, (ScopedCandidate | null)[][]>
 export function scopeTitle({ item, catalog, episodes, seasons }: TitleScopeInput): TitleScope {
   const releasesOf = (part: LayoutPart) => catalog.get(part.id)?.releases || []
   const lookedUp = seasons.flatMap(laid =>
-    laid.entry && item.arr === 'Sonarr' && laid.season > 0
+    laid.entry && item.arr === 'Sonarr'
       ? [
           {
             laid,
@@ -558,57 +500,26 @@ export function scopeTitle({ item, catalog, episodes, seasons }: TitleScopeInput
       : [],
   )
   const bundled = withTitleBundledSpecials(episodes, lookedUp)
-  const mappedOf = new Map(lookedUp.map(({ laid }, index) => [laid, bundled[index]]))
+  if (item.arr === 'Sonarr')
+    return new Map(lookedUp.map(({ laid }, index) => [laid, seasonCandidates(laid, releasesOf, bundled[index])]))
   return new Map(
-    seasons.flatMap(laid => {
-      if (!laid.entry) return []
-      return [
-        [
-          laid,
-          item.arr === 'Radarr'
-            ? laid.parts.map(part => releasesOf(part).map(release => movieCandidate(release, part.titles)))
-            : seasonCandidates(laid, releasesOf, mappedOf.get(laid)),
-        ],
-      ]
-    }),
+    seasons
+      .filter(laid => laid.entry)
+      .map(laid => [
+        laid,
+        laid.parts.map(part => releasesOf(part).map(release => movieCandidate(release, part.titles))),
+      ]),
   )
 }
 
 function seasonCandidates(
   { season, split, parts }: SeasonLayout,
   releasesOf: (part: LayoutPart) => ReleaseCandidate[],
-  mapped?: (ScopedRelease | null)[][],
+  mapped: (ScopedRelease | null)[][],
 ): (ScopedCandidate | null)[][] {
-  let partStart = 0
   return parts.map((part, partIndex) => {
-    const start = partStart
-    partStart += part.episodeCount
     const releases = releasesOf(part)
-    const countedBytes = (release: ReleaseCandidate) =>
-      episodeBytes(
-        release,
-        split ? part.episodeNumbers?.length || part.episodeCount : part.episodeCount,
-        season,
-        part.titles,
-      )
     const holdsEvery = (fileCount: number) => part.episodeCount > 0 && fileCount === part.episodeCount
-    if (!mapped)
-      return releases.map((release): ScopedCandidate => {
-        const labelled = labelledSeason(release, season)
-        const taken = specialsScope(release, { season, titles: part.titles, episodes: part.episodeCount, start })
-        return {
-          release,
-          facts: {
-            size: labelled.size,
-            file_count: labelled.file_count,
-            complete: holdsEvery(labelled.file_count),
-            episode_bytes: countedBytes(release),
-          },
-          ...(taken === release
-            ? {}
-            : { scope: { size: taken.size, file_count: taken.file_count, selected_files: taken.selected_files } }),
-        }
-      })
     return mapped[partIndex].map((scoped, index): ScopedCandidate | null => {
       if (!scoped) return null
       const { season_scope: scope, ...listed } = scoped
@@ -617,14 +528,16 @@ function seasonCandidates(
         release: split
           ? { ...listed, listed_size: releases[index].size }
           : {
-              ...unscoped(releases[index]),
+              ...releases[index],
               ...(listed.episode_misfit ? { episode_misfit: listed.episode_misfit } : {}),
             },
         facts: {
           size: scope.size,
           file_count: scope.file_count,
           complete: missing ? !missing.length : holdsEvery(scope.file_count),
-          episode_bytes: missing ? scope.size / Math.max(1, scope.file_count) : countedBytes(releases[index]),
+          episode_bytes: missing
+            ? scope.size / Math.max(1, scope.file_count)
+            : episodeBytes(releases[index], part.episodeCount, season, part.titles),
         },
         scope,
       }
@@ -643,7 +556,7 @@ export function listedRelease({ release, scope }: Pick<ScopedCandidate, 'release
     ...files
   } = scope
   const listed_size = release.listed_size ?? release.size
-  return withBundledSpecials({ ...unscoped(release), ...files, listed_size }, bundled)
+  return withBundledSpecials({ ...release, ...files, listed_size }, bundled)
 }
 
 export function scopeHashes(release: Pick<ReleaseCandidate, 'info_hashes' | 'selected_files' | 'torrent_files'>) {

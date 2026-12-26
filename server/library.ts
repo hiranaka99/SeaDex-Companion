@@ -175,7 +175,6 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       if (file.id) fileSizes.set(Number(file.id), Number(file.size || 0))
     }
     const groupsBySeasonEpisode = new Map<number, Map<string, Set<number>>>()
-    const episodeNumbersBySeason = new Map<number, Set<number>>()
     const fileEpisodes = new Map<number, { season: number; episode: number }[]>()
     // A season is shown when any episode has aired or any episode file exists;
     // announced seasons with neither signal (TVDB usually leaves air dates
@@ -194,7 +193,6 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       }
       const number = Number(episode.episodeNumber || 0)
       if (!Number.isInteger(season) || season <= 0 || !Number.isInteger(number) || number <= 0) continue
-      getOrCreate(episodeNumbersBySeason, season, () => new Set()).add(number)
       if (fileId > 0) seasonHasFile.add(season)
       const group = String(episode.episodeFile?.releaseGroup || fileGroups.get(fileId) || '').trim()
       if (fileId && group && !fileGroups.has(fileId)) fileGroups.set(fileId, group)
@@ -234,12 +232,9 @@ async function sonarrItems(instance: ArrInstance, base: string, ids?: number[]):
       const groups = stats.releaseGroups || []
       const episodeGroups = groupsBySeasonEpisode.get(Number(number))
       const episodeSizes = sizesBySeasonEpisode.get(Number(number))
-      const episodeNumbers = [...(episodeNumbersBySeason.get(Number(number)) || [])].sort((left, right) => left - right)
       seasons[number] = {
         groups,
         size: stats.sizeOnDisk || 0,
-        episode_numbers: episodeNumbers,
-        episode_count: episodeNumbers.length || Number(stats.episodeCount || stats.totalEpisodeCount || 0) || null,
         missing_episode_count: missingBySeason.get(Number(number)) ?? 0,
         groups_by_episode: episodeGroups
           ? Object.fromEntries(

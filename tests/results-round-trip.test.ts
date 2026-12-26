@@ -11,10 +11,9 @@ import type {
   SeaDexRelease,
 } from '../shared/contracts.js'
 import { beginScanResults, clearResults, currentResults } from '../server/current-results.js'
-import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { RESULTS_FILE } from '../server/paths.js'
 import { filesSourceId } from '../server/source-files.js'
-import { assessTitle } from './support/assessment.js'
+import { assessTitle, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seasonParts } from '../shared/season-parts.js'
 import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
 import { replayFixtureCase, seadexCases } from './support/seadex-replay.js'

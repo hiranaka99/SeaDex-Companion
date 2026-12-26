@@ -74,7 +74,7 @@ function liveSources(
   results: ResultItem[],
   ledger: readonly OwnedDownloadRecord[] | undefined,
 ): { hashes: Set<string>; sources?: Set<string> } {
-  const releases = results.flatMap(result => result.releases || [])
+  const releases = results.flatMap(result => result.releases)
   const hashes = new Set(releases.flatMap(release => torrentHashes(release)))
   if (!ledger) return { hashes }
   const sources = new Set([

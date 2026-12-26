@@ -27,7 +27,7 @@ export interface HeldPart {
 export const heldEpisodes = (local: LocalSeason): Record<string, number[]> =>
   Object.fromEntries(
     Object.entries(local.groups_by_episode || {})
-      .map(([group, episodes]) => [group, episodes.map(Number).filter(episode => episode > 0)] as const)
+      .map(([group, episodes]) => [group, episodes.filter(episode => episode > 0)] as const)
       .filter(([, episodes]) => episodes.length > 0),
   )
 
@@ -35,15 +35,14 @@ export function seasonHoldings(
   local: LocalSeason,
   parts: readonly HeldPart[],
 ): { holdings: PartHoldings[]; precise: boolean } {
-  const groups: string[] = [...(local.groups || [])]
+  const { groups } = local
   const episodeEntries = Object.entries(heldEpisodes(local)).map(
     ([group, episodes]) => [group, new Set(episodes)] as const,
   )
   const precise = episodeEntries.length > 0
   const episodeSizes = new Map(
-    Object.entries(local.sizes_by_episode || {}).map(([episode, size]) => [Number(episode), Number(size || 0)]),
+    Object.entries(local.sizes_by_episode || {}).map(([episode, size]) => [Number(episode), size]),
   )
-  const localSize = Number(local.size || 0)
   const wholeSeason = parts.length === 1
   let offset = 0
   const held = parts.map(part => {
@@ -78,20 +77,12 @@ export function seasonHoldings(
       size,
     }
   })
-  const totalEpisodes = parts.reduce((total, part) => total + part.episodeCount, 0)
-  // The proportional estimate only stands in when per-episode file sizes are unavailable. When they exist, a part
-  // summing to zero is genuinely unowned, so it stays at zero.
-  if (!wholeSeason && localSize > 0 && totalEpisodes > 0 && !episodeSizes.size) {
-    parts.forEach((part, index) => {
-      if (!held[index].size) held[index].size = (localSize * part.episodeCount) / totalEpisodes
-    })
-  }
   const holdings = parts.map((part, index): PartHoldings => ({
     ...(local.files ? { files: local.files } : {}),
     ...(part.episodeNumbers ? { episodeNumbers: part.episodeNumbers } : {}),
     wholeSeason,
     ...held[index],
-    ...(wholeSeason ? { size: localSize } : {}),
+    ...(wholeSeason ? { size: local.size } : {}),
   }))
   return { holdings, precise }
 }
@@ -312,7 +303,6 @@ function wholePartReading(
   const verified = keys(verification.verified)
   const mismatched = keys(verification.mismatched)
   const named = keys(holdings.named)
-  const partial = keys(holdings.partial)
   const heldGroups = new Set(named)
   for (const group of [...verification.mismatched, ...verification.other]) heldGroups.delete(groupKey(group))
   for (const group of verification.verified) heldGroups.add(groupKey(group))
@@ -326,7 +316,6 @@ function wholePartReading(
     if (verified.has(group)) return 'verified'
     if (mismatched.has(group)) return 'mismatched'
     if (named.has(group)) return 'named'
-    if (partial.has(group)) return 'partial'
     return 'none'
   }
   return { reason, heldGroups }

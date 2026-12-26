@@ -16,6 +16,7 @@ import { stubAniList } from './anilist.js'
 import { failingWrites } from './failing-writes.js'
 import { resetRuntimeForTests } from './runtime.js'
 import { seadexEntry } from './seadex-entry.js'
+import { withEpisodes } from './library-items.js'
 
 export const GB = 1024 ** 3
 const total = (counts: readonly number[]) => counts.reduce((sum, count) => sum + count, 0)
@@ -67,7 +68,7 @@ export function heldTitle(
   groups: HeldEpisodes = { Old: EPISODES },
   episodes: readonly number[] = EPISODES,
 ): LocalItem {
-  return {
+  return withEpisodes({
     arr: 'Sonarr',
     id,
     title,
@@ -76,13 +77,12 @@ export function heldTitle(
         groups: Object.keys(groups),
         size: 12 * GB,
         episode_numbers: [...episodes],
-        episode_count: episodes.length,
         missing_episode_count: 0,
         groups_by_episode: groups,
         sizes_by_episode: {},
       },
     },
-  }
+  })
 }
 
 const heldMovie = (id: number, title: string): LocalItem => ({

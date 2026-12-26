@@ -99,7 +99,7 @@ export function prefetchPlan(results: ResultItem[]): { key: string; releases: Re
     .sort((left, right) => left.priority - right.priority || left.index - right.index)
     .map(({ result }) => ({
       key: result.key,
-      releases: (result.releases || [])
+      releases: result.releases
         .filter(release => !skipped(result, release))
         .sort((left, right) => Number(left.kind !== 'best') - Number(right.kind !== 'best')),
     }))

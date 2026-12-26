@@ -83,7 +83,7 @@ async function unmonitorRadarr(instance: ArrInstance, items: LocalItem[], season
     (seasonsByTitle.get(libraryItemKey(item)) || []).some(result => monitoredBestOwned(result, item.seasons[0])),
   )
   if (!movies.length) return
-  const titles = new Map(movies.map(movie => [Number(movie.id), movie.title]))
+  const titles = new Map(movies.map(movie => [movie.id, movie.title]))
   await withArrApi(instance, base =>
     editTitles(instance, base, [...titles.keys()], { monitored: false }, written => {
       for (const id of written) log('INFO', `Unmonitored ${titles.get(id)} in ${instance.name}`)

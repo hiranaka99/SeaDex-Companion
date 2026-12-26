@@ -662,7 +662,6 @@ function mediaPart(id: number, data: JsonObject): ChainPart {
     banner: data.bannerImage || undefined,
     episodeCount: data.episodes ?? null,
     ...(data.seasonYear ? { year: data.seasonYear } : {}),
-    title: titles.english || titles.romaji,
     titles: [...new Set([titles.english, titles.romaji].filter((title): title is string => Boolean(title)))],
   }
 }

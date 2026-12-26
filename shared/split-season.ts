@@ -9,9 +9,9 @@ import { addToList, getOrCreate } from './maps.js'
 
 export function wholeReleaseIdentity(release: {
   part?: string
-  releaseGroup?: string
-  tracker?: string
-  info_hashes?: string[]
+  releaseGroup: string
+  tracker: string
+  info_hashes: string[]
   torrent_files?: { hash: string }[]
   private_sources?: { id: string }[]
 }): string {

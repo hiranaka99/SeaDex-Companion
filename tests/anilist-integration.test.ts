@@ -23,8 +23,9 @@ import { seedResults } from './support/results.js'
 import { planTorrents, wantedParts } from '../shared/download-plan.js'
 import { seasonAnilistIds } from '../shared/season-parts.js'
 import { groupResults } from '../frontend/src/utils.js'
-import type { ChainEntry, JsonObject, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
+import type { ChainEntry, JsonObject, LocalItem, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 import { libraryResults } from '../server/results-view.js'
+import { withEpisodes, type CountedSeason } from './support/library-items.js'
 
 function chain(...counts: number[]): ChainEntry[] {
   return counts.map((count, index) => ({
@@ -36,7 +37,7 @@ function chain(...counts: number[]): ChainEntry[] {
   }))
 }
 
-function local(count: number): LocalSeason {
+function local(count: number): CountedSeason {
   return {
     groups: ['Old'],
     size: 1,
@@ -45,8 +46,8 @@ function local(count: number): LocalSeason {
   }
 }
 
-function show(seasons: Record<number, LocalSeason>): LocalItem {
-  return { arr: 'Sonarr', id: 1, title: 'Continuous anime', seasons }
+function show(seasons: Record<number, CountedSeason>): LocalItem {
+  return withEpisodes({ arr: 'Sonarr', id: 1, title: 'Continuous anime', seasons })
 }
 
 function release(episodes: number[], season?: number): ReleaseCandidate {
@@ -127,26 +128,6 @@ test('partial absolute batches use episode numbers rather than positions within 
   assert.equal(result.releases[0].selected_files?.[0], 'Anime - 021.mkv')
   assert.equal(result.releases[0].selected_files?.at(-1), 'Anime - 041.mkv')
   assert.equal(result.best_size, 210)
-})
-
-test('known Sonarr totals can align continuous seasons when explicit episode lists are unavailable', () => {
-  const item = show({
-    1: { groups: [], size: 0, episode_count: 20 },
-    2: { groups: [], size: 0, episode_count: 21 },
-    3: { groups: [], size: 0, episode_count: 22 },
-  })
-  const result = assessedSeason(
-    assessTitle({
-      item,
-      chain: chain(63),
-      catalog: catalog(release(numbers(63))),
-      libraryKey: 'Sonarr:item1',
-      arrUrl: null,
-    }),
-    2,
-  )
-  assert.equal(result.releases[0].selected_files?.[0], 'Anime - 021.mkv')
-  assert.equal(result.releases[0].selected_files?.length, 21)
 })
 
 test('continuous mappings do not offer unverified whole torrents based on file count alone', () => {

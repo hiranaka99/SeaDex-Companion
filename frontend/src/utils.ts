@@ -109,7 +109,7 @@ export { resultGroupKey }
 
 /** The tags to show beside a release, without the "Best" one its SeaDex rank already says. */
 export const releaseTags = (release: Release): string[] =>
-  [...new Set([...(release.dual_audio ? ['Dual Audio'] : []), ...(release.tags || [])])].filter(
+  [...new Set([...(release.dual_audio ? ['Dual Audio'] : []), ...release.tags])].filter(
     tag => !(release.kind === 'best' && tag.trim().toLowerCase() === 'best'),
   )
 

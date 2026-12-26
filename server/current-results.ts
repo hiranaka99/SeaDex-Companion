@@ -4,7 +4,7 @@
  * notifications and status tags must read instead. Returned arrays are cached and shared, so readers must not modify
  * them.
  */
-import { finishResults, normalizeResults } from './result-model.js'
+import { normalizeResults } from './result-model.js'
 import type { ResultItem } from './types.js'
 import { existsSync } from 'node:fs'
 import { fileVersion } from './file-version.js'
@@ -15,6 +15,7 @@ import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './re
 import { applyUserRulesToResults, ignoredFlags, loadUserRules, type UserRules } from './user-rules.js'
 import { isRecord } from '../shared/guards.js'
 import { resultGroupKey } from '../shared/ids.js'
+import { linkSplitSeasons } from '../shared/split-season.js'
 import { liveChanged } from './live-changes.js'
 import type { IgnoreKind, ReleaseChange } from '../shared/contracts.js'
 
@@ -132,7 +133,7 @@ export function beginScanResults(keep: (result: ResultItem) => boolean): ScanRes
   return {
     add(results) {
       ensureRunning()
-      for (const result of finishResults(results)) scan.results.push(result)
+      for (const result of linkSplitSeasons(results)) scan.results.push(result)
       scan.shown = true
       revisions.bump()
     },

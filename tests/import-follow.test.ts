@@ -869,8 +869,6 @@ function seasonOfTwoTorrents(
         1: {
           groups: held.length ? ['Best'] : [],
           size: held.length * 1_000_000,
-          episode_count: 4,
-          episode_numbers: numbers,
           groups_by_episode: held.length ? { Best: held } : {},
           ...(otherSizes
             ? { files: held.map(episode => ({ group: 'Best', episodes: [episode], size: 5_000 + episode })) }

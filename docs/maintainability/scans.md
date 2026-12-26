@@ -40,7 +40,7 @@ The scan service resolves its dependencies once. Each run asks the coordinator i
 
 A scan loads the SeaDex catalog, the library and, in reachable-tracker mode, Prowlarr's indexers at once under the scan's signal (`overlapStages`). Once the library is in, the scan reads the rules, builds the title requests and starts warming AniList, even if the catalog or indexers are still loading. Resolution waits for all three branches. The first failure stops the others and names the failed stage. A recoverable indexer error still uses the saved tracker coverage. The catalog (`seadexBest`) loads its first page, which gives the page count, then the others four at a time with `skipTotal=1`, and reads them back in page order, so it is the catalog a page-by-page load gives. Sonarr and Radarr adapters load independently.
 
-Shared API contracts describe results and configuration, while `result-model.ts` decodes the saved results file, older shapes included, before it reaches API readers or download commands. A scan's results are of the saved shape already and are only finished (`finishResults`), never decoded.
+Shared API contracts describe results and configuration, while `result-model.ts` decodes the saved results file, older shapes included, before it reaches API readers or download commands. A scan's results are of the saved shape already and only have their split seasons linked, never decoded.
 
 ## Scans of single titles and the recent catalog
 

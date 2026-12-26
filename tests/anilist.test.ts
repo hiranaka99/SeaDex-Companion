@@ -308,7 +308,7 @@ test('metadata batches deduplicate, chunk into 50s, preserve manual order, and s
   })
   assert.deepEqual(manual.matches.get(1)?.entry?.ids, [3, 1, 2])
   assert.deepEqual(
-    manual.matches.get(1)?.entry?.parts.map(part => part.title),
+    manual.matches.get(1)?.entry?.parts.map(part => part.titles?.[0]),
     ['Anime 3', 'Anime 1', 'Anime 2'],
   )
   assert.equal(batches.length, 2, 'Manual matches reuse warmed metadata')

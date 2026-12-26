@@ -7,10 +7,11 @@ import { libraryResult } from '../server/results-view.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { listingChanges } from '../server/seadex-listing.js'
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
-import type { LocalSeason, ReleaseCandidate, SonarrEpisode } from '../server/types.js'
+import type { ReleaseCandidate, SonarrEpisode } from '../server/types.js'
 import { assessedSeason, assessTitle } from './support/assessment.js'
 import { seasonResult, withoutComparedFields } from './support/results.js'
 import { seadexEntry } from './support/seadex-entry.js'
+import type { CountedSeason } from './support/library-items.js'
 
 const EPISODES = Array.from({ length: 12 }, (_, index) => index + 1)
 const GB = 1024 ** 3
@@ -69,7 +70,7 @@ const CATALOGS: Record<string, ReleaseCandidate[][]> = {
   ],
 }
 
-function holding(pick: (episode: number) => ReleaseCandidate | undefined, episodes = EPISODES): LocalSeason {
+function holding(pick: (episode: number) => ReleaseCandidate | undefined, episodes = EPISODES): CountedSeason {
   const files = episodes.map(episode => {
     const release = pick(episode)
     const listed = release?.source_files?.find(file => file.length % GB === episode)
@@ -94,7 +95,7 @@ function holding(pick: (episode: number) => ReleaseCandidate | undefined, episod
 
 function assess(
   catalog: ReleaseCandidate[][],
-  local: LocalSeason,
+  local: CountedSeason,
   preferences: Partial<ReleasePreferences>,
   trackers: TrackerMode,
   episodes?: SonarrEpisode[],

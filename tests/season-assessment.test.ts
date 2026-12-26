@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { seriesEpisodes } from '../server/library.js'
-import { DEFAULT_ASSESSMENT } from '../server/assessment.js'
 import { normalizeResults } from '../server/result-model.js'
 import { applyUserRulesToResults } from '../server/user-rules.js'
 import type { ChainEntry, LocalItem, LocalSeason, ReleaseCandidate, SeaDexEntry } from '../server/types.js'
 import type { Release, ReleasePreferences, ResultItem, TrackerMode } from '../shared/contracts.js'
 import { episodeRangeLabel } from '../shared/releases.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
-import { assessTitle, assessedSeason } from './support/assessment.js'
+import { assessTitle, assessedSeason, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
 import { replayTitle } from './support/seadex-replay.js'
 
@@ -72,8 +71,6 @@ function sonarrEpisodes(
 const localSeason = (count: number, holding?: string): LocalSeason => ({
   groups: holding ? [holding] : [],
   size: 0,
-  episode_count: count,
-  episode_numbers: range(1, count),
   ...(holding ? { groups_by_episode: { [holding]: range(1, count) } } : {}),
 })
 
@@ -470,33 +467,6 @@ test('a Radarr movie lists every release of its entry, whatever seasons their fi
   ])
 })
 
-test("Sonarr's specials season takes a specials batch whole, however many specials it holds", () => {
-  const specials = release('Specials', labelled('Specials', 0, range(1, 5)))
-  const result = assess({
-    seasons: { 0: 2, 1: 12 },
-    season: 0,
-    chain: [entry(1, 100, 12)],
-    best: new Map([[100, seadexEntry([specials])]]),
-  })
-  const listed = row(result, 'Specials')
-  assert.equal(listed.excluded_by, undefined)
-  assert.equal(takes(listed), 'whole torrent')
-})
-
-test("Sonarr's specials season takes as many episodes as it has of a release that numbers more", () => {
-  const ovas = release('Ovas', unlabelled('Ovas', range(1, 3)))
-  const result = assess({
-    seasons: { 0: 2, 1: 12 },
-    season: 0,
-    chain: [entry(1, 100, 12)],
-    best: new Map([[100, seadexEntry([ovas])]]),
-  })
-  assert.deepEqual(
-    row(result, 'Ovas').selected_files,
-    ovas.source_files!.slice(0, 2).map(file => file.name),
-  )
-})
-
 const GB = 1024 ** 3
 
 function batchOrUpload(
@@ -811,7 +781,13 @@ test('an ignored cour stays ignored while the cour after it is only announced, a
   const rules = { mappings: {}, exclusions: ['Sonarr:item1:1:Cour 1'] }
   const cours = (episodes: number, secondCour: number | null) => {
     const results = assessTitle({
-      item: { arr: 'Sonarr', id: 1, title: 'Anime', seasons: { 1: localSeason(episodes) } },
+      item: {
+        arr: 'Sonarr',
+        id: 1,
+        title: 'Anime',
+        episodes: seriesEpisodes(sonarrEpisodes({ 1: episodes })),
+        seasons: { 1: localSeason(episodes) },
+      },
       chain: [entry(1, 100, 12, secondCour)],
       catalog: new Map([[100, seadexEntry([release('Best', labelled('Best', 1, range(1, 12)))])]]),
       libraryKey: 'Sonarr:item1',

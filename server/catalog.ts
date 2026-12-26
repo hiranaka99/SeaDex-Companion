@@ -103,7 +103,7 @@ function torrentRelease(torrent: JsonObject, files: { name: string; length: numb
     quality: guessQuality(files.map(file => file.name).join(' ')),
     tags: strings(torrent.tags),
     dual_audio: Boolean(torrent.dualAudio),
-    size: files.reduce((sum, file) => sum + (file.length || 0), 0),
+    size: files.reduce((sum, file) => sum + file.length, 0),
     file_count: files.length,
     info_hashes: hash ? [hash] : [],
     ...(privateSource ? { private_sources: [privateSource] } : {}),
