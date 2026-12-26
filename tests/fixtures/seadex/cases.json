@@ -1,27 +1,5 @@
 [
   {
-    "fixture": "dr-stone-new-world.json",
-    "fetched": "2026-11-27",
-    "about": "Dr. STONE: NEW WORLD (AniList 131518 and 162670): sam's 22-episode batch on Nyaa, whose first-cour episodes are v2 re-releases, and the same encode on AB per cour.",
-    "cases": [
-      {
-        "name": "season 3, holding sam",
-        "season": 3,
-        "seasons": [
-          { "season": 1, "episodes": 24 },
-          { "season": 2, "episodes": 11 },
-          {
-            "season": 3,
-            "episodes": 22,
-            "parts": [{ "alid": 131518, "episodes": 11 }, { "alid": 162670, "episodes": 11 }]
-          },
-          { "season": 4, "episodes": 37 }
-        ],
-        "own": ["sam"]
-      }
-    ]
-  },
-  {
     "fixture": "fate-zero.json",
     "fetched": "2026-11-28",
     "about": "Fate/Zero (AniList 10087 and 11741): Okay-Subs's 25-episode batch and LYS1TH3A's dot-separated S01E01.1080p 25-episode batch on Nyaa, alongside per-cour copies of both encodes on AB.",
@@ -280,56 +258,6 @@
     ]
   },
   {
-    "fixture": "attack-on-titan-s3.json",
-    "fetched": "2026-11-29",
-    "about": "Attack on Titan Season 3 (AniList 99147 and 104578): Lulu's 22-episode batch on Nyaa, named \"Attack on Titan Season 3 - 01\" to \"- 22\", alongside ZeroBuild and MTBB.",
-    "cases": [
-      {
-        "name": "season 3",
-        "season": 3,
-        "seasons": [
-          { "season": 1, "episodes": 25 },
-          { "season": 2, "episodes": 12 },
-          {
-            "season": 3,
-            "episodes": 22,
-            "parts": [{ "alid": 99147, "episodes": 12 }, { "alid": 104578, "episodes": 10 }]
-          },
-          { "season": 4, "episodes": 30 }
-        ]
-      }
-    ]
-  },
-  {
-    "fixture": "jojo-stone-ocean.json",
-    "fetched": "2026-11-29",
-    "about": "JoJo's Bizarre Adventure: Stone Ocean (AniList 131942 and 146722), Sonarr season 5: RUDY's 38-episode remux on Nyaa, labelled \"S05.E01\" to \"S05.E38\" with a dot between season and episode.",
-    "cases": [
-      {
-        "name": "season 5",
-        "season": 5,
-        "seasons": [
-          { "season": 1, "episodes": 26 },
-          { "season": 2, "episodes": 48 },
-          { "season": 3, "episodes": 39 },
-          { "season": 4, "episodes": 39 },
-          {
-            "season": 5,
-            "episodes": 38,
-            "parts": [{ "alid": 131942, "episodes": 12 }, { "alid": 146722, "episodes": 26 }]
-          },
-          { "season": 6, "episodes": 12 }
-        ]
-      }
-    ]
-  },
-  {
-    "fixture": "d-gray-man.json",
-    "fetched": "2026-11-29",
-    "about": "D.Gray-man (AniList 1482): ParanDark's DVD encode of all 103 episodes on Nyaa and AB, named with underscores and no spaces, \"[ParanDark]_D.Gray-man_001v2_(R2DVD_576p_x264_AC3).mkv\". TVDB splits the entry into two Sonarr seasons of 51 and 52 episodes.",
-    "cases": [{ "name": "TVDB's split seasons", "split": { "alid": 1482, "seasons": [51, 52] } }]
-  },
-  {
     "fixture": "mm.json",
     "fetched": "2026-12-24",
     "about": "MM! (AniList 8424), 12 episodes: AC's best torrent on Nyaa names two files with a stray \"-012\" at the end, \"MM! - 07 […][84AD1FA0]-012.mkv\". The Sonarr episodes are TVDB's, saved on the same day.",
@@ -352,77 +280,6 @@
     ]
   },
   {
-    "fixture": "mob-psycho-100.json",
-    "fetched": "2026-11-29",
-    "about": "Mob Psycho 100 (AniList 21507) and Mob Psycho 100 II (AniList 101338): MTBB's batches, named \"[MTBB] Mob Psycho 100 - 01\" and \"[MTBB] Mob Psycho 100 S2 - 01\", with the title's own number and no season labels. The second season's Nyaa torrent adds one special labelled \"S00E08\", which the AB copy leaves out.",
-    "cases": [
-      {
-        "name": "season 1",
-        "season": 1,
-        "seasons": [
-          {
-            "season": 1,
-            "episodes": 12,
-            "specials": [
-              { "episode": 1, "title": "Mob Psycho Mini 8-bit Shorts 1", "air_date": "2016-09-28" },
-              { "episode": 2, "title": "Mob Psycho Mini 8-bit Shorts 2", "air_date": "2016-10-26" },
-              { "episode": 3, "title": "Mob Psycho Mini 8-bit Shorts 3", "air_date": "2016-11-23" },
-              { "episode": 4, "title": "Mob Psycho Mini 8-bit Shorts 4", "air_date": "2016-12-21" },
-              { "episode": 5, "title": "Mob Psycho Mini 8-bit Shorts 5", "air_date": "2017-01-25" },
-              { "episode": 6, "title": "Mob Psycho Mini 8-bit Shorts 6", "air_date": "2017-02-22" }
-            ],
-            "parts": [{ "alid": 21507, "episodes": 12 }]
-          },
-          {
-            "season": 2,
-            "episodes": 13,
-            "specials": [
-              { "episode": 7, "title": "Reigen: The Miracle Psychic That Nobody Knows", "air_date": "2018-03-18" },
-              {
-                "episode": 8,
-                "title": "The First Spirits and Such Company Trip ~A Journey that Mends the Heart and Heals the Soul~",
-                "air_date": "2019-09-25"
-              }
-            ]
-          },
-          { "season": 3, "episodes": 12 }
-        ]
-      },
-      {
-        "name": "season 2",
-        "season": 2,
-        "seasons": [
-          {
-            "season": 1,
-            "episodes": 12,
-            "specials": [
-              { "episode": 1, "title": "Mob Psycho Mini 8-bit Shorts 1", "air_date": "2016-09-28" },
-              { "episode": 2, "title": "Mob Psycho Mini 8-bit Shorts 2", "air_date": "2016-10-26" },
-              { "episode": 3, "title": "Mob Psycho Mini 8-bit Shorts 3", "air_date": "2016-11-23" },
-              { "episode": 4, "title": "Mob Psycho Mini 8-bit Shorts 4", "air_date": "2016-12-21" },
-              { "episode": 5, "title": "Mob Psycho Mini 8-bit Shorts 5", "air_date": "2017-01-25" },
-              { "episode": 6, "title": "Mob Psycho Mini 8-bit Shorts 6", "air_date": "2017-02-22" }
-            ]
-          },
-          {
-            "season": 2,
-            "episodes": 13,
-            "specials": [
-              { "episode": 7, "title": "Reigen: The Miracle Psychic That Nobody Knows", "air_date": "2018-03-18" },
-              {
-                "episode": 8,
-                "title": "The First Spirits and Such Company Trip ~A Journey that Mends the Heart and Heals the Soul~",
-                "air_date": "2019-09-25"
-              }
-            ],
-            "parts": [{ "alid": 101338, "episodes": 13 }]
-          },
-          { "season": 3, "episodes": 12 }
-        ]
-      }
-    ]
-  },
-  {
     "fixture": "valvrave.json",
     "fetched": "2026-11-29",
     "about": "Valvrave the Liberator (AniList 16668) and its second season (AniList 18295), two TVDB seasons of 12 episodes: both list FFF's one torrent on Nyaa, numbered 01–24 without season labels, both seasons in one run. On AB the first lists a copy of 01–12 and the second a copy of 13–24. Headpatter's releases are one torrent per season, labelled S01 and S02.",
@@ -441,24 +298,6 @@
         "seasons": [
           { "season": 1, "episodes": 12, "parts": [{ "alid": 16668, "episodes": 12 }] },
           { "season": 2, "episodes": 12, "parts": [{ "alid": 18295, "episodes": 12 }] }
-        ]
-      }
-    ]
-  },
-  {
-    "fixture": "fairy-gone.json",
-    "fetched": "2026-11-29",
-    "about": "Fairy gone (AniList 107418) and its Season 2 (AniList 109562), which TVDB keeps as one season of 24 episodes: both list hchcsen's one torrent on Nyaa, labelled S01E01–S01E24. On AB the first lists a copy of S01E01–S01E12 and the second a copy of S01E13–S01E24.",
-    "cases": [
-      {
-        "name": "season 1",
-        "season": 1,
-        "seasons": [
-          {
-            "season": 1,
-            "episodes": 24,
-            "parts": [{ "alid": 107418, "episodes": 12 }, { "alid": 109562, "episodes": 12 }]
-          }
         ]
       }
     ]

@@ -58,7 +58,6 @@ Use the existing name, SeaDex Companion, and established integration terminology
 - `tests/`: regression and browser workflow fixtures.
 - `docs/screenshots/`: reference captures of release-related reviews, scan history, and sign-in.
 - `docs/ui-ux-audit.md`, `docs/ui-ux-follow-up-audit.md`, and `docs/ui-ux-follow-up-implementation.md`: prior scoped interface reviews and their reported validation limits.
-- `docs/releases/`: documented release behavior.
 
 Repository screenshots and audit results are evidence of specific existing states, not testimonials, accessibility certification, or guaranteed production performance.
 

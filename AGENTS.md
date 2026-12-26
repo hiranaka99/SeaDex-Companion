@@ -20,11 +20,11 @@ Issues are tracked in GitHub Issues for `hiranaka99/SeaDex-Companion` (via `gh`)
 
 ### Triage labels
 
-Uses the five default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+Uses the five default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
 
 ### Domain docs
 
-Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. Read the ADRs of the area you change, use the glossary's terms, and say so when a proposal contradicts an ADR.
 
 ### How the code is put together
 

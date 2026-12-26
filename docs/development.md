@@ -96,7 +96,8 @@ The benchmark uses a temporary data directory, offline metadata and a simulated 
 reports median milliseconds from five runs after a warm-up, the number of whole releases and reused
 cards, and a digest of the scan, library, cards, upgrade totals and release hashes. Compare that digest
 across builds. To time compression on identical input, pass the same built static directory as the
-first argument to both runs. See [server performance](server-performance.md) for the workload and limits.
+first argument to both runs. The fixture is 1,000 one-season
+titles, 600 of them listed on SeaDex. The time that services take to answer is not included.
 
 For alternating rescans, run `node scripts/benchmark-runtime.mjs --compare-scans <baseline-dist>`
 with a separate compiled `dist` directory from the build being compared. Each build has its own
@@ -268,10 +269,10 @@ Configure these repository secrets under **Settings â†’ Secrets and variables â†
 Before publishing:
 
 1. Update `package.json` and `frontend/package.json`, including the root package versions in both lockfiles. The UI reads its installed version from `frontend/package.json`.
-2. Write release notes in `docs/releases/v<version>.md`: fold the draft in `docs/releases/unreleased.md` into them, or rename the draft to that name when it is the whole of the notes, so no draft is left behind.
+2. Finish the draft release notes in `docs/releases/unreleased.md`, which pull requests add to, and have them reviewed. The release commit deletes the draft; its text becomes the body of the GitHub release, the only published copy.
 3. Run the relevant validation commands above and review the changes.
 4. Commit the changes and push the commit and matching version tag, such as `v2.6.1`.
-5. Publish the GitHub release using that tag and the release notes, then verify the Docker publishing workflow completes successfully.
+5. Publish the GitHub release using that tag and the reviewed notes, which `git show v2.6.1~1:docs/releases/unreleased.md` prints for that tag, then verify the Docker publishing workflow completes successfully.
 
 The release tag must match both package versions. A stable release such as `v2.6.1` publishes `:2.6.1`, `:2.6`, and `:latest`; prereleases publish only their full version tag. The workflow validates the package versions, runs the same checks as CI (formatting, lint, typecheck, server tests and the browser smoke test), and builds the production Dockerfile before pushing images. It installs packages without the npm cache, so nothing another workflow cached can reach the update package. The image build does reuse the shared build cache, which pushes to `main` write and pull requests cannot.
 
