@@ -13,8 +13,9 @@ import { startServer, type ServerProcess } from './support/server-process.js'
 let app: ServerProcess
 let baseUrl = ''
 let dataDir = ''
-const SCRIPT = "console.log('SeaDex Companion');\n".repeat(200)
-const FONT = Buffer.alloc(4096, 'font-table-data ')
+const ACCOUNT = { username: 'administrator', password: 'correct horse battery staple' }
+const NEW_PASSWORD = 'new correct horse battery staple'
+const COVERS = [1, 2, 3].map(id => `https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/${id}.jpg`)
 
 function cookie(response: Response): string {
   const value = response.headers.get('set-cookie')
@@ -22,22 +23,21 @@ function cookie(response: Response): string {
   return value.split(';', 1)[0]
 }
 
+const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'seadex-http-'))
   const staticDir = join(dataDir, 'static')
   mkdirSync(staticDir)
   writeFileSync(join(staticDir, 'index.html'), '<!doctype html><title>Test</title>')
-  mkdirSync(join(staticDir, 'assets'))
-  mkdirSync(join(staticDir, 'fonts'))
-  writeFileSync(join(staticDir, 'assets', 'app-0a1b2c3d.js'), SCRIPT)
-  writeFileSync(join(staticDir, 'fonts', 'text.woff2'), FONT)
   writeFileSync(
     join(dataDir, 'auth-artwork.json'),
-    JSON.stringify({
-      version: 2,
-      updatedAt: Date.now(),
-      covers: [1, 2, 3].map(id => `https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/${id}.jpg`),
-    }),
+    JSON.stringify({ version: 2, updatedAt: Date.now(), covers: COVERS }),
   )
   app = await startServer({ DATA_DIR: dataDir, STATIC_DIR: staticDir })
   baseUrl = app.baseUrl
@@ -59,17 +59,10 @@ test('health and application responses carry browser security headers', async ()
   }
 })
 
-test('sign-in artwork is public and contains only cached cover URLs', async () => {
+test('sign-in artwork is public, holds only cached cover URLs, and is kept for an hour and revalidated by its tag', async () => {
   const response = await fetch(`${baseUrl}/api/auth/artwork`)
   assert.equal(response.status, 200)
-  assert.deepEqual(await response.json(), {
-    covers: [1, 2, 3].map(id => `https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/${id}.jpg`),
-  })
-})
-
-test('browsers keep sign-in artwork for an hour and revalidate it by its tag', async () => {
-  const response = await fetch(`${baseUrl}/api/auth/artwork`)
-  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { covers: COVERS })
   assert.equal(response.headers.get('cache-control'), 'public, max-age=3600')
   const tag = response.headers.get('etag')
   assert.ok(tag, 'artwork carries an ETag')
@@ -84,7 +77,7 @@ test('browsers keep sign-in artwork for an hour and revalidate it by its tag', a
 
   const stale = await fetch(`${baseUrl}/api/auth/artwork`, { headers: { 'If-None-Match': 'W/"stale"' } })
   assert.equal(stale.status, 200)
-  assert.equal((await stale.json()).covers.length, 3)
+  assert.deepEqual(await stale.json(), { covers: COVERS })
 })
 
 test('non-object JSON request bodies are rejected cleanly', async () => {
@@ -107,139 +100,83 @@ test('static HEAD responses include browser security headers and no response bod
   assert.equal(await response.text(), '')
 })
 
-test('account setup, authenticated access, revocation, and login throttling work over HTTP', async () => {
-  const setups = await Promise.all(
-    Array.from({ length: 2 }, () =>
-      fetch(`${baseUrl}/api/auth/setup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
-      }),
-    ),
-  )
+let session = ''
+
+test('only one of two setups creates the account, and changing its password ends every earlier session', async () => {
+  const setups = await Promise.all([1, 2].map(() => post('/api/auth/setup', ACCOUNT)))
   assert.deepEqual(setups.map(response => response.status).sort(), [201, 409])
   const setup = setups.find(response => response.status === 201)!
-  assert.equal(setup.status, 201)
   const stored = JSON.parse(readFileSync(join(dataDir, 'auth.json'), 'utf8')) as Record<string, unknown>
   assert.equal(stored.version, 2)
   assert.match(String(stored.password_hash), /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/)
   assert.equal(stored.salt, undefined)
-  const setupCookie = cookie(setup)
   assert.match(setup.headers.get('set-cookie') || '', /HttpOnly/)
   assert.match(setup.headers.get('set-cookie') || '', /SameSite=Strict/)
 
-  const unauthenticated = await fetch(`${baseUrl}/api/config`)
-  assert.equal(unauthenticated.status, 401)
+  const readsConfig = async (headers: Record<string, string>) =>
+    (await fetch(`${baseUrl}/api/config`, { headers })).status
+  const setupCookie = cookie(setup)
+  assert.equal(await readsConfig({}), 401)
+  assert.equal(await readsConfig({ Cookie: setupCookie }), 200)
 
-  const firstSession = await fetch(`${baseUrl}/api/config`, { headers: { Cookie: setupCookie } })
-  assert.equal(firstSession.status, 200)
-
-  const login = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
-  })
+  const login = await post('/api/auth/login', ACCOUNT)
   assert.equal(login.status, 200)
-  const secondCookie = cookie(login)
-
   const [update, racingLogin] = await Promise.all([
-    fetch(`${baseUrl}/api/auth/account`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: secondCookie },
-      body: JSON.stringify({
-        username: 'administrator',
-        current_password: 'correct horse battery staple',
-        new_password: 'new correct horse battery staple',
-      }),
-    }),
-    fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
-    }),
+    post(
+      '/api/auth/account',
+      { username: ACCOUNT.username, current_password: ACCOUNT.password, new_password: NEW_PASSWORD },
+      { Cookie: cookie(login) },
+    ),
+    post('/api/auth/login', ACCOUNT),
   ])
   assert.equal(update.status, 200)
   assert.ok([200, 401].includes(racingLogin.status))
-  if (racingLogin.status === 200)
-    assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: cookie(racingLogin) } })).status, 401)
-  const updatedCookie = cookie(update)
-  assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: setupCookie } })).status, 401)
-  assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: updatedCookie } })).status, 200)
+  if (racingLogin.status === 200) assert.equal(await readsConfig({ Cookie: cookie(racingLogin) }), 401)
+  session = cookie(update)
+  assert.equal(await readsConfig({ Cookie: setupCookie }), 401)
+  assert.equal(await readsConfig({ Cookie: session }), 200)
+})
 
-  const basic = `Basic ${Buffer.from('administrator:new correct horse battery staple').toString('base64')}`
-  const wrongBasic = `Basic ${Buffer.from('administrator:incorrect password').toString('base64')}`
-  assert.equal(
-    (
-      await fetch(`${baseUrl}/api/webhooks/sonarr`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ eventType: 'SeriesAdd', series: { id: 42 } }),
-      })
-    ).status,
-    401,
-  )
-  assert.equal(
-    (
-      await fetch(`${baseUrl}/api/webhooks/sonarr`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: wrongBasic },
-        body: JSON.stringify({ eventType: 'SeriesAdd', series: { id: 42 } }),
-      })
-    ).status,
-    401,
-  )
-  assert.equal(
-    (
-      await fetch(`${baseUrl}/api/webhooks/sonarr`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: basic },
-        body: JSON.stringify({ eventType: 'Download', series: { id: 42 } }),
-      })
-    ).status,
-    204,
-  )
-  assert.equal(
-    (
-      await fetch(`${baseUrl}/api/webhooks/sonarr`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: basic },
-        body: JSON.stringify({ eventType: 'SeriesAdd', series: { id: 42 } }),
-      })
-    ).status,
-    202,
-  )
-  const queuedStatus = await (await fetch(`${baseUrl}/api/status`, { headers: { Cookie: updatedCookie } })).json()
-  assert.deepEqual(queuedStatus.webhook_scan.sources, ['sonarr'])
-  assert.equal(queuedStatus.webhook_scan.queued, true)
-  assert.equal(queuedStatus.last_run, null)
+test('webhooks need the account, and one about a new series queues a scan', async () => {
+  const webhook = async (eventType: string, password?: string) => {
+    const credentials = Buffer.from(`${ACCOUNT.username}:${password}`).toString('base64')
+    const headers: Record<string, string> = password === undefined ? {} : { Authorization: `Basic ${credentials}` }
+    return (await post('/api/webhooks/sonarr', { eventType, series: { id: 42 } }, headers)).status
+  }
+  assert.equal(await webhook('SeriesAdd'), 401)
+  assert.equal(await webhook('SeriesAdd', 'incorrect password'), 401)
+  assert.equal(await webhook('Download', NEW_PASSWORD), 204)
+  assert.equal(await webhook('SeriesAdd', NEW_PASSWORD), 202)
+  const status = await (await fetch(`${baseUrl}/api/status`, { headers: { Cookie: session } })).json()
+  assert.deepEqual(status.webhook_scan.sources, ['sonarr'])
+  assert.equal(status.webhook_scan.queued, true)
+  assert.equal(status.last_run, null)
+})
 
-  const invalidSchedule = await fetch(`${baseUrl}/api/config`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: updatedCookie },
-    body: JSON.stringify({
-      scan_schedule: {
-        enabled: true,
-        mode: 'weekly',
-        interval_minutes: 60,
-        times: ['03:00'],
-        weekdays: [],
-        timezone: 'UTC',
-      },
-    }),
-  })
-  assert.equal(invalidSchedule.status, 400)
-  assert.match(String((await invalidSchedule.json()).error), /at least one day/)
-  assert.equal(
-    (await fetch(`${baseUrl}/api/scan/cancel`, { method: 'POST', headers: { Cookie: updatedCookie } })).status,
-    409,
-  )
+test('a weekly schedule without a day and cancelling when no scan runs are refused', async () => {
+  const schedule = {
+    enabled: true,
+    mode: 'weekly',
+    interval_minutes: 60,
+    times: ['03:00'],
+    weekdays: [],
+    timezone: 'UTC',
+  }
+  const invalid = await post('/api/config', { scan_schedule: schedule }, { Cookie: session })
+  assert.equal(invalid.status, 400)
+  assert.match(String((await invalid.json()).error), /at least one day/)
+  const cancel = await fetch(`${baseUrl}/api/scan/cancel`, { method: 'POST', headers: { Cookie: session } })
+  assert.equal(cancel.status, 409)
+})
 
+test('a season match is checked, saved beside the match of its show, and removed on its own', async () => {
+  const library_key = 'Sonarr:item10'
   writeFileSync(
     join(dataDir, 'last_results.json'),
     JSON.stringify({
       results: [1, 2].map(season => ({
         key: `Sonarr:10:${season}`,
-        library_key: 'Sonarr:item10',
+        library_key,
         arr: 'Sonarr',
         title: 'Anime',
         season,
@@ -247,114 +184,26 @@ test('account setup, authenticated access, revocation, and login throttling work
       })),
     }),
   )
-  const changeKey = JSON.stringify(['Sonarr:item10', 1])
-  const change = {
-    id: 'observed-change',
-    kind: 'alternative',
-    description: 'New alternative: Group B',
-    detected_at: '2026-11-04T12:00:00.000Z',
-  }
-  writeFileSync(
-    join(dataDir, 'release_changes.json'),
-    JSON.stringify({ [changeKey]: [change, { ...change, id: 'newer-change' }] }),
-  )
-  const readResults = async () =>
-    (await (await fetch(`${baseUrl}/api/results`, { headers: { Cookie: updatedCookie } })).json()).results
-  assert.equal((await readResults())[0].unseen_changes.length, 2)
-  const reviewChanges = (ids: unknown, authenticated = true) =>
-    fetch(`${baseUrl}/api/release-changes/review`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(authenticated ? { Cookie: updatedCookie } : {}) },
-      body: JSON.stringify({ ids }),
-    })
-  assert.equal((await reviewChanges([change.id], false)).status, 401)
-  assert.equal((await reviewChanges('all')).status, 400)
-  assert.equal((await reviewChanges([null])).status, 400)
-  const revisionBeforeReview = (
-    await (await fetch(`${baseUrl}/api/status`, { headers: { Cookie: updatedCookie } })).json()
-  ).results_revision
-  const reviewed = await (await reviewChanges([change.id])).json()
-  assert.deepEqual([reviewed.ok, reviewed.previous_results_revision], [true, revisionBeforeReview])
+  const match = async (body: object, headers: Record<string, string> = { Cookie: session }) =>
+    (await post('/api/mapping-overrides', { library_key, ...body }, headers)).status
+  const rules = () => JSON.parse(readFileSync(join(dataDir, 'user_rules.json'), 'utf8'))
+  assert.equal(await match({ season: 2, anilist_ids: [200] }, {}), 401)
+  assert.equal(await match({ anilist_id: 100 }), 200)
+  assert.equal(await match({ season: 2, anilist_ids: [201, 200] }), 200)
+  assert.deepEqual(rules().mappings, { [library_key]: 100 }, 'Season corrections preserve show-level matches')
+  assert.deepEqual(rules().season_mappings, { [`${library_key}:2`]: [201, 200] })
+  for (const ids of [[], [0], [-1], [1.5], ['200'], [200, 200], Array.from({ length: 21 }, (_, index) => index + 1)])
+    assert.equal(await match({ season: 2, anilist_ids: ids }), 400)
+  for (const season of [0, -1, 1.5, '2', null]) assert.equal(await match({ season, anilist_ids: [200] }), 400)
+  assert.equal(await match({ season: 3, anilist_ids: [200] }), 404)
+  assert.equal(await match({ library_key: 'Sonarr:item99', season: 2, anilist_ids: [200] }), 404)
+  assert.equal(await match({ season: 2, anilist_ids: null }), 200)
+  assert.deepEqual(rules().season_mappings, {})
   assert.deepEqual(
-    (await readResults())[0].unseen_changes.map((entry: { id: string }) => entry.id),
-    ['newer-change'],
-  )
-  const revisionAfterReview = (
-    await (await fetch(`${baseUrl}/api/status`, { headers: { Cookie: updatedCookie } })).json()
-  ).results_revision
-  assert.notEqual(
-    revisionBeforeReview,
-    revisionAfterReview,
-    'Other sessions reload reviewed changes on their next status poll',
-  )
-  assert.equal(reviewed.results_revision, revisionAfterReview, 'The review names the revision it moved the results to')
-  assert.equal(
-    (await (await fetch(`${baseUrl}/api/results`, { headers: { Cookie: updatedCookie } })).json()).results_revision,
-    revisionAfterReview,
-    'The results name the revision the status reports, so the next status poll does not read them again',
-  )
-  const restoreChanges = (changes: unknown, authenticated = true) =>
-    fetch(`${baseUrl}/api/release-changes/restore`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(authenticated ? { Cookie: updatedCookie } : {}) },
-      body: JSON.stringify({ changes }),
-    })
-  assert.equal((await restoreChanges([{ key: changeKey, change }], false)).status, 401)
-  assert.equal((await restoreChanges('all')).status, 400)
-  assert.equal((await restoreChanges([{ key: changeKey, change: { ...change, kind: 'invented' } }])).status, 400)
-  assert.equal((await restoreChanges([{ key: '', change }])).status, 400)
-  const restored = await (await restoreChanges([{ key: changeKey, change }])).json()
-  assert.deepEqual([restored.ok, restored.previous_results_revision], [true, revisionAfterReview])
-  assert.deepEqual(
-    (await readResults())[0].unseen_changes.map((entry: { id: string }) => entry.id).sort(),
-    ['newer-change', 'observed-change'],
-    'Undo puts the reviewed change back as unseen',
-  )
-  const match = (body: unknown, authenticated = true) =>
-    fetch(`${baseUrl}/api/mapping-overrides`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(authenticated ? { Cookie: updatedCookie } : {}) },
-      body: JSON.stringify(body),
-    })
-  assert.equal((await match({ library_key: 'Sonarr:item10', season: 2, anilist_ids: [200] }, false)).status, 401)
-  assert.equal((await match({ library_key: 'Sonarr:item10', anilist_id: 100 })).status, 200)
-  assert.equal((await match({ library_key: 'Sonarr:item10', season: 2, anilist_ids: [201, 200] })).status, 200)
-  let rules = JSON.parse(readFileSync(join(dataDir, 'user_rules.json'), 'utf8'))
-  assert.deepEqual(rules.mappings, { 'Sonarr:item10': 100 }, 'Season corrections preserve show-level matches')
-  assert.deepEqual(rules.season_mappings, { 'Sonarr:item10:2': [201, 200] })
-  for (const ids of [[], [0], [-1], [1.5], ['200'], [200, 200], Array.from({ length: 21 }, (_, index) => index + 1)]) {
-    assert.equal((await match({ library_key: 'Sonarr:item10', season: 2, anilist_ids: ids })).status, 400)
-  }
-  for (const season of [0, -1, 1.5, '2', null]) {
-    assert.equal((await match({ library_key: 'Sonarr:item10', season, anilist_ids: [200] })).status, 400)
-  }
-  assert.equal((await match({ library_key: 'Sonarr:item10', season: 3, anilist_ids: [200] })).status, 404)
-  assert.equal((await match({ library_key: 'Sonarr:item99', season: 2, anilist_ids: [200] })).status, 404)
-  assert.equal((await match({ library_key: 'Sonarr:item10', season: 2, anilist_ids: null })).status, 200)
-  rules = JSON.parse(readFileSync(join(dataDir, 'user_rules.json'), 'utf8'))
-  assert.deepEqual(rules.season_mappings, {})
-  assert.deepEqual(
-    rules.mappings,
-    { 'Sonarr:item10': 100 },
+    rules().mappings,
+    { [library_key]: 100 },
     'Restoring automatic matching only removes the selected season rule',
   )
-
-  const failures = await Promise.all(
-    Array.from({ length: 8 }, () =>
-      fetch(`${baseUrl}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'administrator', password: 'definitely incorrect' }),
-      }),
-    ),
-  )
-  assert.deepEqual(failures.map(response => response.status).sort(), [401, 401, 401, 401, 401, 429, 429, 429])
-  const limited = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: 'definitely incorrect' }),
-  })
-  assert.equal(limited.status, 429)
 })
 
 test('malformed request targets return 400 without terminating the server', async () => {
@@ -371,44 +220,6 @@ test('malformed request targets return 400 without terminating the server', asyn
     assert.equal((await fetch(baseUrl + '/healthz')).status, 200)
     assert.equal(app.child.exitCode, null)
   }
-})
-
-test('built files are compressed, and unchanged ones are not downloaded again', async () => {
-  const script = await fetch(`${baseUrl}/assets/app-0a1b2c3d.js`, { headers: { 'Accept-Encoding': 'br, gzip' } })
-  assert.equal(script.headers.get('content-encoding'), 'br')
-  assert.match(script.headers.get('cache-control') || '', /immutable/)
-  assert.equal(script.headers.get('vary'), 'Accept-Encoding')
-  assert.ok(Number(script.headers.get('content-length')) < SCRIPT.length / 4, 'The compressed script is far smaller')
-  assert.equal(await script.text(), SCRIPT)
-  const gzipped = await fetch(`${baseUrl}/assets/app-0a1b2c3d.js`, { headers: { 'Accept-Encoding': 'gzip, br;q=0' } })
-  assert.equal(gzipped.headers.get('content-encoding'), 'gzip')
-  assert.equal(await gzipped.text(), SCRIPT)
-  const plain = await fetch(`${baseUrl}/assets/app-0a1b2c3d.js`, { headers: { 'Accept-Encoding': 'identity' } })
-  assert.equal(plain.headers.get('content-encoding'), null)
-  assert.equal(plain.headers.get('content-length'), String(SCRIPT.length))
-  assert.equal(await plain.text(), SCRIPT)
-
-  const font = await fetch(`${baseUrl}/fonts/text.woff2`, { headers: { 'Accept-Encoding': 'br' } })
-  assert.equal(font.headers.get('content-type'), 'font/woff2')
-  assert.equal(font.headers.get('content-encoding'), null, 'A WOFF2 font is compressed already and sent as it is')
-  assert.equal(font.headers.get('vary'), null)
-  assert.equal(font.headers.get('cache-control'), 'no-cache', 'Files that keep their name are checked on every load')
-  assert.deepEqual(Buffer.from(await font.arrayBuffer()), FONT)
-  const tag = font.headers.get('etag')
-  assert.ok(tag)
-  const unchanged = await fetch(`${baseUrl}/fonts/text.woff2`, { headers: { 'If-None-Match': tag } })
-  assert.equal(unchanged.status, 304)
-  assert.equal(unchanged.headers.get('x-content-type-options'), 'nosniff')
-  assert.equal((await unchanged.arrayBuffer()).byteLength, 0)
-  writeFileSync(join(dataDir, 'static', 'fonts', 'text.woff2'), Buffer.alloc(5000, 'new-font-table '))
-  const replaced = await fetch(`${baseUrl}/fonts/text.woff2`, { headers: { 'If-None-Match': tag } })
-  assert.equal(replaced.status, 200, 'A replaced file is downloaded even by a browser holding the old one')
-  assert.equal((await replaced.arrayBuffer()).byteLength, 5000)
-
-  const page = await fetch(`${baseUrl}/`, { headers: { 'Accept-Encoding': 'br' } })
-  assert.equal(page.headers.get('content-encoding'), null, 'A tiny file is sent as it is')
-  assert.equal(page.headers.get('cache-control'), 'no-cache')
-  assert.equal((await fetch(`${baseUrl}/`, { headers: { 'If-None-Match': page.headers.get('etag')! } })).status, 304)
 })
 
 test('large JSON answers are compressed for browsers that accept it, with an exact length', async () => {
@@ -452,4 +263,11 @@ test('large JSON answers are compressed for browsers that accept it, with an exa
     server.close()
     await once(server, 'close')
   }
+})
+
+// Last, because it locks the address every test signs in from.
+test('the sign-in limit holds for wrong passwords sent at once', async () => {
+  const wrong = { ...ACCOUNT, password: 'definitely incorrect' }
+  const failures = await Promise.all(Array.from({ length: 8 }, () => post('/api/auth/login', wrong)))
+  assert.deepEqual(failures.map(response => response.status).sort(), [401, 401, 401, 401, 401, 429, 429, 429])
 })

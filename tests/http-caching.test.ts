@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { cachedJson } from '../server/cached-json.js'
 import { rawGet } from './support/http-client.js'
-import { startServer, type ServerProcess } from './support/server-process.js'
+import { signIn, startServer, type ServerProcess } from './support/server-process.js'
 
 let server: ServerProcess
 let dataDir = ''
@@ -31,19 +31,13 @@ function saveResults(seasons: number[]): void {
   )
 }
 
-const results = (headers: Record<string, string> = {}) =>
-  fetch(`${server.baseUrl}/api/results`, { headers: { Cookie: session, ...headers } })
+const get = (path: string, headers: Record<string, string> = {}) =>
+  fetch(`${server.baseUrl}${path}`, { headers: { Cookie: session, ...headers } })
 
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'seadex-http-caching-'))
   server = await startServer({ DATA_DIR: dataDir })
-  const setup = await fetch(`${server.baseUrl}/api/auth/setup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
-  })
-  assert.equal(setup.status, 201)
-  session = (setup.headers.get('set-cookie') || '').split(';', 1)[0]
+  session = await signIn(server.baseUrl)
 })
 
 after(async () => {
@@ -51,45 +45,51 @@ after(async () => {
   if (dataDir) rmSync(dataDir, { recursive: true, force: true })
 })
 
-test('library results carry a weak ETag and are revalidated on every load', async () => {
-  saveResults([1, 2])
-  const response = await results()
+async function revalidates(path: string): Promise<string> {
+  const response = await get(path)
   assert.equal(response.status, 200)
-  assert.match(response.headers.get('etag') || '', /^W\/"[^"]+"$/)
+  const tag = response.headers.get('etag') || ''
+  assert.match(tag, /^W\/"[^"]+"$/)
   assert.equal(response.headers.get('cache-control'), 'private, no-cache')
   assert.equal(response.headers.get('vary'), 'Accept-Encoding')
-  assert.deepEqual(
-    (await response.json()).results.map((result: { season: number }) => result.season),
-    [1, 2],
-  )
-})
-
-test('a reload holding the current tag gets 304 with no body, and a stale tag gets the results', async () => {
-  saveResults([1, 2, 3])
-  const tag = (await results()).headers.get('etag')!
-  const unchanged = await results({ 'If-None-Match': tag })
+  const unchanged = await get(path, { 'If-None-Match': tag })
   assert.equal(unchanged.status, 304)
   assert.equal(unchanged.headers.get('etag'), tag)
   assert.equal(unchanged.headers.get('cache-control'), 'private, no-cache')
   assert.equal(unchanged.headers.get('x-content-type-options'), 'nosniff')
   assert.equal((await unchanged.arrayBuffer()).byteLength, 0)
-  assert.equal((await results({ 'If-None-Match': `W/"other", ${tag}` })).status, 304, 'Any tag in the list matches')
+  return tag
+}
 
-  const stale = await results({ 'If-None-Match': 'W/"stale"' })
+async function changedSince(path: string, tag: string): Promise<{ tag: string; body: unknown }> {
+  const response = await get(path, { 'If-None-Match': tag })
+  assert.equal(response.status, 200)
+  const next = response.headers.get('etag') || ''
+  assert.notEqual(next, tag)
+  return { tag: next, body: await response.json() }
+}
+
+test('library results revalidate with 304, and a stale tag gets the results', async () => {
+  saveResults([1, 2, 3])
+  const tag = await revalidates('/api/results')
+  const listed = await get('/api/results', { 'If-None-Match': `W/"other", ${tag}` })
+  assert.equal(listed.status, 304, 'Any tag in the list matches')
+  const stale = await get('/api/results', { 'If-None-Match': 'W/"stale"' })
   assert.equal(stale.status, 200)
   assert.equal(stale.headers.get('etag'), tag)
-  assert.equal((await stale.json()).results.length, 3)
+  assert.deepEqual(
+    (await stale.json()).results.map((result: { season: number }) => result.season),
+    [1, 2, 3],
+  )
 })
 
 test('after a scan, a rule change or clearing data, the tag changes and the new results are sent', async () => {
   saveResults([1, 2])
-  let tag = (await results()).headers.get('etag')!
+  let tag = await revalidates('/api/results')
   const changed = async () => {
-    const response = await results({ 'If-None-Match': tag })
-    assert.equal(response.status, 200)
-    assert.notEqual(response.headers.get('etag'), tag)
-    tag = response.headers.get('etag')!
-    return (await response.json()).results as { season: number; excluded?: boolean }[]
+    const next = await changedSince('/api/results', tag)
+    tag = next.tag
+    return (next.body as { results: { season: number; excluded?: boolean }[] }).results
   }
 
   saveResults([1, 2, 3, 4])
@@ -111,61 +111,6 @@ test('after a scan, a rule change or clearing data, the tag changes and the new 
   assert.equal(clear.status, 200)
   assert.deepEqual(await changed(), [])
 })
-
-test('a request without a valid session is refused before its tag is compared', async () => {
-  saveResults([1])
-  const tag = (await results()).headers.get('etag')!
-  for (const cookie of ['', 'seadex_session=forged']) {
-    const response = await fetch(`${server.baseUrl}/api/results`, {
-      headers: { 'If-None-Match': tag, ...(cookie ? { Cookie: cookie } : {}) },
-    })
-    assert.equal(response.status, 401)
-    assert.equal(response.headers.get('etag'), null)
-  }
-})
-
-test('a tag from before a restart is never revalidated, even when the saved results look the same', async () => {
-  saveResults([1, 2])
-  const restart = async () => {
-    await server.stop()
-    server = await startServer({ DATA_DIR: dataDir })
-  }
-  await restart()
-  const tag = (await results()).headers.get('etag')!
-  await restart()
-  const after = await results({ 'If-None-Match': tag })
-  assert.equal(after.status, 200)
-  assert.notEqual(after.headers.get('etag'), tag)
-  assert.deepEqual(
-    (await after.json()).results.map((result: { season: number }) => result.season),
-    [1, 2],
-  )
-})
-
-const get = (path: string, headers: Record<string, string> = {}) =>
-  fetch(`${server.baseUrl}${path}`, { headers: { Cookie: session, ...headers } })
-
-async function revalidates(path: string): Promise<string> {
-  const response = await get(path)
-  assert.equal(response.status, 200)
-  const tag = response.headers.get('etag') || ''
-  assert.match(tag, /^W\/"[^"]+"$/)
-  assert.equal(response.headers.get('cache-control'), 'private, no-cache')
-  assert.equal(response.headers.get('vary'), 'Accept-Encoding')
-  const unchanged = await get(path, { 'If-None-Match': tag })
-  assert.equal(unchanged.status, 304)
-  assert.equal(unchanged.headers.get('etag'), tag)
-  assert.equal((await unchanged.arrayBuffer()).byteLength, 0)
-  return tag
-}
-
-async function changedSince(path: string, tag: string): Promise<{ tag: string; body: unknown }> {
-  const response = await get(path, { 'If-None-Match': tag })
-  assert.equal(response.status, 200)
-  const next = response.headers.get('etag') || ''
-  assert.notEqual(next, tag)
-  return { tag: next, body: await response.json() }
-}
 
 function saveHistory(ids: string[]): void {
   writeFileSync(
@@ -209,7 +154,7 @@ test('configuration revalidates with 304, a save changes its tag, and secrets st
   }
 })
 
-test('a restart keeps the tags of history and configuration, and an update to another version does not', async () => {
+test('a restart keeps the tags of history and configuration but not of the results, and an update keeps none', async () => {
   // Inside `dist`, so the copy finds the packages of the checkout.
   const next = mkdtempSync(join('dist', 'next-version-'))
   const restart = async (entry?: string) => {
@@ -221,10 +166,13 @@ test('a restart keeps the tags of history and configuration, and an update to an
       cpSync(join('dist', folder), join(next, 'dist', folder), { recursive: true })
     writeFileSync(join(next, 'package.json'), JSON.stringify({ version: '99.0.0', type: 'module' }))
     saveHistory(['one'])
+    saveResults([1, 2])
     await restart()
     const paths = ['/api/history', '/api/config']
     const tags = await Promise.all(paths.map(revalidates))
+    const resultsTag = await revalidates('/api/results')
     await restart()
+    await changedSince('/api/results', resultsTag)
     for (const [index, path] of paths.entries())
       assert.equal((await get(path, { 'If-None-Match': tags[index] })).status, 304, path)
     await restart(join(next, 'dist', 'server', 'index.js'))
@@ -235,27 +183,15 @@ test('a restart keeps the tags of history and configuration, and an update to an
   }
 })
 
-test('server logs revalidate with 304 and a new log line changes their tag', async () => {
-  const tag = await revalidates('/api/logs?lines=500')
-  const shorter = await get('/api/logs?lines=1', { 'If-None-Match': tag })
-  assert.equal(shorter.status, 200, 'A different number of lines is a different answer')
-
-  const login = await fetch(`${server.baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: 'correct horse battery staple' }),
-  })
-  assert.equal(login.status, 200)
-  const { body } = await changedSince('/api/logs?lines=500', tag)
-  assert.match((body as { lines: string[] }).lines.at(-1) || '', /Login successful: administrator/)
-})
-
-test('history, configuration and logs refuse a request without a session before comparing tags', async () => {
-  for (const path of ['/api/history', '/api/config', '/api/logs']) {
+test('a request without a valid session is refused before its tag is compared', async () => {
+  saveResults([1])
+  for (const path of ['/api/results', '/api/history', '/api/config', '/api/logs']) {
     const tag = (await get(path)).headers.get('etag') || 'W/"any"'
-    const response = await fetch(`${server.baseUrl}${path}`, { headers: { 'If-None-Match': tag } })
-    assert.equal(response.status, 401)
-    assert.equal(response.headers.get('etag'), null)
+    for (const cookie of [{}, { Cookie: 'seadex_session=forged' }] as Record<string, string>[]) {
+      const response = await fetch(`${server.baseUrl}${path}`, { headers: { 'If-None-Match': tag, ...cookie } })
+      assert.equal(response.status, 401)
+      assert.equal(response.headers.get('etag'), null)
+    }
   }
 })
 

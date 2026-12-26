@@ -11,10 +11,7 @@ import { after, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { log } from '../server/logging.js'
 import { LOG_FILE } from '../server/paths.js'
-import { startServer, type ServerProcess } from './support/server-process.js'
-
-const USERNAME = 'administrator'
-const PASSWORD = 'correct horse battery staple'
+import { signIn, startServer, type ServerProcess } from './support/server-process.js'
 
 function fileLines(file: string): string[] {
   if (!existsSync(file)) return []
@@ -82,22 +79,12 @@ after(async () => {
   }
 })
 
-async function signIn(baseUrl: string, setup: boolean): Promise<string> {
-  const response = await fetch(`${baseUrl}/api/auth/${setup ? 'setup' : 'login'}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: USERNAME, password: PASSWORD }),
-  })
-  assert.equal(response.status, setup ? 201 : 200)
-  return (response.headers.get('set-cookie') || '').split(';', 1)[0]
-}
-
 async function loggedServer(dataDir = mkdtempSync(join(tmpdir(), 'seadex-server-log-'))): Promise<LoggedServer> {
   const fresh = !existsSync(join(dataDir, 'auth.json'))
   const server = await startServer({ DATA_DIR: dataDir })
   const started = { dataDir, logFile: join(dataDir, 'logs', 'app.log'), server, session: '' }
   servers.push(started)
-  started.session = await signIn(server.baseUrl, fresh)
+  started.session = await signIn(server.baseUrl, fresh ? 'setup' : 'login')
   return started
 }
 
@@ -122,6 +109,10 @@ test('a repeated log poll gets 304 from memory, and a new line changes the tag',
   assert.equal(first.status, 200)
   assert.match(first.tag, /^W\/"[^"]+"$/)
   assert.deepEqual(first.lines, fileLines(app.logFile))
+  const shorter = await fetch(`${app.server.baseUrl}/api/logs?lines=1`, {
+    headers: { Cookie: app.session, 'If-None-Match': first.tag },
+  })
+  assert.equal(shorter.status, 200, 'A different number of lines is a different answer')
 
   const original = readFileSync(app.logFile)
   writeFileSync(app.logFile, Buffer.alloc(original.length, 'x'), { flag: 'r+' })
@@ -131,7 +122,7 @@ test('a repeated log poll gets 304 from memory, and a new line changes the tag',
   assert.deepEqual((await logs(app)).lines, first.lines, 'The lines come from memory')
   writeFileSync(app.logFile, original, { flag: 'r+' })
 
-  await signIn(app.server.baseUrl, false)
+  await signIn(app.server.baseUrl, 'login')
   const changed = await logs(app, { 'If-None-Match': first.tag })
   assert.equal(changed.status, 200)
   assert.notEqual(changed.tag, first.tag)
@@ -176,7 +167,7 @@ test(
   { skip: process.platform === 'win32' && 'Windows cannot send a process a signal it handles' },
   async () => {
     const app = await loggedServer()
-    await signIn(app.server.baseUrl, false)
+    await signIn(app.server.baseUrl, 'login')
     await app.server.stop()
     const lines = fileLines(app.logFile)
     assert.ok(lines.some(line => line.includes('Login successful')))

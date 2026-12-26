@@ -30,8 +30,7 @@ import type { DownloadJobStatus } from '../shared/download-contracts.js'
 import { HASH, purgeTestDataDir } from './support/download-fixtures.js'
 import { openEventStream, type OpenEventStream, type StreamedEvent } from './support/event-stream.js'
 import { resultItem } from './support/season-result.js'
-
-const PASSWORD = 'correct horse battery staple'
+import { signIn } from './support/server-process.js'
 
 let sharedSession: string | undefined
 
@@ -53,15 +52,7 @@ async function serve(t: TestContext): Promise<{ baseUrl: string; session: string
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   if (!sharedSession) {
     forgetAccount()
-    const setup = await fetch(`${baseUrl}/api/auth/setup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'administrator', password: PASSWORD }),
-    })
-    assert.equal(setup.status, 201)
-    const cookie = setup.headers.get('set-cookie')
-    assert.ok(cookie, 'account setup should start a session')
-    sharedSession = cookie.split(';', 1)[0]
+    sharedSession = await signIn(baseUrl)
   }
   return { baseUrl, session: sharedSession, server }
 }
@@ -360,7 +351,7 @@ test('an open stream carries a heartbeat event as it opens and every 20 seconds,
 
 test('signing out ends the stream at its next heartbeat', async t => {
   const { baseUrl } = await serve(t)
-  const session = await signIn(baseUrl)
+  const session = await signIn(baseUrl, 'login')
   t.mock.timers.enable({ apis: ['setInterval'] })
   const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
   t.after(() => stream.close())
@@ -407,16 +398,6 @@ test('graceful shutdown ends an open stream at once and exits as it does with no
   await stream.ended
 })
 
-async function signIn(baseUrl: string): Promise<string> {
-  const login = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'administrator', password: PASSWORD }),
-  })
-  assert.equal(login.status, 200)
-  return (login.headers.get('set-cookie') as string).split(';', 1)[0]
-}
-
 async function assertRefused(stream: OpenEventStream): Promise<void> {
   await stream.ended
   assert.equal(stream.status, 429)
@@ -435,7 +416,7 @@ test('a session holds four streams at most; another is refused until one closes,
   }
   await assertRefused(await openEventStream(`${baseUrl}/api/events`, { Cookie: session }))
 
-  const other = await openEventStream(`${baseUrl}/api/events`, { Cookie: await signIn(baseUrl) })
+  const other = await openEventStream(`${baseUrl}/api/events`, { Cookie: await signIn(baseUrl, 'login') })
   streams.push(other)
   assert.equal(other.status, 200, 'another session opens its own stream')
 
@@ -463,7 +444,7 @@ test('a stream that replaces another of its session ends it first, so a swap nev
   const replaced = streams[0]
   assert.equal(typeof streamId(replaced), 'string', 'the opening heartbeat names the stream')
 
-  const other = await signIn(baseUrl)
+  const other = await signIn(baseUrl, 'login')
   const foreign = await openEventStream(`${baseUrl}/api/events?replaces=${streamId(streams[1])}`, { Cookie: other })
   streams.push(foreign)
   assert.equal(foreign.status, 200)
