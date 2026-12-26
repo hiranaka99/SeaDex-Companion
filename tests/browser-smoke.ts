@@ -180,6 +180,7 @@ let anilistSearchResults: AniListSearchResult[] = [
 const mappingRequests: MappingOverrideRequest[] = []
 let mappingFailure = false
 let config: FixtureConfig = {
+  ...publicConfig(DEFAULT_CONFIG),
   sonarr_url: 'http://sonarr.local',
   sonarr_key: '',
   sonarr_key_configured: true,
