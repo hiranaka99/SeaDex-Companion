@@ -62,10 +62,10 @@ export default function ConfirmDialog({
             <Icon name={dangerous ? 'alert' : 'sparkles'} />
           </span>
           <div>
-            <h2 id={`${id}-title`} className="m-0 text-lg font-bold">
+            <h2 id={`${id}-title`} className="text-lg font-bold">
               {title}
             </h2>
-            <p id={`${id}-description`} className="mt-1 mb-0 text-sm text-muted">
+            <p id={`${id}-description`} className="mt-1 text-sm text-muted">
               {description}
             </p>
           </div>

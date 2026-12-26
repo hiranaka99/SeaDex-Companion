@@ -221,10 +221,8 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
       )}
       {match.review && (
         <div className="details-review-prompt">
-          <p className="m-0 text-sm text-ink">{match.review.text}</p>
-          <p className="mt-1 mb-0 text-xs text-muted">
-            Choose the right AniList entry and the library rescans with it.
-          </p>
+          <p className="text-sm text-ink">{match.review.text}</p>
+          <p className="mt-1 text-xs text-muted">Choose the right AniList entry and the library rescans with it.</p>
           <button
             type="button"
             className={cx(

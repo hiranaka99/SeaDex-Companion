@@ -62,7 +62,7 @@ export default function LibraryScopeEditor({ kind, appName, scope, onChange, can
         <span className="min-w-0 font-normal wrap-anywhere">{describeScope(scope, kind)}</span>
       </summary>
       <div className="flex flex-col gap-4 pt-3">
-        <p className="m-0 leading-relaxed text-muted">
+        <p className="leading-relaxed text-muted">
           Only {titles} matching every rule below are scanned. Leave everything empty to scan all {titles} in {appName}.
         </p>
         {kind === 'sonarr' && (

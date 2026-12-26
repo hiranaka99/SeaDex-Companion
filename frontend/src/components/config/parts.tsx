@@ -353,7 +353,7 @@ export function IntegrationCard({
         </span>
         <div className="min-w-0 flex-1">
           <h3 className={cx(subheading, 'wrap-anywhere')}>{title}</h3>
-          <p className="mt-1 mb-0 text-xs leading-relaxed text-muted">{description}</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted">{description}</p>
         </div>
         <span
           className={cx(
@@ -385,9 +385,9 @@ export function IntegrationCard({
           </button>
           {footerAction}
         </div>
-        {connection.phase === 'error' && <p className="mt-2 mb-0 text-center text-xs text-bad">{connection.message}</p>}
+        {connection.phase === 'error' && <p className="mt-2 text-center text-xs text-bad">{connection.message}</p>}
         {connection.phase === 'success' && connection.message && (
-          <p className="mt-2 mb-0 text-center text-xs text-muted">{connection.message}</p>
+          <p className="mt-2 text-center text-xs text-muted">{connection.message}</p>
         )}
       </div>
     </section>

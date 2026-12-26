@@ -285,7 +285,7 @@ function UpgradeTitle({ rows, locked, dispatch, onOpenTitle }: UpgradeListProps)
     <section className="plan-title relative mt-3 min-w-0 rounded-card border border-line p-3">
       <ArtBackdrop image={image} />
       <header className="plan-heading">
-        <h3 className="m-0 min-w-0 text-base font-extrabold">
+        <h3 className="min-w-0 text-base font-extrabold">
           <TitleButton titleKey={titleKey} title={title} className="min-h-9" onOpenTitle={onOpenTitle} />
         </h3>
         {rows.length === 1 ? (
@@ -542,18 +542,18 @@ export default function UpgradePlan({
           </p>
         )}
         {view.notices.refreshing && (
-          <p className="m-0 text-xs text-muted" role="status">
+          <p className="text-xs text-muted" role="status">
             Refreshing Usenet availability. Known cached sources remain available; unchecked sources are still checking.
           </p>
         )}
         {view.notices.checks && (
-          <p className="m-0 text-xs text-muted" role="status">
+          <p className="text-xs text-muted" role="status">
             {view.notices.checks}
           </p>
         )}
-        {view.notices.usage && <p className="m-0 text-xs text-muted wrap-anywhere">{view.notices.usage}</p>}
+        {view.notices.usage && <p className="text-xs text-muted wrap-anywhere">{view.notices.usage}</p>}
         {view.notices.error && (
-          <p className="m-0 text-xs text-warn wrap-anywhere" role="status">
+          <p className="text-xs text-warn wrap-anywhere" role="status">
             Usenet refresh failed: {view.notices.error}. Last-known availability remains visible. Refresh the review to
             try again.
           </p>
@@ -579,7 +579,7 @@ export default function UpgradePlan({
             {outdated.length > 0 && (
               <section aria-label="Outdated picks">
                 <div className="my-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                  <h3 className="m-0 text-sm font-bold text-warn">Changed or no longer an upgrade</h3>
+                  <h3 className="text-sm font-bold text-warn">Changed or no longer an upgrade</h3>
                   {outdated.length > 1 && (
                     <button
                       type="button"
@@ -593,7 +593,7 @@ export default function UpgradePlan({
                 <p className="mb-2 text-xs text-muted">
                   These picks are not downloaded. Remove them, or pick the title&apos;s current release instead.
                 </p>
-                <ul className="m-0 list-none space-y-1.5 p-0">
+                <ul className="space-y-1.5">
                   {outdated.map(row => (
                     <li
                       key={row.id}
@@ -643,7 +643,7 @@ export default function UpgradePlan({
       </div>
       <div className="plan-side app-scrollbar">
         <aside className="plan-summary" aria-label="Plan summary" tabIndex={-1} ref={summaryRef}>
-          <h3 className="m-0 text-base font-extrabold">Plan summary</h3>
+          <h3 className="text-base font-extrabold">Plan summary</h3>
           <BulkPlanSummary
             {...view.plan}
             onWholeSource={value => dispatch({ type: 'acknowledge', what: 'whole_source', value })}

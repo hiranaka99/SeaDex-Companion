@@ -77,7 +77,7 @@ export default function ConfigTab({ config, loadError, onRetry, ...props }: Prop
   return (
     <section>
       <header className="app-page-header mb-6">
-        <h1 className="m-0 text-3xl font-extrabold tracking-tight">Configuration</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight">Configuration</h1>
       </header>
       {loadError ? (
         <div role="alert" className="rounded-xl border border-bad/30 bg-bad/8 p-4 text-sm text-bad">
@@ -374,7 +374,7 @@ function ConfigForm({
   }
   const saveControls = (
     <div className="configuration-save-controls flex flex-wrap items-center justify-between gap-3 max-[600px]:gap-2">
-      <p className="relative m-0 text-xs text-muted" role="status">
+      <p className="relative text-xs text-muted" role="status">
         <Icon name="hard-drive" size={15} className="mr-1.5 inline" />
         {dirty ? 'Unsaved changes' : 'Saved'}
       </p>
@@ -392,7 +392,7 @@ function ConfigForm({
   return (
     <section>
       <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-3">
-        <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Configuration</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Configuration</h1>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -424,13 +424,13 @@ function ConfigForm({
       {config.credentials_problem && (
         <div role="alert" className="mb-4 rounded-xl border border-bad/30 bg-bad/8 px-4 py-3 text-sm text-ink">
           <strong className="block text-bad">Your saved credentials cannot be read</strong>
-          <p className="mt-1 mb-0 wrap-anywhere">{config.credentials_problem}</p>
-          <p className="mt-1 mb-0">
+          <p className="mt-1 wrap-anywhere">{config.credentials_problem}</p>
+          <p className="mt-1">
             Put back the key file they were saved with and reload this page, or enter all your passwords and API keys
             again and then save. Saving a new one replaces all the saved ones. Scans wait until then.
           </p>
           {missing.length > 0 && (
-            <p className="mt-1 mb-0">Without the key file, enter these again: {credentialNames(missing)}.</p>
+            <p className="mt-1">Without the key file, enter these again: {credentialNames(missing)}.</p>
           )}
         </div>
       )}
@@ -451,7 +451,7 @@ function ConfigForm({
           aria-label="Connection checklist"
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="m-0 text-base font-bold">Connect your library</h2>
+            <h2 className="text-base font-bold">Connect your library</h2>
             <button
               type="button"
               className="touch-target cursor-pointer rounded-lg px-2 text-xs font-semibold text-accent-bright hover:bg-accent/10"
@@ -460,7 +460,7 @@ function ConfigForm({
               Show all settings
             </button>
           </div>
-          <ol className="m-0 grid list-none gap-2 p-0 text-xs sm:grid-cols-3">
+          <ol className="grid gap-2 text-xs sm:grid-cols-3">
             <li>
               <strong className="block text-ink">1. Connect & test</strong>
               <span className="text-muted">
@@ -527,7 +527,7 @@ function ConfigForm({
           }
         }}
       >
-        <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
+        <fieldset disabled={saving} className="min-w-0 border-0 p-0">
           <LibraryPanel
             base={formId}
             active={settingsTab === 'library'}

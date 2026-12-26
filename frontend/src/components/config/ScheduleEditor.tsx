@@ -91,7 +91,7 @@ export function ScheduleEditor({
             </select>
           </label>
           {schedule.mode === 'interval' ? (
-            <fieldset className="m-0 min-w-0 border-0 p-0">
+            <fieldset className="min-w-0 border-0 p-0">
               <legend className="mb-2 p-0 text-xs font-semibold text-ink">Run every</legend>
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2">
@@ -125,7 +125,7 @@ export function ScheduleEditor({
             </fieldset>
           ) : (
             <>
-              <fieldset className="m-0 min-w-0 border-0 p-0">
+              <fieldset className="min-w-0 border-0 p-0">
                 <legend className="mb-2 p-0 text-xs font-semibold text-ink">Run at</legend>
                 <div className="space-y-2">
                   {schedule.times.map((time, index) => (
@@ -161,7 +161,7 @@ export function ScheduleEditor({
                 </div>
               </fieldset>
               {schedule.mode === 'weekly' && (
-                <fieldset className="m-0 min-w-0 border-0 p-0">
+                <fieldset className="min-w-0 border-0 p-0">
                   <legend className="mb-2 p-0 text-xs font-semibold text-ink">Weekdays</legend>
                   <div className="flex flex-wrap gap-2">
                     {WEEKDAYS.map((label, day) => (
@@ -207,17 +207,17 @@ export function ScheduleEditor({
             </select>
           </label>
           {errors.map(error => (
-            <p key={error} className="m-0 text-xs font-bold text-bad">
+            <p key={error} className="text-xs font-bold text-bad">
               {error}
             </p>
           ))}
           {nextScan && (
-            <p className="m-0 rounded-lg border border-accent/20 bg-accent/8 px-3 py-2 text-xs text-accent-bright">
+            <p className="rounded-lg border border-accent/20 bg-accent/8 px-3 py-2 text-xs text-accent-bright">
               <strong>{nextScan.edited ? 'Next scan preview:' : 'Next scan:'}</strong> {nextScan.time}
             </p>
           )}
           {nextCheck && nextScan?.edited !== false && (
-            <p className="m-0 text-xs text-muted">Saved schedule: {formatLocaleDateTime(nextCheck * 1000)}</p>
+            <p className="text-xs text-muted">Saved schedule: {formatLocaleDateTime(nextCheck * 1000)}</p>
           )}
         </div>
       )}

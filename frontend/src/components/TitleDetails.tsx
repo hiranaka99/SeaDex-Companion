@@ -164,7 +164,7 @@ export function TitleChanges({ unseenChanges }: Pick<Props, 'unseenChanges'>) {
         What changed ({unseenChanges.length})
       </summary>
       <section className="pt-1 pb-2">
-        <ul className="m-0 list-none divide-y divide-line p-0">
+        <ul className="divide-y divide-line">
           {unseenChanges.map(({ season, change }) => (
             <li key={change.id} className="min-w-0 py-2 first:pt-0 last:pb-0">
               <ReleaseChangeLine detail={presentReleaseChange(change)} context={detailsSeasonName(season)} />
@@ -247,11 +247,11 @@ export default function TitleDetails({
               <div className="min-w-0 flex-1">
                 <h2
                   id={titleId}
-                  className="m-0 text-2xl leading-tight font-extrabold tracking-tight wrap-anywhere max-[600px]:text-xl"
+                  className="text-2xl leading-tight font-extrabold tracking-tight wrap-anywhere max-[600px]:text-xl"
                 >
                   {group.title}
                 </h2>
-                <p className="mt-1 mb-0 text-xs text-muted wrap-anywhere">
+                <p className="mt-1 text-xs text-muted wrap-anywhere">
                   {group.source} · {seasonCount}{' '}
                   {group.arr === 'Radarr'
                     ? seasonCount === 1
@@ -282,8 +282,8 @@ export default function TitleDetails({
               <section className="details-verdict" data-quality={overview.kind} aria-label="Release quality summary">
                 <Icon name={STATUS_PRESENTATION[overview.kind].icon} size={20} className="shrink-0" />
                 <div className="min-w-0">
-                  <h3 className="m-0 text-base font-extrabold tracking-tight wrap-anywhere">{overview.title}</h3>
-                  {facts && <p className="details-verdict-facts m-0 text-xs wrap-anywhere">{facts}</p>}
+                  <h3 className="text-base font-extrabold tracking-tight wrap-anywhere">{overview.title}</h3>
+                  {facts && <p className="details-verdict-facts text-xs wrap-anywhere">{facts}</p>}
                 </div>
                 {walk && (
                   <div className="details-index">

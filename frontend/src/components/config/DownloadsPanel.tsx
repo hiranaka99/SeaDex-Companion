@@ -61,7 +61,7 @@ export default function DownloadsPanel({
         {downloadMode === 'usenet_only' && (!configured.sabnzbd || !usenetIndexerReady) && (
           <p
             role="status"
-            className="mt-3 mb-0 flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/8 p-3 text-xs text-warn"
+            className="mt-3 flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/8 p-3 text-xs text-warn"
           >
             <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
             <span>
@@ -280,7 +280,7 @@ export default function DownloadsPanel({
               set={set}
             />
             {draft.prowlarr_enabled && draft.tracker_mode === 'public' && (
-              <p className="m-0 flex items-start gap-1.5 text-xs text-warn">
+              <p className="flex items-start gap-1.5 text-xs text-warn">
                 <Icon name="info" size={14} className="mt-0.5 shrink-0" />
                 <span>
                   Release preferences use public trackers only, so Prowlarr is not used until you include private

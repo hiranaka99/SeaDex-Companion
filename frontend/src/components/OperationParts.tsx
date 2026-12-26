@@ -124,7 +124,7 @@ export function bulkNotice(bulk: BulkOperationState): OperationNotice {
   }
 }
 
-export function NoticeIcon({ notice, compact }: { notice: OperationNotice; compact?: boolean }) {
+export function noticeIcon(notice: OperationNotice, compact?: boolean) {
   return (
     <span
       className={cx(
@@ -173,7 +173,7 @@ export function OperationErrors({
         aria-label={label}
       >
         {failures?.length ? (
-          <ul className="m-0 space-y-2 pl-4">
+          <ul className="space-y-2 pl-4">
             {failures.map((failure, index) => (
               <li key={index}>
                 <strong className="text-ink">{failure.label}</strong>: {failure.error}

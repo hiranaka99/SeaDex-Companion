@@ -16,7 +16,7 @@ function aboutWait(seconds: number): string {
   return `${Math.round(seconds / 3600)} h`
 }
 
-export function candidateCount(row: UsenetAvailabilityResult): number {
+function candidateCount(row: UsenetAvailabilityResult): number {
   return row.hashes.reduce((total, hash) => total + (hash.candidate_count ?? hash.candidates?.length ?? 0), 0)
 }
 
@@ -34,7 +34,7 @@ export function usenetTotals(row: UsenetAvailabilityResult | undefined): {
   }
 }
 
-export function rowProof(row: UsenetAvailabilityResult | undefined): UsenetProof | undefined {
+function rowProof(row: UsenetAvailabilityResult | undefined): UsenetProof | undefined {
   const proofs = (row?.hashes || []).filter(hash => hash.provider === 'prowlarr').map(hash => hash.proof)
   if (proofs.includes('near_exact')) return 'near_exact'
   return proofs.length && proofs.every(proof => proof === 'exact') ? 'exact' : undefined
@@ -51,7 +51,7 @@ export function proofLabel(proof: UsenetProof | undefined): string {
   return 'Usenet copy found through Prowlarr'
 }
 
-export function unverifiedLabel(results: number): string {
+function unverifiedLabel(results: number): string {
   return results > 0
     ? `Possible copy on Usenet: ${plural(results, 'result')}, not checked yet`
     : 'Possible copy on Usenet, not checked yet'

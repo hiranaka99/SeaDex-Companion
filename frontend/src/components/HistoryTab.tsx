@@ -233,7 +233,7 @@ const ChangeRow = memo(function ChangeRow({ change, library }: { change: ScanHis
           onOpenResult={library.onOpenResult}
           className="block py-0.5 text-sm font-semibold"
         />
-        <p className="m-0 flex flex-wrap gap-x-1.5 text-[13px] text-muted">
+        <p className="flex flex-wrap gap-x-1.5 text-[13px] text-muted">
           <SeasonTag change={change} />
           <span aria-hidden="true">·</span>
           <span>{sourceName(change, current)}</span>
@@ -248,7 +248,7 @@ const ChangeRow = memo(function ChangeRow({ change, library }: { change: ScanHis
       <div className="min-w-0 space-y-1 lg:pt-0.5">
         <StatusLine change={change} />
         {details.length > 0 && (
-          <ul className="m-0 min-w-0 list-none space-y-0.5 p-0">
+          <ul className="m-0 min-w-0 space-y-0.5">
             {details.map((detail, index) => (
               <li key={index}>
                 <ReleaseChangeLine detail={detail} quiet />
@@ -281,7 +281,7 @@ const ChangeGroupRow = memo(function ChangeGroupRow({
           </summary>
         }
       >
-        <ul className="m-0 mb-3 grid list-none gap-x-5 gap-y-0.5 p-0 pl-5 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mb-3 grid gap-x-5 gap-y-0.5 pl-5 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
           {row.changes.map((change, index) => (
             <li key={change.key + ':' + index} className="flex min-w-0 flex-wrap items-center gap-x-1.5">
               <TitleLink
@@ -325,7 +325,7 @@ function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: Chang
   return (
     <div id={id} className="border-t border-line">
       {narrowed && (
-        <p className="m-0 border-b border-line px-4 py-2 text-xs text-muted">
+        <p className="border-b border-line px-4 py-2 text-xs text-muted">
           Showing {entry.changes.length.toLocaleString()} of {total.toLocaleString()} changes that match your filters.
         </p>
       )}
@@ -334,12 +334,12 @@ function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: Chang
           <h4
             id={`${id}-${section.type}`}
             tabIndex={-1}
-            className="m-0 flex scroll-mt-24 items-center gap-2.5 px-4 pt-3 pb-1 text-xs font-bold text-muted outline-none after:h-px after:flex-1 after:bg-line focus-visible:text-ink"
+            className="flex scroll-mt-24 items-center gap-2.5 px-4 pt-3 pb-1 text-xs font-bold text-muted outline-none after:h-px after:flex-1 after:bg-line focus-visible:text-ink"
           >
             {changeTypeLabel[section.type] || section.type}
             <span className="font-semibold tabular-nums text-muted-dim">{counts.get(section.type) ?? 0}</span>
           </h4>
-          <ul className="m-0 list-none p-0">
+          <ul>
             {section.rows.map((row, index) =>
               row.kind === 'group' ? (
                 <ChangeGroupRow key={'group:' + row.type} row={row} library={library} />
@@ -364,7 +364,7 @@ function ChangeList({ id, entry, rows, limit, narrowed, onMore, library }: Chang
         </div>
       )}
       {total > entry.scan.changes.length && (
-        <p className="m-0 border-t border-line px-4 py-2 text-xs text-muted">
+        <p className="border-t border-line px-4 py-2 text-xs text-muted">
           Scan history lists only the {entry.scan.changes.length.toLocaleString()} most important of the{' '}
           {total.toLocaleString()} changes this scan found.
         </p>
@@ -529,7 +529,7 @@ const ScanCard = memo(function ScanCard({
       <header className={cx('relative flex items-start gap-3 px-4 py-3.5', expandable && 'hover:bg-panel-raised')}>
         {outcome && <Icon name={outcome === 'cancelled' ? 'ban' : 'alert'} className={cx('mt-0.5 shrink-0', tone)} />}
         <div className="min-w-0 flex-1">
-          <h3 className="m-0 text-sm">
+          <h3 className="text-sm">
             {expandable ? (
               <button
                 type="button"
@@ -548,11 +548,11 @@ const ScanCard = memo(function ScanCard({
               </span>
             )}
           </h3>
-          <p id={`${id}-meta`} className="m-0 mt-0.5 text-[13px] text-muted">
+          <p id={`${id}-meta`} className="mt-0.5 text-[13px] text-muted">
             {meta}
           </p>
           {summary.length > 0 ? (
-            <p className="relative z-10 m-0 mt-1 flex w-fit flex-wrap items-center gap-x-5 text-[13px] max-[600px]:gap-x-3">
+            <p className="relative z-10 mt-1 flex w-fit flex-wrap items-center gap-x-5 text-[13px] max-[600px]:gap-x-3">
               {summary.map(item =>
                 expandable && listedTypes.has(item.type) ? (
                   <button
@@ -577,7 +577,7 @@ const ScanCard = memo(function ScanCard({
               )}
             </p>
           ) : (
-            !interrupted(scan) && <p className="m-0 mt-1 text-[13px] text-muted">No changes from the previous scan.</p>
+            !interrupted(scan) && <p className="mt-1 text-[13px] text-muted">No changes from the previous scan.</p>
           )}
         </div>
         {expandable && (
@@ -648,7 +648,7 @@ const QuietScan = memo(function QuietScan({
   return (
     <li>
       <article aria-labelledby={`${id}-title`} data-history-scan={scan.id}>
-        <h3 className="m-0 text-[13px] font-normal">
+        <h3 className="text-[13px] font-normal">
           {expandable ? (
             <button
               type="button"
@@ -856,9 +856,9 @@ export default function HistoryTab({
     <section>
       <header className="app-page-header mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Scan history</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Scan history</h1>
           {totals.length > 0 && (
-            <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
               <span>As of the last completed scan:</span>
               {totals.map((total, index) => (
                 <span key={total.kind} className="inline-flex items-center gap-x-1.5">
@@ -1028,9 +1028,7 @@ export default function HistoryTab({
             </>
           ) : (
             <div className="flex flex-col items-center gap-3">
-              <p className="m-0 text-pretty">
-                No scans yet. Each scan records what changed in your library and on SeaDex.
-              </p>
+              <p className="text-pretty">No scans yet. Each scan records what changed in your library and on SeaDex.</p>
               <button
                 type="button"
                 className={cx(buttonBase, 'border-line bg-panel text-ink')}
@@ -1047,7 +1045,7 @@ export default function HistoryTab({
       <div className="space-y-6">
         {days.map(day => (
           <section key={day.key} aria-label={day.label}>
-            <h2 className="mt-0 mb-2 px-1 text-[13px] font-bold text-muted">{day.label}</h2>
+            <h2 className="mb-2 px-1 text-[13px] font-bold text-muted">{day.label}</h2>
             <div className="space-y-3">
               {day.blocks.map(block =>
                 block.kind === 'card' ? (
@@ -1071,7 +1069,7 @@ export default function HistoryTab({
                 ) : (
                   <ul
                     key={'quiet:' + block.entries[0].entry.scan.id}
-                    className="m-0 list-none divide-y divide-line/70 overflow-hidden rounded-2xl border border-line bg-panel/60 p-0"
+                    className="m-0 divide-y divide-line/70 overflow-hidden rounded-2xl border border-line bg-panel/60"
                   >
                     {block.entries.map(({ entry, time, age, stamp }) => (
                       <QuietScan

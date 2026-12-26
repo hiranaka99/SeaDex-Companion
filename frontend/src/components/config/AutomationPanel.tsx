@@ -84,7 +84,7 @@ export default function AutomationPanel({
                   set={set}
                 />
                 {tagProblem(draft[key]) && (
-                  <p className="mt-1.5 mb-0 text-xs text-bad" role="alert">
+                  <p className="mt-1.5 text-xs text-bad" role="alert">
                     {tagProblem(draft[key])}
                   </p>
                 )}
@@ -136,7 +136,7 @@ export default function AutomationPanel({
             />
           ))}
         </div>
-        <p className="mt-3 mb-0 text-xs text-muted">
+        <p className="mt-3 text-xs text-muted">
           Configure HTTP Basic Authentication in Sonarr or Radarr using your SeaDex username and password. Events are
           grouped for 10 seconds before scanning.
         </p>

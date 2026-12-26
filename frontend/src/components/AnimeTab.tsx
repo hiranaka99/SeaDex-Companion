@@ -211,12 +211,12 @@ function StatusGuideList() {
     },
   ]
   return (
-    <dl className="m-0 grid gap-2.5">
+    <dl className="grid gap-2.5">
       {rows.map(row => (
         <div key={row.key} className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-2">
           <Icon name={row.icon} size={15} className={cx('mt-0.5', row.tone)} />
           <dt className="text-sm font-semibold text-ink">{row.label}</dt>
-          <dd className="col-start-2 m-0 text-xs leading-relaxed text-muted">{row.meaning}</dd>
+          <dd className="col-start-2 text-xs leading-relaxed text-muted">{row.meaning}</dd>
         </div>
       ))}
     </dl>
@@ -479,7 +479,7 @@ function AnimeTab({
       <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-4 max-[600px]:mb-2 max-[600px]:items-center max-[600px]:gap-2">
         <div className="min-w-0 max-[600px]:contents">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-[600px]:contents">
-            <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:min-h-11 max-[600px]:leading-11 max-[600px]:text-2xl max-[380px]:text-xl">
+            <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:min-h-11 max-[600px]:leading-11 max-[600px]:text-2xl max-[380px]:text-xl">
               Anime library
             </h1>
             <LibraryViewToggle
@@ -728,7 +728,7 @@ function AnimeTab({
                     chevron={false}
                     panelClassName="w-[min(24rem,calc(100vw-2rem))] p-4"
                   >
-                    <h2 className="mt-0 mb-3 text-sm font-bold text-ink">What the statuses mean</h2>
+                    <h2 className="mb-3 text-sm font-bold text-ink">What the statuses mean</h2>
                     <StatusGuideList />
                   </Popover>
                 </div>

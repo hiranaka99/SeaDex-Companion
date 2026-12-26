@@ -79,14 +79,14 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
             <Icon name="trash" size={19} />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 id="bulk-cancel-title" className="m-0 text-lg font-extrabold">
+            <h2 id="bulk-cancel-title" className="text-lg font-extrabold">
               Cancel downloads
             </h2>
           </div>
           <button type="button" className={bulkDialog.closeButton} onClick={onClose} disabled={busy} aria-label="Close">
             <Icon name="close" size={18} />
           </button>
-          <p className="m-0 basis-full text-sm text-muted">
+          <p className="basis-full text-sm text-muted">
             Remove incomplete or errored downloads tracked by SeaDex Companion. Files are kept unless you choose to
             delete them; manually added downloads are untouched.
           </p>

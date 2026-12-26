@@ -27,8 +27,8 @@ function OperationAnnouncer({ status, scanCompleted, scanCancelledDismissed }: P
     <div className="sr-only">
       <p role="status">{!scanFailed && scan}</p>
       <p role="status">{!bulkFailed && bulk}</p>
-      <p role="alert">{scanFailed && scan}</p>
-      <p role="alert">{bulkFailed && bulk}</p>
+      {scanFailed && <p role="alert">{scan}</p>}
+      {bulkFailed && <p role="alert">{bulk}</p>}
     </div>
   )
 }

@@ -52,7 +52,7 @@ export default function GeneralPanel({ base, active, draft, lastRun, username, s
           </span>
         </div>
         {draft.datetime_format && !isValidDateTimeFormat(draft.datetime_format) && (
-          <p className="mt-2 mb-0 text-xs text-bad">
+          <p className="mt-2 text-xs text-bad">
             Use only the tokens above with punctuation such as <code className="text-ink">. - / : , space</code> between
             them.
           </p>

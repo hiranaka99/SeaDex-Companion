@@ -29,7 +29,7 @@ export function ImportStatusLine({ entry }: { entry: Pick<DownloadEntry, 'import
   if (!status) return null
   return (
     <p
-      className={cx('m-0 flex items-start gap-1.5 text-xs leading-snug wrap-anywhere', status.tone)}
+      className={cx('flex items-start gap-1.5 text-xs leading-snug wrap-anywhere', status.tone)}
       role={status.alert ? 'alert' : undefined}
     >
       <Icon
@@ -202,7 +202,7 @@ function EntryRow({
       </div>
       {hint && (
         <p
-          className={cx('m-0 text-xs leading-snug', hint.tone)}
+          className={cx('text-xs leading-snug', hint.tone)}
           role={entry.phase === 'error' || entry.unbound ? 'alert' : undefined}
         >
           {hint.text}
@@ -216,10 +216,7 @@ function EntryRow({
 export default function DownloadsPanel({ downloads, busyId, onPause, onResume, onRemove }: Props) {
   return (
     <div className="rounded-lg border border-accent/25 bg-accent/6 px-2.5 py-2">
-      <ul
-        className="app-scrollbar m-0 flex max-h-56 list-none flex-col gap-3 overflow-y-auto p-0"
-        aria-label="Active downloads"
-      >
+      <ul className="app-scrollbar flex max-h-56 flex-col gap-3 overflow-y-auto" aria-label="Active downloads">
         {downloads.map(entry => (
           <EntryRow
             key={entry.record_id}

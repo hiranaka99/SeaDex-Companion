@@ -3,7 +3,7 @@ import { type Status } from '../types'
 import { buttonBase, cx } from '../styles'
 import Icon from './Icons'
 import ProgressFill from './ProgressFill'
-import { bulkNotice, isScanNoticeVisible, NoticeIcon, OperationErrors, scanNotice, SweepRow } from './OperationParts'
+import { bulkNotice, isScanNoticeVisible, noticeIcon, OperationErrors, scanNotice, SweepRow } from './OperationParts'
 import { useBulkOperation } from '../useBulkOperation'
 
 interface Props {
@@ -45,7 +45,7 @@ function OperationCenter({
       {scanVisible && (
         <div className="py-3">
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5">
-            <NoticeIcon notice={scan} />
+            {noticeIcon(scan)}
             <div className="min-w-0">
               <div className="text-sm font-extrabold text-ink wrap-anywhere">{scan.title}</div>
               <div className="mt-1 whitespace-pre-wrap text-xs text-muted wrap-anywhere">{scan.detail}</div>
@@ -122,7 +122,7 @@ function OperationCenter({
       {bulk && batch && (
         <div className="py-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <NoticeIcon notice={batch} />
+            {noticeIcon(batch)}
             <div className="min-w-0 flex-1">
               <div className="text-sm font-extrabold wrap-anywhere">{batch.title}</div>
               <div className="mt-1 whitespace-pre-wrap text-xs text-muted wrap-anywhere">{batch.detail}</div>

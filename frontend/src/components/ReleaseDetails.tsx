@@ -83,7 +83,7 @@ function RowAlert({
 }) {
   return (
     <div className={cx('release-alert', `release-alert-${tone}`, className)} role="alert">
-      <p className={cx('m-0 flex items-start gap-1.5 text-sm font-semibold', ALERT[tone].title)}>
+      <p className={cx('flex items-start gap-1.5 text-sm font-semibold', ALERT[tone].title)}>
         <Icon name={ALERT[tone].icon} size={15} className="mt-0.5 shrink-0" />
         <span>{title}</span>
       </p>
@@ -116,7 +116,7 @@ function AlertButton({
 
 function RowNote({ icon, tone = 'text-muted', children }: { icon: IconName; tone?: string; children: ReactNode }) {
   return (
-    <p className={cx('m-0 mb-3 flex items-start gap-1.5 text-xs', tone)}>
+    <p className={cx('mb-3 flex items-start gap-1.5 text-xs', tone)}>
       <Icon name={icon} size={14} className="mt-0.5 shrink-0" />
       <span className="min-w-0">{children}</span>
     </p>
@@ -353,7 +353,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             </div>
           </header>
           {row.episodeSummary && (
-            <p className="m-0 mb-3 text-xs font-medium text-muted wrap-anywhere">{row.episodeSummary}</p>
+            <p className="mb-3 text-xs font-medium text-muted wrap-anywhere">{row.episodeSummary}</p>
           )}
           {leader && (
             <RowNote icon="info">
@@ -412,8 +412,8 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         {whole && (!row.manualOnly || whole.enabled) && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
             <div className="min-w-0 flex-1 basis-44">
-              <p className="m-0 text-sm font-semibold text-ink">Whole release</p>
-              <p className="mt-0.5 mb-0 text-xs text-muted wrap-anywhere">{whole.facts || whole.reason}</p>
+              <p className="text-sm font-semibold text-ink">Whole release</p>
+              <p className="mt-0.5 text-xs text-muted wrap-anywhere">{whole.facts || whole.reason}</p>
             </div>
             <button
               type="button"
@@ -449,7 +449,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                 className="basis-full"
                 actions={redownloadActions}
               >
-                <p className="mt-1 mb-0 text-xs text-muted wrap-anywhere">
+                <p className="mt-1 text-xs text-muted wrap-anywhere">
                   Sending it again downloads the whole release to {prompt.destination} alongside the files you have.
                 </p>
               </RowAlert>
@@ -469,23 +469,21 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         <div className="release-decision flex min-w-0 flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 flex-1 basis-44">
             {row.decision === 'status' ? (
-              <p
-                className={cx('m-0 text-sm font-semibold wrap-anywhere', inClient ? 'text-accent-bright' : 'text-ink')}
-              >
+              <p className={cx('text-sm font-semibold wrap-anywhere', inClient ? 'text-accent-bright' : 'text-ink')}>
                 {row.status}
               </p>
             ) : row.decision === 'forbidden' ? (
               <div>
-                <p className="m-0 text-sm font-semibold text-ink">Not offered for download</p>
-                <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
+                <p className="text-sm font-semibold text-ink">Not offered for download</p>
+                <p className="mt-1 max-w-[60ch] text-xs text-muted wrap-anywhere">
                   Sonarr cannot import this release for your series. Get it from its tracker yourself if you want it
                   outside Sonarr{rel.size > 0 ? ` (${formatBytes(rel.size)})` : ''}.
                 </p>
               </div>
             ) : row.decision === 'public_only' ? (
               <div>
-                <p className="m-0 text-sm font-semibold text-ink">Not offered in public-tracker mode</p>
-                <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
+                <p className="text-sm font-semibold text-ink">Not offered in public-tracker mode</p>
+                <p className="mt-1 max-w-[60ch] text-xs text-muted wrap-anywhere">
                   {row.owned
                     ? 'You own this private-tracker release, so it is listed here and counts toward your library. '
                     : ''}
@@ -494,8 +492,8 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               </div>
             ) : row.decision === 'manual' ? (
               <div>
-                <p className="m-0 text-sm font-semibold text-ink">Manual download only</p>
-                <p className="mt-1 mb-0 max-w-[60ch] text-xs text-muted wrap-anywhere">
+                <p className="text-sm font-semibold text-ink">Manual download only</p>
+                <p className="mt-1 max-w-[60ch] text-xs text-muted wrap-anywhere">
                   {tracker ? `${tracker} is a private tracker` : 'This release is on a private tracker'}, so there is no
                   public magnet to send to qBittorrent. Download it from the tracker yourself
                   {rel.size > 0 ? ` (${formatBytes(rel.size)})` : ''}.
@@ -514,28 +512,28 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                 )}
               </div>
             ) : row.decision === 'usenet_only' ? (
-              <p className="m-0 text-sm font-semibold text-ink wrap-anywhere">
+              <p className="text-sm font-semibold text-ink wrap-anywhere">
                 Usenet only — individual download unavailable
               </p>
             ) : (
               <>
-                <dl className="release-sizes m-0 flex flex-wrap gap-x-6 gap-y-2 wrap-anywhere">
+                <dl className="release-sizes flex flex-wrap gap-x-6 gap-y-2 wrap-anywhere">
                   <div>
                     <dt className="mb-0.5 text-xs text-muted">Download size</dt>
-                    <dd className="m-0 text-base font-bold tabular-nums text-ink">{row.sizes.download}</dd>
+                    <dd className="text-base font-bold tabular-nums text-ink">{row.sizes.download}</dd>
                   </div>
                   {row.sizes.libraryChange && (
                     <div>
                       <dt className="mb-0.5 text-xs text-muted">Library change</dt>
-                      <dd className="m-0 text-base font-bold tabular-nums text-ink">{row.sizes.libraryChange}</dd>
+                      <dd className="text-base font-bold tabular-nums text-ink">{row.sizes.libraryChange}</dd>
                     </div>
                   )}
                 </dl>
                 {verdict.facts ? (
-                  <p className="release-send-facts mt-1.5 mb-0 text-sm text-muted wrap-anywhere">{verdict.facts}</p>
+                  <p className="release-send-facts mt-1.5 text-sm text-muted wrap-anywhere">{verdict.facts}</p>
                 ) : (
                   disabled && (
-                    <p className="mt-1.5 mb-0 flex items-start gap-1.5 text-xs text-muted wrap-anywhere">
+                    <p className="mt-1.5 flex items-start gap-1.5 text-xs text-muted wrap-anywhere">
                       <Icon name="info" size={13} className="mt-0.5 shrink-0" />
                       <span className="min-w-0">{verdict.reason}</span>
                     </p>
@@ -543,7 +541,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                 )}
               </>
             )}
-            {row.sizes.note && <p className="mt-1 mb-0 max-w-[70ch] text-xs text-muted">{row.sizes.note}</p>}
+            {row.sizes.note && <p className="mt-1 max-w-[70ch] text-xs text-muted">{row.sizes.note}</p>}
           </div>
           {(method || rowAction) && (
             <div className="release-action flex min-w-0 max-w-full flex-col items-end gap-2">
@@ -586,12 +584,12 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             </>
           }
         >
-          <ul className="mt-2 mb-0 list-none divide-y divide-line p-0">
+          <ul className="mt-2 divide-y divide-line">
             {prompt.checks.map((check, index) => (
               <DiskLine key={`${check.client}-${index}`} check={check} />
             ))}
           </ul>
-          <p className="mt-2 mb-0 text-xs text-muted">
+          <p className="mt-2 text-xs text-muted">
             The download stalls if the disk fills up and resumes once space is freed.
           </p>
         </RowAlert>
@@ -623,20 +621,20 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         >
           {prompt.findings.length > 1 ? (
             <>
-              <ul className="mt-1 mb-0 list-none space-y-1 p-0 text-xs text-ink wrap-anywhere">
+              <ul className="mt-1 space-y-1 text-xs text-ink wrap-anywhere">
                 {prompt.findings.map(({ label, text }) => (
                   <li key={label}>
                     <span className="font-semibold">{label}.</span> {text}
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 mb-0 text-xs text-ink wrap-anywhere">
+              <p className="mt-1 text-xs text-ink wrap-anywhere">
                 Download them only if you checked them on {prompt.indexer}. SABnzbd downloads each whole post{' '}
                 {prompt.category}.
               </p>
             </>
           ) : (
-            <p className="mt-1 mb-0 text-xs text-ink wrap-anywhere">
+            <p className="mt-1 text-xs text-ink wrap-anywhere">
               {prompt.findings[0]?.text} Download it only if you checked it on {prompt.indexer}. SABnzbd downloads the
               whole post {prompt.category}.
             </p>
@@ -645,7 +643,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
       )}
       {prompt?.kind === 'redownload' && (
         <RowAlert tone="neutral" title="You already have this release" actions={redownloadActions}>
-          <p className="mt-1 mb-0 text-xs text-muted wrap-anywhere">
+          <p className="mt-1 text-xs text-muted wrap-anywhere">
             Sending it again downloads {prompt.what} to {prompt.destination} alongside the files you have.
           </p>
         </RowAlert>
@@ -671,7 +669,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             </>
           }
         >
-          <p className="mt-1 mb-0 text-xs text-ink wrap-anywhere">{failure.message}</p>
+          <p className="mt-1 text-xs text-ink wrap-anywhere">{failure.message}</p>
         </RowAlert>
       )}
       {usenet && (
@@ -750,7 +748,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           )}
           {candidates && (
             <div className="release-nzb-candidates basis-full">
-              <p className="m-0 text-muted">{candidates.intro}</p>
+              <p className="text-muted">{candidates.intro}</p>
               {candidates.uploads.map(({ source, number, label, list }) => (
                 <div
                   key={source}
@@ -758,9 +756,9 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                   role={label ? 'radiogroup' : undefined}
                   aria-label={label ? `NZB for upload ${number} · ${releaseLabel}` : undefined}
                 >
-                  {label && <p className="m-0 mb-1.5 font-semibold text-ink">{label}</p>}
+                  {label && <p className="mb-1.5 font-semibold text-ink">{label}</p>}
                   {list.length > 0 ? (
-                    <ul className="m-0 list-none divide-y divide-line rounded-lg border border-line p-0">
+                    <ul className="divide-y divide-line rounded-lg border border-line">
                       {list.map(item => (
                         <li
                           key={item.candidate.entry_id}
@@ -822,13 +820,13 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                       ))}
                     </ul>
                   ) : (
-                    <p className="m-0 text-muted">No result was found for this upload.</p>
+                    <p className="text-muted">No result was found for this upload.</p>
                   )}
                 </div>
               ))}
               {candidates.choice && (
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                  <p className="m-0 min-w-0 flex-1 basis-60 text-muted wrap-anywhere" role="status">
+                  <p className="min-w-0 flex-1 basis-60 text-muted wrap-anywhere" role="status">
                     {candidates.choice.waits ?? 'Every upload has its NZB.'}
                   </p>
                   <button
@@ -857,7 +855,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
         </div>
       )}
       {files?.state === 'loading' && (
-        <p className="release-files-loading mt-3 mb-0 flex min-h-8 items-center text-xs text-muted" role="status">
+        <p className="release-files-loading mt-3 flex min-h-8 items-center text-xs text-muted" role="status">
           Loading files…
         </p>
       )}
@@ -888,7 +886,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           }
         >
           <ul
-            className="app-scrollbar mt-2 mb-0 max-h-52 list-none overflow-y-auto rounded-lg bg-canvas/50 px-3 py-2"
+            className="app-scrollbar mt-2 max-h-52 overflow-y-auto rounded-lg bg-canvas/50 px-3 py-2"
             aria-label={`${rel.releaseGroup} ${files.selected ? 'selected' : 'release'} files`}
           >
             {files.files.map(file => (
@@ -901,7 +899,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             ))}
           </ul>
           {files.fullRelease && (
-            <p className="mt-2 mb-0 text-xs text-muted">
+            <p className="mt-2 text-xs text-muted">
               Full release · <span className="tabular-nums">{formatBytes(rel.size)}</span>. Only the selected files
               download.
             </p>
@@ -934,7 +932,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             </div>
           )}
           {(overall.speed > 0 || overall.unknown > 0) && (
-            <p className="mt-2 mb-0 text-xs text-muted wrap-anywhere">
+            <p className="mt-2 text-xs text-muted wrap-anywhere">
               {[
                 overall.speed > 0 ? `${formatBytes(overall.speed)}/s` : '',
                 overall.speed > 0 ? formatEta(Math.max(0, overall.total - overall.downloaded), overall.speed) : '',
@@ -973,7 +971,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
     return (
       <div key={transfer.record_id} className={cx('border-t border-line', nested ? 'mt-2 pt-2.5' : 'mt-3 pt-3')}>
         {name && (
-          <p className="m-0 mb-1.5 text-xs font-semibold text-ink wrap-anywhere" title={name.path}>
+          <p className="mb-1.5 text-xs font-semibold text-ink wrap-anywhere" title={name.path}>
             {name.label}
           </p>
         )}
@@ -1004,7 +1002,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             />
           </div>
         )}
-        {hint && <p className={cx('mt-2 mb-0 text-xs wrap-anywhere', hint.tone)}>{hint.text}</p>}
+        {hint && <p className={cx('mt-2 text-xs wrap-anywhere', hint.tone)}>{hint.text}</p>}
         {transfer.import && transfer.import.state !== 'waiting' && (
           <div className="mt-2">
             <ImportStatusLine entry={transfer} />

@@ -159,7 +159,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
               role={copyOverflows ? 'group' : undefined}
               aria-label={copyOverflows ? `${group.title}: scroll to read the full title` : undefined}
             >
-              <h3 className="anime-art-title m-0 text-ink wrap-anywhere" title={group.title}>
+              <h3 className="anime-art-title text-ink wrap-anywhere" title={group.title}>
                 {group.title}
               </h3>
               {comparing && seasonCount > 1 && (

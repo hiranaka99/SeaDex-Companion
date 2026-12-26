@@ -75,21 +75,21 @@ export default function BulkPlanSummary({
       <dl className="plan-totals">
         <div>
           <dt className="text-xs text-muted">Selected releases</dt>
-          <dd className="m-0 text-sm font-bold text-accent-bright tabular-nums">{selectionCount}</dd>
+          <dd className="text-sm font-bold text-accent-bright tabular-nums">{selectionCount}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">New torrents</dt>
-          <dd className="m-0 text-sm font-bold tabular-nums">{preflight?.new_torrents ?? '—'}</dd>
+          <dd className="text-sm font-bold tabular-nums">{preflight?.new_torrents ?? '—'}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">New NZBs</dt>
-          <dd className="m-0 text-sm font-bold tabular-nums">{preflight?.new_nzbs ?? '—'}</dd>
+          <dd className="text-sm font-bold tabular-nums">{preflight?.new_nzbs ?? '—'}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">New download size</dt>
           <dd
             className={cx(
-              'm-0 text-sm font-bold tabular-nums',
+              'text-sm font-bold tabular-nums',
               preflight?.unknown_bytes ? 'text-warn' : 'text-accent-bright',
             )}
             data-testid="bulk-download-size"
@@ -99,19 +99,19 @@ export default function BulkPlanSummary({
         </div>
         <div>
           <dt className="text-xs text-muted">Est. library change</dt>
-          <dd className="m-0 text-sm font-bold tabular-nums">
+          <dd className="text-sm font-bold tabular-nums">
             {growth === null ? 'Unknown' : `${growth > 0 ? '+' : ''}${formatBytes(growth) || '0 B'}`}
           </dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Already in {existingIn}</dt>
-          <dd className={cx('m-0 text-sm font-bold tabular-nums', error ? 'text-warn' : 'text-ink')}>
+          <dd className={cx('text-sm font-bold tabular-nums', error ? 'text-warn' : 'text-ink')}>
             {checking || error ? '—' : (preflight?.existing_units ?? 0)}
           </dd>
         </div>
       </dl>
       {!finished && !selectionCount && (
-        <p className="m-0 text-sm text-muted">Select the upgrades you want to see their size and free space.</p>
+        <p className="text-sm text-muted">Select the upgrades you want to see their size and free space.</p>
       )}
       {!finished && selectionCount > 0 && (
         <section
@@ -120,7 +120,7 @@ export default function BulkPlanSummary({
           aria-live="polite"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="m-0 text-sm font-bold">Storage</h3>
+            <h3 className="text-sm font-bold">Storage</h3>
             <span className={cx('inline-flex items-center gap-1.5 font-semibold', VERDICT_TEXT[verdict])}>
               {checking ? (
                 <span className="size-3 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
@@ -134,7 +134,7 @@ export default function BulkPlanSummary({
             <p className="m-0 text-warn">Check unavailable: {error}. Run the review again before starting the batch.</p>
           )}
           {preflight?.disk_space.length ? (
-            <ul className="m-0 list-none divide-y divide-line">
+            <ul className="m-0 divide-y divide-line">
               {preflight.disk_space.map((check, index) => (
                 <DiskLine key={`${check.client}-${index}`} check={check} showRemaining />
               ))}

@@ -23,7 +23,7 @@ export default function MaintenancePanel({ base, active, scannedData, cacheInval
           </span>
           <div className="min-w-0 flex-1">
             <h3 className={subheading}>Scanned data</h3>
-            <p className="mt-1 mb-0 text-xs text-muted">
+            <p className="mt-1 text-xs text-muted">
               Clear saved scan results and the AniList lookup cache if cached data becomes stale or corrupted.
               Configuration and download tracking are preserved.
             </p>

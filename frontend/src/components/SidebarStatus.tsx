@@ -6,7 +6,7 @@ import {
   bulkNotice,
   isScanNoticeVisible,
   NOTICE_TEXT,
-  NoticeIcon,
+  noticeIcon,
   OperationErrors,
   scanNotice,
   SweepRow,
@@ -117,7 +117,7 @@ export default function SidebarStatus({
       {scanVisible && (
         <div className="rounded-xl border border-line bg-panel/70 px-3 py-3">
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2">
-            <NoticeIcon notice={scan} compact />
+            {noticeIcon(scan, true)}
             <div className="min-w-0">
               <div className="text-[0.8125rem] font-extrabold leading-snug text-ink wrap-anywhere">{scan.title}</div>
               <div className="mt-0.5 whitespace-pre-wrap text-[0.6875rem] leading-snug text-muted wrap-anywhere">
@@ -192,7 +192,7 @@ export default function SidebarStatus({
       {bulk && batch && (
         <div className="rounded-xl border border-line bg-panel/70 px-3 py-3">
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2">
-            <NoticeIcon notice={batch} compact />
+            {noticeIcon(batch, true)}
             <div className="min-w-0">
               <div className="text-[0.8125rem] font-extrabold leading-snug text-ink wrap-anywhere">{batch.title}</div>
               <div className="mt-0.5 whitespace-pre-wrap text-[0.6875rem] leading-snug text-muted wrap-anywhere">

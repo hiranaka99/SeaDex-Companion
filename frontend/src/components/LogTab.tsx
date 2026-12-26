@@ -195,7 +195,7 @@ export default function LogTab({ active }: Props) {
   return (
     <section className="log-view flex min-h-0 flex-1 flex-col">
       <header className="app-page-header mb-6 flex shrink-0 flex-wrap items-end justify-between gap-4">
-        <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Server log</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Server log</h1>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -343,15 +343,15 @@ export default function LogTab({ active }: Props) {
                 <div className="grid h-full place-items-center text-center">
                   <div className="max-w-sm">
                     <Icon name="logs" size={28} className="mx-auto mb-3 text-muted-dim" />
-                    <p className="m-0 text-sm font-semibold text-ink">{state.title}</p>
-                    {state.hint && <p className="mt-1 mb-0 text-sm text-muted">{state.hint}</p>}
+                    <p className="text-sm font-semibold text-ink">{state.title}</p>
+                    {state.hint && <p className="mt-1 text-sm text-muted">{state.hint}</p>}
                     {state.action}
                   </div>
                 </div>
               )
             })()
           ) : (
-            <pre ref={outputRef} className="log-output m-0 whitespace-pre-wrap wrap-anywhere font-mono">
+            <pre ref={outputRef} className="log-output whitespace-pre-wrap wrap-anywhere font-mono">
               {rows}
             </pre>
           )}
