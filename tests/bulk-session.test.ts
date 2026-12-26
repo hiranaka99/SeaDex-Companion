@@ -7,7 +7,7 @@ import { createBulkOperation } from '../frontend/src/bulk-operation.js'
 import { browserPlanStorage, planPick, planRows, type PlanPicks } from '../frontend/src/upgrade-plan.js'
 import { createBulkSession, type BulkReviewSnapshot } from '../frontend/src/bulk-session.js'
 import type { ResultItem } from '../frontend/src/types.js'
-import { downloadJob as job, jobFailure as failure, jobUnit as unit } from './support/download-rows.js'
+import { downloadJob as job, jobUnit as unit } from './support/download-rows.js'
 import { fakeLiveEvents, fakeStatusFeed } from './support/live-stream.js'
 import { librarySeason, type SeasonFields } from './support/results.js'
 
@@ -133,7 +133,8 @@ test('a batch that sends every download says how many were sent, and reads the d
   assert.deepEqual(t.requests, [['start', 'plan-1', { whole_source: true }]])
   await t.finish(job('job-1', { finished: true, added: [unit('a'), unit('b')] }))
   await started
-  assert.deepEqual(t.toasts, ['success: Sent 2 downloads'])
+  assert.equal(t.operation.getSnapshot().operation?.message, '2 sent')
+  assert.deepEqual(t.toasts, [])
   assert.equal(t.counts.invalidated, 1)
   assert.equal(t.view().busy, null)
   assert.equal(t.view().reviewing, 'start', 'The review stays open on its outcome')
@@ -352,33 +353,6 @@ test('saved picks survive closing the plan and an accepted job keeps its review 
   await started
 })
 
-const OUTCOMES: [Partial<DownloadJobStatus>, string][] = [
-  [{ added: [unit('a')], failures: [failure('b')] }, 'info: Sent 1 download; 1 failed: b — b timed out'],
-  [{ added: [unit('a')], existing: [unit('b'), unit('c')] }, 'success: Sent 1 download; 2 already in qBittorrent'],
-  [{ existing: [unit('a'), unit('b')] }, 'info: Nothing new was sent; 2 already in qBittorrent'],
-  [
-    { added: [unit('a')], existing: [unit('b'), unit('c')], failures: [failure('d')] },
-    'info: Sent 1 download; 2 already in qBittorrent; 1 failed: d — d timed out',
-  ],
-  [
-    { existing: [unit('a')], failures: [failure('b')] },
-    'error: Nothing new was sent; 1 already in qBittorrent; 1 failed: b — b timed out',
-  ],
-  [{}, 'info: Selected releases are already in the download client or no longer upgradable'],
-  [
-    { failures: [failure('a'), failure('b')] },
-    'error: 2 downloads could not be added: a — a timed out; b — b timed out',
-  ],
-]
-for (const [outcome, toast] of OUTCOMES)
-  test(`a finished batch is told as "${toast}"`, async ctx => {
-    const t = tab(ctx)
-    const { started } = await startBatch(t)
-    await t.finish(job('job-1', { finished: true, ...outcome }))
-    await started
-    assert.deepEqual(t.toasts, [toast])
-  })
-
 test('a batch the server refuses to start says so, and the banner shows the error', async ctx => {
   const t = tab(ctx)
   t.answerStart(async () => {
@@ -450,7 +424,7 @@ test('a batch whose review expired is checked again and sent, unless what it dow
     ['start', 'old', { disk_space: true }],
     ['start', 'renewed', { disk_space: true }],
   ])
-  assert.equal(t.toasts.at(-1), 'success: Sent 1 download')
+  assert.equal(t.operation.getSnapshot().operation?.phase, 'success')
 })
 
 test('an open plan follows new results until its batch starts', async ctx => {
@@ -483,14 +457,13 @@ test('a cancellation that left downloads behind keeps its review open; one that 
   assert.equal(t.view().busy, 'cancel')
   await cancelling
   assert.deepEqual(t.requests, [['cancel', ['r1', 'r2'], true]])
-  assert.deepEqual(t.toasts, ['info: Cancelled 1 download; downloaded files were deleted; 1 could not be removed'])
+  assert.deepEqual(t.toasts, [])
   assert.equal(t.view().reviewing, 'cancel', 'The review stays open on what could not be removed')
-  assert.equal(t.operation.getSnapshot().operation?.message, 'Removed 1 download; files deleted')
   assert.equal(t.counts.invalidated, 1)
 
   t.answerCancel(async () => ({ ok: true, removed: [{ ...removed, record_id: 'r2' }], failures: [] }))
   await t.session.cancel(['r2'], false)
-  assert.equal(t.toasts.at(-1), 'success: Cancelled 1 download; files were kept')
+  assert.deepEqual(t.toasts, [])
   assert.equal(t.view().reviewing, null)
 })
 

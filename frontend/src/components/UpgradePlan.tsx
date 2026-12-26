@@ -543,7 +543,7 @@ export default function UpgradePlan({
         )}
         {view.notices.refreshing && (
           <p className="text-xs text-muted" role="status">
-            Refreshing Usenet availability. Known cached sources remain available; unchecked sources are still checking.
+            Refreshing Usenet availability. You can still use sources found earlier.
           </p>
         )}
         {view.notices.checks && (

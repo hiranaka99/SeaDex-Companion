@@ -1,11 +1,9 @@
-import type { DownloadCancelResult, DownloadUnitFailure } from '../../shared/download-contracts.js'
+import type { DownloadCancelResult } from '../../shared/download-contracts.js'
 import { errorMessage } from '../../shared/errors.js'
-import { plural } from '../../shared/plural.js'
 import type { DownloadAcknowledge, DownloadJobStatus } from './api.js'
 import type { BulkJobStore } from './bulk-job-store.js'
 import type { BulkOperation } from './bulk-operation.js'
 import type { Submission, SubmissionPort } from './bulk-review.js'
-import { protocolClientNames } from './download-entry.js'
 import type { Notify } from './release-actions.js'
 import type { ResultItem } from './types.js'
 import {
@@ -78,46 +76,6 @@ export interface BulkSession {
 
 const NO_RESULTS: ResultItem[] = []
 const NO_COUNTS = { filtered: 0, all: 0 }
-
-function describeFailures(failures: DownloadUnitFailure[]): string {
-  const shown = failures.slice(0, 3).map(failure => `${failure.label} — ${failure.error}`)
-  return shown.join('; ') + (failures.length > 3 ? `; and ${failures.length - 3} more` : '')
-}
-
-function batchMessage({ added, existing, failures }: DownloadJobStatus): {
-  message: string
-  tone: Parameters<Notify>[1]
-} {
-  if (!added.length && !existing.length)
-    return failures.length
-      ? {
-          message: `${plural(failures.length, 'download')} could not be added: ${describeFailures(failures)}`,
-          tone: 'error',
-        }
-      : { message: 'Selected releases are already in the download client or no longer upgradable', tone: 'info' }
-  const parts = [added.length ? `Sent ${plural(added.length, 'download')}` : 'Nothing new was sent']
-  if (existing.length)
-    parts.push(`${existing.length} already in ${protocolClientNames(existing.map(entry => entry.protocol))}`)
-  if (failures.length) parts.push(`${failures.length} failed: ${describeFailures(failures)}`)
-  return {
-    message: parts.join('; '),
-    tone: failures.length ? (added.length ? 'info' : 'error') : added.length ? 'success' : 'info',
-  }
-}
-
-function cancelMessage(
-  result: DownloadCancelResult,
-  deleteFiles: boolean,
-): { message: string; tone: Parameters<Notify>[1] } {
-  const removed = result.removed.length
-  const failed = result.failures.length
-  return {
-    message: removed
-      ? `Cancelled ${plural(removed, 'download')}; ${deleteFiles ? 'downloaded files were deleted' : 'files were kept'}${failed ? `; ${failed} could not be removed` : ''}`
-      : 'No downloads were removed',
-    tone: failed ? 'info' : 'success',
-  }
-}
 
 function extended(listed: PlanPicks, picks: PlanPicks): PlanPicks {
   const added = [...picks].filter(([id, pick]) => !samePickedFiles(listed.get(id), pick))
@@ -347,9 +305,7 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
         jobStarted = true
         remember(current => changedPicks(current, new Map(rows.map(id => [id, null]))), covered?.all)
         changed()
-        const finished = await jobs.followDownloadJob(job_id, follow)
-        const { message, tone } = batchMessage(finished)
-        notify(message, tone)
+        await jobs.followDownloadJob(job_id, follow)
         downloads.invalidateDownloadProgress()
       }),
     cancel: (recordIds, deleteFiles) =>
@@ -357,8 +313,6 @@ export function createBulkSession({ api, jobs, operation, downloads, notify, pla
         const total = recordIds.length
         operation.cancelStarting(total)
         const result = await api.cancelDownloads(recordIds, deleteFiles)
-        const { message, tone } = cancelMessage(result, deleteFiles)
-        notify(message, tone)
         operation.cancelFinished(result, total, deleteFiles)
         downloads.invalidateDownloadProgress()
         if (!result.failures.length && reviewing === 'cancel') reviewing = null

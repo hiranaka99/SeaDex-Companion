@@ -25,7 +25,6 @@ import { readHeldDownloads, type HeldDownloads, type SendSource } from './tracke
 import { prowlarrHasUsenet } from './usenet-copies.js'
 import {
   extraFileFields,
-  type ClientPresence,
   type DownloadClients,
   type PlanIntent,
   type RowBlocks,
@@ -418,14 +417,10 @@ function blockContestedSources(
   }
 }
 
-async function collectDiskChecks(
-  clients: DownloadClients,
-  newUnits: SubmissionUnit[],
-  presenceOf: (protocol: DownloadProtocol) => ClientPresence,
-): Promise<DiskSpaceCheck[]> {
+async function collectDiskChecks(clients: DownloadClients, newUnits: SubmissionUnit[]): Promise<DiskSpaceCheck[]> {
   const checks = await everyClient(Object.values(clients), async client => {
     const units = newUnits.filter(unit => unit.protocol === client.protocol)
-    return units.length ? await client.diskChecks(units, presenceOf(client.protocol)) : []
+    return units.length ? await client.diskChecks(units) : []
   })
   return checks.flat()
 }
@@ -483,7 +478,7 @@ export async function planDownloads(
   linkWholeReleases(all, rows)
 
   const newUnits = all.filter(unit => unit.status === 'new')
-  const disk_space = await collectDiskChecks(clients, newUnits, downloads.presence)
+  const disk_space = await collectDiskChecks(clients, newUnits)
   const position = new Map(selections.map((selection, index) => [rowKey(selection), index]))
   return {
     units: all,

@@ -41,9 +41,12 @@ export interface SabHistoryJob {
 
 export interface SabQueueRead {
   jobs: SabQueueJob[]
+  read_complete: boolean
+}
+
+export interface SabSpace {
   incomplete_free_bytes: number | null
   complete_free_bytes: number | null
-  read_complete: boolean
 }
 
 export interface SabHistoryRead {
@@ -259,8 +262,6 @@ export async function sabQueueJobs(
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<SabQueueRead> {
   const jobs = new Map<string, SabQueueJob>()
-  let incompleteFreeBytes: number | null = null
-  let completeFreeBytes: number | null = null
   let readComplete = true
   const reads = await Promise.allSettled(
     chunkIds(nzoIds).map(async chunk => {
@@ -279,21 +280,9 @@ export async function sabQueueJobs(
   )
   for (const read of reads) {
     // A failed chunk is never evidence of absence; keep partial results.
-    if (read.status === 'rejected') {
-      readComplete = false
-      continue
-    }
-    const queue = read.value
-    incompleteFreeBytes ??= gbToBytes(queue.diskspace1)
-    completeFreeBytes ??= gbToBytes(queue.diskspace2)
-    if (!collectJobs(queue.slots, parseQueueSlot, jobs)) readComplete = false
+    if (read.status === 'rejected' || !collectJobs(read.value.slots, parseQueueSlot, jobs)) readComplete = false
   }
-  return {
-    jobs: [...jobs.values()],
-    incomplete_free_bytes: incompleteFreeBytes,
-    complete_free_bytes: completeFreeBytes,
-    read_complete: readComplete,
-  }
+  return { jobs: [...jobs.values()], read_complete: readComplete }
 }
 
 export async function sabHistoryJobs(
@@ -408,10 +397,13 @@ export async function sabFindJobsByName(
   return [...found.values()]
 }
 
-export async function sabCategories(
+export async function sabMissingCategories(
   settings: SabnzbdSettings,
+  wanted: string[],
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<string[] | null> {
+  const names = [...new Set(wanted.map(category => category.trim()).filter(Boolean))]
+  if (!names.length) return []
   try {
     const result = await requestJson(
       buildApiUrl(settings, { ...keyParams(settings), mode: 'get_cats' }),
@@ -426,32 +418,18 @@ export async function sabCategories(
       !Array.isArray(result.payload.categories)
     )
       return null
-    return result.payload.categories.filter((category): category is string => typeof category === 'string')
+    const known = result.payload.categories.filter((category): category is string => typeof category === 'string')
+    const lower = new Set(known.map(category => category.toLowerCase()))
+    return names.filter(category => !lower.has(category.toLowerCase()))
   } catch {
     return null
   }
 }
 
-export async function sabMissingCategories(
-  settings: SabnzbdSettings,
-  wanted: string[],
-  fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<string[] | null> {
-  if (!wanted.some(category => category.trim())) return []
-  const known = await sabCategories(settings, fetchImpl)
-  return known && unknownSabCategories(known, wanted)
-}
-
-export function unknownSabCategories(known: string[], wanted: string[]): string[] {
-  const names = [...new Set(wanted.map(category => category.trim()).filter(Boolean))]
-  const lower = new Set(known.map(category => category.toLowerCase()))
-  return names.filter(category => !lower.has(category.toLowerCase()))
-}
-
 export async function sabDiskSpace(
   settings: SabnzbdSettings,
   fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<{ incomplete_free_bytes: number | null; complete_free_bytes: number | null }> {
+): Promise<SabSpace> {
   const url = buildApiUrl(settings, { ...keyParams(settings), mode: 'queue', limit: '0' })
   const queue = readSection(
     await requestJson(url, { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),

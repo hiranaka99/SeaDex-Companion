@@ -7,7 +7,9 @@ import { getCancelableDownloads } from '../api'
 import { refreshedCancelList, remainingCancelList, seedCancelList, type CancelList } from '../bulk-cancel-list'
 import type { ResultItem } from '../types'
 import { clientName, phaseLabel } from '../download-entry'
+import { useBulkOperation } from '../useBulkOperation'
 import Modal from './Modal'
+import { OperationErrors } from './OperationParts'
 import { bulkDialog } from './bulk-dialog-styles'
 
 interface Props {
@@ -25,6 +27,8 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
   const [reloads, setReloads] = useState(0)
   const [deleteFiles, setDeleteFiles] = useState(false)
   const cancelRef = useRef<HTMLButtonElement>(null)
+  const { operation } = useBulkOperation()
+  const [atOpen] = useState(operation)
 
   const [wasBusy, setWasBusy] = useState(busy)
   if (busy !== wasBusy) {
@@ -93,6 +97,17 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
         </header>
 
         <div className={bulkDialog.body}>
+          {operation !== atOpen && operation?.action === 'cancel' && operation.phase === 'warning' && (
+            <div className="text-sm text-warn">
+              <p role="status">{operation.message}</p>
+              <OperationErrors
+                label="Cancellation error details"
+                message={operation.message}
+                failures={operation.failures}
+                compact
+              />
+            </div>
+          )}
           {error && (
             <div
               className="flex items-start gap-2 rounded-lg border border-bad/35 bg-bad/8 px-4 py-3 text-sm text-bad"

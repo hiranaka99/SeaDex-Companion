@@ -7,7 +7,7 @@ import { episodeNumbersLabel } from '../../shared/releases.js'
 import type { BrowserSendRoutes } from './send-routes.js'
 import type { Release, ResultItem } from './types.js'
 import { identityOf, sameValues, seasonLabel } from './utils.js'
-import { lastingPart, samePart } from '../../shared/season-parts.js'
+import { lastingPart } from '../../shared/season-parts.js'
 
 export interface PlanPick {
   identity: string | null
@@ -151,13 +151,6 @@ function lastingIdentity(identity: string): string {
   return typeof part === 'string' ? JSON.stringify([lastingPart(part), ...release]) : identity
 }
 
-function targetOfRow(id: string): { part: string; episodes: unknown[] } {
-  const target = id.slice(id.indexOf('::') + 2)
-  const [part, episodes] = parsedList(target)
-  if (typeof part === 'string' && Array.isArray(episodes)) return { part, episodes }
-  return { part: target === 'all' ? '' : target, episodes: [] }
-}
-
 function parsedList(text: string): unknown[] {
   try {
     const value: unknown = JSON.parse(text)
@@ -167,21 +160,8 @@ function parsedList(text: string): unknown[] {
   }
 }
 
-/** The row of the same part that wants some of the same episodes and still has several releases to choose from. */
-function undecidedRow(rows: readonly PlanRow[], id: string): PlanRow | undefined {
-  const { part, episodes } = targetOfRow(id)
-  return rows.find(row => {
-    const wanted = targetOfRow(row.id).episodes
-    const overlaps = !episodes.length || !wanted.length || wanted.some(episode => episodes.includes(episode))
-    return row.options.length > 1 && samePart(row.part, part) && overlaps
-  })
-}
-
-function rowNow(rows: readonly PlanRow[], id: string, pick: PlanPick): { row: PlanRow; option?: PlanOption } | null {
-  if (pick.identity === null) {
-    const row = undecidedRow(rows, id)
-    return row ? { row } : null
-  }
+function rowNow(rows: readonly PlanRow[], pick: PlanPick): { row: PlanRow; option: PlanOption } | null {
+  if (pick.identity === null) return null
   const identity = lastingIdentity(pick.identity)
   for (const row of rows) {
     const option = row.options.find(
@@ -192,10 +172,6 @@ function rowNow(rows: readonly PlanRow[], id: string, pick: PlanPick): { row: Pl
   return null
 }
 
-/**
- * A row is named by its part, and by the episodes it wants once a listed release lacks some of the season. A pick whose
- * row was renamed moves to the row that offers its release now, or, without a release, to the row of its episodes.
- */
 export function currentPicks(picks: PlanPicks, library: readonly ResultItem[]): PlanPicks {
   if (!picks.size || !library.length) return picks
   const bySeason = new Map<string, [string, PlanPick][]>()
@@ -208,19 +184,16 @@ export function currentPicks(picks: PlanPicks, library: readonly ResultItem[]): 
     const offers = (row: PlanRow, pick: PlanPick | undefined) => pick !== undefined && matchesPick(row.options, pick)
     for (const [id, pick] of planned) {
       if (rows.some(row => row.id === id && offers(row, pick))) continue
-      const now = rowNow(rows, id, pick)
+      const now = rowNow(rows, pick)
       if (!now || offers(now.row, picks.get(now.row.id))) continue
-      const renamed = !now.option || identityOf(now.option.release) !== pick.identity
+      const renamed = identityOf(now.option.release) !== pick.identity
       const kept = renamed ? planPick(result, now.row, now.option, pick.protocol, pick.cuts) : pick
       moved.set(id, [now.row.id, kept])
     }
   }
   if (!moved.size) return picks
   const next = new Map([...picks].filter(([id]) => !moved.has(id)))
-  const undecidedFirst = [...moved.values()].sort(
-    ([, left], [, right]) => Number(left.identity !== null) - Number(right.identity !== null),
-  )
-  for (const [home, pick] of undecidedFirst) next.set(home, pick)
+  for (const [home, pick] of moved.values()) next.set(home, pick)
   return next
 }
 

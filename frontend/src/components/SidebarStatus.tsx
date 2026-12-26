@@ -43,7 +43,7 @@ function RailNotice({
       type="button"
       onClick={onExpand}
       title={title}
-      aria-label={problem ? `${notice.title} — expand sidebar for details` : notice.title}
+      aria-label={problem ? `${title} — expand sidebar for details` : title}
       className="relative grid size-11 cursor-pointer place-items-center rounded-xl bg-panel text-accent-bright transition-colors hover:bg-panel-raised"
     >
       {notice.running ? (
@@ -91,7 +91,7 @@ export default function SidebarStatus({
         {bulk && batch && (
           <RailNotice
             notice={batch}
-            title={bulk.total > 0 ? `${batch.title} (${bulk.settled}/${bulk.total})` : undefined}
+            title={`${batch.title} · ${batch.detail}`}
             problem={bulk.phase === 'error' || bulk.phase === 'warning'}
             onExpand={onExpand}
           />

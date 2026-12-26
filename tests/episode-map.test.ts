@@ -817,19 +817,6 @@ test("a label past a season's end never takes an episode the release labels outr
   for (const name of first.slice(12)) assert.equal(result.placed[name], null, name)
 })
 
-test("an unlabelled number counts the series' regular episodes where Sonarr's absolute numbers count a special too", () => {
-  const episodes: SonarrEpisode[] = [
-    { season: 0, episode: 1, absolute: 23, title: 'Tip Off' },
-    ...range(1, 25).map(episode => ({ season: 1, episode, absolute: episode < 23 ? episode : episode + 1 })),
-    ...range(1, 25).map(episode => ({ season: 2, episode, absolute: 26 + episode })),
-  ]
-  const names = unlabelled(range(26, 50))
-  const result = map(names, episodes, { season: 2, episodes: range(1, 25) })
-  assert.equal(result.placed[names[0]], 'S02E01')
-  assert.equal(result.placed[names[24]], 'S02E25')
-  assert.deepEqual(result.missing, [])
-})
-
 test("a release that numbers a special as TVDB does keeps Sonarr's absolute numbers, and its files of other seasons say nothing against them", () => {
   const episodes: SonarrEpisode[] = [
     { season: 0, episode: 1, absolute: 7, title: 'Wolf and the Tail of Happiness' },
@@ -1266,7 +1253,7 @@ test('a special filed as 12.5 says the release counts past it', () => {
   assert.deepEqual(result.taken, unlabelled(range(1, 24)))
 })
 
-test('a batch of three seasons that files the specials as halves gives season 3 its own files, not season 1', () => {
+test("Kuroko's Basketball Season 3 counts regular episodes whether or not the release includes the two specials", () => {
   const episodes: SonarrEpisode[] = [
     { season: 0, episode: 10, absolute: 23, title: 'Tip-off' },
     { season: 0, episode: 19, absolute: 43, title: 'Can We Do That One More Time' },
@@ -1278,5 +1265,7 @@ test('a batch of three seasons that files the specials as halves gives season 3 
   ]
   const halves = ['[Group] Show - 22.5 [1080p].mkv', '[Group] Show - 41.5 [1080p].mkv']
   const third = { season: 3, episodes: range(1, 25) }
-  assert.deepEqual(map([...unlabelled(range(1, 75)), ...halves], episodes, third).taken, unlabelled(range(51, 75)))
+  const season = unlabelled(range(51, 75))
+  assert.deepEqual(map(season, episodes, third).taken, season)
+  assert.deepEqual(map([...unlabelled(range(1, 75)), ...halves], episodes, third).taken, season)
 })

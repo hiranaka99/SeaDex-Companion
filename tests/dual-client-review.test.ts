@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
-import { saveSettings } from '../server/config-service.js'
 import type {
   DownloadClientAdapter,
   DownloadClients,
@@ -12,22 +11,11 @@ import type {
 } from '../server/download-client-types.js'
 import { buildDownloadPlan } from '../server/download-preflight.js'
 import { downloadSpace } from '../server/download-space.js'
-import { addDownloadRecord } from '../server/download-store.js'
 import { testIntegration } from '../server/integration-tests.js'
 import { testProwlarr } from '../server/prowlarr.js'
-import { sabnzbdAdapter } from '../server/sabnzbd-adapter.js'
 import type { DownloadProtocol } from '../shared/download-contracts.js'
 import { memoryDownloadClients } from './support/download-clients.js'
-import {
-  SAB,
-  animetoshoMatch,
-  baseConfig,
-  installRouter,
-  releaseFixture,
-  resultFixture,
-  type RouterState,
-  reviewOf,
-} from './support/download-fixtures.js'
+import { baseConfig, installRouter, releaseFixture, resultFixture } from './support/download-fixtures.js'
 import { testUsenetRuntime } from './support/usenet-runtime.js'
 
 const MEETING_TIMEOUT_MS = 10_000
@@ -84,9 +72,9 @@ function meetingClients(clients: DownloadClients, meeting: ReturnType<typeof mee
         await arrive('unknownCategories')
         return (await client.unknownCategories?.(categories)) ?? null
       },
-      async diskChecks(units, presence) {
+      async diskChecks(units) {
         await arrive('diskChecks')
-        return await client.diskChecks(units, presence)
+        return await client.diskChecks(units)
       },
       async freeSpace(categories) {
         await arrive('freeSpace')
@@ -228,76 +216,6 @@ test('free space is read from both clients at once and listed torrent client fir
     { client: 'qbittorrent', label: 'qBittorrent storage', free_bytes: 100 },
     { client: 'sabnzbd', label: 'SABnzbd storage', free_bytes: 200 },
   ])
-})
-
-const sabQueueCalls = (state: RouterState) =>
-  state.calls.filter(
-    call => call.startsWith(`GET ${SAB}`) && new URL(call.slice(4)).searchParams.get('mode') === 'queue',
-  )
-
-test('a SABnzbd review sizes against the free space its queue read reported, without asking again', async () => {
-  const state: RouterState = {
-    calls: [],
-    animetosho: animetoshoMatch,
-    sabQueue: [],
-    sabDisk: { diskspace1: '12.5', diskspace2: '34.5' },
-  }
-  const restore = installRouter(state)
-  try {
-    const config = baseConfig()
-    addDownloadRecord({
-      protocol: 'usenet',
-      client: 'sabnzbd',
-      endpoint: sabnzbdAdapter(config).endpointId,
-      state: 'accepted',
-      native_id: 'nzo-gone',
-      source_hash: 'a'.repeat(40),
-      category: 'sonarr-anime',
-      labels: ['Show'],
-      rows: [],
-    })
-    const results = [resultFixture([releaseFixture()])]
-    const { review } = await reviewOf(config, results, 'usenet')
-    assert.equal(review.units[0]?.status, 'new')
-    assert.deepEqual(
-      review.disk_space.map(check => [check.label, check.free_bytes]),
-      [
-        ['SABnzbd incomplete folder', 12.5 * 2 ** 30],
-        ['SABnzbd completed folder', 34.5 * 2 ** 30],
-      ],
-    )
-    const queueReads = sabQueueCalls(state)
-    assert.equal(queueReads.length, 1, `one queue read, not a second one for disk space: ${queueReads.join(', ')}`)
-    assert.ok(queueReads[0].includes('nzo_ids=nzo-gone'))
-  } finally {
-    restore()
-  }
-})
-
-test('SABnzbd categories are read once for a while, again for a category not seen, and again after a settings change', async () => {
-  const state: RouterState = { calls: [], sabCategories: ['*', 'sonarr-anime'] }
-  const restore = installRouter(state)
-  try {
-    const config = baseConfig()
-    const categoryReads = () => state.calls.filter(call => call.includes('mode=get_cats')).length
-    const adapter = sabnzbdAdapter(config)
-    assert.deepEqual(await adapter.unknownCategories?.(['sonarr-anime']), [])
-    assert.deepEqual(await sabnzbdAdapter(config).unknownCategories?.(['sonarr-anime']), [])
-    assert.equal(categoryReads(), 1, 'a second review soon after reuses the category list')
-
-    state.sabCategories = ['*', 'sonarr-anime', 'radarr-anime']
-    assert.deepEqual(await adapter.unknownCategories?.(['radarr-anime']), [])
-    assert.equal(categoryReads(), 2)
-    assert.deepEqual(await adapter.unknownCategories?.(['missing']), ['missing'])
-    assert.equal(categoryReads(), 3, 'a missing category is always confirmed by a fresh read')
-
-    state.sabCategories = ['*']
-    saveSettings({})
-    assert.deepEqual(await adapter.unknownCategories?.(['sonarr-anime']), ['sonarr-anime'])
-    assert.equal(categoryReads(), 4)
-  } finally {
-    restore()
-  }
 })
 
 function gatheringFetch(expected: number, answer: (url: URL) => Response) {

@@ -197,7 +197,7 @@ Your choice applies to **Download** and is saved with **Add to plan**. If SeaDex
 
 You can also build the plan while you look around: choose **Add to plan** on a release in **Details** or Compare. **Replace in plan** switches to a different release for the same episodes. **My picks** shows what you have selected. Your picks are saved for your account in this browser and show up in its other open tabs. Clearing this site’s browser data also removes the plan.
 
-**Needs attention** lists unresolved choices, unavailable sources and saved releases that changed after a scan. Choose a release or exclude that row. A row that cannot be downloaded says why beside its release groups, such as **No Usenet copy**, **Usenet unavailable**, **Torrent only** or **Private**. A saved release that changed or is no longer an upgrade is not downloaded; choose **Remove** beside it to take it out of your plan.
+**Needs attention** lists unresolved choices, unavailable sources and saved releases that changed after a scan. If a scan renames a row before you choose a release, remove the old row and select the new one. A row that cannot be downloaded says why beside its release groups, such as **No Usenet copy**, **Usenet unavailable**, **Torrent only** or **Private**. A saved release that changed or is no longer an upgrade is not downloaded; choose **Remove** beside it to take it out of your plan.
 
 You can open and edit the plan while a scan runs, and download once it finishes. Only **Download selected** submits the batch. Once the server accepts it, the submitted releases leave your saved picks. If the plan stayed open for a while, **Download selected** checks it again first, and asks you to look at the summary if sizes or free space changed.
 
@@ -421,9 +421,11 @@ If your data folder is on a network share or a FAT or exFAT drive that does not 
 
 ## Your data
 
-The `seadex-data` volume stores your settings, account, integration credentials and their encryption key, matching corrections, scan history, cached Usenet availability, and Prowlarr search results with the NZBs SeaDex Companion checked (`usenet_search.json` and the `nzb_store/` folder).
+By default, the `seadex-data` volume stores your settings, account, integration credentials and their encryption key, matching corrections, scan history, cached Usenet availability, and Prowlarr search results with the NZBs SeaDex Companion checked (`usenet_search.json` and the `nzb_store/` folder).
 
 Back up the complete volume before upgrading or moving to another host. Keep the encryption key (the hidden file `.seadex-key`) and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json` and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
+
+To store the key outside the volume, mount the key file in the container and set `SECRETS_KEY_FILE` to its path inside the container. Use the existing key if you already have saved credentials. The app accepts 32 raw bytes, 64 hexadecimal characters or the same 32 bytes encoded in Base64. Back up the external key separately.
 
 If the key file is missing or does not match, the app still starts, and **Configuration** says that your saved credentials cannot be read. Scans wait until they can, and a scheduled scan that came due in the meantime then runs. You have two ways out:
 

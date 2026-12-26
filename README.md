@@ -99,7 +99,7 @@ Use **Browse** to look through title cards, **Compare** to work through releases
 
 ## Updating and backups
 
-Back up the whole `seadex-data` volume before upgrading or moving hosts. Its encryption key, the hidden file `.seadex-key`, belongs with the data: without it your saved credentials cannot be read. The app then still starts and says so under **Configuration**. Put the right key file back to restore them, or enter all your passwords and API keys again.
+Back up the whole `seadex-data` volume before upgrading or moving hosts. The encryption key defaults to `.seadex-key` in that volume. If you store it separately with [`SECRETS_KEY_FILE`](docs/user-guide.md#your-data), back it up separately too. Without the key the app still starts, but **Configuration** reports that it cannot read saved credentials. Restore the original key or enter all your passwords and API keys again.
 
 When a new version is out, the sidebar's version label says so. Most releases can be installed from the app with **Install and restart**. Releases that change the container itself are marked **Needs a new Docker image** and must be updated on the host:
 

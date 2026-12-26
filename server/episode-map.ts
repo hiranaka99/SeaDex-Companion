@@ -60,19 +60,16 @@ function folderSeason(name: string): number | undefined {
 }
 
 function readSeasonFolders(files: EpisodeFile[]): EpisodeFile[] {
-  const foldersOf = new Map<number, Set<number>>()
-  const seasonOf = new Map<EpisodeFile, number>()
-  for (const item of files) {
-    const season = item.episode.season === null ? folderSeason(item.file.name) : undefined
-    if (season === undefined) continue
-    seasonOf.set(item, season)
-    getOrCreate(foldersOf, item.episode.episode, () => new Set()).add(season)
-  }
-  if (![...foldersOf.values()].some(seasons => seasons.size > 1)) return files
-  return files.map(item => {
-    const season = seasonOf.get(item)
-    return season === undefined ? item : { ...item, episode: { ...item.episode, season } }
+  const firstSeason = new Map<number, number>()
+  let repeated = false
+  const labelled = files.map(item => {
+    if (item.episode.season !== null) return item
+    const season = folderSeason(item.file.name)
+    if (season === undefined) return item
+    if (getOrCreate(firstSeason, item.episode.episode, () => season) !== season) repeated = true
+    return { ...item, episode: { ...item.episode, season } }
   })
+  return repeated ? labelled : files
 }
 
 export function numberedEpisodes(files: ListedFile[]): EpisodeFile[] {
@@ -596,9 +593,7 @@ function numberings(
   const exact: Numbering = ({ episode }) => {
     if (episode.season === null) return index.byAbsolute.get(episode.episode) ?? null
     const place = index.place.get(episodeKey({ season: episode.season, episode: episode.episode }))
-    if (place !== undefined) return index.regular[place]
-    const absolute = episode.explicit ? undefined : index.byAbsolute.get(episode.episode)
-    return absolute?.season === episode.season ? absolute : null
+    return place === undefined ? null : index.regular[place]
   }
   const pastEnd: Numbering = ({ episode }) => {
     if (episode.season === null) return null
@@ -976,7 +971,6 @@ export function mapEpisodes({
         distinct(episode => target.has(episodeKey(episode))),
         uploads.flatMap(ownOfUpload).length,
         byCoverageAlone ? 0 : distinct(() => true),
-        byCoverageAlone ? 0 : distinct(episode => episode.season === anchor.season),
         -distinct(episode => episode.season !== anchor.season && !listed.has(episode.season)),
       ],
     }

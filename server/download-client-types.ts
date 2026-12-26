@@ -178,7 +178,7 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   ambiguity(error: unknown): string | null
   control(nativeId: string, action: 'pause' | 'resume'): Promise<LiveJob | void>
   removeMany(removals: JobRemoval[]): Promise<RemovalOutcome[]>
-  diskChecks(units: U[], presence: ClientPresence): Promise<DiskSpaceCheck[]>
+  diskChecks(units: U[]): Promise<DiskSpaceCheck[]>
   freeSpace(categories: string[]): Promise<DownloadSpaceLocation[]>
   unknownCategories?(categories: string[]): Promise<string[] | null>
   adoptUnconfirmed?(records: readonly OwnedDownloadRecord[]): Promise<boolean>

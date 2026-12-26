@@ -33,7 +33,8 @@ export default function DownloadsPanel({
   const downloadMode = draft.download_mode
   const torrentShown = downloadMode !== 'usenet_only'
   const usenetShown = downloadMode !== 'torrent_only'
-  const usenetIndexerReady = configured.animetosho || configured.amenzb
+  const usenetIndexerReady =
+    configured.animetosho || configured.amenzb || (configured.prowlarr && draft.tracker_mode !== 'public')
   return (
     <SettingsPanel base={base} tab="downloads" active={active}>
       <div>
@@ -65,13 +66,8 @@ export default function DownloadsPanel({
           >
             <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
             <span>
-              Usenet-only mode needs{' '}
-              {!configured.sabnzbd && !usenetIndexerReady
-                ? 'a working SABnzbd connection and an enabled indexer (AnimeTosho or AmeNZB)'
-                : !configured.sabnzbd
-                  ? 'a working SABnzbd connection'
-                  : 'an enabled indexer (AnimeTosho or AmeNZB) to find NZBs'}
-              .
+              {!configured.sabnzbd && 'Usenet-only mode needs a working SABnzbd connection. '}
+              {!usenetIndexerReady && 'Set up a Usenet indexer to find NZBs.'}
             </span>
           </p>
         )}
@@ -166,7 +162,8 @@ export default function DownloadsPanel({
         <div>
           <h3 className={subheading}>Usenet indexers</h3>
           <p className="mt-1 mb-3 text-xs text-muted">
-            Indexers find the NZBs that SABnzbd downloads. Enable at least one.
+            Public-tracker releases need AnimeTosho or AmeNZB. Private-tracker releases use the Usenet indexers in
+            Prowlarr.
           </p>
           <div className="grid grid-cols-2 gap-4 max-[1100px]:grid-cols-1">
             <IntegrationCard
@@ -282,10 +279,7 @@ export default function DownloadsPanel({
             {draft.prowlarr_enabled && draft.tracker_mode === 'public' && (
               <p className="flex items-start gap-1.5 text-xs text-warn">
                 <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-                <span>
-                  Release preferences use public trackers only, so Prowlarr is not used until you include private
-                  trackers there.
-                </span>
+                <span>To search for private-tracker releases, include private trackers under Release preferences.</span>
               </p>
             )}
             {usenetShown && (

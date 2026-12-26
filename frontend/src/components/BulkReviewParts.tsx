@@ -77,18 +77,13 @@ export function UsenetStatus({ row, loading, planned }: UsenetLine) {
           </span>
         </span>
         {row.checked_at && (
-          <>
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-muted">Cache</span>
-              <span className="text-ink/85">{row.stale ? 'Last-known cached result' : 'Cached result'}</span>
-            </span>
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-muted">Last checked</span>
-              <time className="tabular-nums text-ink/85" dateTime={row.checked_at}>
-                {displayDateTime(row.checked_at)}
-              </time>
-            </span>
-          </>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-muted">Last checked</span>
+            <time className="tabular-nums text-ink/85" dateTime={row.checked_at}>
+              {displayDateTime(row.checked_at)}
+            </time>
+            {row.stale && <span className="text-muted">May be out of date</span>}
+          </span>
         )}
         {row.aggregate !== 'not_checked' && (row.refreshing || loading) && (
           <span className="inline-flex items-center gap-1.5 self-end text-muted">

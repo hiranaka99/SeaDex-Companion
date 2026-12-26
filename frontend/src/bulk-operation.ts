@@ -62,7 +62,7 @@ export function jobOperation(job: DownloadJobStatus): BulkOperationState {
     total,
     failures: job.failures.map(({ label, error }) => ({ label, error })),
     jobId: job.id ?? undefined,
-    message: parts.join(' · '),
+    message: job.finished && !total ? 'Nothing new to send' : parts.join(' · '),
   }
 }
 
@@ -141,6 +141,9 @@ export function createBulkOperation({
     cancelFinished(result, total, deleteFiles) {
       const removed = result.removed.length
       const failed = result.failures.length
+      const message = removed
+        ? `Removed ${plural(removed, 'download')} · files ${deleteFiles ? 'deleted' : 'kept'}`
+        : 'No downloads removed'
       update({
         operation: {
           action: 'cancel',
@@ -148,9 +151,7 @@ export function createBulkOperation({
           settled: removed + failed,
           total,
           failures: result.failures.map(({ label, error }) => ({ label, error })),
-          message: removed
-            ? `Removed ${plural(removed, 'download')}; ${deleteFiles ? 'files deleted' : 'files preserved'}`
-            : 'No downloads were found',
+          message: failed ? `${message} · ${failed} failed` : message,
         },
       })
     },
