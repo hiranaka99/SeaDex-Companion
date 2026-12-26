@@ -4,6 +4,7 @@ import { setImmediate as settle } from 'node:timers/promises'
 import type { DownloadJobStatus } from '../frontend/src/api.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { createDownloadStore } from '../frontend/src/download-store.js'
+import { resultsReadDue } from '../frontend/src/results-read.js'
 import { createStatusStore } from '../frontend/src/status-store.js'
 import type { Status } from '../frontend/src/types.js'
 import { fakeLiveEvents, idleStatus } from './support/live-stream.js'
@@ -194,7 +195,7 @@ test('while polling during a scan, a slow results read is never dropped by the p
   })
   let generation = 0
   let loaded: string | undefined
-  let loadedAt = -Infinity
+  let loadedAt = -60_000
   const started: string[] = []
   const shown: string[] = []
   const answers: (() => void)[] = []
@@ -203,7 +204,7 @@ test('while polling during a scan, a slow results read is never dropped by the p
       asking: () => ++generation,
       take: async (status, asked) => {
         if (asked !== generation) return
-        if (status.results_revision === loaded || clock - loadedAt < 10_000) return
+        if (!resultsReadDue(status, { revision: loaded, loadedAt }, clock)) return
         started.push(status.results_revision!)
         await new Promise<void>(resolve => answers.push(resolve))
         if (asked !== generation) return
@@ -239,6 +240,16 @@ test('while polling during a scan, a slow results read is never dropped by the p
   await settle()
   assert.equal(started.length, 2, 'and no other starts while it is on its way')
   assert.deepEqual(shown, ['r1', started[1]], 'which is taken in turn')
+})
+
+test('results are read again once their revision moved, at once when no scan runs', () => {
+  const shown = { revision: 'r1', loadedAt: 0 }
+  assert.equal(resultsReadDue({ running: false, results_revision: 'r1' }, shown, 60_000), false)
+  assert.equal(resultsReadDue({ running: false, results_revision: 'r2' }, shown, 1), true)
+  assert.equal(resultsReadDue({ running: false }, shown, 1), true, 'a status naming no revision may be a new one')
+  assert.equal(resultsReadDue({ running: true, results_revision: 'r1' }, shown, 60_000), false)
+  assert.equal(resultsReadDue({ running: true, results_revision: 'r2' }, shown, 9999), false)
+  assert.equal(resultsReadDue({ running: true, results_revision: 'r2' }, shown, 10_000), true)
 })
 
 test('a subscriber still taking a status as a read is asked notes as its failure is handed over, and is not told while it still takes one', async t => {
