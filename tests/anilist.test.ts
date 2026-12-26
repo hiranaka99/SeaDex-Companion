@@ -68,6 +68,7 @@ test('an entry AniList does not return has no match, while batch errors retry an
   assert.equal(batchCalls, 2)
 
   for (const response of [
+    new TypeError('fetch failed'),
     new Response('Unavailable', { status: 503 }),
     Response.json({ errors: [{ status: 404, message: 'Not Found.' }, { message: 'Service unavailable' }] }),
     Response.json({ data: {} }),
@@ -80,6 +81,7 @@ test('an entry AniList does not return has no match, while batch errors retry an
       sleep: async () => {},
       fetch: async () => {
         attempts++
+        if (response instanceof Error) throw response
         return response.clone()
       },
     })

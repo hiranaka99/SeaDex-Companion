@@ -226,6 +226,8 @@ test('nothing is concluded without file sizes on both sides', () => {
   const result = assess(localSeason('Best', sizes), [unlisted])
   assert.equal(result.status, 'best', 'Without a listed file manifest the group name decides')
   assert.deepEqual(mismatchedGroups(result), [])
+  const movie = candidate('Best', [gb(3)], { source_files: [] })
+  assert.equal(assessMovie(localMovie('Best', gb(2)), [movie]).status, 'best', 'The same goes for a movie')
 })
 
 test('a movie lists every release of a group, and the one the library holds is matched', () => {
