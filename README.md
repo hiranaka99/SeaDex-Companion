@@ -87,40 +87,15 @@ Enable **On Series Add** / **On Movie Added**, **On File Import**, and **On File
 
 ### Keep Sonarr and Radarr from replacing your best releases
 
-Sonarr keeps a season monitored after you have its best release, and Radarr a movie, and their RSS sync can replace it with a release your quality profile scores higher. Turn on **Unmonitor Best owned seasons and movies** under **Configuration → Automation** (off by default) to stop this. From the next scan on, every scan unmonitors each Sonarr season it scanned, and its episodes, when:
-
-- the season reads **Best owned** in its release details;
-- you have not ignored it or any of its cours;
-- it is not the season of specials;
-- it has no further cour that is only announced, with no episode count on AniList yet;
-- every episode Sonarr lists for it has a file, including unaired ones.
-
-It also unmonitors each Radarr movie it scanned that reads **Best owned** and that you have not ignored.
-
-The series stays monitored, so new seasons are still picked up. Every change is named in the Server log. If you monitor such a season or movie again, the next scan unmonitors it again; to keep a Best owned season or movie monitored, ignore it in SeaDex Companion instead. SeaDex Companion never monitors anything again, including when you turn the setting off, and releases you send from it still import into unmonitored seasons and movies.
+Sonarr and Radarr can replace a best release you own with one your quality profile scores higher. To stop this, turn on **Unmonitor Best owned seasons and movies** under **Configuration → Automation** (off by default). SeaDex Companion never monitors anything again, including when you turn the setting off. The user guide lists [which seasons and movies it unmonitors](docs/user-guide.md#unmonitor-best-owned-seasons-and-movies).
 
 ### Ignore upgrades you don't want
 
-When SeaDex lists a better release you don't want, open the title's **Details**, expand the season, cour or movie, and use its ignore button:
-
-- **Ignore until SeaDex changes** ends on its own when a scan finds a different target for it: a new best release, a replaced torrent, no target at all, another release your preferences now pick, an episode Sonarr added that only another release has, or a changed AniList match.
-- **Ignore always** lasts until you choose **Restore**.
-
-You can switch between the two or restore at any time. An ignored season or cour stays out of **Upgrade plan**, gets no Discord notification or upgrade tag, is never unmonitored, and no longer counts as an upgrade: a title reads as its other seasons do, and a title whose every season is ignored moves to the **Ignored** section, which has its own status filter. Release details still say **Upgrade available · ignored**, and you can still download one of its releases there. When an ignore until SeaDex changes ends, the season comes back as an upgrade, is announced on Discord again, and scan history says why. See the [user guide](docs/user-guide.md#ignore-an-upgrade) for details.
+In a title's **Details** you can ignore an upgrade always, or only until SeaDex changes. See [Ignore an upgrade](docs/user-guide.md#ignore-an-upgrade).
 
 ## Checking your library and downloads
 
-Use **Browse** to scan title cards and open **Details** for one title. Use **Compare** to work through several titles with release details and download controls beside your selection. All three views keep your filters and current page. Reloading returns you to the view you were using.
-
-Open a title’s **Details** and select **Add to plan** on an eligible release, or switch to **Upgrade plan** beside **Browse** and **Compare** and choose **Add all upgrades** to add everything matching your filters. The plan starts empty. Click a title to open its details, its poster to toggle all its shown upgrades, or a row to toggle one season or cour. When a release holds two cuts of an episode, such as a standard and an extended one, choose which to download on its row or in **Details**. Check **Needs attention** for release choices and unavailable sources. Your picks save automatically in this browser and survive a refresh. **Download selected** starts the batch. See [Planning upgrades](docs/user-guide.md#upgrade-plan).
-
-SeaDex Companion uses Sonarr's scheduled air time when counting missing episodes. If only the date is available, it uses that date. A new season appears on the first scan after an episode airs or Sonarr finds an episode file.
-
-- **SABnzbd** uses binary units for download sizes and free space. SeaDex Companion accounts for those units when showing progress and checking whether a download will fit. SABnzbd reports one speed for its whole queue, so its downloads show no speed or time left; look those up in SABnzbd.
-- **AmeNZB** can find a release even when its only download link is the attached NZB. If an earlier check missed it, select **Re-check** in release details.
-- **qBittorrent** downloads that you force to keep sharing appear as **Seeding**.
-
-If another download operation is running, wait for it to finish and try again. A refusal because the app is busy leaves your review valid until it expires.
+Use **Browse** to look through title cards, **Compare** to work through releases one season at a time, and **Upgrade plan** to pick several upgrades and download them together. See [Review your library](docs/user-guide.md#review-your-library) and [Upgrade plan](docs/user-guide.md#upgrade-plan).
 
 ## Updating and backups
 
