@@ -5,7 +5,8 @@ import { historyDetails } from '../frontend/src/history.js'
 import { reviewIgnores } from '../server/ended-ignores.js'
 import { RESULTS_FILE } from '../server/paths.js'
 import { compareScans } from '../server/scan-comparison.js'
-import { loadUserRules, saveUserRules, setExclusion } from '../server/user-rules.js'
+import { loadUserRules, setExclusion } from '../server/user-rules.js'
+import { saveUserRules } from './support/user-rules.js'
 import { ignoreTargets } from '../shared/ignore-targets.js'
 import { seasonIgnoreKind, seasonParts } from '../shared/season-parts.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
@@ -40,7 +41,7 @@ test('a scan reads target ignores once and ends them in assessment and rule orde
   const targets = ignoreTargets({ releases: [{ ...remux, target: true }] }, '')
   const exclusions = ['Sonarr:item1:2:*', 'Sonarr@other:item1:3:Part: 2', 'Sonarr:item10:1:*', 'Sonarr@other:item1:1:*']
   let reads = 0
-  const stored = Object.fromEntries([...exclusions, 'Sonarr:item1:1:*'].map(key => [key, targets]))
+  const stored = Object.fromEntries(exclusions.map(key => [key, targets]))
   const rules = {
     mappings: {},
     exclusions,
@@ -52,7 +53,7 @@ test('a scan reads target ignores once and ends them in assessment and rule orde
     }),
   }
   const assessed = [{ ...heldTitle(1, 'Other'), instance: 'other' }, heldTitle(1, 'Show')]
-  const { ending } = reviewIgnores(compareScans([], []), rules, assessed, () => false)
+  const { ending } = reviewIgnores(compareScans([], []), rules, assessed, false)
   assert.deepEqual(
     ending.map(({ title, ignore }) => [title, ignore.season, ignore.part]),
     [
@@ -106,7 +107,7 @@ test("an ignored part's ignore names SeaDex only for a change to that part's own
   const key = 'Sonarr:item1:1:Cour 2'
   const rules = { mappings: {}, exclusions: [key], ignore_targets: { [key]: ignoreTargets(previous, 'Cour 2') } }
   const reason = (current: typeof previous) =>
-    reviewIgnores(compareScans([previous], [current]), rules, [heldTitle(1, 'Show')], () => false).ending.map(
+    reviewIgnores(compareScans([previous], [current]), rules, [heldTitle(1, 'Show')], false).ending.map(
       ({ description }) => description,
     )
   const replaced = listed('Main', 'c')
@@ -393,7 +394,7 @@ describe('an ignore until SeaDex changes', () => {
       if (until) await show.ignorePart('Show', 'Cour 1')
       else await setExclusion('Sonarr:item1', 1, 'Cour 1', true)
       const { ignored_entries: _entries, ...rules } = loadUserRules()
-      await saveUserRules(rules)
+      saveUserRules(rules)
       show.countCours('Show', [12])
       await show.scan()
       assert.equal(seasonParts(show.season('Show'))[0].key, '')
@@ -653,7 +654,7 @@ describe('an ignore until SeaDex changes', () => {
     const replaced = [{ ...remux, info_hashes: ['d'.repeat(40)] }, encode]
     show.list('Show', replaced)
     show.list('Other', replaced)
-    await show.scan({}, { sonarrIds: [1] })
+    await show.scan({}, { sonarr: [1] })
     assert.equal(show.ignored('Show'), null)
     assert.equal(show.ignored('Other'), 'until_targets_change', 'Other was not assessed')
     assert.deepEqual(show.endedLines(), ["Show: S01 no longer ignored: SeaDex's target changed"])

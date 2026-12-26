@@ -3,7 +3,7 @@ import { log } from './logging.js'
 import { forEachBounded } from './concurrency.js'
 import { errorMessage } from '../shared/errors.js'
 import { addToList } from '../shared/maps.js'
-import type { InstanceTags, OutOfScopeItem } from './library.js'
+import type { OutOfScopeItem } from './library.js'
 import { configuredArrInstances, instanceSourceKey, sourceKeyOf, type ArrInstance } from '../shared/arr-instances.js'
 import type { Config, JsonObject, LocalItem, ResultItem } from './types.js'
 
@@ -74,7 +74,6 @@ export interface ArrWriteInput {
   outOfScope: OutOfScopeItem[]
   results: ResultItem[]
   sourceErrors: Record<string, string>
-  tags?: Record<string, InstanceTags>
 }
 
 export async function forEachArrInstance(

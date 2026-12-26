@@ -10,7 +10,7 @@ import { clearResults, currentResults } from '../server/current-results.js'
 import { normalizeResults } from '../server/result-model.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
-import { loadUserRules, saveUserRules, type UserRules } from '../server/user-rules.js'
+import { loadUserRules, renewTargetIgnores, type UserRules } from '../server/user-rules.js'
 import type { ChainEntry, JsonObject, SeaDexEntry } from '../server/types.js'
 import { groupResults } from '../frontend/src/utils.js'
 import type { GroupedCard } from '../frontend/src/types.js'
@@ -284,10 +284,11 @@ test('season mappings survive rule reloads and clearing scan caches, including l
   try {
     const file = join(dir, 'rules.json')
     writeFileSync(file, JSON.stringify({ mappings: { 'Sonarr:item10': 100 }, exclusions: ['Sonarr:item10:1:*'] }))
-    const rules = loadUserRules(file)
-    assert.deepEqual(rules.season_mappings, {})
-    rules.season_mappings = { 'Sonarr:item10:2': [201, 200] }
-    await saveUserRules(rules, file)
+    const legacy = loadUserRules(file)
+    assert.deepEqual(legacy.season_mappings, {})
+    const rules = { ...legacy, season_mappings: { 'Sonarr:item10:2': [201, 200] } }
+    writeFileSync(file, JSON.stringify(rules))
+    await renewTargetIgnores([], file)
     createAniList({ cacheFile: join(dir, 'cache.json') }).clear()
     clearResults()
     assert.deepEqual(loadUserRules(file), rules)

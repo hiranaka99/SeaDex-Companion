@@ -25,7 +25,6 @@ export interface SeasonComparison {
   baseline: boolean
 }
 
-/** Read per season, as an instance the last scan could not reach may hold results judged under earlier settings. */
 export interface ComparedSettings {
   settingsChanged?: boolean
   publicOnly?: boolean
@@ -53,9 +52,10 @@ function titleIdentity(result: ResultItem): string {
 export function compareScans(
   previous: ResultItem[],
   current: ResultItem[],
-  settings: ComparedSettings | ((season: ResultItem) => ComparedSettings) = {},
+  { settingsChanged = false, publicOnly = false }: ComparedSettings = {},
 ): ScanComparison {
   const firstScan = previous.length === 0
+  const baseline = firstScan || settingsChanged
   const byKey = new Map<string, ResultItem[]>()
   for (const result of previous)
     byKey.set(resultIdentity(result), [...(byKey.get(resultIdentity(result)) || []), result])
@@ -68,8 +68,6 @@ export function compareScans(
   }
   const matched = new Set<ResultItem>()
   const seasons = current.map((result): SeasonComparison => {
-    const { settingsChanged = false, publicOnly = false } = typeof settings === 'function' ? settings(result) : settings
-    const baseline = firstScan || settingsChanged
     const found = byKey.get(resultIdentity(result))?.shift() || byTitle.get(titleIdentity(result))?.shift()
     if (!found)
       return {

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { libraryKeyScope, localItems } from '../server/library.js'
+import { libraryKeyScope, loadLocalLibrary } from '../server/library.js'
 import { CONFIG_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { ANILIST_CACHE_TTL, createAniList, type AniListTitleRequest } from '../server/anilist.js'
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
@@ -297,7 +297,7 @@ test('a scan of one library key assesses only that title and reuses a catalog lo
       return new Map()
     },
     localItems: async (_config, scope = {}) =>
-      items.filter(item => !scope.sonarrIds || scope.sonarrIds.includes(Number(item.id))),
+      items.filter(item => !scope.sonarr || scope.sonarr.includes(Number(item.id))),
     anilist: stubAniList({
       chain: title => {
         assessed.push(title)
@@ -332,6 +332,8 @@ test('a scan of one library key assesses only that title and reuses a catalog lo
   clock += 2 * 60_000
   await service.run(DEFAULT_CONFIG, 'manual', libraryKeyScope(DEFAULT_CONFIG, 'Sonarr:item2')!)
   assert.equal(catalogLoads, 2, 'A catalog loaded 16 minutes ago is loaded again')
+  await service.run(DEFAULT_CONFIG)
+  assert.equal(catalogLoads, 3, 'A full scan always loads the catalog')
 })
 
 const REACHABLE: Config = {
@@ -612,9 +614,9 @@ test('a library key reads back as a scan scope of that one item, or nothing when
       },
     ],
   }
-  assert.deepEqual(libraryKeyScope(config, 'Sonarr:item2'), { sonarrIds: [2] })
-  assert.deepEqual(libraryKeyScope(config, 'Radarr:item7'), { radarrIds: [7] })
-  assert.deepEqual(libraryKeyScope(config, 'Sonarr@uhd4k:item3'), { instances: { uhd4k: [3] } })
+  assert.deepEqual(libraryKeyScope(config, 'Sonarr:item2'), { sonarr: [2] })
+  assert.deepEqual(libraryKeyScope(config, 'Radarr:item7'), { radarr: [7] })
+  assert.deepEqual(libraryKeyScope(config, 'Sonarr@uhd4k:item3'), { uhd4k: [3] })
   assert.equal(libraryKeyScope(config, 'Radarr@uhd4k:item3'), null, 'The instance is a Sonarr instance')
   assert.equal(libraryKeyScope(config, 'Sonarr@gone:item3'), null, 'No such instance')
   assert.equal(libraryKeyScope(config, 'Sonarr:item'), null)
@@ -889,7 +891,7 @@ test('Sonarr series are read eight at a time and keep the library order', async 
     return Response.json([{ seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: '2024-01-05T09:00:00Z' }])
   }
   try {
-    const items = await localItems({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
+    const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
     assert.deepEqual(
       items.map(item => item.id),
       Array.from({ length: 20 }, (_, index) => index + 1),
@@ -919,7 +921,7 @@ test('a scan asks AniList for each Sonarr series with its TVDB ID', async () => 
   }
   const asked: Array<[string, number | undefined]> = []
   try {
-    const items = await localItems({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
+    const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
     await scanFixture({
       localItems: async () => items,
       anilist: stubAniList({

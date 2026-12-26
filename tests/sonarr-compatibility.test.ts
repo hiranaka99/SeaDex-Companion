@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createServer, type RequestListener } from 'node:http'
 import { test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { localItems, seriesEpisodes } from '../server/library.js'
+import { loadLocalLibrary, seriesEpisodes } from '../server/library.js'
 import { testIntegration } from '../server/integration-tests.js'
 
 async function serve(handler: RequestListener) {
@@ -118,7 +118,7 @@ for (const version of [4, 5]) {
         sonarr_key: 'fixture-key',
       }
       assert.equal(await testIntegration(config, 'sonarr'), `Connected to Sonarr ${version}.0.0`)
-      const items = await localItems(config)
+      const { items } = await loadLocalLibrary(config)
       assert.deepEqual(items, [
         {
           arr: 'Sonarr',
@@ -174,7 +174,7 @@ test('Sonarr and Radarr redirects cannot send credentials to another origin', as
     const radarr = { ...DEFAULT_CONFIG, radarr_url: fixture.url, radarr_key: 'secret' }
     await assert.rejects(() => testIntegration(config, 'sonarr'), /HTTP 301/)
     await assert.rejects(() => testIntegration(radarr, 'radarr'), /HTTP 301/)
-    await assert.rejects(() => localItems(config), /HTTP 301/)
+    await assert.rejects(() => loadLocalLibrary(config), /HTTP 301/)
     assert.equal(leakedRequests, 0)
   } finally {
     await fixture.close()
@@ -234,7 +234,7 @@ test('Sonarr redirect loops fail rather than hanging the scan', async () => {
   })
   try {
     await assert.rejects(
-      () => localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' }),
+      () => loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' }),
       /HTTP 301/,
     )
     assert.ok(requests <= 6)
@@ -280,7 +280,9 @@ test('the episode order is read from a real Sonarr v5 series resource', async ()
     response.writeHead(404).end()
   })
   try {
-    const [item] = await localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
+    const {
+      items: [item],
+    } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
     assert.equal(item.title, 'Panty & Stocking with Garterbelt')
     assert.equal(item.episode_order, 'dvd')
     assert.deepEqual(item.episodes, [
@@ -322,7 +324,9 @@ test('a series where some regular episodes lack an absolute number has them coun
     response.writeHead(404).end()
   })
   try {
-    const [item] = await localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
+    const {
+      items: [item],
+    } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
     assert.deepEqual(item.episodes, [
       { season: 0, episode: 1, title: 'OVA', air_date: '2020-06-01' },
       { season: 1, episode: 1, absolute: 1, air_date: '2020-01-01' },
@@ -426,7 +430,7 @@ test('episode files come inline with the episodes, and only a series with some l
       response.writeHead(404).end()
     })
     try {
-      const items = await localItems({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
+      const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: fixture.url, sonarr_key: 'key' })
       return { items, requests: requests.filter(path => path.startsWith(`${prefix}/episode`)) }
     } finally {
       await fixture.close()

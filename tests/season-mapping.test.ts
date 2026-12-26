@@ -395,13 +395,13 @@ describe('release selection and combined cours', () => {
     await createScanService({
       seadexBest: async () => new Map(),
       localItems: async (_config, scope) => {
-        assert.deepEqual(scope?.sonarrIds, [2])
+        assert.deepEqual(scope?.sonarr, [2])
         return [{ arr: 'Sonarr', id: 2, title: 'New', seasons: { 1: { groups: [], size: 0 } } }]
       },
       anilist: stubAniList({ chain: [] }),
       recordReleaseChanges: async () => {},
       autoNotifyNew: async () => 0,
-    }).run(DEFAULT_CONFIG, 'sonarr', { sonarrIds: [2] })
+    }).run(DEFAULT_CONFIG, 'sonarr', { sonarr: [2] })
     assert.deepEqual(
       currentResults().results.map(item => item.title),
       ['Existing', 'New'],

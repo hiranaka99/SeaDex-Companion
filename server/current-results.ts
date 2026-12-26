@@ -5,8 +5,8 @@
  * them.
  */
 import { finishResults, normalizeResults } from './result-model.js'
-import type { ResultItem, JsonObject } from './types.js'
-import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs'
+import type { ResultItem } from './types.js'
+import { existsSync } from 'node:fs'
 import { fileVersion } from './file-version.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from './paths.js'
 import { readJson, writeJsonAtomic, writeJsonAtomicAsync } from './persistence.js'
@@ -18,14 +18,9 @@ import { resultGroupKey } from '../shared/ids.js'
 import { liveChanged } from './live-changes.js'
 import type { IgnoreKind, ReleaseChange } from '../shared/contracts.js'
 
-export interface JudgedSettings {
+export interface ResultSettings {
   assessment?: string
   library?: string
-}
-
-/** `kept` holds, by instance ID, the earlier settings of the results a full scan kept as it could not reach them. */
-export interface ResultSettings extends JudgedSettings {
-  kept?: Record<string, JudgedSettings>
 }
 
 export interface ResultsView {
@@ -49,18 +44,6 @@ const revisions = runRevision(() => liveChanged('status'))
 
 let savedResults: { stamp: string; value: SavedResults | null } | null = null
 
-interface SavedHead {
-  last_run: string | null
-  count: number
-  settings?: ResultSettings
-}
-
-interface SavedMetadata extends SavedHead {
-  valid: boolean
-}
-
-let savedInfo: { stamp: string; head?: SavedHead; metadata?: SavedMetadata } | null = null
-const HEAD_BYTES = 64 * 1024
 interface ResultView {
   rules: UserRules
   changes: ChangeStore
@@ -136,7 +119,7 @@ export function committedTitleCount(): number {
 }
 
 export function committedLastRun(): string | null {
-  return loadHead().last_run
+  return loadSaved()?.last_run ?? null
 }
 
 export function beginScanResults(keep: (result: ResultItem) => boolean): ScanResults {
@@ -159,7 +142,7 @@ export function beginScanResults(keep: (result: ResultItem) => boolean): ScanRes
     },
     async commit(lastRun, settings) {
       ensureRunning()
-      await saveResults({ results: scanSnapshot(scan), last_run: lastRun, ...(settings ? { settings } : {}) })
+      await saveResults({ last_run: lastRun, ...(settings ? { settings } : {}), results: scanSnapshot(scan) })
     },
   }
 }
@@ -176,19 +159,10 @@ export function discardScanResults(): void {
   if (shown) revisions.bump()
 }
 
-export async function commitResults(
-  results: readonly unknown[],
-  lastRun: string,
-  settings?: ResultSettings,
-): Promise<void> {
-  await saveResults({ results: normalizeResults(results), last_run: lastRun, ...(settings ? { settings } : {}) })
-}
-
 async function saveResults(saved: SavedResults): Promise<void> {
-  const stamp = await writeJsonAtomicAsync(RESULTS_FILE, headFirst(saved))
+  const stamp = await writeJsonAtomicAsync(RESULTS_FILE, saved)
   if (stamp === null) return
   savedResults = { stamp, value: saved }
-  savedInfo = { stamp, metadata: { ...headOf(saved), valid: true } }
   running = null
   revisions.bump()
 }
@@ -200,131 +174,48 @@ function loadSaved(): SavedResults | null {
   return savedResults.value
 }
 
-function headFirst(saved: SavedResults): JsonObject {
-  return { ...headOf(saved), results: saved.results }
-}
-
-function headOf({ results, last_run, settings }: SavedResults): SavedHead {
-  return { last_run, count: results.length, ...(settings ? { settings } : {}) }
-}
-
-function currentInfo(): NonNullable<typeof savedInfo> {
-  // Stamped before reading, so a file replaced during the read is read again next time.
-  const stamp = fileVersion(RESULTS_FILE)
-  if (savedInfo?.stamp !== stamp) savedInfo = { stamp }
-  return savedInfo
-}
-
-function loadHead(): SavedHead {
-  const info = currentInfo()
-  info.head ??= info.metadata ?? readHead() ?? metadataOf(info)
-  return info.head
-}
-
-function loadMetadata(): SavedMetadata {
-  return metadataOf(currentInfo())
-}
-
-function metadataOf(info: NonNullable<typeof savedInfo>): SavedMetadata {
-  info.metadata ??= readMetadata()
-  return info.metadata
-}
-
-function readHead(): SavedHead | null {
-  let text: string
-  try {
-    const descriptor = openSync(RESULTS_FILE, 'r')
-    try {
-      const buffer = Buffer.alloc(HEAD_BYTES)
-      text = buffer.toString('utf8', 0, readSync(descriptor, buffer, 0, HEAD_BYTES, 0))
-    } finally {
-      closeSync(descriptor)
-    }
-  } catch {
-    return null
-  }
-  const results = /,\s*"results"\s*:/.exec(text)
-  if (!results) return null
-  let head: unknown
-  try {
-    head = JSON.parse(`${text.slice(0, results.index)}}`)
-  } catch {
-    return null
-  }
-  if (!isRecord(head) || !Number.isInteger(head.count) || (head.last_run !== null && typeof head.last_run !== 'string'))
-    return null
-  return { last_run: head.last_run, count: head.count as number, ...settingsOf(head) }
-}
-
-function readFile(): (JsonObject & { results: unknown[] }) | null {
-  const saved = readJson<unknown>(RESULTS_FILE, null)
-  return isRecord(saved) && Array.isArray(saved.results) ? (saved as JsonObject & { results: unknown[] }) : null
-}
-
 function readSaved(): SavedResults | null {
-  const saved = readFile()
-  if (!saved) return null
+  const saved = readJson<unknown>(RESULTS_FILE, null)
+  if (!isRecord(saved) || !Array.isArray(saved.results)) return null
   return {
     results: normalizeResults(saved.results),
     last_run: typeof saved.last_run === 'string' ? saved.last_run : null,
-    ...settingsOf(saved),
+    ...settingsOf(saved.settings),
   }
 }
 
-function settingsOf({ settings }: JsonObject): { settings?: ResultSettings } {
+function settingsOf(settings: unknown): { settings?: ResultSettings } {
   if (!isRecord(settings)) return {}
-  const kept = isRecord(settings.kept)
-    ? Object.entries(settings.kept).flatMap(([id, judged]) => (isRecord(judged) ? [[id, judgedOf(judged)]] : []))
-    : []
-  return { settings: { ...judgedOf(settings), ...(kept.length ? { kept: Object.fromEntries(kept) } : {}) } }
-}
-
-function judgedOf(settings: JsonObject): JudgedSettings {
   return {
-    ...(typeof settings.assessment === 'string' ? { assessment: settings.assessment } : {}),
-    ...(typeof settings.library === 'string' ? { library: settings.library } : {}),
-  }
-}
-
-function readMetadata(): SavedMetadata {
-  if (!existsSync(RESULTS_FILE)) return { last_run: null, count: 0, valid: true }
-  let saved: unknown
-  try {
-    saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8'))
-  } catch {
-    return { last_run: null, count: 0, valid: false }
-  }
-  if (!isRecord(saved) || !Array.isArray(saved.results)) return { last_run: null, count: 0, valid: false }
-  return {
-    last_run: typeof saved.last_run === 'string' ? saved.last_run : null,
-    count: saved.results.length,
-    valid: saved.last_run == null || typeof saved.last_run === 'string',
-    ...settingsOf(saved),
+    settings: {
+      ...(typeof settings.assessment === 'string' ? { assessment: settings.assessment } : {}),
+      ...(typeof settings.library === 'string' ? { library: settings.library } : {}),
+    },
   }
 }
 
 export function loadResultSettings(): { count: number; settings?: ResultSettings } {
-  return loadHead()
+  const saved = loadSaved()
+  return { count: saved?.results.length ?? 0, ...(saved?.settings ? { settings: saved.settings } : {}) }
 }
 
-export function savedResultsInfo(): {
-  results: number
-  last_run: string | null
-  valid: boolean
-} {
-  const { count, last_run, valid } = loadMetadata()
-  return { results: count, last_run, valid }
+export function savedResultsInfo(): { results: number; last_run: string | null; valid: boolean } {
+  const saved = loadSaved()
+  return {
+    results: saved?.results.length ?? 0,
+    last_run: saved?.last_run ?? null,
+    valid: saved !== null || !existsSync(RESULTS_FILE),
+  }
 }
 
 export function clearResults(): number {
-  const cleared = loadMetadata().count
-  savedResults = null
+  const cleared = loadSaved()?.results.length ?? 0
   resultViews = new WeakMap()
   arrayViews = new WeakMap()
   running = null
   revisions.bump()
   const empty: SavedResults = { results: [], last_run: null }
-  writeJsonAtomic(RESULTS_FILE, headFirst(empty), true)
-  savedInfo = { stamp: fileVersion(RESULTS_FILE), metadata: { ...headOf(empty), valid: true } }
+  writeJsonAtomic(RESULTS_FILE, empty, true)
+  savedResults = { stamp: fileVersion(RESULTS_FILE), value: empty }
   return cleared
 }

@@ -92,7 +92,7 @@ export function reviewIgnores(
   comparison: ScanComparison,
   rules: UserRules,
   assessed: readonly LocalItem[],
-  preferencesChanged: (title: LocalItem) => boolean,
+  preferencesChanged: boolean,
 ): { ending: EndedIgnore[]; outdated: OutdatedIgnore[] } {
   const outdated: OutdatedIgnore[] = []
   if (!rules.ignore_targets) return { ending: [], outdated }
@@ -125,7 +125,7 @@ export function reviewIgnores(
       }
       const covered = ignore.part ? savedPart(season, ignore.part) : seasonPart(season, '')
       const name = covered?.name ?? (ignore.part || unnamedPartName(season))
-      const reason = endedReason(ignore, compared, preferencesChanged(item))
+      const reason = endedReason(ignore, compared, preferencesChanged)
       return [{ ignore, title: item.title, season, description: `${name} no longer ignored: ${reason}` }]
     })
   })

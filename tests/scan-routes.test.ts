@@ -17,7 +17,6 @@ import { downloadJobs } from '../server/download-jobs.js'
 import type { Status } from '../shared/contracts.js'
 import { loadConfig } from '../server/config.js'
 import { saveSettings } from '../server/config-service.js'
-import { commitResults } from '../server/current-results.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { assessmentSignature, librarySignature } from '../server/scan.js'
 import { setExclusion } from '../server/user-rules.js'
@@ -62,7 +61,7 @@ test('a manual scan request naming a library key scans only that title', async (
   await seedTwoTitles()
   const answer = await postScan({ library_key: 'Sonarr:item2' })
   assert.equal(answer.status, 200)
-  assert.deepEqual(answer.started, [{ trigger: 'manual', scope: { sonarrIds: [2] } }])
+  assert.deepEqual(answer.started, [{ trigger: 'manual', scope: { sonarr: [2] } }])
 })
 
 test('a manual scan request without a library key scans the whole library', async () => {
@@ -186,40 +185,6 @@ function currentSignatures() {
   return { assessment: assessmentSignature(config), library: librarySignature(config) }
 }
 
-test('the status reads the last run and stale settings from a saved results file without parsing its results', async () => {
-  for (const [settings, changed] of [
-    [currentSignatures(), false],
-    [{ assessment: 'settings of an older version' }, true],
-  ] as const) {
-    await commitResults(
-      [seasonResult({ library_key: 'Sonarr:item1', season: 1 })],
-      '2026-03-04T05:06:07.000Z',
-      settings,
-    )
-    const text = readFileSync(RESULTS_FILE, 'utf8')
-    const results = text.indexOf('"results":[')
-    assert.ok(text.indexOf('"last_run"') < results, 'The last run and settings are saved ahead of the results')
-    rmSync(RESULTS_FILE)
-    writeFileSync(RESULTS_FILE, `${text.slice(0, results)}"results":[{"not json`)
-    const status = await getStatus()
-    assert.equal(status.last_run, '2026-03-04T05:06:07.000Z')
-    assert.equal(status.settings_changed, changed)
-  }
-  await seedResults([])
-})
-
-test('the status reads the head of a pretty-printed results file without parsing its results', async () => {
-  rmSync(RESULTS_FILE, { force: true })
-  writeFileSync(
-    RESULTS_FILE,
-    '{\n  "last_run": "2026-08-09T10:11:12.000Z",\n  "count": 1,\n  "settings": {\n    "assessment": "settings of an older version"\n  },\n  "results": [{"not json',
-  )
-  const status = await getStatus()
-  assert.equal(status.last_run, '2026-08-09T10:11:12.000Z')
-  assert.equal(status.settings_changed, true)
-  await seedResults([])
-})
-
 test('the status reads a results file saved with its results ahead of the last run', async () => {
   const season = seasonResult({ library_key: 'Sonarr:item1', season: 1 })
   rmSync(RESULTS_FILE, { force: true })
@@ -236,7 +201,7 @@ test('the status reports no last run and nothing to refresh before the first sca
   assert.equal(cold.last_run, null)
   assert.equal(cold.settings_changed, false)
   assert.equal(typeof cold.results_revision, 'string')
-  await commitResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-05-06T07:08:09.000Z', {
+  await seedResults([seasonResult({ library_key: 'Sonarr:item1', season: 1 })], '2026-05-06T07:08:09.000Z', {
     assessment: 'settings of an older version',
   })
   const scanned = await getStatus()
@@ -250,7 +215,7 @@ test('the status follows rule and release-change edits, settings saves, and resu
   const config = loadConfig()
   try {
     const season = seasonResult({ library_key: 'Sonarr:item1', season: 1 })
-    await commitResults([season], '2026-06-01T00:00:00.000Z', currentSignatures())
+    await seedResults([season], '2026-06-01T00:00:00.000Z', currentSignatures())
     const before = await getStatus()
     assert.equal(before.settings_changed, false)
 

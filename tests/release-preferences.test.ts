@@ -911,7 +911,7 @@ test('a change in the trackers Prowlarr covers makes the next scan a baseline, a
     assert.deepEqual(await scan(), { baseline: true, assessment: uncovered, target: 'Bigger' })
     assert.deepEqual(await scan(), { baseline: false, assessment: uncovered, target: 'Bigger' })
     assert.deepEqual(reads, [true, true, true, true], 'Every scan of the library reads a fresh indexer list, once')
-    assert.deepEqual(await scan({}, { sonarrIds: [1] }), { baseline: false, assessment: uncovered, target: 'Bigger' })
+    assert.deepEqual(await scan({}, { sonarr: [1] }), { baseline: false, assessment: uncovered, target: 'Bigger' })
     assert.equal(reads.pop(), false)
 
     indexers = null

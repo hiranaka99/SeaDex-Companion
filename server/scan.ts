@@ -2,7 +2,7 @@ import { errorMessage } from '../shared/errors.js'
 import { assessTitle, type AssessmentSettings } from './assessment.js'
 import { settleAll } from './concurrency.js'
 import { scanCoordinator, type AdmittedScan } from './scan-coordinator.js'
-import { scanRequests } from './http.js'
+import { scanRequests, untilCancelled } from './http.js'
 import { log, timestamp } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
 import {
@@ -10,7 +10,6 @@ import {
   committedResults,
   discardScanResults,
   loadResultSettings,
-  type JudgedSettings,
   type ResultSettings,
 } from './current-results.js'
 import { loadUserRules, libraryItemKey, seasonMappingKey, type UserRules } from './user-rules.js'
@@ -19,7 +18,7 @@ import { recordReleaseChanges } from './release-changes.js'
 import { compareScans, withEndedIgnores } from './scan-comparison.js'
 import { endIgnores, learnIgnoredEntries, renewIgnores, reviewIgnores } from './ended-ignores.js'
 import { privateTrackers, seadexBest } from './catalog.js'
-import { loadLocalLibrary, arrItemUrl, firstSeasonYear, isScopedScan, scopeIds, type LibraryLoad } from './library.js'
+import { loadLocalLibrary, arrItemUrl, firstSeasonYear, isScopedScan, type LibraryLoad } from './library.js'
 import { anilistRuntime, type AniListScanner, type AniListTitleRequest } from './anilist.js'
 
 import { autoNotifyNew, forgetEndedIgnores } from './notifications.js'
@@ -38,7 +37,7 @@ import {
   type ProwlarrIndexer,
   type ProwlarrSettings,
 } from './prowlarr.js'
-import { DEFAULT_RELEASE_PREFERENCES, normalizeReleasePreferences, normalizeTrackerMode } from '../shared/settings.js'
+import { normalizeReleasePreferences, normalizeTrackerMode } from '../shared/settings.js'
 import { trackerKey } from '../shared/send-routes.js'
 import { seasonStatus, type StatusKind } from '../shared/season-status.js'
 import type { Config, ScanScope, ScanTrigger, LocalItem, ResultItem, SeaDexEntry } from './types.js'
@@ -49,9 +48,13 @@ const trackerKeys = (trackers: readonly string[]): string[] =>
 type SignedSettings = Pick<Config, 'release_preferences' | 'verify_release_files'> &
   Partial<Pick<Config, 'tracker_mode'>>
 
-function signedSettings(config: SignedSettings, coveredTrackers: readonly string[]): unknown[] {
+/**
+ * Results computed under another signature are not comparable. The season scope's version comes last, so the settings
+ * keep the positions `signatureCoverage` and `sameSignedPreferences` read.
+ */
+export function assessmentSignature(config: SignedSettings, coveredTrackers: readonly string[] = []): string {
   const trackers = normalizeTrackerMode(config.tracker_mode)
-  return [
+  return JSON.stringify([
     normalizeReleasePreferences(config.release_preferences),
     config.verify_release_files !== false,
     ...(trackers === 'public'
@@ -59,15 +62,8 @@ function signedSettings(config: SignedSettings, coveredTrackers: readonly string
       : trackers === 'reachable'
         ? ['reachable', trackerKeys(coveredTrackers)]
         : []),
-  ]
-}
-
-/**
- * Results computed under another signature are not comparable. The season scope's version comes last, so the settings
- * keep the positions `signatureCoverage` and `sameSignedPreferences` read.
- */
-export function assessmentSignature(config: SignedSettings, coveredTrackers: readonly string[] = []): string {
-  return JSON.stringify([...signedSettings(config, coveredTrackers), { season_scope: SEASON_SCOPE_VERSION }])
+    { season_scope: SEASON_SCOPE_VERSION },
+  ])
 }
 
 function signatureParts(signature: string | undefined): unknown[] {
@@ -85,7 +81,7 @@ function signatureCoverage(signature: string | undefined): string[] {
   return covered.filter((tracker): tracker is string => typeof tracker === 'string')
 }
 
-function sameSignedPreferences(left: string, right: string): boolean {
+function sameSignedPreferences(left: string | undefined, right: string): boolean {
   const [one, other] = [left, right].map(signature => {
     const [preferences, , trackers] = signatureParts(signature)
     return JSON.stringify([preferences, typeof trackers === 'string' ? trackers : 'private'])
@@ -93,48 +89,17 @@ function sameSignedPreferences(left: string, right: string): boolean {
   return one === other
 }
 
-const DEFAULT_ASSESSMENT_SIGNATURE = JSON.stringify(
-  signedSettings({ release_preferences: DEFAULT_RELEASE_PREFERENCES, verify_release_files: true }, []),
-)
-
 export function librarySignature(config: Config): string {
   return JSON.stringify(configuredArrInstances(config).map(instance => [instance.id, instance.url, instance.scope]))
 }
 
 export function resultSettingsChanged(config: Config, saved: { count: number; settings?: ResultSettings }): boolean {
   if (!saved.count) return false
-  const settings = saved.settings ?? {}
-  const library = librarySignature(config)
-  const reassessed = ({ assessment = DEFAULT_ASSESSMENT_SIGNATURE }: JudgedSettings) =>
-    assessment !== assessmentSignature(config, signatureCoverage(assessment))
-  if (reassessed(settings) || (settings.library !== undefined && settings.library !== library)) return true
-  return Object.entries(settings.kept ?? {}).some(
-    ([instance, judged]) => reassessed(judged) || instanceChanged(judged.library, library, instance),
+  const { assessment, library } = saved.settings ?? {}
+  return (
+    assessment !== assessmentSignature(config, signatureCoverage(assessment)) ||
+    (library !== undefined && library !== librarySignature(config))
   )
-}
-
-function instanceChanged(saved: string | undefined, current: string, instance: string): boolean {
-  const settingsIn = (library: string) =>
-    JSON.stringify(signatureParts(library).find(entry => Array.isArray(entry) && entry[0] === instance) ?? null)
-  return saved !== undefined && settingsIn(saved) !== settingsIn(current)
-}
-
-function judgedUnder(saved: ResultSettings | undefined, instance: string | undefined): JudgedSettings {
-  return saved?.kept?.[instance ?? ''] ?? saved ?? {}
-}
-
-function settingsAfterFullScan(
-  saved: ResultSettings | undefined,
-  current: Required<JudgedSettings>,
-  keptInstances: ReadonlySet<string>,
-): ResultSettings {
-  const kept: Record<string, JudgedSettings> = {}
-  for (const instance of keptInstances) {
-    const { assessment, library } = judgedUnder(saved, instance)
-    if (assessment !== current.assessment || instanceChanged(library, current.library, instance))
-      kept[instance] = { assessment, library }
-  }
-  return Object.keys(kept).length ? { ...current, kept } : current
 }
 
 const CATALOG_REUSE_MS = 15 * 60_000
@@ -143,10 +108,8 @@ function catalogLoader(load: typeof seadexBest, now: () => number): CatalogLoade
   let recent: { loadedAt: number; catalog: Map<number, SeaDexEntry> } | null = null
   let expiry: NodeJS.Timeout | undefined
   return async reuse => {
-    const held = recent && now() - recent.loadedAt < CATALOG_REUSE_MS ? recent : null
-    if (reuse && held) return held.catalog
-    const catalog = await load(held ? { previous: held.catalog } : {})
-    if (catalog === held?.catalog) return catalog
+    if (reuse && recent && now() - recent.loadedAt < CATALOG_REUSE_MS) return recent.catalog
+    const catalog = await load()
     recent = { loadedAt: now(), catalog }
     clearTimeout(expiry)
     expiry = setTimeout(() => {
@@ -165,25 +128,13 @@ async function readIndexers(
   try {
     return await listIndexers({ ...settings, signal: options.signal }, undefined, options.fresh)
   } catch (error) {
-    if (options.signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
+    options.signal.throwIfAborted()
     log(
       'WARNING',
       `Prowlarr's indexers could not be read (${errorMessage(error)}). This scan uses the trackers Prowlarr covered at the last scan.`,
     )
     return null
   }
-}
-
-function waitFor(work: Promise<void>, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const cancel = () => reject(new DOMException('Scan cancelled', 'AbortError'))
-    if (signal.aborted) return cancel()
-    signal.addEventListener('abort', cancel, { once: true })
-    void work.then(() => {
-      signal.removeEventListener('abort', cancel)
-      resolve()
-    })
-  })
 }
 
 /** When Prowlarr could not be read, the saved coverage stands, so the scan neither fails nor becomes a baseline. */
@@ -202,8 +153,7 @@ type ScanTitleRequest = AniListTitleRequest & { manualSeasons: Map<number, numbe
 
 function logLibraryLoaded(items: LocalItem[]): void {
   const sourceCounts = items.reduce<Record<string, number>>((counts, item) => {
-    const source = String(item.arr || 'Unknown')
-    counts[source] = (counts[source] || 0) + 1
+    counts[item.arr] = (counts[item.arr] || 0) + 1
     return counts
   }, {})
   const sourceDetails = Object.entries(sourceCounts)
@@ -305,13 +255,12 @@ export function createScanService(overrides: ScanDependencies = {}) {
           items: await overrides.localItems!(config, scope),
           sourceErrors: {},
           outOfScope: [],
-          tags: {},
         })
       : loadLocalLibrary,
   }
   const loadCatalog = catalogLoader(dependencies.seadexBest, dependencies.now)
   return {
-    async run(config: Config, trigger: ScanTrigger = 'manual', scope: ScanScope = {}): Promise<void> {
+    run: async (config: Config, trigger: ScanTrigger = 'manual', scope: ScanScope = {}): Promise<void> => {
       const admitted = scanCoordinator().admit(scan =>
         scanRequests.run(scan.signal, () =>
           performScan(config, { ...dependencies, loadCatalog }, trigger, scope, scan),
@@ -322,14 +271,11 @@ export function createScanService(overrides: ScanDependencies = {}) {
     },
   }
 }
-const defaultScanService = createScanService()
-export function runScan(config: Config, trigger: ScanTrigger = 'manual', scope: ScanScope = {}): Promise<void> {
-  return defaultScanService.run(config, trigger, scope)
-}
+export const runScan = createScanService().run
 
 async function performScan(
   config: Config,
-  dependencies: Omit<Required<Omit<ScanDependencies, 'localItems' | 'anilist'>>, never> & {
+  dependencies: Required<Omit<ScanDependencies, 'localItems' | 'anilist'>> & {
     anilist?: AniListScanner
     loadLibrary: typeof loadLocalLibrary
     loadCatalog: CatalogLoader
@@ -366,7 +312,7 @@ async function performScan(
     const loadAndWarmLibrary = async (run: RunStage, waitForSources: () => Promise<void>) => {
       const library = await run('loading the Sonarr/Radarr library', async signal => {
         // The library is read once the last scan's Sonarr and Radarr writes are done, so its tags are current.
-        await waitFor(previousPostScan.arrWrites, signal)
+        await untilCancelled(previousPostScan.arrWrites, signal)
         const loaded = await dependencies.loadLibrary(config, scope)
         signal.throwIfAborted()
         logLibraryLoaded(loaded.items)
@@ -430,27 +376,23 @@ async function performScan(
       library: librarySignature(config),
     }
     const findInstance = instanceFinder(config)
-    const judgedAssessment = (result: LocalItem | ResultItem) =>
-      judgedUnder(savedSettings, findInstance(result)?.id).assessment ?? DEFAULT_ASSESSMENT_SIGNATURE
-    const settingsChanged = (result: LocalItem | ResultItem) =>
-      previousResults.length > 0 && judgedAssessment(result) !== signatures.assessment
-    const preferencesChanged = (title: LocalItem) =>
-      previousResults.length > 0 && !sameSignedPreferences(judgedAssessment(title), signatures.assessment)
+    const settingsChanged = previousResults.length > 0 && savedSettings?.assessment !== signatures.assessment
+    const preferencesChanged =
+      previousResults.length > 0 && !sameSignedPreferences(savedSettings?.assessment, signatures.assessment)
     const scopedKeys = new Set(
       arrInstances(config).flatMap(instance =>
-        (scopeIds(scope, instance) || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
+        (scope[instance.id] || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
       ),
     )
     // Found by instance, as a result keeps the name its instance had when it was scanned.
     const unreachable = (result: ResultItem) => Boolean(sourceErrors[findInstance(result)?.name ?? ''])
     const scanResults = beginScanResults(result => {
       if (unreachable(result)) return true
-      if (scoped) return !scopedKeys.has(result.library_key)
-      return !['Sonarr', 'Radarr'].includes(String(result.arr || ''))
+      return scoped && !scopedKeys.has(result.library_key)
     })
     stage = 'resolving library titles'
     for (const [itemIndex, item] of items.entries()) {
-      if (signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
+      signal.throwIfAborted()
       report({ progress: itemIndex, message: `Resolving: ${item.title}` })
       const arrUrl = arrItemUrl(config, item)
       const libraryKey = libraryItemKey(item)
@@ -468,15 +410,15 @@ async function performScan(
       )
       report({ progress: itemIndex + 1 })
     }
-    if (signal.aborted) throw new DOMException('Scan cancelled', 'AbortError')
+    signal.throwIfAborted()
     const lastRun = timestamp()
     // Compare the finished results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
     const finalResults = scanResults.results()
-    const compared = compareScans(previousResults, finalResults, season => ({
-      settingsChanged: settingsChanged(season),
-      publicOnly: trackers === 'public' || signatureParts(judgedAssessment(season))[2] === 'public',
-    }))
+    const compared = compareScans(previousResults, finalResults, {
+      settingsChanged,
+      publicOnly: trackers === 'public' || signatureParts(savedSettings?.assessment)[2] === 'public',
+    })
     // The results before this scan may be the last ones with the label an ignore was saved under.
     await learnIgnoredEntries(previousResults)
     // Ignores that last until their targets change end where the titles this scan assessed have other targets. They are
@@ -484,9 +426,9 @@ async function performScan(
     const ignores = reviewIgnores(compared, dependencies.loadUserRules(), items, preferencesChanged)
     // Every result was judged by this scan, but only a whole scan covers the whole library scope.
     const firstSettings = { ...signatures, library: savedSettings?.library ?? signatures.library }
-    const keptInstances = new Set(previousResults.filter(unreachable).map(result => findInstance(result)!.id))
     const scopedSettings = previousResults.length || !finalResults.length ? savedSettings : firstSettings
-    const nextSettings = scoped ? scopedSettings : settingsAfterFullScan(savedSettings, signatures, keptInstances)
+    const keepsEarlierResults = previousResults.some(unreachable)
+    const nextSettings = scoped ? scopedSettings : keepsEarlierResults ? savedSettings : signatures
     stage = 'saving scan results'
     await scanResults.commit(lastRun, nextSettings)
     // After the commit, as the next scan would find the changes of unsaved results again and record them twice.
@@ -519,7 +461,6 @@ async function performScan(
     try {
       const metadata = {
         durationSeconds: Math.round((Date.now() - started) / 100) / 10,
-        scannedTitles: items.length,
         sourceErrors,
       }
       await dependencies.recordScanHistory(comparison, lastRun, HISTORY_FILE, trigger, metadata)
@@ -533,7 +474,7 @@ async function performScan(
         { name: 'Monitoring changes', write: dependencies.unmonitorBestOwned },
       ],
       config,
-      { items, outOfScope: loaded.outOfScope, results: committed, sourceErrors, tags: loaded.tags },
+      { items, outOfScope: loaded.outOfScope, results: committed, sourceErrors },
       signal,
     )
     const partial = Object.keys(sourceErrors)
@@ -551,7 +492,7 @@ async function performScan(
       ? forgotten
       : (async () => {
           try {
-            await waitFor(forgotten, signal)
+            await untilCancelled(forgotten, signal)
             await dependencies.autoNotifyNew(config, committed, comparison)
           } catch (error) {
             log(
@@ -587,18 +528,15 @@ async function performScan(
       log('ERROR', `Scan failed while ${stage} after ${((Date.now() - started) / 1000).toFixed(1)}s: ${message}`)
       report({ ...scan.before, cancelled: false, error: message })
     }
-    {
-      try {
-        const unchanged = committedResults().results
-        await dependencies.recordScanHistory(compareScans(unchanged, unchanged), timestamp(), HISTORY_FILE, trigger, {
-          durationSeconds: Math.round((Date.now() - started) / 100) / 10,
-          scannedTitles: 0,
-          outcome,
-          error: cancelled ? 'Cancelled by user' : message,
-        })
-      } catch (historyError) {
-        log('WARNING', `Could not save failed scan history: ${errorMessage(historyError)}`)
-      }
+    try {
+      const unchanged = committedResults().results
+      await dependencies.recordScanHistory(compareScans(unchanged, unchanged), timestamp(), HISTORY_FILE, trigger, {
+        durationSeconds: Math.round((Date.now() - started) / 100) / 10,
+        outcome,
+        error: cancelled ? 'Cancelled by user' : message,
+      })
+    } catch (historyError) {
+      log('WARNING', `Could not save failed scan history: ${errorMessage(historyError)}`)
     }
   } finally {
     try {

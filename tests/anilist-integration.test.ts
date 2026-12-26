@@ -17,7 +17,7 @@ import { seadexEntry } from './support/seadex-entry.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { createScanService } from '../server/scan.js'
-import { commitResults, currentResults } from '../server/current-results.js'
+import { currentResults } from '../server/current-results.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
 import { loadReleaseChanges } from '../server/release-changes.js'
 import { createScanCoordinator, scanCoordinator } from '../server/scan-coordinator.js'
@@ -593,7 +593,7 @@ test('the first scan after the update matches movies again, keeps every other ma
       arrUrl: null,
     })
   const preferences = JSON.stringify(normalizeReleasePreferences(DEFAULT_CONFIG.release_preferences))
-  await commitResults(
+  await seedResults(
     [...matchedBefore(movie, 19603, 13), ...matchedBefore(series, 19603, 13), ...matchedBefore(matchedByHand, 156, 24)],
     '2026-12-01T00:00:00.000Z',
     { assessment: `[${preferences},true,{"season_scope":9}]` },

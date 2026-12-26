@@ -7,9 +7,10 @@ import { saveSettings } from '../server/config-service.js'
 import type { OwnedDownloadRecord } from '../server/download-store.js'
 import { CONFIG_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import { prowlarrCoverage, prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
-import { clearResults, commitResults, committedResults } from '../server/current-results.js'
+import { clearResults, committedResults } from '../server/current-results.js'
 import { createScanService } from '../server/scan.js'
 import { setExclusion } from '../server/user-rules.js'
+import { seedResults } from './support/results.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
 import { HASH_LOOKUP_PACING, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import type { SearchRecord } from '../server/usenet-search-store.js'
@@ -359,7 +360,7 @@ test('changed Usenet eligibility sweeps the saved results again, and an unrelate
     if (saved) fs.writeFileSync(RESULTS_FILE, saved)
     else fs.rmSync(RESULTS_FILE, { force: true })
   })
-  await commitResults([result([release(HASH)])], '2026-11-27T00:00:00Z')
+  await seedResults([result([release(HASH)])], '2026-11-27T00:00:00Z')
   const torrents = config({
     sabnzbd_url: 'http://sab.test:8080/',
     sabnzbd_key: 'sab-key',
@@ -464,12 +465,12 @@ test('settings saved while a scan runs hold for the sweep that follows it', asyn
 
 test('settings saved and titles scanned just after a start hold for the startup sweep', async t => {
   const asked = sweptOrigins(t)
-  await commitResults([result([release(HASH)])], '2026-12-01T12:00:00.000Z')
+  await seedResults([result([release(HASH)])], '2026-12-01T12:00:00.000Z')
   t.mock.timers.enable({ apis: ['setTimeout'] })
   scheduleStartupSweep()
   saveSettings({ animetosho_url: MOVED })
   await until(() => asked.length === 1)
-  await commitResults([result([release(HASH), release(OTHER)])], '2026-12-01T12:00:10.000Z')
+  await seedResults([result([release(HASH), release(OTHER)])], '2026-12-01T12:00:10.000Z')
   t.mock.timers.tick(30_000)
   await until(() => asked.length === 2)
   assert.deepEqual(asked, [MOVED, MOVED], 'The title scanned since the start is looked up, at the address saved since')

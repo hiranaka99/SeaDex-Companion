@@ -51,7 +51,7 @@ export async function syncArrTags(config: Config, input: ArrWriteInput): Promise
     const outOfScope = input.outOfScope.filter(item => item.instance === instance.id)
     if (!items.length && !outOfScope.length) return
     await withArrApi(instance, async base => {
-      const tagIds = input.tags?.[instance.id] ?? (await readTags(instance, base))
+      const tagIds = await readTags(instance, base)
       const stateOf = new Map(
         items.map(item => [Number(item.id), titleTagState(seasonsByTitle.get(libraryItemKey(item)) || [])]),
       )

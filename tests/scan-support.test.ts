@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, mock, test } from 'node:test'
 import {
   applyUserRulesToResults,
   loadUserRules,
-  saveUserRules,
+  endTargetIgnores,
   setExclusion,
   setTitleMapping,
 } from '../server/user-rules.js'
@@ -15,7 +15,7 @@ import { arrApiUrl, arrBaseUrl } from '../server/arr-urls.js'
 import { decryptSecretValues, encryptSecretValues } from '../server/config-secrets.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { normalizeScanSchedule } from '../server/config-schedule.js'
-import { arrItemUrl, localItems } from '../server/library.js'
+import { arrItemUrl, loadLocalLibrary } from '../server/library.js'
 import { autoNotifyNew, sendToDiscord, type NotifiedResult } from '../server/notifications.js'
 import { resultItem, seasonResult, seedResults } from './support/results.js'
 import { seasonPart, seasonParts } from '../shared/season-parts.js'
@@ -26,13 +26,12 @@ import { createAniList } from '../server/anilist.js'
 import {
   beginScanResults,
   clearResults,
-  commitResults,
   committedResults,
   currentResults,
   discardScanResults,
   savedResultsInfo,
 } from '../server/current-results.js'
-import { DATA_DIR, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
+import { DATA_DIR, NOTIFIED_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
 import {
   loadStringSet,
   readJson,
@@ -138,7 +137,7 @@ describe('scanned data maintenance', () => {
 
       assert.deepEqual(cleared, { cacheEntries: 0, results: 2 })
       assert.deepEqual(JSON.parse(readFileSync(cacheFile, 'utf8')), {})
-      assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { last_run: null, count: 0, results: [] })
+      assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { last_run: null, results: [] })
       assert.deepEqual(anilist.cacheInfo(), { entries: 0, valid: true })
       assert.deepEqual(savedResultsInfo(), {
         results: 0,
@@ -212,22 +211,16 @@ describe('scanned data info', () => {
     assert.deepEqual(savedResultsInfo(), { results: 0, last_run: null, valid: false })
     writeFileSync(RESULTS_FILE, JSON.stringify({ results: {}, last_run: 'restored' }), 'utf8')
     assert.deepEqual(savedResultsInfo(), { results: 0, last_run: null, valid: false })
-    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [{ key: 'a' }], last_run: 5 }), 'utf8')
-    assert.deepEqual(savedResultsInfo(), { results: 1, last_run: null, valid: false })
     rmSync(RESULTS_FILE)
     assert.deepEqual(savedResultsInfo(), { results: 0, last_run: null, valid: true })
   })
 
-  test('counts and forgets cleared results without parsing an unchanged file', async () => {
+  test('counts and forgets cleared results', async () => {
     await seedResults([resultItem({ key: 'one' }), resultItem({ key: 'two' })], '2026-12-01T00:00:00.000Z')
     assert.equal(savedResultsInfo().results, 2)
 
-    const clear = parsing(() => ({ cleared: clearResults(), info: savedResultsInfo() }))
-    assert.deepEqual(clear, {
-      value: { cleared: 2, info: { results: 0, last_run: null, valid: true } },
-      parses: 0,
-    })
-    assert.deepEqual(JSON.parse(readFileSync(RESULTS_FILE, 'utf8')), { last_run: null, count: 0, results: [] })
+    assert.equal(clearResults(), 2)
+    assert.deepEqual(savedResultsInfo(), { results: 0, last_run: null, valid: true })
   })
 })
 
@@ -411,20 +404,18 @@ describe('manual rules and scan history', () => {
     assert.deepEqual([changes[0].title, changes[0].details?.[0]], ['Show 299', description])
   })
 
-  test('records trigger, duration, scope size, and partial source failures', () => {
+  test('records trigger, duration and partial source failures', () => {
     const entry = buildScanHistoryEntry(
       compareScans([], [resultItem({ key: 'new', title: 'New', arr: 'Sonarr', status: 'missing' })]),
       'today',
       'scheduled',
       {
         durationSeconds: 4.2,
-        scannedTitles: 1,
         sourceErrors: { Radarr: 'HTTP 503' },
       },
     )
     assert.equal(entry.trigger, 'scheduled')
     assert.equal(entry.duration_seconds, 4.2)
-    assert.equal(entry.scanned_titles, 1)
     assert.equal(entry.outcome, 'partial')
     assert.deepEqual(entry.source_errors, { Radarr: 'HTTP 503' })
   })
@@ -467,23 +458,17 @@ describe('notifications and scheduling', () => {
     const results = ['Sent', 'Failed'].map((title, index) =>
       seasonResult({ key: `Sonarr:${index}:1:Best`, title, status: 'upgrade', releases: [bestRelease] }),
     )
-    let saved = new Set<string>()
+    rmSync(NOTIFIED_FILE, { force: true })
     const tried: string[][] = []
     const notify = () =>
       autoNotifyNew(
         { ...DEFAULT_CONFIG, webhook: 'https://discord.example/webhook' },
         results,
         compareScans([], results),
-        {
-          load: () => new Set(saved),
-          save: keys => {
-            saved = new Set(keys)
-          },
-          send: async (_webhook, results, onSent) => {
-            tried.push(results.map(result => result.title))
-            onSent?.(results[0])
-            return 1
-          },
+        async (_webhook, results, onSent) => {
+          tried.push(results.map(result => result.title))
+          onSent?.(results[0])
+          return 1
         },
       )
     assert.equal(await notify(), 1)
@@ -530,21 +515,15 @@ describe('notifications and scheduling', () => {
   })
 
   test('allows an upgrade notification after the same result was resolved', async () => {
-    let saved = new Set<string>()
+    rmSync(NOTIFIED_FILE, { force: true })
     let deliveries = 0
-    const dependencies = {
-      load: () => new Set(saved),
-      save: (keys: Set<string>) => {
-        saved = new Set(keys)
-      },
-      send: async (_webhook: string, results: NotifiedResult[], onSent?: (result: NotifiedResult) => void) => {
-        deliveries += results.length
-        for (const result of results) onSent?.(result)
-        return results.length
-      },
+    const send = async (_webhook: string, results: NotifiedResult[], onSent?: (result: NotifiedResult) => void) => {
+      deliveries += results.length
+      for (const result of results) onSent?.(result)
+      return results.length
     }
     const config = { ...DEFAULT_CONFIG, notify_enabled: true, webhook: 'https://discord.example/webhook' }
-    const notify = (results: ResultItem[]) => autoNotifyNew(config, results, compareScans([], results), dependencies)
+    const notify = (results: ResultItem[]) => autoNotifyNew(config, results, compareScans([], results), send)
     const key = 'Sonarr:1:1:Best'
     await notify([seasonResult({ key, status: 'upgrade', releases: [bestRelease] })])
     await notify([seasonResult({ key, status: 'best' })])
@@ -594,7 +573,7 @@ describe('Sonarr and Radarr URL normalization', () => {
     }
 
     try {
-      const items = await localItems({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
+      const { items } = await loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' })
       assert.deepEqual(items[0].seasons[1].episode_numbers, [1, 2])
       assert.equal(items[0].seasons[1].episode_count, 2)
       assert.deepEqual(items[0].seasons[1].groups_by_episode, { IK: [1] })
@@ -641,7 +620,7 @@ describe('Sonarr and Radarr URL normalization', () => {
       return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     try {
-      const items = await localItems({
+      const { items } = await loadLocalLibrary({
         ...DEFAULT_CONFIG,
         sonarr_url: 'http://sonarr',
         sonarr_key: 'key',
@@ -723,7 +702,7 @@ describe('Sonarr and Radarr URL normalization', () => {
     }
 
     try {
-      const items = await localItems({
+      const { items } = await loadLocalLibrary({
         ...DEFAULT_CONFIG,
         sonarr_url: 'http://sonarr',
         sonarr_key: 'key',
@@ -743,7 +722,7 @@ describe('Sonarr and Radarr URL normalization', () => {
     globalThis.fetch = async () => new Response('unavailable', { status: 503 })
     try {
       await assert.rejects(
-        () => localItems({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' }),
+        () => loadLocalLibrary({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'key' }),
         /HTTP 503/,
       )
     } finally {
@@ -962,10 +941,11 @@ describe('background JSON writes', () => {
     }
   })
 
-  test('a scan commit is normalized, written, then shown', async () => {
+  test('a scan commit is written, then shown', async () => {
     await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
-    beginScanResults(() => false).add([resultItem({ key: 'snapshot' })])
-    const commit = commitResults([{ key: 'finished', unknown_field: true }], '2026-02-02T00:00:00.000Z')
+    const scan = beginScanResults(() => false)
+    scan.add([resultItem({ key: 'finished' })])
+    const commit = scan.commit('2026-02-02T00:00:00.000Z')
     assert.deepEqual(
       committedResults().results.map(result => result.key),
       ['previous'],
@@ -973,7 +953,7 @@ describe('background JSON writes', () => {
     )
     assert.deepEqual(
       currentResults().results.map(result => result.key),
-      ['snapshot'],
+      ['finished'],
     )
     await commit
     const onDisk = readJson<{ results: JsonObject[]; last_run: string }>(RESULTS_FILE, { results: [], last_run: '' })
@@ -982,7 +962,6 @@ describe('background JSON writes', () => {
       ['finished'],
     )
     assert.equal(onDisk.last_run, '2026-02-02T00:00:00.000Z')
-    assert.equal('unknown_field' in onDisk.results[0], false, 'The file holds the normalized results')
     assert.deepEqual(
       currentResults().results.map(result => result.key),
       ['finished'],
@@ -993,14 +972,15 @@ describe('background JSON writes', () => {
   test('a scan commit whose write fails rejects and changes nothing readers see', async () => {
     await seedResults([resultItem({ key: 'previous' })], '2026-01-01T00:00:00.000Z')
     const before = readFileSync(RESULTS_FILE, 'utf8')
-    beginScanResults(() => false).add([resultItem({ key: 'snapshot' })])
+    const scan = beginScanResults(() => false)
+    scan.add([resultItem({ key: 'snapshot' })])
     const unwritable = {
       assessment: 'signature',
       toJSON() {
         throw new Error('disk full')
       },
     }
-    await assert.rejects(commitResults([{ key: 'finished' }], '2026-02-02T00:00:00.000Z', unwritable), /disk full/)
+    await assert.rejects(scan.commit('2026-02-02T00:00:00.000Z', unwritable), /disk full/)
     assert.equal(readFileSync(RESULTS_FILE, 'utf8'), before)
     assert.deepEqual(
       committedResults().results.map(result => result.key),
@@ -1032,9 +1012,7 @@ describe('background JSON writes', () => {
     const directory = scratch()
     const blocker = join(directory, 'not-a-directory')
     writeFileSync(blocker, '')
-    await assert.rejects(
-      saveUserRules({ mappings: { 'Sonarr:item1': 1 }, exclusions: [] }, join(blocker, 'rules.json')),
-    )
+    await assert.rejects(endTargetIgnores([{ ruleKey: 'Sonarr:item1:1:*', targets: [] }], join(blocker, 'rules.json')))
     assert.deepEqual(loadUserRules(join(blocker, 'rules.json')), { mappings: {}, season_mappings: {}, exclusions: [] })
   })
 })
