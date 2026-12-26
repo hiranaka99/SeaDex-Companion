@@ -1,6 +1,6 @@
 # Usage reports
 
-`shared/usage-report.ts` defines the anonymous usage report: its fields and the bands a library size and a platform are reported in. The server builds reports with it. The usage Worker, in its own repository ([hiranaka99/usage-stats](https://github.com/hiranaka99/usage-stats)), checks every report in its SeaDex Companion entry and refuses any other field, so a change here has to be made there too and deployed before a release sends it (`docs/development.md`, Usage statistics).
+`shared/usage-report.ts` defines the anonymous usage report: its fields and the bands a library size and a platform are reported in. The server builds reports with it. To add or change a field, follow [Changing the report](../development.md#changing-the-report) in `docs/development.md`: the usage Worker refuses a field it does not know.
 
 A report carries a random install ID, versions, platform, a library-size band (the titles of the last finished scan, counted as the library counts its cards: `committedTitleCount`, not the per-season results count), instance counts and whether each integration or feature is on; never an address, name, key, title or exact count.
 
@@ -9,5 +9,3 @@ A report carries a random install ID, versions, platform, a library-size band (t
 It also sends nothing while the saved credentials cannot be read or one in use is still to be entered again after its key was lost ([saved-data.md](saved-data.md#settings-and-credentials)), since every service would count as off.
 
 Otherwise it makes that file (mode `0600`) with a new random UUID if it has none, and posts the report when the Worker has accepted none in the last 24 hours, without following redirects. Only an accepted report (any 2xx) records `last_report`, so a failed one is tried again an hour later; the first failure is logged once until a report gets through, and each accepted report is logged.
-
-The usage Worker takes reports at `POST /v1/reports` (SeaDex Companion's address since the first release) and `POST /v1/seadex-companion/reports`, stores no IP address, keeps an install's days for 400 days after it was last seen, and shows the numbers on a dashboard behind Cloudflare Access. How it is built is in its own repository.
