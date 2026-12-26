@@ -45,7 +45,6 @@ export class SweepParts {
 
   start(config: Config, results: ResultItem[], reason: string): void {
     const epoch = this.stop()
-    if (!this.enabled) return
     const stages = { hashes: usenetPrefetchEligible(config), search: usenetSearchSweepEligible(config) }
     if (!stages.hashes && !stages.search) return
     void runSweep(this, epoch, config, results, reason, stages)
@@ -92,13 +91,13 @@ const STATUS_PRIORITY: Record<StatusKind, number> = {
   ignored: 1,
 }
 
-export function prefetchPlan(results: ResultItem[]): { key: string; releases: Release[] }[] {
+export function prefetchPlan(results: ResultItem[]): { result: ResultItem; releases: Release[] }[] {
   const skipped = (result: ResultItem, release: Release) => releaseIgnored(result, release) || releaseForbidden(release)
   return results
     .map((result, index) => ({ result, index, priority: STATUS_PRIORITY[seasonStatus(result).kind] }))
     .sort((left, right) => left.priority - right.priority || left.index - right.index)
     .map(({ result }) => ({
-      key: result.key,
+      result,
       releases: (result.releases || [])
         .filter(release => !skipped(result, release))
         .sort((left, right) => Number(left.kind !== 'best') - Number(right.kind !== 'best')),
@@ -109,22 +108,19 @@ export function prefetchPlan(results: ResultItem[]): { key: string; releases: Re
 interface SearchItem {
   source: PrivateSource
   release: Release
-  result: ResultItem | undefined
+  result: ResultItem
 }
 
 function searchItems(
   config: Config,
   plan: ReturnType<typeof prefetchPlan>,
-  results: ResultItem[],
   hashState: (hash: string) => UsenetUnitState | undefined,
 ): SearchItem[] {
   const lookups = sourceLookups(config)
-  const byKey = new Map(results.map(result => [result.key, result]))
   const seen = new Set<string>()
   const items: SearchItem[] = []
-  for (const entry of plan) {
-    const result = byKey.get(entry.key)
-    for (const release of entry.releases) {
+  for (const { result, releases } of plan) {
+    for (const release of releases) {
       for (const source of fileListSources(config, release, hashState, lookups)) {
         if (seen.has(source.id)) continue
         seen.add(source.id)
@@ -163,7 +159,7 @@ async function runSweep(
   const run: SweepRun = { sweep, ownsProgress, config }
   const plan = prefetchPlan(results)
   const releases = plan.reduce((total, entry) => total + entry.releases.length, 0)
-  if (!releases || !ownsProgress()) return
+  if (!releases) return
   const indexers = stages.search ? sweepIndexers(config) : undefined
   const states = new Map<string, UsenetUnitState>()
   let hashProgress = { checked: 0, total: 0 }
@@ -172,7 +168,7 @@ async function runSweep(
       const started = sweep.now()
       sweep.progress = { running: true, checked: 0, total: releases }
       log('INFO', `Usenet availability prefetch started (${releases} releases; ${reason})`)
-      const checked = await hashStage(run, plan, results, states)
+      const checked = await hashStage(run, plan, releases, states)
       if (!ownsProgress()) return
       log(
         'INFO',
@@ -191,7 +187,7 @@ async function runSweep(
       log('INFO', 'Prowlarr background search skipped: Prowlarr has no Usenet indexer')
       return
     }
-    const due = searchItems(config, plan, results, hash => states.get(hash)).filter(item => {
+    const due = searchItems(config, plan, hash => states.get(hash)).filter(item => {
       const snapshot = searchSnapshot(config, item.source.id)
       return snapshot.stale && !snapshot.running
     })
@@ -206,26 +202,23 @@ async function runSweep(
 async function hashStage(
   { sweep, ownsProgress, config }: SweepRun,
   plan: ReturnType<typeof prefetchPlan>,
-  results: ResultItem[],
+  total: number,
   states: Map<string, UsenetUnitState>,
 ): Promise<number> {
-  const total = plan.reduce((sum, entry) => sum + entry.releases.length, 0)
-  const byKey = new Map(results.map(result => [result.key, result]))
   const lookups = sourceLookups(config)
   let checked = 0
   await forEachBounded(
     plan,
     SWEEP_CONCURRENCY.entries,
-    async entry => {
-      const result = byKey.get(entry.key)
+    async ({ result, releases }) => {
       const answers = await resolveUsenetCopies(
         config,
-        entry.releases.map(release => ({ release, result, intent: 'sweep' as const })),
+        releases.map(release => ({ release, result, intent: 'sweep' as const })),
         lookups,
       )
       if (!ownsProgress()) return
       for (const answer of answers) for (const hash of answer.hashes) if (hash.hash) states.set(hash.hash, hash.state)
-      checked += entry.releases.length
+      checked += releases.length
       sweep.progress = { running: true, checked, total }
     },
     () => !ownsProgress(),

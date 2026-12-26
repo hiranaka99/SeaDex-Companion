@@ -4,11 +4,11 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { bumpGeneration } from '../server/config-generation.js'
 import { prefetchPlan, SWEEP_CONCURRENCY, usenetPrefetchProgress } from '../server/usenet-prefetch.js'
-import { HASH_LOOKUP_PACING, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
+import { resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import { usenetAvailability } from '../server/usenet-copies.js'
 import { retryAfterMs } from '../server/indexer-http.js'
 import type { Release, ResultItem } from '../server/types.js'
-import type { LookupPacing } from '../server/usenet-scheduler.js'
+import { DEFAULT_PACING, type LookupPacing } from '../server/usenet-scheduler.js'
 import { settleOnFakeClock } from './support/fake-clock.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 import { seasonResult, type SeasonFields } from './support/results.js'
@@ -161,7 +161,7 @@ test('provider requests are spaced by the configured minimum interval', async t 
 
 test('Release details of six uncached releases asks a healthy indexer 250 ms apart, while a sweep keeps 2 seconds', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
-  isolation(t, 0, { pacing: HASH_LOOKUP_PACING })
+  isolation(t, 0, { pacing: DEFAULT_PACING })
   const marks: number[] = []
   send = async () => {
     marks.push(Date.now())
@@ -191,7 +191,7 @@ const EMPTY_FEED =
 
 test('a sweep pipelines its entries across both hash indexers in priority order, each indexer 2 seconds apart', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
-  isolation(t, 0, { pacing: HASH_LOOKUP_PACING, sweep: true })
+  isolation(t, 0, { pacing: DEFAULT_PACING, sweep: true })
   const asked: Record<string, { hash: string; at: number }[]> = { animetosho: [], amenzb: [] }
   const active = { animetosho: 0, amenzb: 0 }
   let overlapped = false
@@ -234,7 +234,7 @@ test('a sweep pipelines its entries across both hash indexers in priority order,
 
 test('a provider pause during a pipelined sweep holds every entry until it ends', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 })
-  isolation(t, 0, { pacing: { ...HASH_LOOKUP_PACING, pauseBaseMs: 30_000 }, sweep: true })
+  isolation(t, 0, { pacing: { ...DEFAULT_PACING, pauseBaseMs: 30_000 }, sweep: true })
   const marks: number[] = []
   send = async () => {
     marks.push(Date.now())
@@ -462,16 +462,16 @@ test('the sweep checks likely downloads first and skips excluded seasons and par
   ].map(fields => seasonResult(fields as SeasonFields))
   const plan = prefetchPlan(results)
   assert.deepEqual(
-    plan.map(entry => entry.key),
+    plan.map(entry => entry.result.key),
     ['missing', 'parts', 'upgrade', 'owned'],
   )
   assert.deepEqual(
-    plan.find(entry => entry.key === 'upgrade')!.releases.map(entry => entry.info_hashes[0]),
+    plan.find(entry => entry.result.key === 'upgrade')!.releases.map(entry => entry.info_hashes[0]),
     [hexHash(3), hexHash(2)],
     'best releases precede alternatives',
   )
   assert.deepEqual(
-    plan.find(entry => entry.key === 'parts')!.releases.map(entry => entry.part),
+    plan.find(entry => entry.result.key === 'parts')!.releases.map(entry => entry.part),
     ['Part 1'],
   )
 })
