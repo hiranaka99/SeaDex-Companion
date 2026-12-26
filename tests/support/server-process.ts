@@ -25,10 +25,21 @@ export async function startServer(env: Record<string, string>, entry = 'dist/ser
     env: { ...process.env, ...env, PORT: String(port) },
     stdio: 'pipe',
   })
-  for (;;) {
-    const [chunk] = (await once(child.stdout, 'data')) as [Buffer]
-    if (chunk.toString('utf8').includes('Server listening on')) break
-  }
+  await new Promise<void>((resolve, reject) => {
+    let output = ''
+    const read = (chunk: Buffer) => {
+      output += chunk.toString('utf8')
+      if (!output.includes('Server listening on')) return
+      child.stdout.off('data', read)
+      resolve()
+    }
+    child.stdout.on('data', read)
+    child.stderr.on('data', read)
+    child.once('error', reject)
+    child.once('close', code =>
+      reject(new Error(`The server stopped before it listened (exit code ${code}):\n${output}`)),
+    )
+  })
   return {
     baseUrl: `http://127.0.0.1:${port}`,
     child,

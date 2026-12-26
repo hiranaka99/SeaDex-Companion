@@ -29,13 +29,13 @@ import { currentStatus } from '../server/scan-routes.js'
 import { assessmentSignature, librarySignature } from '../server/scan.js'
 import { startScheduler } from '../server/scheduler.js'
 import { reportUsage } from '../server/usage-report.js'
-import { cachedHashState, resolveUsenetHash } from '../server/usenet.js'
+import { resolveUsenetHash } from '../server/usenet.js'
 import { missingCredentials } from '../shared/lost-credentials.js'
 import { keepConfigFiles } from './support/config-files.js'
 import { seasonResult, seedResults } from './support/results.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { startServer } from './support/server-process.js'
-import { testUsenetRuntime } from './support/usenet-runtime.js'
+import { cachedHashState, testUsenetRuntime } from './support/usenet-runtime.js'
 
 const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 const HASH = 'c'.repeat(40)

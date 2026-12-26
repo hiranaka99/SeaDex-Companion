@@ -69,7 +69,7 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nstable=${stable}\n`)
           NODE
 
-      # No npm cache: a cache other workflows can write must not feed the published image and update package.
+      # No npm cache: packages another workflow cached must not reach the update package.
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -102,14 +102,11 @@ jobs:
           npm run format:check > /tmp/format-check.log 2>&1 &
           pid_fmt=$!
 
-          SKIP_BUILD=1 TEST_WORKERS=3 npm test
-          SKIP_BUILD=1 BROWSER_WORKERS=2 npm run test:browser
-
-          if ! wait "$pid_fmt"; then
-            cat /tmp/format-check.log
-            exit 1
-          fi
+          failed=0
+          { SKIP_BUILD=1 TEST_WORKERS=3 npm test && SKIP_BUILD=1 BROWSER_WORKERS=2 npm run test:browser; } || failed=1
+          wait "$pid_fmt" || failed=1
           cat /tmp/format-check.log
+          exit "$failed"
 
       - name: Build the in-app update package
         run: node scripts/release-bundle.mjs bundle release-assets

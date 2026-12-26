@@ -4,7 +4,7 @@ import { buttonBase, cx } from '../styles'
 import { displayDateTime } from '../datetime'
 import { usenetPauseText } from '../utils'
 import { sweepProgress } from '../usenet-review'
-import Icon from './Icons'
+import Icon, { type IconName } from './Icons'
 import ProgressFill from './ProgressFill'
 import type { BulkOperationState } from '../bulk-operation'
 import { useBulkOperation } from '../useBulkOperation'
@@ -47,6 +47,16 @@ export function queuedScanNotice({
       }
 }
 
+export function scanNotice(status: Status): { title: string; icon: IconName; failed: boolean; done: boolean } {
+  const queued = queuedScanNotice(status.webhook_scan)
+  if (status.running)
+    return { title: status.message || 'Scanning library…', icon: 'refresh', failed: false, done: false }
+  if (queued) return { title: queued.title, icon: 'clock', failed: false, done: false }
+  if (status.cancelled) return { title: 'Scan cancelled', icon: 'alert', failed: true, done: false }
+  if (status.error) return { title: 'Scan failed', icon: 'alert', failed: true, done: false }
+  return { title: 'Scan complete', icon: 'check', failed: false, done: true }
+}
+
 export function bulkOperationTitle(bulk: BulkOperationState): string {
   const action = bulk.action === 'start' ? 'Downloads' : 'Download cancellation'
   const phase =
@@ -85,6 +95,7 @@ function OperationCenter({
   const progress = status.total ? Math.min(100, Math.round((status.progress / status.total) * 100)) : 0
   const bulkProgress = bulk?.total ? Math.min(100, Math.round((bulk.settled / bulk.total) * 100)) : 0
   const sweep = usenet?.running ? sweepProgress(usenet) : null
+  const scan = scanNotice(status)
 
   return (
     <section
@@ -97,9 +108,9 @@ function OperationCenter({
             <span
               className={cx(
                 'grid size-8 shrink-0 place-items-center rounded-lg',
-                (status.error || status.cancelled) && !status.running
+                scan.failed
                   ? 'bg-bad/12 text-bad'
-                  : scanCompleted && !status.running
+                  : scan.done
                     ? 'bg-good/12 text-good'
                     : 'bg-accent/12 text-accent-bright',
               )}
@@ -107,21 +118,11 @@ function OperationCenter({
               {status.running ? (
                 <span className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
               ) : (
-                <Icon name={status.error || status.cancelled ? 'alert' : 'check'} size={17} />
+                <Icon name={scan.icon} size={17} />
               )}
             </span>
             <div className="min-w-0" role={(status.error || status.cancelled) && !status.running ? 'alert' : 'status'}>
-              <div className="text-sm font-extrabold text-ink wrap-anywhere">
-                {status.running
-                  ? status.message || 'Scanning library…'
-                  : queuedScan
-                    ? queuedScan.title
-                    : status.cancelled
-                      ? 'Scan cancelled'
-                      : status.error
-                        ? 'Scan failed'
-                        : 'Scan complete'}
-              </div>
+              <div className="text-sm font-extrabold text-ink wrap-anywhere">{scan.title}</div>
               <div className="mt-1 whitespace-pre-wrap text-xs text-muted wrap-anywhere">
                 {status.running
                   ? status.total

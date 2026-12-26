@@ -18,11 +18,10 @@ import {
   scanChangeTotal,
   summarizeChanges,
   summarizeScan,
-  upgradeSeasonCount,
-  visitDigest,
 } from '../frontend/src/history.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans, withEndedIgnores, type ScanComparison } from '../server/scan-comparison.js'
+import { displayTimeAgo } from '../frontend/src/datetime.js'
 import { releaseChangeDetail } from '../frontend/src/release-changes.js'
 import type { ResultItem, ScanHistoryChange, ScanHistoryEntry } from '../shared/contracts.js'
 import { libraryItem, resultItem } from './support/results.js'
@@ -253,11 +252,9 @@ test('a scan whose entry leaves changes out is summarized by its full counts, an
   const labels = (summary: ReturnType<typeof summarizeScan>) => summary.map(item => item.count + ' ' + item.label)
   assert.deepEqual(labels(summarizeScan(scan)), ['1 upgrade available', '1 updated', '40 added'])
   assert.equal(scanChangeTotal(scan), 42)
-  assert.deepEqual(labels(visitDigest([scan], null)!.other), ['1 updated', '40 added'])
   const { change_counts: _, ...older } = scan
   assert.deepEqual(labels(summarizeScan(older)), ['1 upgrade available', '1 updated', '1 added'])
   assert.equal(scanChangeTotal(older), 3)
-  assert.deepEqual(labels(visitDigest([older], null)!.other), ['1 updated', '1 added'])
 })
 
 test('a scan that lists only updates is not a quiet one when it also left out other changes', () => {
@@ -324,115 +321,9 @@ test('scan times name the day and the recent age', () => {
   assert.equal(scanTimes('2026-11-21 23:00:00', now).dayLabel, 'Yesterday')
   assert.equal(scanTimes('2026-11-21 23:00:00', now).age, null, 'Only today carries an age')
   assert.equal(scanTimes('2026-11-22 07:00:00', now).age, '11 h ago')
+  const almostTwoHours = new Date(2026, 10, 22, 16, 1, 0)
+  assert.equal(scanTimes('2026-11-22 16:01:00', now).age, '1 h ago')
+  assert.equal(displayTimeAgo(almostTwoHours.toISOString(), now.getTime()), '1 h ago', 'The library shows the same age')
   assert.equal(scanTimes('2026-11-10 09:00:00', now).age, null)
   assert.equal(scanTimes('not a date', now).dayKey, 'unknown')
-})
-
-test('the visit digest nets each title across the scans since the last visit', () => {
-  const scan = (id: string, changes: ScanHistoryChange[], extra: Partial<ScanHistoryEntry> = {}): ScanHistoryEntry => ({
-    id,
-    run_at: '2026-11-22 10:00:00',
-    counts: {},
-    changes,
-    ...extra,
-  })
-  const scans = [
-    scan('newest', [
-      change({ key: 'flip', type: 'resolved', from: 'upgrade', to: 'best' }),
-      change({ key: 'kept', type: 'changed', from: 'upgrade', to: 'upgrade' }),
-    ]),
-    scan('failed', [], { outcome: 'failed', error: 'Catalog unavailable' }),
-    scan('middle', [
-      change({ key: 'flip', type: 'upgrade', from: 'best', to: 'upgrade' }),
-      change({ key: 'kept', type: 'upgrade', from: 'best', to: 'upgrade' }),
-      change({ key: 'added', type: 'new', from: null, to: 'missing' }),
-    ]),
-    scan('seen', [change({ key: 'old', type: 'upgrade', from: 'best', to: 'upgrade' })]),
-  ]
-  const digest = visitDigest(scans, 'seen')!
-  assert.equal(digest.scope, 'since-visit')
-  assert.deepEqual(
-    digest.scans.map(entry => entry.id),
-    ['newest', 'failed', 'middle'],
-  )
-  assert.deepEqual(
-    digest.upgrades.map(entry => entry.key),
-    ['kept'],
-    'A title still upgradable after a later edit counts as an upgrade',
-  )
-  assert.deepEqual(
-    digest.resolved.map(entry => entry.key),
-    ['flip'],
-    'A title upgraded and then resolved counts once, as resolved',
-  )
-  assert.deepEqual(
-    digest.attention.map(entry => entry.id),
-    ['failed'],
-  )
-  assert.deepEqual(
-    digest.other.map(item => item.count + ' ' + item.label),
-    ['1 added'],
-  )
-  assert.equal(visitDigest(scans, null)!.scope, 'latest', 'A first visit summarizes the latest scan')
-  assert.deepEqual(
-    visitDigest(scans, 'newest')!.scans.map(entry => entry.id),
-    ['newest'],
-    'With nothing new, the digest summarizes the latest scan',
-  )
-  assert.equal(visitDigest(scans, 'expired')!.scans.length, 4, 'A visit older than the history covers all of it')
-  assert.equal(visitDigest([], 'seen'), null)
-})
-
-test('a partial season recorded as an upgrade stays in the digest while it still has one', () => {
-  const scans: ScanHistoryEntry[] = [
-    {
-      id: 'newest',
-      run_at: '2026-11-22 10:00:00',
-      counts: {},
-      changes: [change({ key: 'partial', type: 'upgrade', from: 'partial', to: 'upgrade' })],
-    },
-  ]
-  const partial = (upgrade: boolean) => () =>
-    libraryItem({ key: 'partial', status: 'partial', upgrade_available: upgrade, anilist_id: 1 })
-  assert.deepEqual(
-    visitDigest(scans, null, partial(true))!.upgrades.map(entry => entry.key),
-    ['partial'],
-    'The partial season still has an upgrade',
-  )
-  assert.deepEqual(visitDigest(scans, null, partial(false))!.upgrades, [], 'Its upgrade is gone')
-  assert.deepEqual(visitDigest(scans, null, () => undefined)!.upgrades, [], 'It left the library')
-})
-
-test('the upgrade count counts every season with an upgrade available, partial ones too', () => {
-  assert.equal(
-    upgradeSeasonCount([
-      libraryItem({ key: 'upgrade', status: 'upgrade', anilist_id: 1 }),
-      libraryItem({ key: 'partial', status: 'partial', upgrade_available: true, anilist_id: 2 }),
-      libraryItem({ key: 'partial-only', status: 'partial', anilist_id: 3 }),
-      libraryItem({ key: 'best', status: 'best', anilist_id: 4 }),
-    ]),
-    2,
-  )
-})
-
-test('history leaves ignored upgrades out of its upgrade list and count, as the library does', () => {
-  const ignored = libraryItem({ key: 'to-love-ru:1', status: 'upgrade', excluded: true, anilist_id: 1 })
-  const wanted = libraryItem({ key: 'to-love-ru:2', season: 2, status: 'upgrade', anilist_id: 2 })
-  const scans: ScanHistoryEntry[] = [
-    {
-      id: 'newest',
-      run_at: '2026-11-22 10:00:00',
-      counts: {},
-      changes: [
-        change({ key: 'to-love-ru:1', season: 1, type: 'upgrade', from: 'best', to: 'upgrade' }),
-        change({ key: 'to-love-ru:2', season: 2, type: 'upgrade', from: 'best', to: 'upgrade' }),
-      ],
-    },
-  ]
-  const current = new Map([ignored, wanted].map(result => [result.key, result]))
-  assert.deepEqual(
-    visitDigest(scans, null, entry => current.get(entry.key))!.upgrades.map(entry => entry.key),
-    ['to-love-ru:2'],
-  )
-  assert.equal(upgradeSeasonCount([ignored, wanted]), 1)
 })

@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { setImmediate as settle, setTimeout as pause } from 'node:timers/promises'
+import { setImmediate as settle } from 'node:timers/promises'
 import type { DownloadJobStatus } from '../frontend/src/api.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
-import type { LiveEventName } from '../shared/contracts.js'
-import { createLiveEvents } from '../frontend/src/live-events.js'
 import { logPoll } from '../frontend/src/log-poll.js'
 import { createStatusStore } from '../frontend/src/status-store.js'
-import { FakeEventSource, fakeLiveEvents, fakePage, fakeStatusFeed, idleStatus } from './support/live-stream.js'
+import { fakeLiveEvents, fakePage, fakeStatusFeed, idleStatus } from './support/live-stream.js'
 
 const status = (message: string) => idleStatus({ running: true, message })
 
@@ -48,7 +46,7 @@ test('the event client delivers each event to its readers and reports whether th
 })
 
 test('a browser without EventSource never connects', () => {
-  const events = createLiveEvents(() => null, { channel: () => null, page: fakePage().page })
+  const { events } = fakeLiveEvents({ eventSource: false })
   const stop = events.subscribe('status', () => undefined)
   assert.equal(events.connected(), false)
   stop()
@@ -242,300 +240,6 @@ test('a job followed after its events arrived resolves without a read', async t 
   assert.deepEqual(jobs.asked, ['latest'], 'a followed job is read only while the stream is down')
 })
 
-const FAST = { electionMs: 30, beaconMs: 30, leaderTimeoutMs: 120 }
-
-async function until(condition: () => boolean, what: string) {
-  for (let waited = 0; !condition(); waited += 5) {
-    if (waited >= 2000) assert.fail('Timed out waiting until ' + what)
-    await new Promise(resolve => setTimeout(resolve, 5))
-  }
-}
-
-let channels = 0
-
-function fakeTabs(count: number, optIns: string[] = []) {
-  const name = `seadex-live-events-test-${++channels}`
-  const opened: FakeEventSource[] = []
-  const tabs = Array.from({ length: count }, (_, index) => {
-    const own: FakeEventSource[] = []
-    const page = fakePage({ running: true })
-    let cut = false
-    const events = createLiveEvents(
-      url => {
-        const source = new FakeEventSource(url)
-        own.push(source)
-        opened.push(source)
-        return source
-      },
-      {
-        channel: () => {
-          const channel = new BroadcastChannel(name)
-          return {
-            postMessage: (message: unknown) => {
-              if (!cut) channel.postMessage(message)
-            },
-            set onmessage(listener: ((event: MessageEvent) => void) | null) {
-              channel.onmessage = listener && (event => !cut && listener(event))
-            },
-            close: () => channel.close(),
-          }
-        },
-        page: page.page,
-        optIns: optIns as LiveEventName[],
-        ...FAST,
-      },
-    )
-    return {
-      index,
-      page,
-      events,
-      opened: own,
-      stream: () => own.find(source => !source.closed),
-      close: page.close,
-      hide: page.hide,
-      show: page.show,
-      crash: () => (cut = true),
-    }
-  })
-  return {
-    tabs,
-    open: () => opened.filter(source => !source.closed),
-    leader: () => {
-      const leaders = tabs.filter(tab => tab.stream())
-      assert.equal(leaders.length, 1, 'one tab holds the stream')
-      return leaders[0]
-    },
-  }
-}
-
-function followStatus(tabs: ReturnType<typeof fakeTabs>['tabs']) {
-  const seen = tabs.map(() => [] as string[])
-  const stops = tabs.map(tab => tab.events.subscribe('status', polled => seen[tab.index].push(polled.message)))
-  return { seen, stop: () => stops.forEach(stop => stop()) }
-}
-
-test('open tabs elect one leader that holds the only event stream and passes every event to the others', async () => {
-  const { tabs, open, leader } = fakeTabs(3)
-  const { seen, stop } = followStatus(tabs)
-  try {
-    await until(() => open().length === 1, 'a stream opens')
-    await pause(100)
-    assert.equal(open().length, 1, 'three tabs hold one stream')
-    leader().stream()?.open()
-    await until(() => tabs.every(tab => tab.events.connected()), 'every tab sees the stream connected')
-    leader().stream()?.send('status', status('Resolving: Frieren'))
-    await until(() => seen.every(messages => messages.length === 1), 'every tab is given the event')
-    assert.deepEqual(seen, [['Resolving: Frieren'], ['Resolving: Frieren'], ['Resolving: Frieren']])
-  } finally {
-    stop()
-  }
-})
-
-test('the stream drops for every tab when it drops for the leader, so each polls meanwhile', async () => {
-  const { tabs, open, leader } = fakeTabs(2)
-  const { stop } = followStatus(tabs)
-  try {
-    await until(() => open().length === 1, 'a stream opens')
-    const stream = leader().stream() as FakeEventSource
-    stream.open()
-    await until(() => tabs.every(tab => tab.events.connected()), 'both tabs see the stream connected')
-    stream.fail(true)
-    await until(() => tabs.every(tab => !tab.events.connected()), 'both tabs see the stream down')
-  } finally {
-    stop()
-  }
-})
-
-test('closing the leader tab hands the stream to another tab, which resumes from the last event id', async () => {
-  const { tabs, open, leader } = fakeTabs(3)
-  const { seen, stop } = followStatus(tabs)
-  try {
-    await until(() => open().length === 1, 'a stream opens')
-    const first = leader()
-    const stream = first.stream() as FakeEventSource
-    stream.open()
-    stream.dispatchEvent(new MessageEvent('status', { data: JSON.stringify(status('Before')), lastEventId: '41' }))
-    await until(() => seen.every(messages => messages.includes('Before')), 'every tab is given the event')
-
-    first.close()
-    assert.equal(stream.closed, true, 'the closing tab ends its stream')
-    await until(() => open().length === 1, 'another tab takes the stream over')
-    await pause(100)
-    assert.equal(open().length, 1)
-    const next = leader()
-    assert.notEqual(next, first)
-    assert.equal(next.stream()?.url, '/api/events?last_event_id=41', 'the new stream resumes after the last event')
-
-    next.stream()?.open()
-    next.stream()?.send('status', status('After'))
-    const others = tabs.filter(tab => tab !== first)
-    await until(() => others.every(tab => seen[tab.index].includes('After')), 'the remaining tabs are given events')
-    assert.ok(others.every(tab => tab.events.connected()))
-  } finally {
-    stop()
-  }
-})
-
-test('a leader whose readers all leave, as at sign-out, ends its stream and another tab takes over', async () => {
-  const { tabs, open, leader } = fakeTabs(2)
-  const stops = tabs.map(tab => tab.events.subscribe('status', () => undefined))
-  try {
-    await until(() => open().length === 1, 'a stream opens')
-    const first = leader()
-    const stream = first.stream() as FakeEventSource
-    stops[first.index]()
-    assert.equal(stream.closed, true, 'the signed-out tab holds no stream')
-    await until(() => open().length === 1, 'the other tab opens its own')
-    assert.notEqual(leader(), first)
-  } finally {
-    stops.forEach(stop => stop())
-  }
-})
-
-test('a leader that falls silent without a word is replaced once its silence outlasts the timeout', async () => {
-  const { tabs, open, leader } = fakeTabs(2)
-  const { stop } = followStatus(tabs)
-  try {
-    await until(() => open().length === 1, 'a stream opens')
-    const first = leader()
-    first.crash()
-    await until(() => tabs.some(tab => tab !== first && tab.stream()), 'the other tab opens its own stream')
-  } finally {
-    stop()
-  }
-})
-
-test("a follower tells its leader went silent by its page's clock", async () => {
-  const endpoints = new Set<{ cut: boolean; listener: ((event: MessageEvent) => void) | null }>()
-  const tab = () => {
-    const endpoint = { cut: false, listener: null as ((event: MessageEvent) => void) | null }
-    const page = fakePage()
-    const opened: FakeEventSource[] = []
-    const events = createLiveEvents(
-      url => {
-        const source = new FakeEventSource(url)
-        opened.push(source)
-        return source
-      },
-      {
-        page: page.page,
-        electionMs: 150,
-        beaconMs: 1000,
-        leaderTimeoutMs: 3000,
-        channel: () => {
-          endpoints.add(endpoint)
-          return {
-            postMessage: (data: unknown) => {
-              if (endpoint.cut) return
-              for (const other of endpoints)
-                if (other !== endpoint && !other.cut)
-                  queueMicrotask(() => other.listener?.(new MessageEvent('message', { data })))
-            },
-            set onmessage(listener: ((event: MessageEvent) => void) | null) {
-              endpoint.listener = listener
-            },
-            close: () => void endpoints.delete(endpoint),
-          }
-        },
-      },
-    )
-    const stop = events.subscribe('status', () => undefined)
-    return { page, opened, stop, crash: () => (endpoint.cut = true) }
-  }
-  const leader = tab()
-  leader.page.run(150)
-  assert.equal(leader.opened.length, 1, 'the only tab leads')
-  const follower = tab()
-  await settle()
-  assert.equal(follower.opened.length, 0, 'a second tab follows the leader that answered its claim')
-  try {
-    leader.crash()
-    follower.page.advance(3000)
-    follower.page.run(1000)
-    await settle()
-    assert.ok(!follower.page.delays().includes(150), 'a leader silent for no longer than the timeout is still followed')
-
-    follower.page.advance(1)
-    follower.page.run(1000)
-    await settle()
-    follower.page.run(150)
-    assert.equal(follower.opened.length, 1, 'one silent for longer is replaced')
-  } finally {
-    leader.stop()
-    follower.stop()
-  }
-})
-
-test("a follower's interest in an opt-in event reaches the leader's stream, and leaves it with the follower", async () => {
-  const { tabs, open, leader } = fakeTabs(2, ['line'])
-  const { stop } = followStatus(tabs)
-  try {
-    await until(() => open().length === 1, 'a stream opens')
-    await pause(100)
-    const first = leader()
-    assert.equal(first.stream()?.url, '/api/events', 'nothing opt-in is asked for while no tab wants it')
-    const follower = tabs.find(tab => tab !== first) as (typeof tabs)[number]
-    const lines: unknown[] = []
-    const stopLines = follower.events.subscribe('line' as LiveEventName, line => lines.push(line))
-    await until(() => first.stream()?.url === '/api/events?opt_in=line', "the leader's stream asks for it")
-    assert.equal(open().length, 1, 'the leader swaps its stream rather than adding one')
-    first.stream()?.open()
-    first.stream()?.dispatchEvent(new MessageEvent('line', { data: '"a line"', lastEventId: '7' }))
-    await until(() => lines.length === 1, 'the follower is given the opt-in event')
-    assert.deepEqual(lines, ['a line'])
-
-    stopLines()
-    await until(() => first.stream()?.url === '/api/events?last_event_id=7', 'the interest leaves the stream')
-  } finally {
-    stop()
-  }
-})
-
-test('hiding one tab stops that tab polling, while the tab still shown polls on', async () => {
-  const { tabs, open } = fakeTabs(2)
-  const reads = tabs.map(() => 0)
-  const stops = tabs.map(tab =>
-    createStatusStore({
-      events: tab.events,
-      page: tab.page.page,
-      read: async () => idleStatus({ message: `Read ${++reads[tab.index]}` }),
-    }).subscribeStatus({ take: () => undefined }),
-  )
-  try {
-    await until(() => open().length === 1, 'a stream opens')
-    await until(() => tabs.every(tab => tab.page.delays().includes(10_000)), 'every tab polls')
-    const [hidden, shown] = tabs
-    hidden.hide()
-    assert.equal(hidden.page.delays().includes(10_000), false, 'the hidden tab leaves no poll waiting')
-    assert.equal(shown.page.delays().includes(10_000), true, 'the tab still shown polls on')
-
-    const before = [...reads]
-    shown.page.run(10_000)
-    await settle()
-    assert.equal(reads[shown.index], before[shown.index] + 1, 'and reads at its pace')
-    assert.equal(reads[hidden.index], before[hidden.index], 'while the hidden tab reads nothing')
-
-    hidden.show()
-    await settle()
-    assert.equal(reads[hidden.index], before[hidden.index] + 1, 'shown again, it reads at once')
-    assert.equal(hidden.page.delays().includes(10_000), true, 'and polls on')
-  } finally {
-    stops.forEach(stop => stop())
-  }
-})
-
-test('a tab in a browser without BroadcastChannel keeps its own stream', () => {
-  const { events, opened } = fakeLiveEvents()
-  const stop = events.subscribe('status', () => undefined)
-  try {
-    assert.equal(opened.length, 1, 'the stream opens at once, with no tab to share it with')
-    opened[0].open()
-    assert.equal(events.connected(), true)
-  } finally {
-    stop()
-  }
-})
-
 test('a hidden tab closes its event stream and asks nothing, and showing it resumes the stream and reads the status once', async t => {
   const { page, events, opened, stream } = fakeLiveEvents()
   const reads = statusReads()
@@ -581,43 +285,6 @@ test('a closing tab gives its stream up, and one coming back from the back-forwa
   page.reopen()
   assert.equal(opened.length, 2, 'a tab brought back opens it again at once')
   assert.equal(events.connected(), false, 'and reports it down until it connects, so its readers catch up')
-})
-
-test('the stream stays open while any tab is shown, closes once every tab is hidden, and a tab shown again resumes it', async () => {
-  const { tabs, open, leader } = fakeTabs(2)
-  const { stop } = followStatus(tabs)
-  try {
-    await until(() => open().length === 1, 'a stream opens')
-    const first = leader()
-    const second = tabs.find(tab => tab !== first) as (typeof tabs)[number]
-    first.stream()?.open()
-    await until(() => second.events.connected(), 'the other tab sees the stream connected')
-    first.stream()?.dispatchEvent(new MessageEvent('status', { data: JSON.stringify(status('a')), lastEventId: '7' }))
-
-    first.hide()
-    await until(() => second.stream() !== undefined, 'the shown tab takes the stream over from the hidden one')
-    assert.equal(first.stream(), undefined, 'the hidden tab holds no stream')
-    assert.equal(second.stream()?.url, '/api/events?last_event_id=7')
-    second.stream()?.open()
-    await pause(100)
-    assert.equal(open().length, 1, 'one shown tab keeps the stream open')
-
-    second.hide()
-    assert.equal(open().length, 0, 'with every tab hidden the stream is closed')
-    await pause(200)
-    assert.equal(open().length, 0, 'and no hidden tab opens another')
-
-    first.show()
-    await until(() => first.stream() !== undefined, 'the tab shown again opens the stream')
-    first.stream()?.open()
-    second.show()
-    await until(() => second.events.connected(), 'a tab shown while another holds the stream shares it')
-    await pause(100)
-    assert.equal(open().length, 1)
-    assert.equal(leader(), first)
-  } finally {
-    stop()
-  }
 })
 
 test('a tab opened in the background reads the status once and opens no stream until it is shown', async t => {
@@ -933,39 +600,6 @@ test('a Log page shown again reads the log once and resumes the stream after its
     ])
   } finally {
     poll.stop()
-  }
-})
-
-test('a Log page opened while another window shows the log is given the log, also when nothing new is logged', async () => {
-  const { tabs, open, leader } = fakeTabs(2, ['log'])
-  const { stop } = followStatus(tabs)
-  const server = fakeServerLog(3)
-  const shown: string[][][] = tabs.map(() => [])
-  const showLog = (index: number) =>
-    logPoll(
-      500,
-      { lines: lines => shown[index].push(lines), failed: () => {} },
-      { events: tabs[index].events, page: tabs[index].page.page, read: server.read },
-    )
-  const polls: ReturnType<typeof logPoll>[] = []
-  try {
-    await until(() => open().length === 1, 'a stream opens')
-    leader().stream()?.open()
-    await until(() => tabs.every(tab => tab.events.connected()), 'every tab sees the stream connected')
-    const first = leader().index
-    polls.push(showLog(first))
-    const asking = leader().stream()!
-    asking.open()
-    asking.send('log_reset', { id: 'e.0.3' }, 'e.0.3')
-    await until(() => shown[first].length > 0, 'the first window shows the log')
-
-    polls.push(showLog(1 - first))
-    await until(() => shown[1 - first].length > 0, 'the second window shows the log')
-    assert.deepEqual(shown[1 - first], [['line 1', 'line 2', 'line 3']])
-    assert.equal(leader().stream(), asking, 'the shared stream already asks for log lines, so it is not swapped')
-  } finally {
-    polls.forEach(poll => poll.stop())
-    stop()
   }
 })
 

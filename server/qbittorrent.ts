@@ -220,6 +220,21 @@ async function qbTorrentExists(config: Config, hash: string): Promise<boolean> {
   return torrents.some(torrent => String(torrent.hash || '').toLowerCase() === hash)
 }
 
+interface IndexedFile {
+  file: JsonObject
+  index: number
+}
+
+/** A path stands for a file under other leading folders only where no file has that very path. */
+function filesAt(files: IndexedFile[], wanted: ReadonlySet<string>): IndexedFile[] {
+  const listed = files.map(entry => ({ entry, path: normalizedTorrentPath(entry.file.name) }))
+  const paths = new Set(listed.map(({ path }) => path))
+  const elsewhere = [...wanted].filter(path => !paths.has(path))
+  return listed
+    .filter(({ path }) => wanted.has(path) || elsewhere.some(wantedPath => sameTrailingPath(path, wantedPath)))
+    .map(({ entry }) => entry)
+}
+
 async function qbSelectTorrentFiles(
   config: Config,
   hash: string,
@@ -274,13 +289,7 @@ async function qbSelectTorrentFiles(
 
   const wanted = new Set(selectedFiles.map(normalizedTorrentPath).filter(Boolean))
   const indexedFiles = files.map((file, index) => ({ file, index }))
-  let selected = indexedFiles.filter(({ file }) => wanted.has(normalizedTorrentPath(file.name)))
-  if (!selected.length) {
-    selected = indexedFiles.filter(({ file }) => {
-      const path = normalizedTorrentPath(file.name)
-      return [...wanted].some(wantedPath => sameTrailingPath(path, wantedPath))
-    })
-  }
+  const selected = filesAt(indexedFiles, wanted)
   if (!selected.length) throw new Error('The selected cour files could not be matched in qBittorrent')
 
   const selectedIndexes = new Set(selected.map(({ index }) => index))
@@ -318,10 +327,8 @@ export async function qbEnableTorrentFiles(config: Config, hash: string, paths: 
   return withTorrentLocks(config, [id], async () => {
     const files = await qbTorrentFiles(config, id)
     const wanted = new Set(paths.map(normalizedTorrentPath).filter(Boolean))
-    const indexed = files.map((file, index) => ({ file, index, path: normalizedTorrentPath(file.name) }))
-    const matches = (path: string) =>
-      wanted.has(path) || [...wanted].some(wantedPath => sameTrailingPath(path, wantedPath))
-    const chosen = wanted.size ? indexed.filter(({ path }) => matches(path)) : indexed
+    const indexed = files.map((file, index) => ({ file, index }))
+    const chosen = wanted.size ? filesAt(indexed, wanted) : indexed
     if (wanted.size && !chosen.length) throw new Error('The files to add could not be matched in qBittorrent')
     const off = chosen.filter(({ file }) => !switchedOn(file))
     if (off.length) {

@@ -15,7 +15,6 @@ import {
   type UsenetSearchStoreOptions,
   usenetSearchJournalFile,
 } from '../server/usenet-search-store.js'
-import type { UsenetSearchSummary } from '../shared/contracts.js'
 
 const FINGERPRINT = 'a'.repeat(24)
 const OTHER_FINGERPRINT = 'b'.repeat(24)
@@ -27,19 +26,6 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 const SEARCHED_AT = 1_800_000_000_000
 const NO_USAGE = { searches: 0, fetches: 0 }
-const SUMMARY: UsenetSearchSummary = {
-  finished_at: new Date(SEARCHED_AT).toISOString(),
-  searched: 123,
-  with_candidates: 80,
-  without_candidates: 38,
-  failed: 3,
-  deferred: 2,
-  queries: [
-    { indexer: 'Indexer One', count: 135 },
-    { indexer: 'Indexer Two', count: 120 },
-  ],
-}
-
 function workspace(t: TestContext) {
   fs.mkdirSync(DATA_DIR, { recursive: true })
   const directory = fs.mkdtempSync(join(DATA_DIR, 'usenet-search-store-'))
@@ -267,11 +253,12 @@ test('a synchronous flush during a compaction is not overwritten by the older sn
   const store = open()
   store.put(record())
   t.mock.timers.tick(30_000)
-  store.setSummary(SUMMARY, FINGERPRINT)
+  store.countSearch(FINGERPRINT, 1)
   assert.equal(store.flush(), true, 'graceful shutdown writes at once')
-  assert.deepEqual(open().summary(), SUMMARY)
+  const counted = { searches: 1, fetches: 0 }
+  assert.deepEqual(open().usage(FINGERPRINT, 1), counted)
   await store.settled()
-  assert.deepEqual(open().summary(), SUMMARY)
+  assert.deepEqual(open().usage(FINGERPRINT, 1), counted)
   assert.deepEqual(open().get(FINGERPRINT, SOURCE), record())
   assert.deepEqual(fs.readdirSync(join(file, '..')).sort(), ['usenet_search.json'])
 })
@@ -347,17 +334,13 @@ test('a proven candidate, its check, a rejection and the sweep summary survive a
     },
   )
   store.put(saved, { durable: true })
-  store.setSummary(SUMMARY, FINGERPRINT)
-  assert.equal(open().summary(), undefined, 'the summary waits for the batched write')
   assert.equal(store.flush(), true)
 
   store.reset(true)
   assert.deepEqual(store.get(FINGERPRINT, PRIVATE_SOURCE), saved)
-  assert.deepEqual(store.summary(), SUMMARY)
   assert.deepEqual(store.readNzb(proven), nzb('proven post'))
   const restarted = open()
   assert.deepEqual(restarted.records(FINGERPRINT), [saved])
-  assert.deepEqual(restarted.summary(), SUMMARY)
 
   store.reset()
   assert.equal(store.get(FINGERPRINT, PRIVATE_SOURCE), undefined, 'a plain reset clears memory')
@@ -393,7 +376,7 @@ test('an invalid record and an invalid candidate are dropped on load while the v
         { fingerprint: FINGERPRINT, indexer_id: 1, hour: start - 48, searches: 9, fetches: 9 },
         { fingerprint: FINGERPRINT, indexer_id: 'one', hour: start, searches: 1, fetches: 1 },
       ],
-      summary: { ...SUMMARY, searched: 'many' },
+      summary: { finished_at: new Date(SEARCHED_AT).toISOString(), searched: 2, queries: [] },
     }),
   )
   const store = open()
@@ -405,9 +388,12 @@ test('an invalid record and an invalid candidate are dropped on load while the v
   assert.deepEqual(kept.candidates, [candidate(1, 'a'), display], 'unusable display fields are left out')
   assert.deepEqual(store.get(FINGERPRINT, THIRD_SOURCE), record(THIRD_SOURCE))
   assert.deepEqual(store.usage(FINGERPRINT, 1), { searches: 4, fetches: 2 }, 'hours outside the window are dropped')
-  assert.equal(store.summary(), undefined)
   assert.equal(logged.length, 1, 'one warning covers the load')
-  assert.match(logged[0], /ignored 5 invalid records and 7 invalid entries/)
+  assert.match(
+    logged[0],
+    /ignored 5 invalid records and 6 invalid entries/,
+    'the sweep summary 3.7.0 stored is no error',
+  )
   assert.equal(store.flush(), true)
   const rewritten = JSON.parse(fs.readFileSync(file, 'utf8'))
   assert.equal(rewritten.records.length, 2)
@@ -487,7 +473,6 @@ test('put refuses a record without a usable identity', t => {
   assert.throws(() => store.put({ ...record(), source_id: 'nope' }), TypeError)
   assert.throws(() => store.put({ ...record(), fingerprint: 'A'.repeat(24) }), TypeError)
   assert.throws(() => store.put({ ...record(), searched_at: Number.NaN }), TypeError)
-  assert.throws(() => store.setSummary({ ...SUMMARY, finished_at: 'not a date' }), TypeError)
   assert.throws(() => store.countFetch('nope', 1), TypeError)
   assert.equal(store.size, 0)
   assert.equal(store.flush(), true)
@@ -675,7 +660,7 @@ test('retainSources drops the records of sources that left the results with thei
   assert.equal(open().size, 0)
 })
 
-test('retainFingerprint drops the records, counters, summary and NZBs of another connection, and null drops everything', async t => {
+test('retainFingerprint drops the records, counters and NZBs of another connection, and null drops everything', async t => {
   const { nzbDir, open } = workspace(t)
   const store = open()
   const now = Date.now()
@@ -689,7 +674,6 @@ test('retainFingerprint drops the records, counters, summary and NZBs of another
   store.countFetch(FINGERPRINT, 1, now)
   store.countFetch(OTHER_FINGERPRINT, 1, now)
   store.countSearch(OTHER_FINGERPRINT, 2, now)
-  store.setSummary(SUMMARY, OTHER_FINGERPRINT)
 
   assert.equal(store.retainFingerprint(FINGERPRINT), 2)
   assert.deepEqual(store.records(OTHER_FINGERPRINT), [])
@@ -699,21 +683,16 @@ test('retainFingerprint drops the records, counters, summary and NZBs of another
   assert.deepEqual(store.usage(FINGERPRINT, 1, now), { searches: 0, fetches: 1 })
   assert.deepEqual(store.usage(OTHER_FINGERPRINT, 1, now), NO_USAGE)
   assert.deepEqual(store.usage(OTHER_FINGERPRINT, 2, now), NO_USAGE)
-  assert.equal(store.summary(), undefined)
   const afterCrash = open()
   assert.deepEqual(afterCrash.records(OTHER_FINGERPRINT), [])
   assert.deepEqual(afterCrash.usage(OTHER_FINGERPRINT, 2, now), NO_USAGE)
-  assert.equal(afterCrash.summary(), undefined)
 
-  store.setSummary(SUMMARY, FINGERPRINT)
   assert.equal(store.retainFingerprint(FINGERPRINT), 0, 'an unchanged connection loses nothing')
-  assert.deepEqual(store.summary(), SUMMARY)
   assert.equal(store.hasNzb(kept), true)
 
   assert.equal(store.retainFingerprint(null), 1)
   assert.equal(store.size, 0)
   assert.deepEqual(store.usage(FINGERPRINT, 1, now), NO_USAGE)
-  assert.equal(store.summary(), undefined)
   assert.deepEqual(fs.readdirSync(nzbDir), [])
   assert.equal(open().size, 0)
 })

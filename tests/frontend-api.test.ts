@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import {
   cancelDownloads,
   cancelUsenetChecks,
-  getProwlarrSearchStatus,
   getStatus,
   getConfig,
   downloadClientsChanged,
@@ -273,24 +272,6 @@ test('availability requests name the rows to search, verify and cancel, and noth
     }
     cancelUsenetChecks([selections[0]])
     await new Promise(resolve => setImmediate(resolve))
-  } finally {
-    globalThis.fetch = originalFetch
-  }
-})
-
-test('the Prowlarr search status is read from its own route', async () => {
-  const originalFetch = globalThis.fetch
-  const status = { eligible_sources: 12, pending_sources: 4, usenet_indexers: 2 }
-  const paths: string[] = []
-  globalThis.fetch = async input => {
-    paths.push(String(input))
-    return Response.json({ ok: true, status })
-  }
-  try {
-    assert.deepEqual(await getProwlarrSearchStatus(), status)
-    assert.deepEqual(paths, ['/api/prowlarr/search-status'])
-    globalThis.fetch = async () => Response.json({ error: 'Not found' }, { status: 404 })
-    await assert.rejects(getProwlarrSearchStatus(), 'A missing route is an error the settings page swallows')
   } finally {
     globalThis.fetch = originalFetch
   }

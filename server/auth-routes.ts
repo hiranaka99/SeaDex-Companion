@@ -61,7 +61,7 @@ export const authRoutes: Route[] = [
     '/api/auth/setup',
     async context => {
       const data = await readJson(context.request)
-      const session = await setupAccount(context.request, data.username, data.password)
+      const session = await setupAccount(data.username, data.password)
       log('INFO', `Administrator account created: ${session.username} (client: ${clientAddress(context.request)})`)
       sendSession(context, 201, session)
     },

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createLiveEvents, type EventSourceLike, type LiveEventsOptions } from '../../frontend/src/live-events.js'
+import { createLiveEvents, type EventSourceLike } from '../../frontend/src/live-events.js'
 import type { PageEnvironment } from '../../frontend/src/page-environment.js'
 import type { StatusSubscriber } from '../../frontend/src/status-store.js'
 import type { Status } from '../../frontend/src/types.js'
@@ -7,38 +7,22 @@ import type { Status } from '../../frontend/src/types.js'
 interface FakeTimer {
   run: () => void
   delay: number
-  every: boolean
-  real?: ReturnType<typeof setTimeout>
 }
 
-export function fakePage({ hidden = false, running = false }: { hidden?: boolean; running?: boolean } = {}) {
+export function fakePage({ hidden = false }: { hidden?: boolean } = {}) {
   const timers = new Map<number, FakeTimer>()
   const visibility = new Set<() => void>()
   const hides = new Set<() => void>()
   const shows = new Set<() => void>()
   let next = 0
   let isHidden = hidden
-  let advanced = 0
-  const started = Date.now()
 
-  const clear = (id: unknown) => {
-    const timer = timers.get(id as number)
-    if (!timer) return
-    timers.delete(id as number)
-    if (timer.real !== undefined) (timer.every ? clearInterval : clearTimeout)(timer.real)
-  }
+  const clear = (id: unknown) => void timers.delete(id as number)
   const fire = (id: number) => {
     const timer = timers.get(id)
     if (!timer) return
-    if (!timer.every) clear(id)
+    clear(id)
     timer.run()
-  }
-  const schedule = (run: () => void, delay: number, every: boolean) => {
-    const id = ++next
-    const timer: FakeTimer = { run, delay, every }
-    timers.set(id, timer)
-    if (running) timer.real = (every ? setInterval : setTimeout)(() => fire(id), delay)
-    return id
   }
   const listen = (set: Set<() => void>, listener: () => void) => {
     set.add(listener)
@@ -53,11 +37,11 @@ export function fakePage({ hidden = false, running = false }: { hidden?: boolean
   }
 
   const page: PageEnvironment = {
-    now: () => advanced + (running ? Date.now() - started : 0),
-    setTimeout: (run, delay) => schedule(run, delay, false),
+    setTimeout: (run, delay) => {
+      timers.set(++next, { run, delay })
+      return next
+    },
     clearTimeout: clear,
-    setInterval: (run, every) => schedule(run, every, true),
-    clearInterval: clear,
     hidden: () => isHidden,
     onVisibilityChange: listener => listen(visibility, listener),
     onPageHide: listener => listen(hides, listener),
@@ -65,21 +49,14 @@ export function fakePage({ hidden = false, running = false }: { hidden?: boolean
   }
   return {
     page,
-    delays: () =>
-      [...timers.values()]
-        .filter(timer => !timer.every)
-        .map(timer => timer.delay)
-        .sort((a, b) => a - b),
+    delays: () => [...timers.values()].map(timer => timer.delay).sort((a, b) => a - b),
     run(delay: number) {
       const due = [...timers].filter(([, timer]) => timer.delay === delay)
       assert.ok(due.length, `a timer waits ${delay} ms`)
       for (const [id] of due) fire(id)
     },
-    advance(ms: number) {
-      advanced += ms
-    },
     runAll() {
-      for (const [id, timer] of [...timers]) if (!timer.every) fire(id)
+      for (const id of [...timers.keys()]) fire(id)
     },
     hide: () => flip(true),
     show: () => flip(false),
@@ -124,18 +101,14 @@ export class FakeEventSource extends EventTarget implements EventSourceLike {
 export function fakeLiveEvents({
   page = fakePage(),
   eventSource = true,
-  ...options
-}: Omit<LiveEventsOptions, 'page'> & { page?: FakePage; eventSource?: boolean } = {}) {
+}: { page?: FakePage; eventSource?: boolean } = {}) {
   const opened: FakeEventSource[] = []
-  const events = createLiveEvents(
-    url => {
-      if (!eventSource) return null
-      const source = new FakeEventSource(url)
-      opened.push(source)
-      return source
-    },
-    { channel: () => null, ...options, page: page.page },
-  )
+  const events = createLiveEvents(url => {
+    if (!eventSource) return null
+    const source = new FakeEventSource(url)
+    opened.push(source)
+    return source
+  }, page.page)
   return { page, events, opened, stream: () => opened.at(-1) as FakeEventSource }
 }
 

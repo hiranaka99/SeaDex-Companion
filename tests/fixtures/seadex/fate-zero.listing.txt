@@ -1,5 +1,5 @@
 ## private trackers, holding Okay-Subs
-Season 1: best · best Okay-Subs · 58181508703 bytes
+Season 1: best · best Okay-Subs · 108289904799 bytes
   Cour 1: settled
   Cour 2: settled
   Cour 1 · best Okay-Subs (Nyaa) · 13 files, Eps 1–13 · 58181508703 bytes · 1 torrent
@@ -21,7 +21,7 @@ Season 1: upgrade · best LYS1TH3A · 108963083425 bytes
   Cour 2 · best Okay-Subs (Nyaa) · 12 files, Eps 14–25 · 50108396096 bytes · 1 torrent
 
 ## default trackers, holding Okay-Subs's files byte for byte
-Season 1: best · best Okay-Subs · 58181508703 bytes
+Season 1: best · best Okay-Subs · 108289904799 bytes
   Cour 1: settled
   Cour 2: settled
   Cour 1 · best Okay-Subs (Nyaa) · 13 files, Eps 1–13 · 58181508703 bytes · 1 torrent

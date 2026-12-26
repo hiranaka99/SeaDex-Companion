@@ -4,25 +4,21 @@ import type { ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
-import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
+import { DEFAULT_CONFIG, saveConfig } from '../server/config.js'
 import { saveSettings } from '../server/config-service.js'
-import { downloadRoutes } from '../server/download-routes.js'
 import { libraryRoutes } from '../server/library-routes.js'
+import { onLogLine } from '../server/logging.js'
 import { addDownloadRecord, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { CONFIG_FILE, DATA_DIR, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
-import { prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
+import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { routeTable } from '../server/router.js'
 import { createScanCoordinator } from '../server/scan-coordinator.js'
-import { seedResults } from './support/results.js'
-import { countRecordCopies } from './support/record-copies.js'
 import { filesSourceId } from '../server/source-files.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
-import { SWEEP_CONCURRENCY, usenetPrefetchProgress, usenetSearchStatus } from '../server/usenet-prefetch.js'
+import { SWEEP_CONCURRENCY, usenetPrefetchProgress } from '../server/usenet-prefetch.js'
 import { SEARCH_PACING, searchSnapshot, searchSource } from '../server/usenet-search.js'
 import type { UsenetRuntimeOptions } from '../server/usenet-runtime.js'
 import { settleOnFakeClock } from './support/fake-clock.js'
-import type { ProwlarrSearchStatus } from '../shared/contracts.js'
-import { expectedSearchesText } from '../frontend/src/usenet-review.js'
 import { testAniListRuntime } from './support/anilist.js'
 import { sweepResults, testUsenetRuntime, type TestUsenetRuntime } from './support/usenet-runtime.js'
 
@@ -140,6 +136,8 @@ interface Fake {
 }
 
 let usenet: TestUsenetRuntime
+/** What each finished search stage logged. */
+let finished: string[]
 
 function setup(t: TestContext, overrides: Partial<Fake> = {}, options: UsenetRuntimeOptions = {}): Fake {
   const fake: Fake = {
@@ -170,6 +168,13 @@ function setup(t: TestContext, overrides: Partial<Fake> = {}, options: UsenetRun
     throw new Error(`unexpected request: ${url.pathname}`)
   }
   usenet = testUsenetRuntime(t, { fetch: send, sweep: true, ...options })
+  finished = []
+  t.after(
+    onLogLine(({ line }) => {
+      const logged = /Prowlarr background search finished \((.*); \d+s\)$/.exec(line)
+      if (logged) finished.push(logged[1])
+    }),
+  )
   return fake
 }
 
@@ -180,10 +185,6 @@ const searchedTags = (fake: Fake, tags: string[]) => [
 ]
 const downloads = (fake: Fake) => fake.calls.filter(url => url.pathname.endsWith('/download'))
 const hashLookups = (fake: Fake) => fake.calls.filter(url => url.origin === 'https://feed.animetosho.net')
-
-async function relist(): Promise<void> {
-  await prowlarrIndexers({ baseUrl: PROWLARR, apiKey: KEY }, undefined, true)
-}
 
 async function until(condition: () => boolean, rounds = 500): Promise<void> {
   for (let round = 0; round < rounds && !condition(); round++) await new Promise(resolve => setTimeout(resolve, 5))
@@ -197,9 +198,9 @@ async function idle(): Promise<void> {
 const TAGS = ['Alpha', 'Beta', 'Gamma', 'Delta']
 const STARTED = TAGS.slice(0, SWEEP_CONCURRENCY.sources)
 
-async function summaryStored(): Promise<void> {
-  for (let turn = 0; usenet.runtime.searchStore.summary() === undefined; turn++) {
-    if (turn > 200_000) throw new Error('the sweep stored no summary')
+async function sweepFinished(): Promise<void> {
+  for (let turn = 0; !finished.length; turn++) {
+    if (turn > 200_000) throw new Error('the search stage did not finish')
     await nextTurn()
   }
 }
@@ -221,9 +222,9 @@ async function sweepDaily(
     now = FIRST_DAY + day * DAY
     before(day)
     const due = sources.some(source => searchSnapshot(settings, source.id).stale)
+    const already = finished.length
     sweepResults(settings, results, 'test')
-    const finished = new Date(now).toISOString()
-    if (due) await until(() => usenet.runtime.searchStore.summary()?.finished_at === finished)
+    if (due) await until(() => finished.length > already)
     else for (let turn = 0; turn < 10; turn++) await nextTurn()
   }
 }
@@ -265,7 +266,7 @@ test('the sweep searches eligible sources in priority order after the hash looku
   const duplicate = { ...privateRow('Upgrade', 'upgrade'), key: 'upgrade-again' }
   const tags = ['Owned', 'Upgrade', 'Missing', 'Fallback']
   sweepResults(config({ animetosho_enabled: true }), [owned, upgrade, missing, fallback.row, duplicate], 'test')
-  await until(() => usenet.runtime.searchStore.summary() !== undefined)
+  await until(() => finished.length > 0)
 
   assert.deepEqual(searchedTags(fake, tags), ['Missing', 'Fallback', 'Upgrade', 'Owned'])
   assert.deepEqual(downloads(fake), [], 'no NZB is fetched')
@@ -278,27 +279,16 @@ test('the sweep searches eligible sources in priority order after the hash looku
     hashLookups(fake).map(url => url.searchParams.get('hash')),
     [fallback.hash],
   )
-  const summary = usenet.runtime.searchStore.summary()!
-  assert.deepEqual(
-    { ...summary, finished_at: '' },
-    {
-      finished_at: '',
-      searched: 4,
-      with_candidates: 1,
-      without_candidates: 3,
-      failed: 0,
-      deferred: 0,
-      queries: [{ indexer: 'Geek', count: searches(fake).length }],
-    },
-  )
-  assert.ok(Date.parse(summary.finished_at) > 0)
+  assert.deepEqual(finished, [
+    `4 release(s) searched: 1 with candidates, 3 without, 0 failed; 0 deferred by the daily search limit; queries: Geek ${searches(fake).length}`,
+  ])
   assert.equal(usenetPrefetchProgress().running, false)
 
   fake.calls.length = 0
   sweepResults(config({ animetosho_enabled: true }), [owned, upgrade, missing, fallback.row], 'again')
   await idle()
   assert.deepEqual(searches(fake), [])
-  assert.deepEqual(usenet.runtime.searchStore.summary(), summary)
+  assert.equal(finished.length, 1)
 })
 
 test('the sweep does not search with the setting off, with Torrent only, without SABnzbd or without a Usenet indexer', async t => {
@@ -324,7 +314,7 @@ test('the sweep does not search with the setting off, with Torrent only, without
     ['/api/v1/indexer'],
     'the indexer list is read once and shows no Usenet indexer',
   )
-  assert.equal(usenet.runtime.searchStore.summary(), undefined)
+  assert.deepEqual(finished, [])
   assert.equal(usenetPrefetchProgress().running, false)
 
   usenet.restart()
@@ -334,7 +324,7 @@ test('the sweep does not search with the setting off, with Torrent only, without
   await until(() => fake.calls.length > 0)
   await idle()
   assert.deepEqual(searches(fake), [])
-  assert.equal(usenet.runtime.searchStore.summary(), undefined)
+  assert.deepEqual(finished, [])
 })
 
 test('the sweep runs for private-only releases when both hash indexers are off, and reports the search stage', async t => {
@@ -349,10 +339,9 @@ test('the sweep runs for private-only releases when both hash indexers are off, 
     search: { checked: 0, total: 2 },
   })
   hold.open()
-  await until(() => usenet.runtime.searchStore.summary() !== undefined)
+  await until(() => finished.length > 0)
   assert.deepEqual(hashLookups(fake), [])
   assert.deepEqual(searchedTags(fake, ['Alpha', 'Beta']), ['Alpha', 'Beta'])
-  assert.equal(usenet.runtime.searchStore.summary()?.searched, 2)
   assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
 })
 
@@ -369,7 +358,7 @@ test('the search stage follows the hash stage in the progress and keeps it compl
     search: { checked: 0, total: 2 },
   })
   hold.open()
-  await until(() => usenet.runtime.searchStore.summary() !== undefined)
+  await until(() => finished.length > 0)
 })
 
 test('the search stage overlaps sources across indexers while each indexer is searched 2 seconds apart', async t => {
@@ -386,7 +375,7 @@ test('the search stage overlaps sources across indexers while each indexer is se
     TAGS.map(tag => privateRow(tag)),
     'test',
   )
-  await settleOnFakeClock(t.mock.timers, summaryStored())
+  await settleOnFakeClock(t.mock.timers, sweepFinished())
   const elapsed = Date.now() - started
 
   assert.deepEqual(searchedTags(fake, TAGS), TAGS, 'sources start in priority order')
@@ -397,21 +386,9 @@ test('the search stage overlaps sources across indexers while each indexer is se
       assert.ok(marks[index] - marks[index - 1] >= 2_000, `indexer ${indexer} was searched less than 2 seconds apart`)
   }
   assert.ok(elapsed < TAGS.length * 3_000, `the stage took ${elapsed} ms, as long as one source after the other`)
-  assert.deepEqual(
-    { ...usenet.runtime.searchStore.summary()!, finished_at: '' },
-    {
-      finished_at: '',
-      searched: 4,
-      with_candidates: 4,
-      without_candidates: 0,
-      failed: 0,
-      deferred: 0,
-      queries: [
-        { indexer: 'Geek', count: 4 },
-        { indexer: 'Slow', count: 4 },
-      ],
-    },
-  )
+  assert.deepEqual(finished, [
+    '4 release(s) searched: 4 with candidates, 0 without, 0 failed; 0 deferred by the daily search limit; queries: Geek 4, Slow 4',
+  ])
 })
 
 test('a failed or still-processing hash lookup never starts a search', async t => {
@@ -427,10 +404,9 @@ test('a failed or still-processing hash lookup never starts a search', async t =
           : new Response('nope', { status: 404 }),
   })
   sweepResults(config({ animetosho_enabled: true }), [processing.row, failing.row, absent.row], 'test')
-  await until(() => usenet.runtime.searchStore.summary() !== undefined)
+  await until(() => finished.length > 0)
   assert.equal(hashLookups(fake).length, 3)
   assert.deepEqual(searchedTags(fake, ['Processing', 'Failing', 'Absent']), ['Absent'])
-  assert.equal(usenet.runtime.searchStore.summary()?.searched, 1)
 })
 
 test('the sweep stops at the search limit, counts the rest as deferred, and goes on once usage ages out', async t => {
@@ -441,45 +417,27 @@ test('the sweep stops at the search limit, counts the rest as deferred, and goes
   const results = tags.map(tag => privateRow(tag))
   const limited = config({ prowlarr_search_limit: 2 })
   sweepResults(limited, results, 'test')
-  await until(() => usenet.runtime.searchStore.summary() !== undefined)
+  await until(() => finished.length > 0)
   assert.deepEqual(searchedTags(fake, tags), ['Alpha', 'Beta'])
   assert.equal(searches(fake).length, 2, 'a strong candidate ends each search after one query')
-  const first = usenet.runtime.searchStore.summary()!
-  assert.deepEqual(
-    { ...first, finished_at: '' },
-    {
-      finished_at: '',
-      searched: 2,
-      with_candidates: 2,
-      without_candidates: 0,
-      failed: 0,
-      deferred: 2,
-      queries: [{ indexer: 'Geek', count: 2 }],
-    },
-  )
+  assert.deepEqual(finished, [
+    '2 release(s) searched: 2 with candidates, 0 without, 0 failed; 2 deferred by the daily search limit; queries: Geek 2',
+  ])
 
   now += HOUR
   sweepResults(limited, results, 'test')
-  await until(() => usenet.runtime.searchStore.summary()?.finished_at !== first.finished_at)
+  await until(() => finished.length === 2)
   assert.equal(searches(fake).length, 2)
-  assert.deepEqual(
-    { ...usenet.runtime.searchStore.summary()!, finished_at: '' },
-    {
-      finished_at: '',
-      searched: 0,
-      with_candidates: 0,
-      without_candidates: 0,
-      failed: 0,
-      deferred: 2,
-      queries: [],
-    },
+  assert.equal(
+    finished[1],
+    '0 release(s) searched: 0 with candidates, 0 without, 0 failed; 2 deferred by the daily search limit; queries: none',
   )
 
   now += 25 * HOUR
   sweepResults(limited, results, 'test')
-  await until(() => usenet.runtime.searchStore.summary()?.searched === 2)
+  await until(() => finished.length === 3)
   assert.deepEqual(searchedTags(fake, tags), tags)
-  assert.equal(usenet.runtime.searchStore.summary()?.deferred, 0)
+  assert.match(finished[2], /^2 release\(s\) searched: .*; 0 deferred/)
 })
 
 test('with one indexer failing for good, the working one keeps its schedule and finds a release posted later', async t => {
@@ -630,7 +588,7 @@ test('searches stored by 3.5.3 keep their results and their time, and only held-
   ])
 })
 
-test('a superseded sweep stops reporting progress, searches nothing more and writes no summary', async t => {
+test('a superseded sweep stops reporting progress, searches nothing more and never finishes', async t => {
   const fake = setup(t, { found: new Set(['Alpha']) })
   for (const supersede of [() => usenet.runtime.shutdown(), () => sweepResults(config(), [], 'replaced')]) {
     const hold = gate()
@@ -650,7 +608,7 @@ test('a superseded sweep stops reporting progress, searches nothing more and wri
     await idle()
     assert.deepEqual(usenetPrefetchProgress(), { running: false, checked: 0, total: 0 })
     assert.deepEqual(searchedTags(fake, TAGS), STARTED, 'only the sources already started are searched')
-    assert.equal(usenet.runtime.searchStore.summary(), undefined)
+    assert.deepEqual(finished, [])
   }
 })
 
@@ -697,72 +655,7 @@ test('clearing the scanned data stops the running sweep', async t => {
   hold.open()
   await idle()
   assert.deepEqual(searchedTags(fake, TAGS), STARTED, 'nothing more is searched')
-  assert.equal(usenet.runtime.searchStore.summary(), undefined)
-})
-
-async function searchStatusRoute(): Promise<{ status: number; text: string }> {
-  const answer = { status: 0, text: '' }
-  const response = {
-    writeHead: (status: number) => {
-      answer.status = status
-    },
-    end: (data: Buffer) => {
-      answer.text = data.toString('utf8')
-    },
-  } as unknown as ServerResponse
-  const url = new URL('http://companion.test/api/prowlarr/search-status')
-  const match = routeTable(downloadRoutes).match('GET', url.pathname)!
-  assert.equal(match.route.access, 'session', 'the route needs a session like the other Prowlarr routes')
-  await match.route.handle({ request: {} as never, response, url, params: [] })
-  return answer
-}
-
-test('the search status reports eligible and pending sources and the latest summary, with no key or link', async t => {
-  const fake = setup(t, { found: new Set(['Alpha']) })
-  const searched = [privateRow('Alpha'), privateRow('Beta')]
-  const fallback = publicRow('Fallback')
-  const unknownHash = publicRow('Unknown')
-  storeConfig(t, config({ animetosho_enabled: true }))
-  sweepResults(loadConfig(), searched, 'test')
-  await until(() => usenet.runtime.searchStore.summary() !== undefined)
-  const summary = usenet.runtime.searchStore.summary()!
-
-  sweepResults(
-    config({ animetosho_enabled: true, prowlarr_background_search: false }),
-    [...searched, fallback.row],
-    'hashes',
-  )
-  await until(() => hashLookups(fake).length === 1 && !usenetPrefetchProgress().running)
-  const results = [...searched, privateRow('Gamma'), fallback.row, unknownHash.row]
-  await seedResults(results)
-  t.after(() => seedResults([]))
-  fake.calls.length = 0
-
-  const copies = countRecordCopies(t)
-  const answer = await searchStatusRoute()
-  assert.equal(copies(), 0, 'the stored records are read in place, not copied')
-  assert.equal(answer.status, 200)
-  const body = JSON.parse(answer.text) as { ok: boolean; status: ProwlarrSearchStatus }
-  assert.deepEqual(body, {
-    ok: true,
-    status: { eligible_sources: 4, pending_sources: 2, usenet_indexers: 1, summary },
-  })
-  assert.deepEqual(fake.calls, [], 'the route contacts nobody')
-  for (const secret of [KEY, 'apikey', 'http', 'download', 'link'])
-    assert.ok(!answer.text.includes(secret), `the response carries no ${secret}`)
-
-  assert.equal(
-    usenetSearchStatus(config({ prowlarr_background_search: false, animetosho_enabled: true }), results)
-      .eligible_sources,
-    4,
-  )
-  assert.deepEqual(usenetSearchStatus(config({ prowlarr_enabled: false }), results), {
-    eligible_sources: 0,
-    pending_sources: 0,
-    usenet_indexers: 0,
-  })
-  usenet.restart()
-  assert.equal(usenetSearchStatus(config(), results).usenet_indexers, null, 'the list has not been read yet')
+  assert.deepEqual(finished, [])
 })
 
 test('pruning drops search records no result references and keeps those an active download still needs', async t => {
@@ -824,10 +717,10 @@ test('switching the background search on and off through the settings starts and
   hold.open()
   await idle()
   assert.deepEqual(searchedTags(fake, TAGS), STARTED, 'the stopped sweep searches nothing more')
-  assert.equal(usenet.runtime.searchStore.summary(), undefined)
+  assert.deepEqual(finished, [])
 
   saveSettings({ prowlarr_background_search: true })
-  await until(() => usenet.runtime.searchStore.summary() !== undefined)
+  await until(() => finished.length > 0)
   assert.deepEqual(searchedTags(fake, TAGS), TAGS)
 })
 
@@ -836,7 +729,7 @@ test('the sweep asks a Usenet indexer newly added in Prowlarr while the other an
   t.mock.method(Date, 'now', () => now)
   const fake = setup(t, { indexers: [GEEK] })
   sweepResults(config(), [privateRow('Alpha')], 'test')
-  await until(() => usenet.runtime.searchStore.summary() !== undefined)
+  await until(() => finished.length > 0)
   assert.deepEqual(askedTags(fake), ['Alpha 2'])
 
   fake.indexers = [GEEK, SLUG]
@@ -845,29 +738,4 @@ test('the sweep asks a Usenet indexer newly added in Prowlarr while the other an
   sweepResults(config(), [privateRow('Alpha')], 'test')
   await idle()
   assert.deepEqual(askedTags(fake), ['Alpha 5'])
-
-  fake.indexers = [GEEK, SLUG, { ...GEEK, id: 6, name: 'Third' }]
-  await relist()
-  assert.equal(usenetSearchStatus(config(), [privateRow('Alpha')]).pending_sources, 1, 'the settings count it as well')
-})
-
-test('the settings do not say that Prowlarr has no Usenet indexer before its list was read', async t => {
-  const fake = setup(t, { indexers: [GEEK] })
-  storeConfig(t, config({ prowlarr_background_search: false, prowlarr_enabled: false }))
-  await seedResults([privateRow('Alpha')])
-  t.after(() => seedResults([]))
-  const shown = async () =>
-    expectedSearchesText((JSON.parse((await searchStatusRoute()).text) as { status: ProwlarrSearchStatus }).status)
-
-  saveSettings({ prowlarr_enabled: true })
-  assert.equal(
-    await shown(),
-    'For the current library: about 1 search on each Usenet indexer in Prowlarr. 1 release of 1 still needs a search.',
-  )
-  await until(() => fake.calls.length > 0)
-  await idle()
-  assert.equal(
-    await shown(),
-    'For the current library: about 1 search on your Usenet indexer. 1 release of 1 still needs a search.',
-  )
 })

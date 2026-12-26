@@ -281,15 +281,7 @@ export async function acceptDownloadPlan(
       })
       return jobResult(downloadJobs.finish(job.id))
     } catch (error) {
-      try {
-        downloadJobs.finish(job.id, `Submission stopped: ${errorMessage(error)}`)
-      } catch (storageError) {
-        throw new AggregateError(
-          [error, storageError],
-          `Submission stopped and the job could not be finalized: ${errorMessage(error)}; ${errorMessage(storageError)}`,
-          { cause: storageError },
-        )
-      }
+      downloadJobs.finish(job.id, `Submission stopped: ${errorMessage(error)}`)
       throw error
     }
   })

@@ -183,7 +183,7 @@ When you need only some episodes from a release, qBittorrent can select their fi
 
 ### Download a single release
 
-**Download** in release details sends that one release straight to its client without a review step: it does not ask about extra files in whole Usenet sources. If qBittorrent or SABnzbd already has a download with every file you asked for, nothing new is sent and a notification names that client. If SeaDex Companion sent that download, the season or part you asked for then shows its progress. If the app added a torrent with only some of the files, a torrent download adds the rest to it, and a Usenet download is fetched beside it. A download that failed in its client does not count: you can send the release again, and the failed download stays listed until you remove it. qBittorrent holds a torrent only once, so recheck or remove a failed torrent there first, or download the release over Usenet. If you have changed the qBittorrent address since that torrent was sent, set the old address again before you do. For a torrent you added to qBittorrent yourself, see [Torrents you added yourself](#torrents-you-added-yourself). The app asks first only when the download client reports less free space than the release needs; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
+**Download** in release details sends that one release straight to its client without a review step: it does not ask about extra files in whole Usenet sources. If qBittorrent or SABnzbd already has a download with every file you asked for, nothing new is sent and a notification names that client. If SeaDex Companion sent that download, the season or part you asked for then shows its progress. If the app added a torrent with only some of the files, a torrent download adds the rest to it, and a Usenet download is fetched beside it. A download that failed in its client does not count: you can send the release again, and the failed download stays listed until you remove it. qBittorrent holds a torrent only once, so recheck or remove a failed torrent there first, or download the release over Usenet. If you have changed the qBittorrent address since that torrent was sent, set the old address again before you do. For a torrent you added to qBittorrent yourself, see [Torrents you added yourself](#torrents-you-added-yourself). The app asks first only when the download client reports less free space than the release needs, or reports no free space figure at all; choose **Send anyway** or **Cancel** in the release row. A notification confirms the send, and a failed send is explained in the release row with **Try again**.
 
 ### Choose between two cuts of an episode
 
@@ -251,7 +251,7 @@ Set the download method under **Configuration → Downloads**: **Torrents only**
 
 To download over Usenet:
 
-- Connect SABnzbd with its server URL and full API key, enter the SABnzbd categories Sonarr and Radarr use, and run **Test connection**. The test fails if SABnzbd has no category with one of those names, because SABnzbd would otherwise file the download under its default category, where Sonarr and Radarr never import it.
+- Connect SABnzbd with its server URL and full API key, enter the SABnzbd categories Sonarr and Radarr use, and run **Test connection**. The test fails if SABnzbd has no category with one of those names, because SABnzbd would otherwise file the download under its default category, where Sonarr and Radarr never import it. If a proxy redirects SABnzbd's address, for example from HTTP to HTTPS, enter the address it redirects to: SeaDex Companion does not follow the redirect, and the test names that address.
 - AnimeTosho is enabled by default and needs no account. Optionally enable AmeNZB and add the API key from your amenzb.moe profile.
 
 Public-tracker releases come from AnimeTosho or AmeNZB. Prowlarr is searched for them only as a fallback, after the ones you enabled found no NZB, so with both switched off public-tracker releases have no Usenet copy. Private-tracker releases need only Prowlarr with a Usenet indexer, as described under [Usenet copies](#usenet-copies).
@@ -303,7 +303,7 @@ The same search is available for releases on public trackers that AnimeTosho and
 
 ### Background search and limits
 
-Under **Configuration → Downloads → Private-tracker releases**, **Search Usenet indexers in the background** is off by default. When you turn it on, SeaDex Companion searches Prowlarr's Usenet indexers after each scan and when it starts, for private-tracker releases and for public releases AnimeTosho and AmeNZB do not have, so results are ready when you download. It only searches and never fetches an NZB, so it never counts as a download on an indexer. It needs SABnzbd and a download method other than **Torrents only**. The setting shows about how many searches your library needs and what the latest background search found.
+Under **Configuration → Downloads → Private-tracker releases**, **Search Usenet indexers in the background** is off by default. When you turn it on, SeaDex Companion searches Prowlarr's Usenet indexers after each scan and when it starts, for private-tracker releases and for public releases AnimeTosho and AmeNZB do not have, so results are ready when you download. It only searches and never fetches an NZB, so it never counts as a download on an indexer. It needs SABnzbd and a download method other than **Torrents only**. What each background search found is written to the **Server log**.
 
 Two limits apply to each indexer over any 24 hours:
 
@@ -396,7 +396,7 @@ Reviewed changes stay reviewed across reloads and devices. A first scan or newly
 
 ### Scan history
 
-<img width="100%" alt="Scan history showing the latest scan summary and per-scan changes" src="screenshots/scan-history.png" />
+<img width="100%" alt="Scan history showing each scan and its changes" src="screenshots/scan-history.png" />
 
 **Scan history** lists your scans under Today, Yesterday, and earlier dates. Only the latest scan with changes starts open; each scan shows its trigger, duration, and any failed, partial, or cancelled outcome, with the actionable changes summarized first.
 
@@ -406,7 +406,7 @@ Filter by library app, by scans with changes or failed scans, or search a title,
 
 ### Server log
 
-**Server log** shows the latest 500 backend lines and refreshes every 3 seconds. Filter by severity, with counts for what the latest lines hold, or search any part of a line, including stack traces. New output stays in view while you are at the bottom; scrolling up pauses following and shows how many entries arrived since, and **Follow latest** resumes. **Copy** and **Download** hand the visible entries to a bug report; the download keeps each line exactly as the server wrote it. Switching to another page and back keeps the lines, the severity filter and the search as you left them; the log is not refreshed while another page is open, and it catches up at once when you return to it or to the browser tab.
+**Server log** shows the latest 500 backend lines, and new ones appear as they are written. Filter by severity, with counts for what the latest lines hold, or search any part of a line, including stack traces. New output stays in view while you are at the bottom; scrolling up pauses following and shows how many entries arrived since, and **Follow latest** resumes. **Copy** and **Download** hand the visible entries to a bug report; the download keeps each line exactly as the server wrote it. Switching to another page and back keeps the lines, the severity filter and the search as you left them; the log is not refreshed while another page is open, and it catches up at once when you return to it or to the browser tab.
 
 ## General settings
 

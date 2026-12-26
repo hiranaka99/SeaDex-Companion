@@ -690,8 +690,8 @@ describe('Sonarr and Radarr URL normalization', () => {
         data = [
           { seasonNumber: 1, episodeNumber: 1, episodeFileId: 0, airDate: '2024-01-05T09:00:00Z' },
           { seasonNumber: 1, episodeNumber: 2, episodeFileId: 0, airDate: '2024-01-12T09:00:00Z' },
-          { seasonNumber: 2, episodeNumber: 1, episodeFileId: 0, airDate: '2030-01-05T09:00:00Z' },
-          { seasonNumber: 2, episodeNumber: 2, episodeFileId: 0, airDate: '2030-01-12T09:00:00Z' },
+          { seasonNumber: 2, episodeNumber: 1, episodeFileId: 0, airDate: '2999-01-05T09:00:00Z' },
+          { seasonNumber: 2, episodeNumber: 2, episodeFileId: 0, airDate: '2999-01-12T09:00:00Z' },
           { seasonNumber: 3, episodeNumber: 1, episodeFileId: 0 },
           { seasonNumber: 4, episodeNumber: 1, episodeFileId: 30 },
         ]
@@ -709,7 +709,7 @@ describe('Sonarr and Radarr URL normalization', () => {
             id: 22,
             title: 'Upcoming Movie',
             titleSlug: 'upcoming-movie',
-            inCinemas: '2030-03-01T00:00:00Z',
+            inCinemas: '2999-03-01T00:00:00Z',
             statistics: { releaseGroups: [], sizeOnDisk: 0 },
           },
           {

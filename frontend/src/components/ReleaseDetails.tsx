@@ -1139,6 +1139,11 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
             This download belongs to a different client URL and cannot be controlled from here.
           </p>
         )}
+        {transfer.error &&
+          !transfer.unbound &&
+          !['error', 'acceptance_unknown', 'missing'].includes(transfer.phase) && (
+            <p className="mt-2 mb-0 text-xs text-warn wrap-anywhere">{transfer.error}</p>
+          )}
         {transfer.import && transfer.import.state !== 'waiting' && (
           <div className="mt-2">
             <ImportStatusLine entry={transfer} />

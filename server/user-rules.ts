@@ -24,7 +24,7 @@ const EMPTY_USER_RULES: UserRules = { mappings: {}, exclusions: [] }
 
 const rulesFiles = stampedFile(parseUserRules)
 
-/** The rules are shared between callers, who must not modify them: a change is saved with `saveUserRules`. */
+/** The rules are shared between callers, who must not modify them: every change goes through `changeUserRules`. */
 export function loadUserRules(file = USER_RULES_FILE): UserRules {
   return rulesFiles.read(file)
 }

@@ -119,11 +119,11 @@ Spacing: control-x 16px, control-y 10px, card-padding 14px, mobile-card-padding 
 Radius: card 14px, control 10px, md 6px, lg 8px, xl 12px, 2xl 16px
 North Star: "The Library Control Room"
 Don't:
-- Keep Browse and Compare on the same filtered page. Browse opens release details in a dialog. Compare shows the same controls inline for one season. When space allows, show the title list, season rows and release comparison side by side. Collapse the rows into season badges at intermediate widths and use a title dropdown on narrow screens.
 - Don't imply that an uncertain match is confirmed or hide download safeguards.
 - Don't replace the established artwork, status colors, or inline download feedback during a refinement.
 - Don't show zero counts while the library is still loading; show a dash until the first load completes.
 Do:
+- Keep Browse and Compare on the same filtered page. Browse opens release details in a dialog. Compare shows the same controls inline for one season. When space allows, show the title list, season rows and release comparison side by side. Collapse the rows into season badges at intermediate widths and use a title dropdown on narrow screens.
 - Do preserve source, season, cour, matching, and download state semantics.
 - Lead each release with the group name. Keep the SeaDex rating separate from the suggested pick: a badge that opens the line below the name, in the exact colors of SeaDex's dark theme, green with a star for best and red for an alternative. Align download size, library change and the action across wide rows, stacking them when the panel narrows.
 - Do start the upgrade plan empty: a download is only ever something the person picked.

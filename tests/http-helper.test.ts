@@ -37,6 +37,19 @@ test('a failed API read cancels the unread error body so its keep-alive socket i
   assert.equal(failed.cancelled(), true)
 })
 
+test('a failed API read is logged once', async t => {
+  const logged: string[] = []
+  t.mock.method(console, 'error', (line: unknown) => {
+    logged.push(String(line))
+  })
+  await withFetch(
+    () => new Response('', { status: 503 }),
+    () => assert.rejects(api('http://sonarr.test/api/v3/series', 'key'), /HTTP 503/),
+  )
+  assert.equal(logged.length, 1)
+  assert.match(logged[0], /http:\/\/sonarr\.test\/api\/v3\/series failed: HTTP 503/)
+})
+
 test('a failed API resource read other than a missing one cancels its unread body too', async () => {
   const failed = trackedResponse(503, 'Service Unavailable')
   await withFetch(

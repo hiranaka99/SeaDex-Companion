@@ -120,7 +120,7 @@ describe('in public-tracker mode, a private release listed because the library h
     show.unmatch('Show')
     await show.scan()
     assert.deepEqual(show.changes().slice(0, 1), ['Best release removed: Priv'])
-    assert.ok(!show.changes().includes('S01 now covered'))
+    assert.ok(!show.changes().includes('Now covered'))
   })
 
   test('is no SeaDex change when the tracker mode changes', async () => {

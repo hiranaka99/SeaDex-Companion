@@ -107,6 +107,21 @@ describe('sabTestConnection', () => {
     })
   })
 
+  test('a redirect is not followed, and the error names the address to enter without the API key', async () => {
+    const redirect = (location: string) =>
+      recordingFetch(url => new Response(null, { status: 301, headers: { Location: `${location}${url.search}` } }))
+    const moved = redirect('https://sab.example/sabnzbd/api')
+    await assert.rejects(sabTestConnection(settings, moved.fetchImpl), {
+      message: 'SABnzbd redirects to https://sab.example/sabnzbd. Enter that address as its Server URL.',
+    })
+    assert.ok(moved.calls.every(({ init }) => init.redirect === 'manual'))
+    const signIn = redirect('/login')
+    await assert.rejects(sabTestConnection(settings, signIn.fetchImpl), {
+      message: 'SABnzbd redirects to http://sab.test/login',
+    })
+    await assert.rejects(sabAddNzb(settings, nzbBytes, 'Show', 'anime', moved.fetchImpl), isPlainSabError)
+  })
+
   test('an HTML page with status 200 is an error, not a connection', async () => {
     const { fetchImpl } = recordingFetch(() => new Response('<html><body>SABnzbd</body></html>', { status: 200 }))
     await assert.rejects(sabTestConnection(settings, fetchImpl), isPlainSabError)
