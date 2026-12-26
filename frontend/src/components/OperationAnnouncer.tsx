@@ -17,7 +17,10 @@ interface Props {
 
 /** The cards that show a scan or a batch change with every title, so only the state is announced, from here. */
 function OperationAnnouncer({ status, scanCompleted, scanCancelledDismissed }: Props) {
-  const bulk = useBulk(operation => bulkNotice(operation).title)
+  const bulk = useBulk(operation => {
+    const notice = bulkNotice(operation)
+    return notice.running ? notice.title : `${notice.title} · ${notice.detail}`
+  })
   const bulkFailed = useBulk(operation => operation.phase === 'error')
   const scan =
     isScanNoticeVisible(status, scanCompleted, scanCancelledDismissed) &&

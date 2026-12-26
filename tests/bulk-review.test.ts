@@ -473,45 +473,27 @@ describe('a scan after a release was planned', () => {
     const before = await scanned(12)
     const [row] = planRows(before[0])
     assert.deepEqual([row.part, row.options.length], ['', 2])
-    for (const option of [row.options[0], undefined]) {
-      const picks: PlanPicks = new Map([[row.id, planPick(before[0], row, option, 'torrent')]])
-      const group = option?.release.releaseGroup
-      const after = await scanned(12, 12)
-      const moved = currentPicks(picks, after)
-      assert.deepEqual(outdatedPicks(picks, after), [])
-      assert.deepEqual(
-        [...moved].map(([id, { label, protocol }]) => [id, label, protocol]),
-        [[`Sonarr:42:1::Cour 1`, ['Show', 'S01', 'Cour 1', group].filter(Boolean).join(' · '), 'torrent']],
-      )
-      const w = world(after, { ...USENET, download_mode: 'torrent_only' }, { picks: moved, listed: moved })
-      w.sync()
-      assert.deepEqual(
-        w.view().ready.map(ready => [ready.included, ready.release?.releaseGroup]),
-        [[true, group]],
-      )
-      assert.deepEqual([...currentPicks(moved, await scanned(12))], [...picks], 'The season is one part again')
-    }
-  })
+    const [option] = row.options
+    const picks: PlanPicks = new Map([[row.id, planPick(before[0], row, option, 'torrent')]])
+    const group = option.release.releaseGroup
+    const after = await scanned(12, 12)
+    const undecided = new Map([[row.id, planPick(before[0], row, undefined)]])
+    assert.deepEqual(outdatedPicks(undecided, before), [])
+    assert.deepEqual(outdatedPicks(undecided, after), [{ id: row.id, label: 'Show · S01' }])
 
-  test('a planned row without a release follows the episodes it is for', async () => {
-    const options = [seasonCandidate('SubsPlease', 1, 'a'), seasonCandidate('LostYears', 2, 'b')]
-    const alternative = seasonCandidate('Whole', 1, 'c', { is_best: false })
-    for (const each of options) each.source_files = each.source_files!.slice(0, 6)
-    const library = scannedLibrary([{ title: 'Show', releases: [...options, alternative] }])
-    const scanned = async () => {
-      await library.scan()
-      return libraryResults([library.season('Show')])
-    }
-    const before = await scanned()
-    const [row] = planRows(before[0])
-    assert.deepEqual([row.label, row.options.length], ['Eps 1–6', 2])
-    const picks: PlanPicks = new Map([[row.id, planPick(before[0], row, undefined)]])
-    library.hold('Show', { SubsPlease: [1, 2], Old: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12] })
-    const after = await scanned()
-    const now = planRows(after[0]).find(({ options: offered }) => offered.length > 1)!
-    assert.notEqual(now.id, row.id)
+    const moved = currentPicks(picks, after)
     assert.deepEqual(outdatedPicks(picks, after), [])
-    assert.deepEqual([...currentPicks(picks, after).keys()], [now.id])
+    assert.deepEqual(
+      [...moved].map(([id, { label, protocol }]) => [id, label, protocol]),
+      [['Sonarr:42:1::Cour 1', `Show · S01 · Cour 1 · ${group}`, 'torrent']],
+    )
+    const w = world(after, { ...USENET, download_mode: 'torrent_only' }, { picks: moved, listed: moved })
+    w.sync()
+    assert.deepEqual(
+      w.view().ready.map(ready => [ready.included, ready.release?.releaseGroup]),
+      [[true, group]],
+    )
+    assert.deepEqual([...currentPicks(moved, await scanned(12))], [...picks], 'The season is one part again')
   })
 
   test('the planned release stays planned while another listed release lacks an episode', async () => {

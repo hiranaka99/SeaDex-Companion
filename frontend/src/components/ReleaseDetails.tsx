@@ -728,8 +728,8 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           )}
           {usenet.checked && (
             <span className="basis-full text-muted">
-              {usenet.checked.stale ? 'Last-known cached result' : 'Cached result'} · Last checked{' '}
-              <time dateTime={usenet.checked.at}>{displayDateTimeMinutes(usenet.checked.at)}</time>
+              Last checked <time dateTime={usenet.checked.at}>{displayDateTimeMinutes(usenet.checked.at)}</time>
+              {usenet.checked.stale && ' · May be out of date'}
               {usenet.checked.refreshing ? ' · Refreshing…' : ''}
             </span>
           )}

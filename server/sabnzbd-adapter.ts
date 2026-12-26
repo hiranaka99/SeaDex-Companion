@@ -2,20 +2,20 @@ import type { Config } from './types.js'
 import type { DiskSpaceCheck, DownloadPhase } from '../shared/download-contracts.js'
 import {
   sabAddNzb,
-  sabCategories,
   sabDeleteJobs,
   sabDiskSpace,
   sabFindJobsByName,
   sabHistoryJobs,
+  sabMissingCategories,
   sabPauseJob,
   sabQueueJobs,
   sabResumeJob,
   sabSubmissionName,
   SabnzbdAmbiguousError,
-  unknownSabCategories,
   type SabHistoryJob,
   type SabnzbdSettings,
   type SabQueueJob,
+  type SabSpace,
 } from './sabnzbd.js'
 import { sabEndpoint, sabSettings } from './client-identity.js'
 import { downloadRecords, setDownloadNative, type OwnedDownloadRecord } from './download-store.js'
@@ -27,7 +27,6 @@ import {
   OwnershipError,
   spaceVerdict,
   unitSizing,
-  type ClientPresence,
   type DownloadClientAdapter,
   type DownloadSpaceLocation,
   type LiveJob,
@@ -95,22 +94,8 @@ function liveHistoryJob(job: SabHistoryJob): LiveJob {
   }
 }
 
-interface SabSpace {
-  incomplete_free_bytes: number | null
-  complete_free_bytes: number | null
-}
-
-const CATEGORY_LIST_TTL_MS = 15_000
-const categoryLists = new Map<string, { categories: string[]; readAt: number }>()
-
-export function invalidateSabCategories(): void {
-  categoryLists.clear()
-}
-
 const UNCONFIRMED_RETRY_MS = 60_000
 const unconfirmedAttempts = new Map<string, number>()
-
-const presenceSpace = new WeakMap<ClientPresence, SabSpace>()
 
 async function readQueueAndHistory(settings: SabnzbdSettings, records: OwnedDownloadRecord[]) {
   const ids = records.map(record => record.native_id)
@@ -128,21 +113,21 @@ async function readQueueAndHistory(settings: SabnzbdSettings, records: OwnedDown
     for (const job of moved.jobs) jobs.set(job.nzo_id, liveHistoryJob(job))
     complete = moved.read_complete
   }
-  return { jobs, complete, queue }
+  return { jobs, complete }
 }
 
 export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit> {
   const { endpointId } = sabEndpoint(config)
   const identity = { protocol: 'usenet', client: 'sabnzbd', endpointId } as const
   const settings = sabSettings(config)
-  async function diskChecks(units: UsenetUnit[], presence: ClientPresence): Promise<DiskSpaceCheck[]> {
+  async function diskChecks(units: UsenetUnit[]): Promise<DiskSpaceCheck[]> {
     const categories = [...new Set(units.map(unit => unit.category))]
     const { required, uncertain, unsized } = unitSizing(units)
     let free: SabSpace = { incomplete_free_bytes: null, complete_free_bytes: null }
     let reason: string | undefined
     try {
       if (!settings) throw new Error('SABnzbd is not configured')
-      free = presenceSpace.get(presence) ?? (await sabDiskSpace(settings))
+      free = await sabDiskSpace(settings)
       if (free.incomplete_free_bytes === null && free.complete_free_bytes === null)
         reason = 'SABnzbd did not report free space for its folders.'
     } catch (error) {
@@ -180,22 +165,6 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
         },
       ]
     }
-  }
-
-  async function unknownCategories(categories: string[]): Promise<string[] | null> {
-    if (!settings) return null
-    if (!categories.some(category => category.trim())) return []
-    const recent = categoryLists.get(endpointId)
-    if (
-      recent &&
-      performance.now() - recent.readAt < CATEGORY_LIST_TTL_MS &&
-      !unknownSabCategories(recent.categories, categories).length
-    )
-      return []
-    const known = await sabCategories(settings)
-    if (!known) return null
-    categoryLists.set(endpointId, { categories: known, readAt: performance.now() })
-    return unknownSabCategories(known, categories)
   }
 
   /**
@@ -248,8 +217,7 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
     notControllable: 'This job is not in the SABnzbd queue anymore.',
     async read(records) {
       if (!settings) return { jobs: new Map(), complete: false }
-      const { jobs, complete } = await readQueueAndHistory(settings, records)
-      return { jobs, complete }
+      return readQueueAndHistory(settings, records)
     },
     async readActive(records) {
       if (!settings) return { jobs: new Map(), complete: false }
@@ -269,14 +237,8 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
       )
       if (!sent.length) return { ids: new Set(), failed: new Set(), complete: true }
       if (!settings) return { ids: new Set(), failed: new Set(), complete: false }
-      const { jobs, complete, queue } = await readQueueAndHistory(settings, sent)
-      const answer: ClientPresence = { ids: new Set(jobs.keys()), failed: failedJobs(jobs), complete }
-      if (queue.incomplete_free_bytes !== null || queue.complete_free_bytes !== null)
-        presenceSpace.set(answer, {
-          incomplete_free_bytes: queue.incomplete_free_bytes,
-          complete_free_bytes: queue.complete_free_bytes,
-        })
-      return answer
+      const { jobs, complete } = await readQueueAndHistory(settings, sent)
+      return { ids: new Set(jobs.keys()), failed: failedJobs(jobs), complete }
     },
     planUnits: async (rows, review) => planUsenetUnits(config, identity, rows, review),
     recordFields: unit => (unit.send.entryId ? { entry_id: unit.send.entryId } : {}),
@@ -326,7 +288,9 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
     },
     diskChecks,
     freeSpace,
-    unknownCategories,
+    async unknownCategories(categories) {
+      return settings ? sabMissingCategories(settings, categories) : null
+    },
     adoptUnconfirmed,
     forgotten: recordId => {
       unconfirmedAttempts.delete(recordId)

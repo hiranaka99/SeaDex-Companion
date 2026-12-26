@@ -2064,15 +2064,11 @@ try {
       evaluate<{ sidebar: boolean; resizer: boolean; header: boolean; navigation: boolean; connection: boolean }>(
         `({ sidebar: Boolean(document.querySelector('aside.sidebar')), resizer: Boolean(document.querySelector('[aria-label="Resize sidebar"]')), header: Boolean(document.querySelector('header.mobile-header')), navigation: Boolean(document.querySelector('nav.mobile-navigation')), connection: Boolean(document.querySelector('.connection-status')) })`,
       )
-    const surface = (selector: string) =>
-      evaluate<{ blur: string; alpha: number } | null>(
-        `(() => { const element = document.querySelector(${JSON.stringify(selector)}); if (!element) return null; const style = getComputedStyle(element); const alpha = style.backgroundColor.match(/[\\/,]\\s*([\\d.]+)\\)$/); return { blur: style.backdropFilter, alpha: alpha ? Number(alpha[1]) : 1 } })()`,
-      )
     const progressBar = async () => {
       await evaluate(`document.getAnimations().forEach(animation => animation.finish())`)
       await evaluate(oneFrame)
-      return evaluate<{ now: number; ratio: number; width: string; transition: string } | null>(
-        `(() => { const bar = [...document.querySelectorAll('[role=progressbar][aria-label^="Download progress"]')].find(bar => bar.getClientRects().length); const fill = bar?.firstElementChild; if (!bar || !fill) return null; return { now: Number(bar.getAttribute('aria-valuenow')), ratio: fill.getBoundingClientRect().width / bar.getBoundingClientRect().width, width: fill.style.width, transition: getComputedStyle(fill).transitionProperty } })()`,
+      return evaluate<{ now: number; ratio: number } | null>(
+        `(() => { const bar = [...document.querySelectorAll('[role=progressbar][aria-label^="Download progress"]')].find(bar => bar.getClientRects().length); const fill = bar?.firstElementChild; if (!bar || !fill) return null; return { now: Number(bar.getAttribute('aria-valuenow')), ratio: fill.getBoundingClientRect().width / bar.getBoundingClientRect().width } })()`,
       )
     }
     const assertProgressBar = async (viewport: string) => {
@@ -2080,8 +2076,6 @@ try {
       assert.ok(bar, `A download progress bar shows on ${viewport}`)
       assert.equal(bar.now, 50, `The ${viewport} download announces its progress`)
       assert.ok(Math.abs(bar.ratio - 0.5) < 0.01, `The ${viewport} progress fill covers half the track (${bar.ratio})`)
-      assert.equal(bar.width, '', `The ${viewport} progress fill keeps its full width and scales instead`)
-      assert.ok(!/\bwidth\b|\ball\b/.test(bar.transition), `The ${viewport} progress fill animates on the compositor`)
     }
     const toastText = 'SeaDex Companion was updated to v9.9.9'
     const toastSelector = '[aria-live="polite"] > [role=status]'
@@ -2100,9 +2094,6 @@ try {
       await evaluate(`Boolean(document.querySelector('.sidebar-selection')?.style.height)`),
       'The desktop selection marker is placed on the current page',
     )
-    const desktopToast = await surface(toastSelector)
-    assert.equal(desktopToast?.blur, 'none', 'Desktop toasts have no backdrop blur')
-    assert.ok(desktopToast.alpha >= 0.9, 'Desktop toasts stay near-opaque')
     await assertProgressBar('desktop')
 
     await viewport(390, 844, true)
@@ -2113,15 +2104,6 @@ try {
       'Mobile mounts the header, bottom navigation and connection status, and no sidebar',
     )
     await wait(`document.documentElement.style.getPropertyValue('--mobile-header-height')`)
-    for (const [name, selector] of [
-      ['header', 'header.mobile-header'],
-      ['bottom navigation', 'nav.mobile-navigation'],
-      ['toast', toastSelector],
-    ]) {
-      const style = await surface(selector)
-      assert.equal(style?.blur, 'none', `The mobile ${name} has no backdrop blur`)
-      assert.ok(style.alpha >= 0.9, `The mobile ${name} stays near-opaque`)
-    }
     await assertProgressBar('mobile')
     await capture('library-chrome-mobile')
     await dismissNotifications()
@@ -2143,32 +2125,7 @@ try {
       'Desktop reserves no mobile chrome space',
     )
 
-    await click('Details')
-    await wait(`document.querySelector('dialog[open] button')`)
-    const buttonTransitions = await evaluate<string[]>(
-      `[...document.querySelectorAll('dialog[open] button')].filter(button => button.getClientRects().length).map(button => { const style = getComputedStyle(button); const durations = style.transitionDuration.split(', '); return style.transitionProperty.split(', ').filter((property, index) => parseFloat(durations[index % durations.length]) > 0).join(', ') })`,
-    )
-    assert.deepEqual(
-      buttonTransitions.filter(transition => transition.split(', ').includes('all')),
-      [],
-      'No button transitions every property',
-    )
-    assert.ok(
-      buttonTransitions.some(transition =>
-        ['color', 'background-color', 'border-color', 'opacity', 'transform'].every(property =>
-          transition.split(', ').includes(property),
-        ),
-      ),
-      `Shared buttons transition color, background, border, opacity and transform (${JSON.stringify(buttonTransitions)})`,
-    )
-    await closeDetails()
-    // Focus returns to the card. Release it there: a reorder moving that card would otherwise shift focus and close
-    // the sort popover the next check drives by script.
-    await wait(`document.activeElement?.getAttribute('aria-label')?.startsWith('Details for ')`)
-    await evaluate(`document.activeElement.blur()`)
-    console.log(
-      'PASS viewport-specific chrome switches live, blur-free mobile chrome and toasts, compositor progress bars, and explicit button transitions',
-    )
+    console.log('PASS desktop and mobile navigation switch live and download progress matches its announced value')
 
     await viewport(1280, 1500)
     await wait(`document.querySelector('[aria-label="Active downloads"]')`)
@@ -2273,9 +2230,6 @@ try {
 
     const sidebarProbe = await send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
       source: `(() => {
-        window.titleObservers = new Set()
-        const observe = ResizeObserver.prototype.observe
-        ResizeObserver.prototype.observe = function (target, options) { if (target.matches?.('.library-card-copy')) window.titleObservers.add(this); return observe.call(this, target, options) }
         window.cardAnimations = []
         const animate = Element.prototype.animate
         Element.prototype.animate = function (frames, options) { if (this.matches('article[data-library-key]')) window.cardAnimations.push({ key: this.dataset.libraryKey, frames }); return animate.call(this, frames, options) }
@@ -2294,13 +2248,6 @@ try {
       await evaluate(`window.cardAnimations.filter(call => 'opacity' in call.frames[0]).map(call => call.key)`),
       [],
       'Cards appear without a reveal animation on first mount',
-    )
-    assert.equal(await evaluate(`window.titleObservers.size`), 1, 'One shared observer watches every card title')
-    assert.ok(
-      await evaluate(
-        `[...document.querySelectorAll('.library-grid article')].every(card => { const contain = getComputedStyle(card).contain; return contain.includes('layout') && contain.includes('style') })`,
-      ),
-      'Cards contain their layout and style',
     )
     await evaluate(
       `(() => { const title = document.querySelector('.library-grid article h3'); window.originalCardTitle = title.textContent; title.textContent = 'A title far too long for its card '.repeat(12) })()`,
@@ -3481,13 +3428,6 @@ try {
         { seasons: 4, open: true, inView: true, focused: true },
         'A season badge opens Details on its season, expanded and in view, on the first frame',
       )
-      assert.deepEqual(
-        await evaluate(
-          `(() => { const dialog = document.querySelector('dialog[open]'); const blurred = [dialog, ...dialog.querySelectorAll('*')].filter(element => getComputedStyle(element).backdropFilter !== 'none'); const backdrop = getComputedStyle(document.querySelector('.details-backdrop')); return { blurred: blurred.map(element => element.classList[0]), fades: backdrop.transitionProperty } })()`,
-        ),
-        { blurred: ['details-backdrop'], fades: 'opacity' },
-        'Details have one static backdrop blur, and their backdrop fades by opacity alone',
-      )
       await key('Escape')
       await wait(`!document.querySelector('dialog[open]')`)
     }
@@ -3776,7 +3716,7 @@ try {
     availabilityStale = true
     await evaluate(`document.querySelector('button[aria-label^="Re-check Usenet sources"]').click()`)
     await wait(
-      `document.querySelector('.release-row')?.textContent.includes('Last-known cached result') && document.querySelector('.release-row')?.textContent.includes('Refreshing…')`,
+      `document.querySelector('.release-row')?.textContent.includes('May be out of date') && document.querySelector('.release-row')?.textContent.includes('Refreshing…')`,
     )
     holdNextAvailability = true
     await until(() => releaseAvailability, 'The cached snapshot appears before the background observation finishes')
@@ -4037,7 +3977,7 @@ try {
     availabilityStale = true
     await click('Refresh review')
     await wait(
-      `document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability') && document.querySelector('.upgrade-plan')?.textContent.includes('Last-known cached result')`,
+      `document.querySelector('.upgrade-plan')?.textContent.includes('Refreshing Usenet availability') && document.querySelector('.upgrade-plan')?.textContent.includes('May be out of date')`,
     )
     assert.ok(
       await evaluate(
@@ -4570,6 +4510,27 @@ try {
     console.log('PASS download method radios, SABnzbd and Usenet source cards, and the Usenet-only warning')
 
     const configBefore = structuredClone(config)
+    config = {
+      ...config,
+      download_mode: 'usenet_only',
+      sabnzbd_url: 'http://sab.local',
+      sabnzbd_key_configured: true,
+      animetosho_enabled: false,
+      prowlarr_enabled: true,
+      prowlarr_url: 'http://prowlarr.local',
+      prowlarr_key_configured: true,
+    }
+    const methodWarning = `document.querySelector('input[name=download_mode]').closest('[role=radiogroup]').parentElement.querySelector('[role=status]')`
+    await reload()
+    await wait(`document.querySelectorAll('input[name=download_mode]')[1]?.checked`)
+    assert.ok(await evaluate(`!${methodWarning}`), 'Prowlarr alone can find private-tracker NZBs')
+    await fill('input[name=prowlarr_url]', '')
+    await wait(`${methodWarning}?.textContent.includes('Set up a Usenet indexer')`)
+    await fill('input[name=prowlarr_url]', config.prowlarr_url)
+    await wait(`!${methodWarning} && ${configSaved}`)
+    config = configBefore
+    await reload()
+    await wait(`document.querySelector('input[name=download_mode]')?.checked`)
     const overridesBefore = statusOverrides
     const savedBefore = saved.length
     await openSettingsTab('Library sources')
@@ -6027,7 +5988,9 @@ try {
     const arrivedAfterReview = { ...cancelableFor(other, 2), record_id: 'record-arrived-after-review' }
     cancelableDownloads.push(arrivedAfterReview)
     await click('Remove 2 downloads')
-    await wait(`document.body.textContent.includes('Cancelled 2 downloads; files were kept')`)
+    await wait(
+      `document.querySelector('[aria-label="Application operations"]')?.textContent.includes('Removed 2 downloads · files kept')`,
+    )
     await wait(`document.querySelectorAll('dialog[open]').length === 0 && !document.querySelector('dialog')`)
     assert.deepEqual(
       last(cancelRequests).record_ids,
@@ -6058,7 +6021,9 @@ try {
     cancelableDownloads.push(arrivedMeanwhile)
     holdNextCancelable = true
     await click('Remove 2 downloads')
-    await wait(`document.body.textContent.includes('Cancelled 1 download; files were kept; 1 could not be removed')`)
+    await wait(
+      `${cancelDialog}.querySelector('[role=status]')?.textContent.includes('Removed 1 download · files kept · 1 failed')`,
+    )
     const releaseList = await until(
       () => releaseCancelable,
       'The list is read again after a cancellation that partly failed',

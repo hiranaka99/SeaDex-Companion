@@ -132,6 +132,10 @@ test('a dismissed job stays dismissed after a reload, while a newer job appears'
     assert.equal(operation?.jobId, 'newer-job')
     assert.equal(operation?.message, '0 sent · 1 already in qBittorrent')
     assert.equal(operation?.phase, 'success')
+
+    current = job('empty-job', { finished: true })
+    await reloaded.jobs.followDownloadJob('empty-job')
+    assert.equal(reloaded.banner.getSnapshot().operation?.message, 'Nothing new to send')
   } finally {
     unsubscribe()
   }
@@ -162,8 +166,19 @@ test('a bulk cancellation reports its outcome, and a failed request reports the 
       settled: 3,
       total: 3,
       failures: [{ label: 'Show', error: 'Not found' }],
-      message: 'Removed 2 downloads; files deleted',
+      message: 'Removed 2 downloads · files deleted · 1 failed',
     })
+
+    banner.cancelFinished(
+      {
+        ok: true,
+        removed: [],
+        failures: [{ record_id: 'r3', client: 'qbittorrent', label: 'Show', error: 'Offline' }],
+      },
+      1,
+      false,
+    )
+    assert.equal(banner.getSnapshot().operation?.message, 'No downloads removed · 1 failed')
 
     banner.failed('cancel', 2, 'Network down')
     assert.deepEqual(banner.getSnapshot().operation, {

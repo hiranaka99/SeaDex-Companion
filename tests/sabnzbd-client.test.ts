@@ -5,6 +5,7 @@ import {
   SabnzbdError,
   sabAddNzb,
   sabDeleteJobs,
+  sabDiskSpace,
   sabEndpointId,
   sabMissingCategories,
   sabFindJobsByName,
@@ -212,38 +213,44 @@ describe('sabAddNzb', () => {
   })
 })
 
+test('SABnzbd reports free space in GiB and missing or unreadable figures stay unknown', async () => {
+  const { fetchImpl } = recordingFetch((_url, index) =>
+    queueResponse([], index === 0 ? { diskspace1: '161.16', diskspace2: '0.5' } : { diskspace1: 'n/a' }),
+  )
+  assert.deepEqual(await sabDiskSpace(settings, fetchImpl), {
+    incomplete_free_bytes: Math.round(161.16 * 2 ** 30),
+    complete_free_bytes: 2 ** 29,
+  })
+  assert.deepEqual(await sabDiskSpace(settings, fetchImpl), { incomplete_free_bytes: null, complete_free_bytes: null })
+})
+
 describe('sabQueueJobs', () => {
-  test('converts binary megabytes and diskspace gigabytes, as SABnzbd reports them', async () => {
+  test('converts binary megabytes, as SABnzbd reports them', async () => {
     const { fetchImpl } = recordingFetch(() =>
-      queueResponse(
-        [
-          {
-            nzo_id: 'q1',
-            filename: 'Show',
-            status: 'Downloading',
-            cat: 'sonarr-anime',
-            mb: '10.5',
-            mbleft: '5.25',
-            percentage: '50.5',
-            nzf_id: 'ignored',
-          },
-          {
-            nzo_id: 'q2',
-            filename: 'Other',
-            status: 'Paused',
-            cat: '',
-            mb: '1',
-            mbleft: '1',
-            percentage: '0',
-          },
-        ],
-        { diskspace1: '161.16', diskspace2: '0.5' },
-      ),
+      queueResponse([
+        {
+          nzo_id: 'q1',
+          filename: 'Show',
+          status: 'Downloading',
+          cat: 'sonarr-anime',
+          mb: '10.5',
+          mbleft: '5.25',
+          percentage: '50.5',
+          nzf_id: 'ignored',
+        },
+        {
+          nzo_id: 'q2',
+          filename: 'Other',
+          status: 'Paused',
+          cat: '',
+          mb: '1',
+          mbleft: '1',
+          percentage: '0',
+        },
+      ]),
     )
     const read = await sabQueueJobs(settings, ['q1', 'q2'], fetchImpl)
     assert.equal(read.read_complete, true)
-    assert.equal(read.incomplete_free_bytes, Math.round(161.16 * 2 ** 30))
-    assert.equal(read.complete_free_bytes, 2 ** 29)
     assert.deepEqual(read.jobs, [
       {
         nzo_id: 'q1',
@@ -266,47 +273,25 @@ describe('sabQueueJobs', () => {
     ])
   })
 
-  test('unparseable or absent diskspace is unknown', async () => {
-    const { fetchImpl } = recordingFetch(() => queueResponse([], { diskspace1: 'n/a' }))
-    const read = await sabQueueJobs(settings, ['q1'], fetchImpl)
-    assert.equal(read.incomplete_free_bytes, null)
-    assert.equal(read.complete_free_bytes, null)
-    assert.equal(read.read_complete, true)
-  })
-
-  test('more than twenty ids chunk into targeted requests', async () => {
-    const { fetchImpl, calls } = recordingFetch(() => queueResponse([]))
-    const ids = Array.from({ length: 25 }, (_, index) => `id-${index}`)
+  test('more than twenty ids are read in parallel batches of targeted requests', async () => {
+    const { fetchImpl, calls } = heldFetch(3, url => {
+      const first = url.searchParams.get('nzo_ids')?.split(',')[0]
+      return queueResponse([{ nzo_id: first, filename: first, status: 'Queued', mb: '2', mbleft: '2' }])
+    })
+    const ids = Array.from({ length: 45 }, (_, index) => `id-${index}`)
     const read = await sabQueueJobs(settings, ids, fetchImpl)
     assert.equal(read.read_complete, true)
-    assert.equal(calls.length, 2)
-    assert.deepEqual(calls[0].url.searchParams.get('nzo_ids')?.split(','), ids.slice(0, 20))
-    assert.deepEqual(calls[1].url.searchParams.get('nzo_ids')?.split(','), ids.slice(20))
+    assert.deepEqual(
+      calls.map(({ url }) => url.searchParams.get('nzo_ids')?.split(',')),
+      [ids.slice(0, 20), ids.slice(20, 40), ids.slice(40)],
+    )
     assert.equal(calls[0].url.searchParams.get('output'), 'json')
     assert.equal(calls[0].url.searchParams.get('apikey'), settings.apiKey)
     assert.ok(calls.every(call => !call.url.searchParams.has('cat') && !call.url.searchParams.has('search')))
-  })
-
-  test('every chunk is read at once and the free space comes from the first chunk that reports it', async () => {
-    const ids = Array.from({ length: 45 }, (_, index) => `id-${index}`)
-    const { fetchImpl, calls } = heldFetch(3, url => {
-      const first = url.searchParams.get('nzo_ids')?.split(',')[0]
-      return first === 'id-0'
-        ? queueResponse([], { diskspace1: 'n/a', diskspace2: '1' })
-        : queueResponse([{ nzo_id: first, filename: first, status: 'Queued', mb: '2', mbleft: '2' }], {
-            diskspace1: first === 'id-20' ? '2' : '3',
-            diskspace2: '9',
-          })
-    })
-    const read = await sabQueueJobs(settings, ids, fetchImpl)
-    assert.equal(calls.length, 3)
-    assert.equal(read.read_complete, true)
     assert.deepEqual(
       read.jobs.map(job => job.nzo_id),
-      ['id-20', 'id-40'],
+      ['id-0', 'id-20', 'id-40'],
     )
-    assert.equal(read.incomplete_free_bytes, 2 * 2 ** 30)
-    assert.equal(read.complete_free_bytes, 2 ** 30)
   })
 
   test('an empty id list performs no request and reports a complete empty read', async () => {

@@ -5,7 +5,6 @@ import { HttpError } from './http-error.js'
 import { testIntegration } from './integration-tests.js'
 import { log } from './logging.js'
 import { invalidateQbSnapshots } from './qbittorrent.js'
-import { invalidateSabCategories } from './sabnzbd-adapter.js'
 import { scanCoordinator } from './scan-coordinator.js'
 import { forgetInstall, usageReportsOff } from './usage-report.js'
 import { usenetRuntime } from './usenet-runtime.js'
@@ -52,7 +51,6 @@ export function saveSettings(data: JsonObject): Config {
   const config = validated(() => applyConfigUpdate(previous, data))
   saveConfig(config)
   invalidateQbSnapshots()
-  invalidateSabCategories()
   bumpGeneration()
   usenetRuntime().configChanged(previous, config)
   invalidatePlans()
