@@ -191,6 +191,8 @@ test('a results revision bump arrives as one status event', async t => {
   assert.notEqual(after, before)
   assert.equal(after, resultsRevision())
   await assert.rejects(stream.next(300), /No event arrived/, 'one bump is one event')
+  scan.add([resultItem({ key: 'second' })])
+  assert.notEqual((await nextStatus(stream)).results_revision, after, 'Each batch of results is a new revision')
 })
 
 test('Usenet sweep progress arrives as status events', async t => {
