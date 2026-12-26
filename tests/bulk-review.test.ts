@@ -831,8 +831,11 @@ test('the review is reviewed by the server once the selection settles, with what
   assert.equal(w.view().plan.checking, false)
   assert.equal(w.view().start.disabled, true, 'Acknowledgements are required first')
   w.review.dispatch({ type: 'acknowledge', what: 'whole_source', value: true })
-  assert.equal(w.view().start.disabled, true)
+  assert.equal(w.view().start.disabled, true, 'The space still needs its own')
+  w.review.dispatch({ type: 'acknowledge', what: 'whole_source', value: false })
   w.review.dispatch({ type: 'acknowledge', what: 'disk_space', value: true })
+  assert.equal(w.view().start.disabled, true, 'The whole source still needs its own')
+  w.review.dispatch({ type: 'acknowledge', what: 'whole_source', value: true })
   assert.deepEqual(w.view().confirmation, {
     planId: 'plan:two/torrent',
     rows: ['two::all'],
