@@ -491,20 +491,6 @@ describe('notifications and scheduling', () => {
     assert.deepEqual(tried, [['Sent', 'Failed'], ['Failed']])
   })
 
-  test('migrates legacy automatic scan intervals without changing behavior', () => {
-    assert.deepEqual(normalizeScanSchedule(undefined, 90), {
-      enabled: true,
-      mode: 'interval',
-      interval_minutes: 90,
-      times: ['03:00'],
-      weekdays: [0],
-      timezone: 'UTC',
-      missed_run: 'run_once',
-    })
-    assert.equal(normalizeScanSchedule(undefined, 0).enabled, false)
-    assert.equal(normalizeScanSchedule(undefined).enabled, true)
-  })
-
   test('rejects invalid enabled scan schedules', () => {
     assert.throws(() => normalizeScanSchedule({ ...DEFAULT_CONFIG.scan_schedule, interval_minutes: 1 }), /between 5/)
     assert.throws(

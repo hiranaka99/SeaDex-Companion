@@ -183,23 +183,6 @@ test('a part that stops or starts being listed is not named again in the descrip
   ])
 })
 
-test('a part without SeaDex notes reads the same in results saved before part records, with their placeholder', () => {
-  const savedBefore = (notes: string, notesByPart: Record<string, string>, releases: Release[]) => {
-    const { parts: _parts, ...saved } = seasonResult({ ...result(), notes, releases })
-    return normalizeResults([{ ...saved, notes_by_part: notesByPart }])[0]
-  }
-  const saved = savedBefore('-', { '': '-' }, [release()])
-  assert.deepEqual(changesOf(saved, result({ notes: '-', parts: [{}] })), [])
-  const split = savedBefore('-', { 'Cour 1': '-', 'Cour 2': 'Use the BD.' }, [release()])
-  assert.deepEqual(
-    changesOf(
-      split,
-      result({ notes: 'Use the BD.', parts: [{ key: 'Cour 1' }, { key: 'Cour 2', notes: 'Use the BD.' }] }),
-    ),
-    [],
-  )
-})
-
 test('history and unseen changes keep the same before/after data after a later scan', () =>
   fixture(async file => {
     const historyFile = file + '.history'

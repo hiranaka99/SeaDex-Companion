@@ -4,6 +4,7 @@ import { groupResults, cardSizeDelta, usenetPauseText } from './utils.js'
 function result(season: number, status: ResultItem['status']): ResultItem {
   return {
     key: `Sonarr:1:${season}:${status}`,
+    library_key: 'Sonarr:item1',
     group_id: 1,
     arr: 'Sonarr',
     title: 'Example series',

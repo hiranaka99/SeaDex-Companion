@@ -229,7 +229,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
               buttonBase,
               'mt-3 min-h-11 border-transparent bg-accent px-3 text-xs text-on-accent enabled:hover:bg-accent-bright',
             )}
-            disabled={Boolean(match.blocked) || ruleBusy}
+            disabled={ruleBusy}
             onClick={() =>
               void sendEdit({
                 type: 'correct-match',
@@ -243,7 +243,6 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
             <Icon name="search" size={15} />
             {match.review.label}
           </button>
-          {match.blocked && <p className="mt-2 mb-0 text-xs text-muted">{match.blocked}</p>}
         </div>
       )}
       {summary.unavailable && <p className="mb-3 text-sm text-muted">{summary.unavailable}</p>}
@@ -334,7 +333,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
               buttonBase,
               'min-h-11 border-transparent bg-transparent px-3 text-xs text-muted hover:bg-panel-raised hover:text-ink',
             )}
-            disabled={Boolean(match.blocked) || ruleBusy}
+            disabled={ruleBusy}
             onClick={() => void sendEdit({ type: 'correct-match', card: cardKey(r), result: r, season: r.season })}
             aria-label={match.correct.label}
           >

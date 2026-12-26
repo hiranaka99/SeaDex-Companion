@@ -2,6 +2,7 @@ import type { IgnoreKind, PartOutcome, PartRecord, ResultItem, SeaDexPartListing
 
 export function resultItem(fields: Partial<ResultItem>): ResultItem {
   return {
+    library_key: `${fields.arr || ''}:${fields.group_id ?? fields.anilist_id ?? fields.title ?? fields.key ?? ''}`,
     key: '',
     group_id: null,
     arr: '',

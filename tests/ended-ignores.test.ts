@@ -133,14 +133,14 @@ function library(
   )
   const ignoreSeason = (title: string, seasonNumber: number, part = '') => {
     const result = scans.season(title)
-    return setExclusion(result.library_key!, seasonNumber, part, true, ignoreTargets(result, part))
+    return setExclusion(result.library_key, seasonNumber, part, true, ignoreTargets(result, part))
   }
   return {
     ...scans,
     ignoreUntilChanged: (title: string) => ignoreSeason(title, 1),
     ignoreGoneSeason: ignoreSeason,
     ignorePart: (title: string, part: string) => ignoreSeason(title, 1, part),
-    ignoreAlways: (title: string) => setExclusion(scans.season(title).library_key!, 1, '', true),
+    ignoreAlways: (title: string) => setExclusion(scans.season(title).library_key, 1, '', true),
     ignored: (title: string) => seasonIgnoreKind(scans.season(title)) ?? null,
     endedLines: () =>
       scans

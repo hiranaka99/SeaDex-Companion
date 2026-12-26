@@ -248,8 +248,7 @@ export function endTargetIgnores(ignores: readonly JudgedIgnore[], file = USER_R
   }, file)
 }
 
-export function ignoredFlags(result: RuleScopedResult, rules = loadUserRules()): (IgnoreKind | null)[] | null {
-  if (!result.library_key) return null
+export function ignoredFlags(result: RuleScopedResult, rules = loadUserRules()): (IgnoreKind | null)[] {
   const { library_key: libraryKey, season, parts = [] } = result
   const kind = (label: string) => ignoreRuleOf(rules, libraryKey, season, label)?.kind ?? null
   const [only] = parts
@@ -269,7 +268,6 @@ export function applyUserRulesToResults<Result extends RuleScopedResult>(
 ): (Result & { excluded?: boolean })[] {
   return results.map(result => {
     const flags = ignoredFlags(result, rules)
-    if (!flags) return { ...result }
     const { ignore_kind: _season, ...rest } = result as Result & { ignore_kind?: IgnoreKind }
     return {
       ...rest,

@@ -73,7 +73,7 @@ export function createTitleFilesCache(fetchFiles: Fetch): TitleFilesCache {
 export const titleFiles = createTitleFilesCache((libraryKey, signal) => getTitleFiles(libraryKey, signal))
 
 export const titleKeysOf = (seasons: readonly Pick<ResultItem, 'library_key'>[]): string[] => [
-  ...new Set(seasons.flatMap(season => season.library_key ?? [])),
+  ...new Set(seasons.map(season => season.library_key)),
 ]
 
 const manifestSeasons = new WeakMap<TitleFiles, Map<string, SeasonFiles>>()

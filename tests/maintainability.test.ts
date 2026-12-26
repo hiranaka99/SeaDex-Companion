@@ -106,17 +106,16 @@ test('planning and estimation use the same per-hash union and whole-torrent over
   )
 })
 
-test('result loading normalizes malformed and legacy releases once without losing selected-file identity', () => {
+test('result loading normalizes malformed results without losing selected-file identity', () => {
   const results = normalizeResults([
     null,
     [],
     7,
     {
       key: 'old',
-      title: 'Legacy',
+      title: 'Malformed',
       have: null,
       releases: [
-        { ...release, tracker: 'Private', info_hashes: [] },
         {
           ...release,
           selected_files: ['01.mkv'],
@@ -360,14 +359,13 @@ test('configuration migration is explicit and an interrupted commit preserves se
       import fs from 'node:fs';
       import { syncBuiltinESMExports } from 'node:module';
       const { loadConfig, saveConfig, migrateConfig, DEFAULT_CONFIG } = await import('./dist/server/config.js');
-      const { CONFIG_FILE, ENCRYPTED_SECRETS_FILE } = await import('./dist/server/paths.js');
+      const { CONFIG_FILE } = await import('./dist/server/paths.js');
       fs.writeFileSync(CONFIG_FILE, JSON.stringify({ sonarr_url: 'http://old', sonarr_key: 'old-secret' }));
       const original = fs.readFileSync(CONFIG_FILE, 'utf8');
       assert.equal(loadConfig().sonarr_key, 'old-secret');
       assert.equal(fs.readFileSync(CONFIG_FILE, 'utf8'), original, 'Reads must not migrate');
       migrateConfig();
       assert.ok(!fs.readFileSync(CONFIG_FILE, 'utf8').includes('old-secret'));
-      assert.ok(!fs.existsSync(ENCRYPTED_SECRETS_FILE));
       const rename = fs.renameSync;
       fs.renameSync = (from, to) => { if (to === CONFIG_FILE) throw new Error('interrupted commit'); return rename(from, to); };
       syncBuiltinESMExports();

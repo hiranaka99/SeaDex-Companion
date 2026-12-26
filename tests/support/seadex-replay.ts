@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { assessTitle, assessTitleWithScopes, DEFAULT_ASSESSMENT } from '../../server/assessment.js'
 import { seadexBest } from '../../server/catalog.js'
 import { seriesEpisodes } from '../../server/library.js'
-import { finishResults, LEGACY_REASONS } from '../../server/result-model.js'
+import { finishResults } from '../../server/result-model.js'
 import type { PartOutcome, ResultItem, TrackerMode } from '../../shared/contracts.js'
 import type {
   ChainEntry,
@@ -447,9 +447,17 @@ export const resultHeading = (result: ResultItem) => (result.arr === 'Radarr' ? 
 
 export const quotedNames = (names: readonly string[]) => names.map(name => `"${name}"`).join(' + ')
 
+const OUTCOME_REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
+  not_listed: 'Not listed on SeaDex',
+  no_releases: 'No releases available on SeaDex',
+  none_in_scope: 'No release candidates available',
+  private_only: 'No release on a public tracker',
+  outside_preferences: 'No listed release fits your release preferences',
+}
+
 export function partListing(result: ResultItem): string[] {
   const reason = (outcome: Exclude<PartOutcome, 'listed'>) =>
-    LEGACY_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
+    OUTCOME_REASONS[outcome === 'none_in_scope' && result.split_seasons?.length ? 'no_releases' : outcome]
   return [
     ...unavailableParts(result).map(part => `  ${part.name}: ${reason(part.outcome)}`),
     ...seasonParts(result)

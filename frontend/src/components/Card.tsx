@@ -214,7 +214,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
           </div>
           {comparing && (
             <div className="col-span-full min-w-0">
-              <TitleLinks group={group} titleId={titleId} />
+              <TitleLinks group={group} />
               <TitleChanges unseenChanges={unseenChanges} />
             </div>
           )}

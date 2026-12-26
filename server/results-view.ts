@@ -29,18 +29,17 @@ function sharesPaths(listings: readonly CompleteFiles[]): boolean {
   return false
 }
 
-export function libraryRelease(release: Release, nameEvery = false): LibraryRelease {
+export function libraryRelease(release: Release): LibraryRelease {
   const { torrent_files: torrents, private_sources: sources, ...rest } = release
-  const naming: Naming =
-    nameEvery || sharesPaths([...(torrents || []), ...(sources || [])])
-      ? 'every'
-      : release.selected_files?.length
-        ? new Set(
-            [...release.selected_files, ...(release.cuts || []).flatMap(({ cuts }) => cuts.map(cut => cut.file))].map(
-              normalizeTorrentPath,
-            ),
-          )
-        : 'none'
+  const naming: Naming = sharesPaths([...(torrents || []), ...(sources || [])])
+    ? 'every'
+    : release.selected_files?.length
+      ? new Set(
+          [...release.selected_files, ...(release.cuts || []).flatMap(({ cuts }) => cuts.map(cut => cut.file))].map(
+            normalizeTorrentPath,
+          ),
+        )
+      : 'none'
   return {
     ...rest,
     ...(torrents ? { torrent_files: torrents.map(({ hash, files }) => summarized({ hash, files }, naming)) } : {}),
@@ -52,7 +51,7 @@ export function libraryResult(result: ResultItem): LibraryResult {
   const { search_titles: _searchTitles, held_episodes: _held, releases, parts, ...rest } = result
   return {
     ...rest,
-    releases: releases.map(release => libraryRelease(release, !result.library_key)),
+    releases: releases.map(libraryRelease),
     ...(parts ? { parts: parts.map(({ seadex_listing: _listing, sonarr_episodes: _episodes, ...part }) => part) } : {}),
   }
 }

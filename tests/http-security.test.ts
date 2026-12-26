@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { scryptSync } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { once } from 'node:events'
@@ -106,43 +105,6 @@ test('static HEAD responses include browser security headers and no response bod
   assert.match(response.headers.get('content-type') || '', /text\/html/)
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(await response.text(), '')
-})
-
-test('legacy scrypt credentials migrate to Argon2ID after successful login', async () => {
-  const password = 'legacy correct horse battery staple'
-  const salt = Buffer.alloc(16, 7)
-  writeFileSync(
-    join(dataDir, 'auth.json'),
-    JSON.stringify({
-      version: 1,
-      username: 'legacy-admin',
-      salt: salt.toString('base64'),
-      password_hash: scryptSync(password, salt, 64, { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }).toString(
-        'base64',
-      ),
-    }),
-  )
-
-  const legacyLogin = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'legacy-admin', password }),
-  })
-  assert.equal(legacyLogin.status, 200)
-
-  const migrated = JSON.parse(readFileSync(join(dataDir, 'auth.json'), 'utf8')) as Record<string, unknown>
-  assert.equal(migrated.version, 2)
-  assert.equal(migrated.username, 'legacy-admin')
-  assert.match(String(migrated.password_hash), /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/)
-  assert.equal(migrated.salt, undefined)
-
-  const migratedLogin = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'legacy-admin', password }),
-  })
-  assert.equal(migratedLogin.status, 200)
-  rmSync(join(dataDir, 'auth.json'))
 })
 
 test('account setup, authenticated access, revocation, and login throttling work over HTTP', async () => {

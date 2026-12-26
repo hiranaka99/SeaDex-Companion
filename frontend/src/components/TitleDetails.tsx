@@ -88,22 +88,16 @@ function LibraryLink({ title }: { title: CardTitle }) {
   )
 }
 
-function MatchControl({ title, card, hintId }: { title: CardTitle; card: string; hintId: string }) {
+function MatchControl({ title, card }: { title: CardTitle; card: string }) {
   const [, sendEdit] = useResultsEdits(() => null)
   const [result] = title.seasons
-  const blocked = !result.library_key
   return (
     <>
       <button
         type="button"
-        className={cx(
-          TITLE_LINK,
-          'cursor-pointer text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-60',
-        )}
+        className={cx(TITLE_LINK, 'cursor-pointer text-muted hover:text-ink')}
         onClick={() => void sendEdit({ type: 'correct-match', card, result, season: null })}
         {...preloadOnIntent(MappingDialog.preload)}
-        disabled={blocked}
-        aria-describedby={blocked ? hintId : undefined}
       >
         <Icon name="refresh" size={14} />
         {result.mapping_override ? 'Change manual match' : 'Correct match'}
@@ -113,16 +107,11 @@ function MatchControl({ title, card, hintId }: { title: CardTitle; card: string;
           Manual match
         </span>
       )}
-      {blocked && (
-        <span id={hintId} className="basis-full text-xs text-muted">
-          Run a new scan to enable manual matching.
-        </span>
-      )}
     </>
   )
 }
 
-export function TitleLinks({ group, titleId }: Pick<Props, 'group' | 'titleId'>) {
+export function TitleLinks({ group }: Pick<Props, 'group'>) {
   const { key, titles } = group
   const anilistLink = typeof group.anilist_id === 'number' && (
     <a className={TITLE_LINK} href={`https://anilist.co/anime/${group.anilist_id}`} target="_blank" rel="noopener">
@@ -137,18 +126,18 @@ export function TitleLinks({ group, titleId }: Pick<Props, 'group' | 'titleId'>)
       {titles.length > 1 ? (
         <>
           {anilistLink}
-          {titles.map((title, index) => {
+          {titles.map(title => {
             const name = `${title.title} · ${title.source}`
             return (
               <div
-                key={title.seasons[0].library_key ?? title.source}
+                key={title.seasons[0].library_key}
                 role="group"
                 aria-label={name}
                 className="flex basis-full flex-wrap items-center gap-x-1.5 gap-y-0.5"
               >
                 <span className="px-1.5 text-xs text-muted wrap-anywhere">{name}</span>
                 <LibraryLink title={title} />
-                <MatchControl title={title} card={key} hintId={`${titleId}-match-hint-${index}`} />
+                <MatchControl title={title} card={key} />
               </div>
             )
           })}
@@ -157,7 +146,7 @@ export function TitleLinks({ group, titleId }: Pick<Props, 'group' | 'titleId'>)
         <>
           <LibraryLink title={titles[0]} />
           {anilistLink}
-          <MatchControl title={titles[0]} card={key} hintId={`${titleId}-match-hint`} />
+          <MatchControl title={titles[0]} card={key} />
         </>
       )}
     </nav>
@@ -277,7 +266,7 @@ export default function TitleDetails({
                       ? 'season'
                       : 'seasons'}
                 </p>
-                <TitleLinks group={group} titleId={titleId} />
+                <TitleLinks group={group} />
               </div>
               <button
                 ref={closeRef}

@@ -116,9 +116,8 @@ export const releaseTags = (release: Release): string[] =>
 const cards = new WeakMap<ResultItem, GroupedCard>()
 
 function cardTitles(first: ResultItem, seasons: readonly ResultItem[]): CardTitle[] {
-  const titleKey = (result: ResultItem) => result.library_key ?? sourceNameOf(result)
-  const byTitle = new Map<string, ResultItem[]>([[titleKey(first), []]])
-  for (const season of seasons) addToList(byTitle, titleKey(season), season)
+  const byTitle = new Map<string, ResultItem[]>([[first.library_key, []]])
+  for (const season of seasons) addToList(byTitle, season.library_key, season)
   return [...byTitle.values()].map(own => ({
     title: own[0].title,
     source: sourceNameOf(own[0]),

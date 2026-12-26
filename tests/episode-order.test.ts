@@ -239,27 +239,6 @@ test('a release that does not fit never takes the place of its fitting copy on a
     [['AB', true, undefined]],
   )
   assert.equal(result.status, 'upgrade')
-  const saved = (releases: Release[]) => normalizeResults([{ ...result, releases }])[0].releases
-  const misfit: Release = {
-    ...result.releases[0],
-    tracker: 'Nyaa',
-    info_hashes: segments.info_hashes,
-    torrent_available: true,
-    torrent_files: segments.torrent_files,
-    private_sources: undefined,
-    target: undefined,
-    excluded_by: 'Does not fit',
-    excluded_kind: 'episode_order',
-    episode_misfit: { release_episodes: 26, series_episodes: 13 },
-  }
-  for (const order of [
-    [result.releases[0], misfit],
-    [misfit, result.releases[0]],
-  ])
-    assert.deepEqual(
-      saved(order).map(listed => [listed.tracker, listed.excluded_kind]),
-      [['AB', undefined]],
-    )
 })
 
 test('specials, extras and NC files are not counted as episodes of the season', () => {

@@ -3,12 +3,11 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AuthError, isAuthenticated } from './auth.js'
 import { authRoutes } from './auth-routes.js'
-import { qbEndpointId } from './client-identity.js'
-import { loadConfig, migrateConfig, readOnlyConfig } from './config.js'
+import { migrateConfig, readOnlyConfig } from './config.js'
 import { configRoutes } from './config-routes.js'
 import { downloadJobs } from './download-jobs.js'
 import { downloadRoutes } from './download-routes.js'
-import { downloadRecords, migrateOwnedDownloads } from './download-store.js'
+import { downloadRecords } from './download-store.js'
 import { eventHub, eventRoutes } from './event-stream.js'
 import { HttpError } from './http-error.js'
 import { clientAddress, sendJson } from './http-response.js'
@@ -68,11 +67,6 @@ function sendFailure(request: IncomingMessage, response: ServerResponse, url: UR
 export function makeServer() {
   migrateConfig()
   usenetRuntime().configChanged(undefined, readOnlyConfig())
-  try {
-    migrateOwnedDownloads(qbEndpointId(loadConfig()))
-  } catch (error) {
-    log('ERROR', `Acquisition ledger migration deferred: ${errorMessage(error)}`)
-  }
   downloadJobs.restore()
   const options = { keepAliveTimeout: 65_000, headersTimeout: 66_000 }
   const answering = new Set<ServerResponse>()

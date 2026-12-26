@@ -8,7 +8,7 @@ export function titleSeasons(results: readonly ResultItem[]): ReadonlyMap<string
   let index = indexes.get(results)
   if (!index) {
     index = new Map()
-    for (const result of results) if (result.library_key) addToList(index, result.library_key, result)
+    for (const result of results) addToList(index, result.library_key, result)
     indexes.set(results, index)
   }
   return index

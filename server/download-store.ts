@@ -5,9 +5,8 @@ import { keyInstance } from '../shared/arr-instances.js'
 import { randomUUID } from 'node:crypto'
 import { runRevision } from './run-revision.js'
 import { join } from 'node:path'
-import { DATA_DIR, DOWNLOAD_RECORDS_FILE, OWNED_TORRENTS_FILE } from './paths.js'
+import { DATA_DIR } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
-import { log } from './logging.js'
 import type { DownloadClient, DownloadPhase, DownloadProtocol, ImportState } from '../shared/download-contracts.js'
 import type { UsenetProof, UsenetSource } from '../shared/usenet-contracts.js'
 
@@ -131,16 +130,6 @@ interface AssociationRow {
   key: string
   release: number
 }
-interface LegacyTorrentAssociation extends AssociationRow {
-  library_key?: string
-  season: number | null
-}
-interface LegacyTorrentCard extends CardSnapshot {
-  key: string
-  release: number
-  associations?: LegacyTorrentAssociation[]
-}
-
 interface RecordFile {
   version: 2
   records: readonly OwnedDownloadRecord[]
@@ -154,7 +143,6 @@ interface Ledger {
 }
 
 let ledger: Ledger | null = null
-let unsavedMigration: RecordFile | null = null
 const publications = runRevision()
 const finishes = runRevision()
 
@@ -341,153 +329,10 @@ function decodeFile(value: unknown): RecordFile | null {
   return { version: 2, records, rows: decodeRows(file.rows) }
 }
 
-function legacyCardFrom(raw: unknown, hash: string): LegacyTorrentCard {
-  if (!isRecord(raw))
-    return {
-      title: '',
-      season: null,
-      part: '',
-      release_group: '',
-      tracker: '',
-      size: 0,
-      key: `torrent:${hash}`,
-      release: 0,
-    }
-  const info = raw
-  const title = typeof info.title === 'string' ? info.title : ''
-  return {
-    title,
-    season: nullableInteger(info.season),
-    part: safeText(info.part, 80),
-    release_group: safeText(info.releaseGroup, 120),
-    tracker: safeText(info.tracker, 120),
-    size: nonNegativeNumber(info.size),
-    key: typeof info.key === 'string' && info.key ? info.key : `torrent:${hash}`,
-    release: Number.isInteger(info.release) && (info.release as number) >= 0 ? (info.release as number) : 0,
-    ...(Array.isArray(info.associations)
-      ? {
-          associations: (info.associations as unknown[]).flatMap(association => {
-            if (!association || typeof association !== 'object') return []
-            const row = association as Record<string, unknown>
-            return typeof row.key === 'string' && row.key
-              ? [
-                  {
-                    key: row.key,
-                    release: 0,
-                    season: row.season === null ? null : nullableInteger(row.season),
-                    ...(typeof row.library_key === 'string' && row.library_key ? { library_key: row.library_key } : {}),
-                  },
-                ]
-              : []
-          }),
-        }
-      : {}),
-  }
-}
-
-function legacyFile(): { cards: Map<string, LegacyTorrentCard>; hashes: string[] } | null {
-  const owned = readJson<unknown>(OWNED_TORRENTS_FILE, undefined)
-  if (owned === undefined) return null
-  const details = readJson<unknown>(DOWNLOAD_RECORDS_FILE, {}, 'Could not read legacy download details')
-  const cards = new Map<string, LegacyTorrentCard>()
-  const hashes: string[] = []
-  if (Array.isArray(owned)) {
-    const detailMap = isRecord(details) ? details : {}
-    for (const value of owned) {
-      const hash = normalizeInfoHash(value)
-      if (!hash) continue
-      hashes.push(hash)
-      cards.set(hash, legacyCardFrom(detailMap[hash], hash))
-    }
-  } else if (
-    owned &&
-    typeof owned === 'object' &&
-    'version' in owned &&
-    (owned as Record<string, unknown>).version === 1 &&
-    'torrents' in owned
-  ) {
-    const torrents = (owned as Record<string, unknown>).torrents
-    if (isRecord(torrents))
-      for (const [value, raw] of Object.entries(torrents)) {
-        const hash = normalizeInfoHash(value)
-        if (!hash) continue
-        hashes.push(hash)
-        cards.set(hash, legacyCardFrom(raw, hash))
-      }
-  } else {
-    return null
-  }
-  return { cards, hashes: [...new Set(hashes)] }
-}
-
-/**
- * Idempotent. The legacy files stay, so the ledger can be derived again until the new file exists. A migration that
- * could not be written is kept for the next save: once that creates the new file, the legacy ones are not read again.
- */
-export function migrateOwnedDownloads(qbEndpoint: string): void {
-  if (ledger) return
-  const existing = decodeFile(readJson<unknown>(OWNED_DOWNLOADS_FILE, null))
-  if (existing) {
-    ledger = publish(existing)
-    return
-  }
-  const legacy = legacyFile()
-  if (!legacy) {
-    ledger = publish({ version: 2, records: [], rows: {} })
-    return
-  }
-  const records: OwnedDownloadRecord[] = []
-  const rows: Record<string, AssociationRow[]> = {}
-  for (const hash of legacy.hashes) {
-    const card = legacy.cards.get(hash)!
-    const id = `t:${hash}`
-    const createdAt = now()
-    records.push({
-      id,
-      protocol: 'torrent',
-      client: 'qbittorrent',
-      endpoint: qbEndpoint,
-      native_id: hash,
-      state: 'accepted',
-      source_hash: hash,
-      category: '',
-      added_at: createdAt,
-      updated_at: createdAt,
-      ...(card.title
-        ? {
-            card: {
-              title: card.title,
-              season: card.season,
-              part: card.part,
-              release_group: card.release_group,
-              tracker: card.tracker,
-              size: card.size,
-            },
-          }
-        : {}),
-      labels: [],
-    })
-    const associated: AssociationRow[] = [
-      { key: card.key, release: card.release },
-      ...(card.associations || []).map(({ key, release }) => ({ key, release })),
-    ]
-    const unique = [...new Map(associated.map(row => [rowKey(row), row])).values()]
-    if (unique.length) rows[id] = unique
-  }
-  const migrated: RecordFile = { version: 2, records, rows }
-  try {
-    commit(migrated)
-  } catch (error) {
-    unsavedMigration = migrated
-    throw error
-  }
-  log('INFO', `Migrated ${records.length} owned torrent record(s) to the versioned acquisition ledger`)
-}
-
 function current(): Ledger {
   if (ledger) return ledger
   const stored = decodeFile(readJson<unknown>(OWNED_DOWNLOADS_FILE, null, 'Could not read the acquisition ledger'))
-  ledger = publish(stored || unsavedMigration || { version: 2, records: [], rows: {} })
+  ledger = publish(stored || { version: 2, records: [], rows: {} })
   return ledger
 }
 
@@ -862,5 +707,4 @@ export function downloadRows(id: string): readonly AssociationRow[] {
 
 export function resetOwnedRuntime(): void {
   ledger = null
-  unsavedMigration = null
 }

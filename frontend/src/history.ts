@@ -140,7 +140,7 @@ export function currentResultLookup(results: ResultItem[]): (change: ScanHistory
   const byLibrary = new Map<string, ResultItem>()
   for (const result of results) {
     const identity = lookupKey(sourceNameOf(result), result.title, result.season)
-    if (result.library_key) byLibrary.set(lookupKey(result.library_key, result.season), result)
+    byLibrary.set(lookupKey(result.library_key, result.season), result)
     if (!byKey.has(result.key)) byKey.set(result.key, result)
     if (!byTitle.has(identity)) byTitle.set(identity, result)
   }

@@ -21,7 +21,7 @@ import { requireReadableCredentials, saveSettings } from '../server/config-servi
 import { DEFAULT_SCAN_SCHEDULE } from '../server/config-schedule.js'
 import { commitResults } from '../server/current-results.js'
 import { addDownloadRecord, setDownloadPhase } from '../server/download-store.js'
-import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { CONFIG_FILE, DATA_DIR, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { qbGetTorrents } from '../server/qbittorrent.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
@@ -114,20 +114,20 @@ async function signUp(baseUrl: string): Promise<(path: string, body?: unknown) =
     fetch(`${baseUrl}${path}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers })
 }
 
-for (const { state, keyFile, legacy, problem } of [
-  { state: 'its key is missing', keyFile: null, legacy: false, problem: /encryption key file .* is missing/ },
-  { state: 'its key is another one', keyFile: randomBytes(32), legacy: false, problem: /key does not match/ },
-  { state: 'its key is not a key', keyFile: Buffer.from('broken'), legacy: false, problem: /no valid encryption key/ },
-  { state: 'older separate credentials lost their key', keyFile: null, legacy: true, problem: /is missing/ },
+for (const { state, keyFile, problem } of [
+  { state: 'its key is missing', keyFile: null, problem: /encryption key file .* is missing/ },
+  { state: 'its key is another one', keyFile: randomBytes(32), problem: /key does not match/ },
+  { state: 'its key is not a key', keyFile: Buffer.from('broken'), problem: /no valid encryption key/ },
 ])
   test(`the app starts when ${state}, says so, and has every credential back with the right key`, async t => {
     const dataDir = mkdtempSync(join(tmpdir(), 'seadex-lost-key-'))
     t.after(() => rmSync(dataDir, { recursive: true, force: true }))
     const key = randomBytes(32)
     const secrets = encryptSecretValues({ sonarr_key: 'secret' }, key)
-    const settings = { sonarr_url: 'http://sonarr.invalid' }
-    writeFileSync(join(dataDir, 'config.json'), JSON.stringify(legacy ? settings : { ...settings, _secrets: secrets }))
-    if (legacy) writeFileSync(join(dataDir, 'secrets.enc.json'), JSON.stringify(secrets))
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({ sonarr_url: 'http://sonarr.invalid', _secrets: secrets }),
+    )
     if (keyFile) writeFileSync(join(dataDir, '.seadex-key'), keyFile)
 
     const server = await startServer({ DATA_DIR: dataDir, SECRETS_KEY_FILE: '', DO_NOT_TRACK: '1' })
@@ -180,7 +180,6 @@ for (const { state, breakSettings, problem } of [
     const saved = JSON.stringify({ ...SETTINGS, _secrets: encryptSecretValues(CREDENTIALS, key) })
     writeFileSync(configFile, saved)
     writeFileSync(join(dataDir, '.seadex-key'), key)
-    writeFileSync(join(dataDir, 'owned_torrents.json'), JSON.stringify([HASH]))
     breakSettings(configFile)
 
     const server = await startServer({ DATA_DIR: dataDir, SECRETS_KEY_FILE: '', DO_NOT_TRACK: '1' })
@@ -204,7 +203,6 @@ for (const { state, breakSettings, problem } of [
     const log = await (await api('/api/logs')).text()
     assert.match(log, /Saved settings cannot be read/)
     assert.doesNotMatch(log, /by-hand-secret/)
-    assert.equal(existsSync(join(dataDir, 'owned_downloads.json')), false, 'No download is filed without its client')
 
     rmSync(configFile, { recursive: true })
     writeFileSync(configFile, saved)
@@ -270,23 +268,6 @@ test('a credential written into config.json by hand works beside unreadable ones
   restoreKey()
   assert.deepEqual(savedCredentials(), CREDENTIALS)
   assert.equal(readOnlyConfig().radarr_key, 'by-hand')
-})
-
-test('separate credentials of an older version are not migrated while they cannot be read', t => {
-  keepConfigFiles(t)
-  const key = randomBytes(32)
-  writeFileSync(CONFIG_FILE, JSON.stringify({ ...SETTINGS, radarr_key: 'by-hand' }))
-  writeFileSync(ENCRYPTED_SECRETS_FILE, JSON.stringify(encryptSecretValues(CREDENTIALS, key)))
-  rmSync(SECRETS_KEY_FILE, { force: true })
-  const stored = readFileSync(CONFIG_FILE, 'utf8')
-  migrateConfig()
-  assert.equal(readFileSync(CONFIG_FILE, 'utf8'), stored, 'The migration waits')
-  saveSettings({ notify_enabled: false })
-  writeFileSync(SECRETS_KEY_FILE, key)
-  assert.deepEqual(savedCredentials(), CREDENTIALS)
-  migrateConfig()
-  rmSync(ENCRYPTED_SECRETS_FILE)
-  assert.deepEqual(savedCredentials(), CREDENTIALS)
 })
 
 for (const [entered, read] of [
@@ -578,36 +559,27 @@ test('settings saved after the key went missing keep a due scheduled scan, but m
   assert.deepEqual(await started(), [])
 })
 
-for (const { file, legacy } of [
-  { file: SECRETS_KEY_FILE, legacy: false },
-  { file: ENCRYPTED_SECRETS_FILE, legacy: true },
-])
-  test(`one failed read of ${legacy ? 'the older credentials file' : 'the key file'} is tried again, and replaces nothing`, t => {
-    const { restoreKey } = loseKey(t)
-    if (legacy) {
-      const { _secrets, ...settings } = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
-      writeFileSync(ENCRYPTED_SECRETS_FILE, JSON.stringify(_secrets))
-      writeFileSync(CONFIG_FILE, JSON.stringify(settings))
-    }
-    restoreKey()
-    failNextRead(t, file)
+test('one failed read of the key file is tried again, and replaces nothing', t => {
+  const { restoreKey } = loseKey(t)
+  restoreKey()
+  failNextRead(t, SECRETS_KEY_FILE)
 
-    assert.match(credentialsProblem() ?? '', /cannot be read: EIO/)
-    saveSettings({ notify_enabled: false })
-    assert.throws(() => saveSettings({ sonarr_key: 'entered' }), /cannot be read: EIO/)
-    const revision = configRevision()
-    t.mock.timers.enable({ apis: ['setInterval'] })
-    const scheduler = startScheduler()
-    t.after(() => {
-      clearInterval(scheduler)
-      rmSync(SCHEDULE_FILE, { force: true })
-      resetRuntimeForTests()
-    })
-    t.mock.timers.tick(5_000)
-    assert.equal(credentialsProblem(), null)
-    assert.notEqual(configRevision(), revision, 'A reload of the page is not answered from its cache')
-    assert.deepEqual(savedCredentials(), CREDENTIALS)
+  assert.match(credentialsProblem() ?? '', /cannot be read: EIO/)
+  saveSettings({ notify_enabled: false })
+  assert.throws(() => saveSettings({ sonarr_key: 'entered' }), /cannot be read: EIO/)
+  const revision = configRevision()
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const scheduler = startScheduler()
+  t.after(() => {
+    clearInterval(scheduler)
+    rmSync(SCHEDULE_FILE, { force: true })
+    resetRuntimeForTests()
   })
+  t.mock.timers.tick(5_000)
+  assert.equal(credentialsProblem(), null)
+  assert.notEqual(configRevision(), revision, 'A reload of the page is not answered from its cache')
+  assert.deepEqual(savedCredentials(), CREDENTIALS)
+})
 
 test('the library is not called outdated because its credentials cannot be read', async t => {
   const { restoreKey } = loseKey(t)

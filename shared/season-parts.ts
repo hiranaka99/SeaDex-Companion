@@ -17,17 +17,16 @@ export const samePart = (left: string, right: string): boolean => lastingPart(le
 
 export const sameGroup = (left: string, right: string): boolean => groupKey(left) === groupKey(right)
 
-export const isUnmatched = (season: Pick<SeasonPartsSource, 'match_status' | 'anilist_id' | 'status'>): boolean =>
-  season.match_status === 'unmatched' || (!season.anilist_id && season.status === 'missing')
+export const isUnmatched = (season: Pick<SeasonPartsSource, 'match_status'>): boolean =>
+  season.match_status === 'unmatched'
 
 export interface PartRelease {
   part?: string
 }
 
 export interface SeasonPartsSource<R extends PartRelease = PartRelease> extends Partial<
-  Pick<ResultItem, 'season' | 'match_status' | 'anilist_id' | 'have' | 'precise_part_ownership' | 'parts'>
+  Pick<ResultItem, 'season' | 'match_status' | 'have' | 'precise_part_ownership' | 'parts'>
 > {
-  status?: string
   releases: readonly R[]
 }
 
@@ -115,8 +114,6 @@ const partsSource = (season: SeasonPartsSource): readonly unknown[] => [
   season.have,
   season.precise_part_ownership,
   season.match_status,
-  season.anilist_id,
-  season.status,
   season.season,
 ]
 
@@ -172,8 +169,7 @@ export function relabelledParts<S extends SeasonPartsSource>(previous: S, curren
 }
 
 export function seasonAnilistIds(
-  season: Pick<SeasonPartsSource, 'parts' | 'match_status' | 'anilist_id' | 'status'> &
-    Partial<Pick<ResultItem, 'season_mapping_ids'>>,
+  season: Pick<SeasonPartsSource, 'parts' | 'match_status'> & Partial<Pick<ResultItem, 'season_mapping_ids'>>,
 ): number[] {
   if (isUnmatched(season)) return season.season_mapping_ids || []
   return (season.parts || []).flatMap(part => (part.anilist_id === null ? [] : [part.anilist_id]))

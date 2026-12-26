@@ -11,17 +11,12 @@ export const DEFAULT_SCAN_SCHEDULE: Config['scan_schedule'] = {
   missed_run: 'run_once',
 }
 
-export function normalizeScanSchedule(value: unknown, legacyMinutes?: number): Config['scan_schedule'] {
+export function normalizeScanSchedule(value: unknown): Config['scan_schedule'] {
   const source = value && typeof value === 'object' ? (value as JsonObject) : {}
   const mode = source.mode === 'daily' || source.mode === 'weekly' ? source.mode : 'interval'
-  const requestedEnabled =
-    source.enabled === undefined
-      ? legacyMinutes === undefined
-        ? DEFAULT_SCAN_SCHEDULE.enabled
-        : legacyMinutes > 0
-      : source.enabled === true
+  const requestedEnabled = source.enabled === undefined ? DEFAULT_SCAN_SCHEDULE.enabled : source.enabled === true
   const runsByInterval = requestedEnabled && mode === 'interval'
-  const rawInterval = Number(source.interval_minutes ?? legacyMinutes ?? DEFAULT_SCAN_SCHEDULE.interval_minutes)
+  const rawInterval = Number(source.interval_minutes ?? DEFAULT_SCAN_SCHEDULE.interval_minutes)
   const validInterval = Number.isInteger(rawInterval) && rawInterval >= 5 && rawInterval <= 525_600
   if (runsByInterval && !validInterval) throw new Error('scan_schedule.interval_minutes must be between 5 and 525600')
   const intervalMinutes = validInterval ? rawInterval : DEFAULT_SCAN_SCHEDULE.interval_minutes

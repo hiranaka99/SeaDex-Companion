@@ -71,11 +71,11 @@ describe('an announced upgrade of one cour', () => {
     const { library_key } = show.season('Show')
     if (ignored) {
       show.notified.clear()
-      await setExclusion(library_key!, 1, ignored, true)
+      await setExclusion(library_key, 1, ignored, true)
       await show.scan()
     }
     assert.equal(show.announced().length, 1)
-    return { ...show, library_key: library_key! }
+    return { ...show, library_key: library_key }
   }
   const old = { Old: [...EPISODES, ...SECOND_EPISODES] }
   const ownsFirst = { Remux: EPISODES, Old: SECOND_EPISODES }
@@ -176,7 +176,7 @@ describe('the log line of a finished scan', () => {
       { title: 'Other', releases: [remux] },
     ])
     await show.scan()
-    await setExclusion(show.season('Show').library_key!, 1, '', true)
+    await setExclusion(show.season('Show').library_key, 1, '', true)
     await show.scan()
     const finished = recentLog().lines.filter(line => line.includes('Scan finished in'))
     assert.match(finished.at(-1)!, /2 results \(1 upgrade, 1 ignored\)/)

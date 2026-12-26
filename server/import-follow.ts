@@ -44,7 +44,6 @@ const seasonKey = (libraryKey: string, season: number | null | undefined) => `${
 function seasonResults(results: ResultItem[]): SeasonResults {
   const bySeason: SeasonResults = new Map()
   for (const item of results) {
-    if (item.library_key === undefined) continue
     const key = seasonKey(item.library_key, item.season)
     if (!bySeason.has(key)) bySeason.set(key, item)
   }

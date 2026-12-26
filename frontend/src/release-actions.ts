@@ -908,7 +908,6 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   }
   const inspectionOf = (item: ResultItem, index: number): Inspection => {
     const rel = item.releases[index]
-    if (!item.library_key) return { state: 'ready', release: rel }
     const manifest = ports.files.get(item.library_key)
     if (!manifest || manifest.state === 'loading') return LOADING
     if (manifest.state === 'failed') return manifest
@@ -1386,7 +1385,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   const seasonInputs = (item: ResultItem, entries: SeasonDownloads): unknown[] => [
     item,
     entries,
-    item.library_key && ports.files.get(item.library_key),
+    ports.files.get(item.library_key),
     sendRoutes(),
     currentSeasonAvailability(item),
     sending,

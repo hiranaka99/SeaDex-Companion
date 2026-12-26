@@ -48,6 +48,7 @@ export function releaseFixture(overrides: Record<string, unknown> = {}) {
 export function resultFixture(releases: unknown[], overrides: Record<string, unknown> = {}) {
   return {
     key: 'show-1',
+    library_key: 'Sonarr:item1',
     arr: 'Sonarr',
     title: 'Show',
     season: 1,

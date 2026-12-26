@@ -5,7 +5,6 @@ import {
   type EpisodeCuts,
   type ExclusionKind,
   type EpisodeSelection,
-  type Ownership,
   type SeaDexPartListing,
   type PartOutcome,
   type PartRecord,
@@ -16,14 +15,10 @@ import {
 } from '../shared/contracts.js'
 import { needsFileSelection, torrentHashes } from '../shared/download-plan.js'
 import { fileSummary, totalBytes, type AnyFiles } from '../shared/file-summaries.js'
-import { releaseOwned } from '../shared/release-ownership.js'
-import { releaseComparison } from '../shared/releases.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
 import { FILES_SOURCE_PATTERN } from '../shared/ids.js'
-import { groupKey, isUnmatched, unnamedPartName } from '../shared/season-parts.js'
-import { PREFERENCE_BLOCKED_REASON, PRIVATE_ONLY_REASON } from '../shared/settings.js'
+import { isUnmatched } from '../shared/season-parts.js'
 import { scopeHashes } from './season-scope.js'
-import { replacesCopy } from './part-pick.js'
 
 const number = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
@@ -138,49 +133,10 @@ const mismatchedSizes = (value: unknown): Pick<Release, 'mismatched_sizes'> => {
   return sizes.length ? { mismatched_sizes: Object.fromEntries(sizes) } : {}
 }
 
-interface LegacyRelease {
-  files_match: boolean
-  satisfies?: boolean
-}
-
-function legacyOwnership(
-  item: Record<string, unknown>,
-  releases: Release[],
-  legacy: ReadonlyMap<Release, LegacyRelease>,
-): string[] {
-  const precise = item.precise_part_ownership === true
-  const verified = dictionary(item.verified_by_part, strings)
-  const mismatched = dictionary(item.mismatched_by_part, strings)
-  const owned = dictionary(item.owned_by_part, strings)
-  const have = dictionary(item.have_by_part, strings)
-  const groups = strings(item.have)
-  const matches = (release: Release) => legacy.get(release)?.files_match === true
-  const ownership = (release: Release): Ownership => {
-    const part = release.part || ''
-    const wanted = groupKey(release.releaseGroup)
-    const named = (listed: string[] | undefined) => Boolean(listed?.some(group => groupKey(group) === wanted))
-    if (matches(release)) return 'verified'
-    const sibling = releases.some(
-      other => matches(other) && (other.part || '') === part && groupKey(other.releaseGroup) === wanted,
-    )
-    if (sibling) return 'sibling'
-    if (named(verified[part])) return 'verified'
-    if (named(mismatched[part])) return 'mismatched'
-    if (named(precise ? owned[part] : groups)) return 'named'
-    if (precise && named(have[part])) return 'partial'
-    return 'none'
-  }
-  const reasons = releases.map(ownership)
-  releases.forEach((release, index) => Object.assign(release, ownershipOf(reasons[index])))
-  const settles = (release: Release) => legacy.get(release)?.satisfies ?? release.kind === 'best'
-  return [
-    ...new Set(releases.flatMap(release => (releaseOwned(release) && settles(release) ? [release.part || ''] : []))),
-  ]
-}
-
 const listedBytes = (lists: readonly AnyFiles[] | undefined): number | undefined =>
   lists?.length && lists.every(list => fileSummary(list).file_count > 0) ? (totalBytes(lists) ?? undefined) : undefined
 
+/** Results saved by 3.6.2 or earlier have no `listed_size`. */
 function legacyListedSize(release: Release, rawSelection: unknown): number {
   const narrowed = release.episode_selection?.scope === 'narrowed'
   return (
@@ -255,91 +211,7 @@ function savedParts(value: unknown[]): PartRecord[] {
   })
 }
 
-export const LEGACY_REASONS: Record<Exclude<PartOutcome, 'listed'>, string> = {
-  not_listed: 'Not listed on SeaDex',
-  no_releases: 'No releases available on SeaDex',
-  none_in_scope: 'No release candidates available',
-  private_only: PRIVATE_ONLY_REASON,
-  outside_preferences: PREFERENCE_BLOCKED_REASON,
-}
-
-const LEGACY_OUTCOMES = new Map(
-  Object.entries(LEGACY_REASONS).map(([outcome, reason]) => [reason, outcome as Exclude<PartOutcome, 'listed'>]),
-)
-
-interface LegacyPartFields {
-  have_by_part: Record<string, string[]>
-  owned_by_part: Record<string, string[]>
-  settled_parts: string[]
-  local_size_by_part: Record<string, number | undefined>
-  notes_by_part: Record<string, string>
-  urls: { label: string; url: string }[]
-  unavailable_parts: { label: string; reason: string }[]
-  anilist_ids?: number[]
-}
-
-function legacyPartFields(item: Record<string, unknown>, settledParts: string[]): LegacyPartFields {
-  return {
-    have_by_part: dictionary(
-      Object.keys(asRecord(item.have_by_part)).length ? item.have_by_part : item.owned_by_part,
-      strings,
-    ),
-    owned_by_part: dictionary(item.owned_by_part, strings),
-    settled_parts: settledParts,
-    local_size_by_part: dictionary(item.local_size_by_part, partSize),
-    notes_by_part: dictionary(item.notes_by_part, value => text(value) || ''),
-    urls: (Array.isArray(item.urls) ? item.urls : []).flatMap(raw => {
-      const value = asRecord(raw)
-      return typeof value.url === 'string' ? [{ label: text(value.label) || '', url: value.url }] : []
-    }),
-    unavailable_parts: (Array.isArray(item.unavailable_parts) ? item.unavailable_parts : []).map(raw => {
-      const value = asRecord(raw)
-      return { label: text(value.label) || '', reason: text(value.reason) || '' }
-    }),
-    ...(Array.isArray(item.anilist_ids) ? { anilist_ids: ids(item.anilist_ids) } : {}),
-  }
-}
-
-function legacyParts(result: ResultItem, saved: LegacyPartFields): PartRecord[] {
-  const unnamed = unnamedPartName(result)
-  const keyOf = (label: string) => (label === 'seadex.moe' || label === 'Movie' || label === unnamed ? '' : label)
-  const keys = new Set<string>([
-    ...Object.keys(saved.local_size_by_part),
-    ...Object.keys(saved.have_by_part),
-    ...Object.keys(saved.owned_by_part),
-    ...Object.keys(saved.notes_by_part),
-    ...saved.settled_parts,
-    ...result.releases.map(release => release.part || ''),
-    ...saved.urls.map(link => keyOf(link.label)),
-    ...saved.unavailable_parts.map(unavailable => keyOf(unavailable.label)),
-  ])
-  if (!keys.size) keys.add('')
-  const labels = [...keys].sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
-  const entries = saved.anilist_ids?.length === labels.length ? saved.anilist_ids : undefined
-  return labels.map((label, index) => {
-    const reason = saved.unavailable_parts.find(unavailable => keyOf(unavailable.label) === label)?.reason
-    const url = saved.urls.find(link => keyOf(link.label) === label)?.url
-    const notes = saved.notes_by_part[label]
-    const size = label ? saved.local_size_by_part[label] : result.local_size
-    return {
-      label,
-      anilist_id: entries ? entries[index] : labels.length === 1 && !label ? result.anilist_id : null,
-      ...(url ? { url } : {}),
-      outcome: reason === undefined ? 'listed' : (LEGACY_OUTCOMES.get(reason) ?? 'no_releases'),
-      settled: saved.settled_parts.includes(label),
-      holders: saved.owned_by_part[label] || [],
-      partial_holders: saved.have_by_part[label] || [],
-      ...(size === undefined ? {} : { local_size: size }),
-      ...(notes && notes !== '-' ? { notes } : {}),
-      ignored: false,
-    }
-  })
-}
-
-/**
- * Older shapes are read into this version's here and nowhere else. A split season's whole releases are linked again
- * rather than taken from what was saved, so old results offer only what the current rules allow.
- */
+/** A split season's whole releases are linked again rather than taken from what was saved. */
 export function normalizeResults(value: unknown): ResultItem[] {
   if (!Array.isArray(value)) return []
   return finishResults(decodeResults(value))
@@ -354,10 +226,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
     .filter(item => isRecord(item))
     .map(raw => {
       const item = asRecord(raw)
-      const releases: Release[] = []
-      const same = releaseComparison()
-      const legacy = new Map<Release, LegacyRelease>()
-      for (const rawRelease of Array.isArray(item.releases) ? item.releases : []) {
+      const releases = (Array.isArray(item.releases) ? item.releases : []).map((rawRelease): Release => {
         const source = asRecord(rawRelease)
         const hashes = strings(source.info_hashes)
         const release: Release = {
@@ -404,26 +273,8 @@ function decodeResults(value: unknown[]): ResultItem[] {
         const sources = release.torrent_available ? undefined : privateSources(source.private_sources)
         if (sources) release.private_sources = sources
         release.listed_size = partSize(source.listed_size) ?? legacyListedSize(release, source.episode_selection)
-        legacy.set(release, {
-          files_match: source.files_match === true,
-          ...(typeof source.satisfies === 'boolean' ? { satisfies: source.satisfies } : {}),
-        })
-        if (selection) {
-          releases.push(release)
-          continue
-        }
-        const index = releases.findIndex(
-          previous => (previous.part || '') === (release.part || '') && same(previous, release, true),
-        )
-        if (index < 0) releases.push(release)
-        else if (
-          replacesCopy(release, releases[index], {
-            copy: release.torrent_available,
-            listed: releases[index].torrent_available,
-          })
-        )
-          releases[index] = release
-      }
+        return release
+      })
       const status =
         item.status === 'best' || item.status === 'partial' || item.status === 'upgrade' || item.status === 'uncovered'
           ? item.status
@@ -454,7 +305,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
         banner: text(item.banner),
         anilist_id: typeof item.anilist_id === 'number' ? item.anilist_id : null,
         arr_url: text(item.arr_url),
-        ...(typeof item.library_key === 'string' ? { library_key: item.library_key } : {}),
+        library_key: text(item.library_key) || '',
         ...(item.match_status === 'matched' || item.match_status === 'unmatched'
           ? { match_status: item.match_status }
           : {}),
@@ -471,13 +322,9 @@ function decodeResults(value: unknown[]): ResultItem[] {
           : {}),
       } satisfies ResultItem
       if (isUnmatched(result)) {
-        const mapping = Array.isArray(item.season_mapping_ids) ? item.season_mapping_ids : item.anilist_ids
+        const mapping = item.season_mapping_ids
         return Array.isArray(mapping) ? { ...result, season_mapping_ids: ids(mapping) } : result
       }
-      if (Array.isArray(item.parts)) return { ...result, parts: savedParts(item.parts) }
-      const settledParts = Array.isArray(item.settled_parts)
-        ? [...new Set(strings(item.settled_parts))]
-        : legacyOwnership(item, releases, legacy)
-      return { ...result, parts: legacyParts(result, legacyPartFields(item, settledParts)) }
+      return { ...result, parts: savedParts(Array.isArray(item.parts) ? item.parts : []) }
     })
 }

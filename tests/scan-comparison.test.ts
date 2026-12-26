@@ -118,16 +118,6 @@ test('a title whose previous item is still in the library is never matched to it
   )
 })
 
-test('results without a library item are matched by source, AniList group and season', () => {
-  const legacy = season({ library_key: undefined })
-  const comparison = compareScans([legacy], [season({ library_key: undefined, title: 'Renamed' })])
-  assert.equal(comparison.seasons[0].previous, legacy)
-  const other = compareScans([legacy], [season({ library_key: undefined, group_id: 7, title: 'Other' })])
-  assert.equal(other.seasons[0].previous, null)
-  assert.deepEqual(other.removed, [legacy])
-  assert.equal(compareScans([legacy], [season()]).seasons[0].previous, legacy)
-})
-
 const replaced = () => season({ status: 'upgrade', have: ['Weekly'], local_size: 700 })
 
 test('a season compares its releases with the previous season', () => {

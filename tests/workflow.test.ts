@@ -16,8 +16,8 @@ after(() => {
   if (ownDataDir) rmSync(ownDataDir, { recursive: true, force: true })
 })
 
-const { DATA_DIR, DOWNLOAD_RECORDS_FILE, OWNED_TORRENTS_FILE } = await import('../server/paths.js')
-const { addDownloadRecord, downloadRecords, downloadRows, migrateOwnedDownloads, resetOwnedRuntime } =
+const { DATA_DIR } = await import('../server/paths.js')
+const { addDownloadRecord, downloadRecords, downloadRows, resetOwnedRuntime } =
   await import('../server/download-store.js')
 const { findAcquisitionRecord } = await import('./support/ledger.js')
 const { scanCoordinator } = await import('../server/scan-coordinator.js')
@@ -163,59 +163,6 @@ test('the acquisition ledger keeps every review row and resolves ownership from 
       'Rows reload from the durable ledger',
     )
     assert.ok(downloadRecords().some(candidate => candidate.id === record.id))
-  })
-})
-
-test('legacy owned torrents import their download detail records once', () => {
-  const hash = 'd'.repeat(40)
-  const unowned = 'e'.repeat(40)
-  const files = [LEDGER_FILE, OWNED_TORRENTS_FILE, DOWNLOAD_RECORDS_FILE]
-  preserveFiles(files, () => {
-    files.forEach(file => rmSync(file, { force: true }))
-    resetOwnedRuntime()
-    writeFileSync(OWNED_TORRENTS_FILE, JSON.stringify([hash]))
-    writeFileSync(
-      DOWNLOAD_RECORDS_FILE,
-      JSON.stringify({
-        [hash]: {
-          key: 'old-result',
-          release: 1,
-          title: 'Original title',
-          season: 2,
-          part: 'Cour 1',
-          releaseGroup: 'Example',
-          tracker: 'Nyaa',
-          size: 100,
-        },
-      }),
-    )
-    migrateOwnedDownloads('http://qb.test/')
-    const record = findAcquisitionRecord(hash, 'torrent')
-    assert.ok(record, 'A legacy owned torrent is app-owned after migration')
-    assert.equal(record.id, `t:${hash}`)
-    assert.deepEqual(
-      [record.client, record.endpoint, record.native_id, record.state],
-      ['qbittorrent', 'http://qb.test/', hash, 'accepted'],
-    )
-    assert.deepEqual(
-      record.card,
-      { title: 'Original title', season: 2, part: 'Cour 1', release_group: 'Example', tracker: 'Nyaa', size: 100 },
-      'Detail records become the card snapshot',
-    )
-    assert.deepEqual(
-      downloadRows(record.id),
-      [{ key: 'old-result', release: 1 }],
-      'The legacy row keeps the release association',
-    )
-    writeFileSync(OWNED_TORRENTS_FILE, JSON.stringify([hash, unowned]))
-    resetOwnedRuntime()
-    migrateOwnedDownloads('http://qb.test/')
-    assert.equal(
-      findAcquisitionRecord(unowned, 'torrent'),
-      null,
-      'Migration reads the durable ledger once the new file exists',
-    )
-    assert.equal(findAcquisitionRecord(hash, 'torrent')?.id, `t:${hash}`)
   })
 })
 

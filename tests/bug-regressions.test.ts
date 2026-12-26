@@ -11,14 +11,13 @@ import {
   CACHE_FILE,
   CONFIG_FILE,
   DATA_DIR,
-  ENCRYPTED_SECRETS_FILE,
   HISTORY_FILE,
   LOG_FILE,
   RELEASE_CHANGES_FILE,
   RESULTS_FILE,
   USER_RULES_FILE,
 } from '../server/paths.js'
-import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../server/config.js'
+import { DEFAULT_CONFIG, loadConfig } from '../server/config.js'
 import { committedResults, commitResults, currentResults } from '../server/current-results.js'
 import { stubAniList } from './support/anilist.js'
 import { resultItem, seasonResult, seedResults } from './support/results.js'
@@ -26,7 +25,7 @@ import { compareScans } from '../server/scan-comparison.js'
 import { loadScanHistory } from '../server/history.js'
 import { loadUserRules } from '../server/user-rules.js'
 import { qbGetTorrents } from '../server/qbittorrent.js'
-import { readLogTail, recentLog } from '../server/logging.js'
+import { readLogTail } from '../server/logging.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { createScanService } from '../server/scan.js'
 import { mergeComplementaryCandidates, seadexBest } from '../server/catalog.js'
@@ -354,45 +353,23 @@ test('log tails retain the first line and complete lines on a byte boundary', as
 })
 
 test('persisted collections tolerate non-object JSON roots and invalid array entries', async () => {
-  await preserveFiles(
-    [CONFIG_FILE, ENCRYPTED_SECRETS_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE],
-    () => {
-      for (const root of ['null', '[]', '7']) {
-        for (const file of [CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE])
-          writeFileSync(file, root)
-        assert.deepEqual(loadConfig().arr_instances, [])
-        assert.deepEqual(createAniList({ cacheFile: CACHE_FILE }).cacheInfo(), { entries: 0, valid: false })
-        assert.deepEqual(committedResults(), { results: [], last_run: null })
-        assert.deepEqual(loadUserRules(), { mappings: {}, season_mappings: {}, exclusions: [] })
-        assert.deepEqual(loadScanHistory(), [])
-      }
-      writeFileSync(RESULTS_FILE, JSON.stringify({ results: [null, 7, [], { key: 'valid' }], last_run: 3 }))
-      assert.deepEqual(
-        committedResults().results.map(result => result.key),
-        ['valid'],
-      )
-      assert.deepEqual(committedResults().results[0].releases, [])
-      assert.equal(committedResults().last_run, null)
-    },
-  )
-})
-
-test('a configuration saved before hiding was removed loads and saves without its hidden titles', async () => {
-  await preserveFiles([CONFIG_FILE, ENCRYPTED_SECRETS_FILE, LOG_FILE], () => {
-    writeFileSync(
-      CONFIG_FILE,
-      JSON.stringify({ sonarr_url: 'http://sonarr', hidden: ['42'], unhide_on_new_best: true }),
+  await preserveFiles([CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE], () => {
+    for (const root of ['null', '[]', '7']) {
+      for (const file of [CONFIG_FILE, CACHE_FILE, RESULTS_FILE, USER_RULES_FILE, HISTORY_FILE])
+        writeFileSync(file, root)
+      assert.deepEqual(loadConfig().arr_instances, [])
+      assert.deepEqual(createAniList({ cacheFile: CACHE_FILE }).cacheInfo(), { entries: 0, valid: false })
+      assert.deepEqual(committedResults(), { results: [], last_run: null })
+      assert.deepEqual(loadUserRules(), { mappings: {}, season_mappings: {}, exclusions: [] })
+      assert.deepEqual(loadScanHistory(), [])
+    }
+    writeFileSync(RESULTS_FILE, JSON.stringify({ results: [null, 7, [], { key: 'valid' }], last_run: 3 }))
+    assert.deepEqual(
+      committedResults().results.map(result => result.key),
+      ['valid'],
     )
-    rmSync(LOG_FILE, { force: true })
-    const logged = recentLog().revision
-    const config = loadConfig()
-    assert.equal(config.sonarr_url, 'http://sonarr')
-    assert.ok(!('hidden' in config) && !('unhide_on_new_best' in config))
-    assert.equal(recentLog().revision, logged, 'The removed keys are dropped without a warning')
-    saveConfig(config)
-    const stored = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
-    assert.equal(stored.sonarr_url, 'http://sonarr')
-    assert.ok(!('hidden' in stored) && !('unhide_on_new_best' in stored))
+    assert.deepEqual(committedResults().results[0].releases, [])
+    assert.equal(committedResults().last_run, null)
   })
 })
 

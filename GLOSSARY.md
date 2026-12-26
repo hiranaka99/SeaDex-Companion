@@ -77,7 +77,7 @@ The whole byte total and file count of one torrent or private source a release l
 _Avoid_: manifest (the complete file lists), torrent size (SeaDex's release size)
 
 **Title file manifest**:
-Every season of one library title with the complete file lists of its listed releases (torrents, private sources and selected files), read from the results of one results revision, each release named by its identity. Release details read what they inspect from it (the file list, per-file sizes, episode ranges, bundled specials and transfer names), as the library results carry only file summaries and season scopes. A result saved before results named their library title has none; the library results name every file of its releases instead.
+Every season of one library title with the complete file lists of its listed releases (torrents, private sources and selected files), read from the results of one results revision, each release named by its identity. Release details read what they inspect from it (the file list, per-file sizes, episode ranges, bundled specials and transfer names), as the library results carry only file summaries and season scopes.
 _Avoid_: file listing (a replay listing is something else), file summary (one list's total and count)
 
 **Bundled special**:

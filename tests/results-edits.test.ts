@@ -179,13 +179,6 @@ test('switching the kind of an ignore the server refuses takes the switch back',
   ])
 })
 
-test('a season saved before results named their library item cannot be ignored, and sends nothing', async () => {
-  const shown = season({ library_key: undefined })
-  const { edits, sent, notices } = library([shown])
-  await edits.send({ type: 'ignore', season: shown, part: '', ignored: true })
-  assert.deepEqual([sent.length, notices.length, edits.getSnapshot().ignoring], [0, 0, null])
-})
-
 const change = (id: string, detected_at: string): ReleaseChange => ({
   id,
   detected_at,
@@ -421,15 +414,4 @@ test('a match the server refuses stays open and rejects with the reason, and not
   )
   await edits.send({ type: 'close-match' })
   assert.equal(edits.getSnapshot().correction, null)
-})
-
-test('a title saved before results named their library item asks for a new scan before its match is corrected', async () => {
-  const first = season({ library_key: undefined })
-  const { edits, sent } = library([first])
-  await edits.send({ type: 'correct-match', card: 'card', result: first, season: null })
-  await assert.rejects(
-    edits.send({ type: 'apply-match', anilistIds: [42] }),
-    /Run a new scan before correcting this match/,
-  )
-  assert.equal(sent.length, 0)
 })
