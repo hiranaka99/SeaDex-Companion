@@ -419,6 +419,7 @@ test('a replaced runtime writes nothing it had pending, as a process that exits'
 
 function sweptOrigins(t: TestContext): string[] {
   resetRuntimeForTests()
+  clearResults()
   t.after(() => {
     fs.rmSync(CONFIG_FILE, { force: true })
     clearResults()
