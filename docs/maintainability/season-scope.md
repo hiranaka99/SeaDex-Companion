@@ -8,9 +8,7 @@
 
 ## Catalog entries
 
-The catalog (`seadexBest`, `server/catalog.ts`) describes a SeaDex entry as SeaDex does, a list of releases (`SeaDexEntry.releases`) with no seasons: one release per torrent with every file SeaDex lists for it, at the whole release's size and file count, and the complementary uploads of one group on one tracker merged into one release once per entry (`mergeComplementaryCandidates`), when no episode, as their file names give it with its season label (`labelledEpisodes`, every episode of a file that holds several), is in two of them. Uploads whose episodes cannot be read stay separate. An entry is merged the first time its releases are read, once, so the entries no library title reads are never merged, and the file names of a group's only upload on a tracker are never read.
-
-`releases` is an enumerable getter until that first read, which replaces it with the merged list: anything that reads every property of an entry (`JSON.stringify`, a spread, `structuredClone`) merges it as a read does. The scan finds the catalog's private trackers with `privateTrackers`, which reads an entry's uploads unmerged unless one group's uploads on one tracker are some public and some not, as a merged release is public when any of its uploads is. An entry SeaDex lists no torrent for keeps an empty list.
+The catalog (`seadexBest`, `server/catalog.ts`) describes a SeaDex entry as SeaDex does, a list of releases (`SeaDexEntry.releases`) with no seasons: one release per torrent with every file SeaDex lists for it, at the whole release's size and file count, and the complementary uploads of one group on one tracker merged into one release once per entry (`mergeComplementaryCandidates`), when no episode, as their file names give it with its season label (`labelledEpisodes`, every episode of a file that holds several), is in two of them. Uploads whose episodes cannot be read stay separate. An entry SeaDex lists no torrent for keeps an empty list.
 
 ## What the pick compares
 

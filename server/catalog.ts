@@ -1,13 +1,4 @@
-import {
-  checkCatalogFreshness,
-  loadCatalogPage,
-  readFreshness,
-  type CatalogFreshness,
-  type CollectionFreshness,
-} from './catalog-client.js'
-import { scanRequests } from './http.js'
-import { log } from './logging.js'
-import { errorMessage } from '../shared/errors.js'
+import { loadCatalogPage } from './catalog-client.js'
 import { byLabelledEpisode, labelledEpisodes, type LabelledEpisode } from './episode-map.js'
 import type { JsonObject, ReleaseCandidate, SeaDexEntry } from './types.js'
 import { normalizeInfoHash } from '../shared/ids.js'
@@ -39,17 +30,6 @@ export function guessQuality(filename: string): string {
   return `${resolution} ${source}`.trim()
 }
 
-type EpisodeReader = typeof labelledEpisodes
-
-function uploadGroups(candidates: ReleaseCandidate[]): ReleaseCandidate[][] {
-  const groups = new Map<string, ReleaseCandidate[]>()
-  for (const candidate of candidates) {
-    const key = `${groupKey(candidate.releaseGroup)}\0${trackerKey(candidate.tracker)}`
-    addToList(groups, key, candidate)
-  }
-  return [...groups.values()]
-}
-
 interface MergeSet {
   members: ReleaseCandidate[]
   coverage: Map<number, Set<number | null>>
@@ -60,12 +40,12 @@ function holds(set: MergeSet, episode: LabelledEpisode): boolean {
   return seasons !== undefined && (episode.season === null || seasons.has(episode.season) || seasons.has(null))
 }
 
-function mergeGroup(uploads: ReleaseCandidate[], readEpisodes: EpisodeReader): ReleaseCandidate[] {
+function mergeGroup(uploads: ReleaseCandidate[]): ReleaseCandidate[] {
   if (uploads.length === 1) return uploads
   const sets: MergeSet[] = []
   const first = new Map<ReleaseCandidate, LabelledEpisode | undefined>()
   for (const candidate of uploads) {
-    const episodes = readEpisodes(candidate)
+    const episodes = labelledEpisodes(candidate)
     first.set(candidate, episodes[0])
     let target = episodes.length
       ? sets.find(set => set.coverage.size > 0 && !episodes.some(episode => holds(set, episode)))
@@ -101,11 +81,11 @@ function mergeGroup(uploads: ReleaseCandidate[], readEpisodes: EpisodeReader): R
  * Non-overlapping uploads of one entry by the same group and tracker (per-episode torrents, partial batches) are merged
  * into one release. Overlapping ones are re-releases and stay separate, as do uploads whose episodes cannot be read.
  */
-export function mergeComplementaryCandidates(
-  candidates: ReleaseCandidate[],
-  readEpisodes: EpisodeReader = labelledEpisodes,
-): ReleaseCandidate[] {
-  return uploadGroups(candidates).flatMap(uploads => mergeGroup(uploads, readEpisodes))
+export function mergeComplementaryCandidates(candidates: ReleaseCandidate[]): ReleaseCandidate[] {
+  const groups = new Map<string, ReleaseCandidate[]>()
+  for (const candidate of candidates)
+    addToList(groups, `${groupKey(candidate.releaseGroup)}\0${trackerKey(candidate.tracker)}`, candidate)
+  return [...groups.values()].flatMap(mergeGroup)
 }
 
 function torrentRelease(torrent: JsonObject, files: { name: string; length: number }[]): ReleaseCandidate {
@@ -138,7 +118,6 @@ const PAGE_CONCURRENCY = 4
 interface ListedEntry {
   alid: number
   notes: string
-  updated: string
   releases: ReleaseCandidate[]
 }
 
@@ -151,7 +130,6 @@ function readPage(data: JsonObject): ListedEntry[] {
   return (data.items as JsonObject[]).map(item => ({
     alid: Number(item.alID),
     notes: item.notes || '',
-    updated: typeof item.updated === 'string' ? item.updated : '',
     releases: ((item.expand?.trs || []) as JsonObject[]).map(torrent =>
       torrentRelease(
         torrent,
@@ -164,115 +142,27 @@ function readPage(data: JsonObject): ListedEntry[] {
   }))
 }
 
-const catalogFreshness = new WeakMap<Map<number, SeaDexEntry>, CatalogFreshness>()
-
-async function currentFreshness(
-  check: typeof checkCatalogFreshness,
-  withEntries: boolean,
-): Promise<{ entries?: CollectionFreshness; torrents: CollectionFreshness } | undefined> {
-  try {
-    const [entries, torrents] = await Promise.all([withEntries ? check('entries') : undefined, check('torrents')])
-    return { entries, torrents }
-  } catch (error) {
-    scanRequests.getStore()?.throwIfAborted()
-    log('WARNING', `SeaDex catalog freshness could not be checked (${errorMessage(error)}); downloading it`)
-    return undefined
-  }
-}
-
-const sameFreshness = (left: CollectionFreshness | undefined, right: CollectionFreshness) =>
-  left?.updated === right.updated && left.count === right.count
-
-const unmerged = new WeakMap<SeaDexEntry, ReleaseCandidate[]>()
-
-/**
- * Merged lazily: `releases` is a getter until first read, and serializing, spreading or cloning the entry triggers it.
- */
-function listedEntry(
-  url: string,
-  notes: string,
-  uploads: ReleaseCandidate[],
-  readEpisodes: EpisodeReader,
-): SeaDexEntry {
-  const entry = { url, notes } as SeaDexEntry
-  const settle = (releases: ReleaseCandidate[]): ReleaseCandidate[] => {
-    unmerged.delete(entry)
-    Object.defineProperty(entry, 'releases', { value: releases, writable: true, enumerable: true, configurable: true })
-    return releases
-  }
-  Object.defineProperty(entry, 'releases', {
-    get: () => settle(mergeComplementaryCandidates(uploads, readEpisodes)),
-    set: settle,
-    enumerable: true,
-    configurable: true,
-  })
-  unmerged.set(entry, uploads)
-  return entry
-}
-
-export function privateTrackers(entry: SeaDexEntry): string[] {
-  const uploads = unmerged.get(entry)
-  const releases =
-    uploads && uploadGroups(uploads).every(group => group.every(isDownloadable) || !group.some(isDownloadable))
-      ? uploads
-      : entry.releases
-  return [
-    ...new Set(releases.filter(release => !isDownloadable(release)).map(release => trackerKey(release.tracker))),
-  ].filter(Boolean)
-}
+export const privateTrackers = (entry: SeaDexEntry): string[] => [
+  ...new Set(entry.releases.flatMap(release => (isDownloadable(release) ? [] : trackerKey(release.tracker) || []))),
+]
 
 export async function seadexBest(
-  dependencies: {
-    loadPage?: typeof loadCatalogPage
-    labelledEpisodes?: EpisodeReader
-    checkFreshness?: typeof checkCatalogFreshness
-    previous?: Map<number, SeaDexEntry>
-  } = {},
+  dependencies: { loadPage?: typeof loadCatalogPage } = {},
 ): Promise<Map<number, SeaDexEntry>> {
   const loadPage = dependencies.loadPage ?? loadCatalogPage
-  const check = dependencies.checkFreshness ?? (dependencies.loadPage ? undefined : checkCatalogFreshness)
-  const held = dependencies.previous && catalogFreshness.get(dependencies.previous)
-  // Asked before any page is read, so a torrent changed during the download is seen by the next check.
-  const current = check ? await currentFreshness(check, Boolean(held)) : undefined
-  if (
-    held &&
-    current &&
-    sameFreshness(current.entries, held.entries) &&
-    sameFreshness(current.torrents, held.torrents)
-  ) {
-    log('INFO', `SeaDex catalog unchanged since it was loaded (${held.entries.count} entries); reusing it`)
-    return dependencies.previous!
-  }
   const first = await loadPage(1)
   const pages: ListedEntry[][] = [readPage(first)]
   const rest = Array.from({ length: Math.max(0, Number(first.totalPages) - 1) }, (_, index) => index + 2)
   await forEachBounded(rest, PAGE_CONCURRENCY, async (page, index) => {
     pages[index + 1] = readPage(await loadPage(page))
   })
-  const entries = pages.flat()
-  // The latest update among the entries the pages listed, as they were read: an entry updated during the download
-  // after its page was read keeps its earlier time here, so the next freshness check sees the change.
-  const entryFreshness = entries.every(listed => listed.updated)
-    ? readFreshness(
-        entries.reduce((latest, listed) => (listed.updated > latest ? listed.updated : latest), ''),
-        first.totalItems,
-      )
-    : undefined
-  const freshness: CatalogFreshness | undefined =
-    entryFreshness && current ? { entries: entryFreshness, torrents: current.torrents } : undefined
   const listings = new Map<number, { notes: string; uploads: ReleaseCandidate[] }>()
-  for (const listed of entries) {
-    let listing = listings.get(listed.alid)
-    if (!listing) {
-      listing = { notes: listed.notes, uploads: [] }
-      listings.set(listed.alid, listing)
-    }
-    for (const release of listed.releases) listing.uploads.push(release)
-  }
-  const readEpisodes = dependencies.labelledEpisodes ?? labelledEpisodes
-  const best = new Map<number, SeaDexEntry>()
-  if (freshness) catalogFreshness.set(best, freshness)
-  for (const [alid, { notes, uploads }] of listings)
-    best.set(alid, listedEntry(`https://seadex.moe/${alid}/`, notes, uploads, readEpisodes))
-  return best
+  for (const { alid, notes, releases } of pages.flat())
+    getOrCreate(listings, alid, () => ({ notes, uploads: [] })).uploads.push(...releases)
+  return new Map(
+    [...listings].map(([alid, { notes, uploads }]) => [
+      alid,
+      { url: `https://seadex.moe/${alid}/`, notes, releases: mergeComplementaryCandidates(uploads) },
+    ]),
+  )
 }
