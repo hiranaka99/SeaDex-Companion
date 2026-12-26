@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import {
   cancelDownloads,
   cancelUsenetChecks,
@@ -19,53 +19,45 @@ import type { DownloadProtocol } from '../frontend/src/api.js'
 import type { Config } from '../frontend/src/types.js'
 import type { ConfigUpdate } from '../shared/contracts.js'
 
-test('provider-backed reviews have no aggregate timeout and honor explicit cancellation', async () => {
-  const originalFetch = globalThis.fetch,
-    originalTimeout = AbortSignal.timeout
+const mockFetch = (t: TestContext, answer: typeof fetch) => t.mock.method(globalThis, 'fetch', answer)
+
+test('provider-backed reviews have no aggregate timeout and honor explicit cancellation', async t => {
+  const originalTimeout = AbortSignal.timeout
   const timeouts: number[] = []
-  AbortSignal.timeout = ms => {
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
     timeouts.push(ms)
     return originalTimeout(ms)
-  }
-  globalThis.fetch = async (_input, init) => {
+  })
+  const fetched = mockFetch(t, async (_input, init) => {
     const { promise, reject } = Promise.withResolvers<Response>()
     const signal = init?.signal as AbortSignal
     signal.addEventListener('abort', () => reject(signal.reason), { once: true })
     return promise
+  })
+  for (const request of [
+    (signal: AbortSignal) => preflightDownload([], 'bulk', false, signal),
+    (signal: AbortSignal) => usenetAvailability([], false, signal),
+  ]) {
+    const controller = new AbortController()
+    const pending = request(controller.signal)
+    assert.deepEqual(timeouts, [], 'Provider pacing must not inherit an aggregate deadline')
+    controller.abort()
+    await assert.rejects(pending, error => error instanceof DOMException && error.name === 'AbortError')
   }
-  try {
-    for (const request of [
-      (signal: AbortSignal) => preflightDownload([], 'bulk', false, signal),
-      (signal: AbortSignal) => usenetAvailability([], false, signal),
-    ]) {
-      const controller = new AbortController()
-      const pending = request(controller.signal)
-      assert.deepEqual(timeouts, [], 'Provider pacing must not inherit an aggregate deadline')
-      controller.abort()
-      await assert.rejects(pending, error => error instanceof DOMException && error.name === 'AbortError')
-    }
-    globalThis.fetch = async () => Response.json({})
-    await getStatus()
-    assert.deepEqual(timeouts, [30_000], 'Normal APIs retain their timeout')
-  } finally {
-    globalThis.fetch = originalFetch
-    AbortSignal.timeout = originalTimeout
-  }
+  fetched.mock.mockImplementation(async () => Response.json({}))
+  await getStatus()
+  assert.deepEqual(timeouts, [30_000], 'Normal APIs retain their timeout')
 })
 
-async function sendAnswered(body: unknown, status = 200, protocol: DownloadProtocol = 'usenet') {
-  const originalFetch = globalThis.fetch
+async function sendAnswered(t: TestContext, body: unknown, status = 200, protocol: DownloadProtocol = 'usenet') {
   const posted: unknown[] = []
-  globalThis.fetch = async (_input, init) => {
+  const fetched = mockFetch(t, async (_input, init) => {
     posted.push(JSON.parse(String(init?.body)))
     return Response.json(body, { status })
-  }
-  try {
-    const outcome = await sendDownload('one-shot-plan', protocol, { whole_source: true, disk_space: true })
-    return { outcome, posted }
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  })
+  const outcome = await sendDownload('one-shot-plan', protocol, { whole_source: true, disk_space: true })
+  fetched.mock.restore()
+  return { outcome, posted }
 }
 
 const receipt = {
@@ -78,38 +70,38 @@ const receipt = {
   category: 'anime',
 }
 
-test('a confirmed single send is reported as sent to the client that took it', async () => {
-  const { outcome, posted } = await sendAnswered(receipt)
+test('a confirmed single send is reported as sent to the client that took it', async t => {
+  const { outcome, posted } = await sendAnswered(t, receipt)
   assert.deepEqual(outcome, { kind: 'sent', client: 'sabnzbd' })
   assert.deepEqual(posted, [{ plan_id: 'one-shot-plan', acknowledge: { whole_source: true, disk_space: true } }])
 })
 
-test('a single send a tracked download covers is reported with the client that has it', async () => {
+test('a single send a tracked download covers is reported with the client that has it', async t => {
   const covered = { ...receipt, protocol: 'torrent', client: 'qbittorrent', covered: true }
-  assert.deepEqual((await sendAnswered(covered)).outcome, { kind: 'covered', client: 'qbittorrent' })
+  assert.deepEqual((await sendAnswered(t, covered)).outcome, { kind: 'covered', client: 'qbittorrent' })
 })
 
-test('a single send of a plan that expired or was already used is reported as expired', async () => {
+test('a single send of a plan that expired or was already used is reported as expired', async t => {
   const expired = {
     ok: false,
     error: 'This review has expired or was already used. Re-run the review before submitting.',
   }
-  assert.deepEqual((await sendAnswered(expired, 410)).outcome, { kind: 'expired', reason: expired.error })
+  assert.deepEqual((await sendAnswered(t, expired, 410)).outcome, { kind: 'expired', reason: expired.error })
 })
 
-test('a refused single send is reported as rejected with the server reason', async () => {
+test('a refused single send is reported as rejected with the server reason', async t => {
   const failed = {
     ...receipt,
     ok: false,
     error: '1 source(s) failed: Show S1: disk full',
     failures: [{ protocol: 'usenet', label: 'Show S1', code: 'client', error: 'disk full' }],
   }
-  assert.deepEqual((await sendAnswered(failed, 502)).outcome, { kind: 'rejected', reason: failed.error })
+  assert.deepEqual((await sendAnswered(t, failed, 502)).outcome, { kind: 'rejected', reason: failed.error })
 })
 
-test('a single send the client never confirmed is reported as acceptance unknown, naming that client', async () => {
+test('a single send the client never confirmed is reported as acceptance unknown, naming that client', async t => {
   const unconfirmed = { ...receipt, ok: false, error: 'SABnzbd did not confirm acceptance', acceptance_unknown: true }
-  assert.deepEqual((await sendAnswered(unconfirmed, 502)).outcome, {
+  assert.deepEqual((await sendAnswered(t, unconfirmed, 502)).outcome, {
     kind: 'acceptance_unknown',
     client: 'sabnzbd',
     reason: 'SABnzbd did not confirm acceptance',
@@ -123,109 +115,91 @@ test('a single send the client never confirmed is reported as acceptance unknown
     failures: [{ protocol: 'torrent', label: 'Show S1', code: 'acceptance_unknown', error: 'not settled' }],
     acceptance_unknown: true,
   }
-  assert.deepEqual((await sendAnswered(unsettled, 502, 'torrent')).outcome, {
+  assert.deepEqual((await sendAnswered(t, unsettled, 502, 'torrent')).outcome, {
     kind: 'acceptance_unknown',
     client: 'qbittorrent',
     reason: unsettled.error,
   })
 })
 
-test('bulk cancellation sends the exact reviewed records even when all were checked', async () => {
-  const originalFetch = globalThis.fetch
+test('bulk cancellation sends the exact reviewed records even when all were checked', async t => {
   let body: unknown
-  globalThis.fetch = async (_input, init) => {
+  mockFetch(t, async (_input, init) => {
     body = JSON.parse(String(init?.body))
     return Response.json({ ok: true, removed: [], failures: [] })
-  }
-  try {
-    await cancelDownloads(['reviewed-a', 'reviewed-b'], false)
-    assert.deepEqual(body, { record_ids: ['reviewed-a', 'reviewed-b'], remove_files: false })
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  })
+  await cancelDownloads(['reviewed-a', 'reviewed-b'], false)
+  assert.deepEqual(body, { record_ids: ['reviewed-a', 'reviewed-b'], remove_files: false })
 })
 
-test('availability requests name the rows to search, verify and cancel, and nothing else about them', async () => {
-  const originalFetch = globalThis.fetch
+test('availability requests name the rows to search, verify and cancel, and nothing else about them', async t => {
   const requests: { path: string; body: Record<string, unknown>; keepalive?: boolean }[] = []
-  globalThis.fetch = async (input, init) => {
+  const fetched = mockFetch(t, async (input, init) => {
     requests.push({ path: String(input), body: JSON.parse(String(init?.body)), keepalive: init?.keepalive })
     return Response.json({ ok: true, config_generation: 1, results: [] })
-  }
-  try {
-    const selections = [
-      { key: 'one', release: 0, identity: 'identity-one' },
-      { key: 'two', release: 1, identity: 'identity-two' },
-    ]
-    await usenetAvailability(selections, false, undefined, {
-      search: [],
-      verify: [selections[0]],
-      cancel_verify: [selections[1]],
-    })
-    assert.deepEqual(requests[0].body, {
-      selections,
-      verify: [{ key: 'one', release: 0 }],
-      cancel_verify: [{ key: 'two', release: 1 }],
-    })
-    assert.equal(requests[0].keepalive, undefined)
+  })
+  const selections = [
+    { key: 'one', release: 0, identity: 'identity-one' },
+    { key: 'two', release: 1, identity: 'identity-two' },
+  ]
+  await usenetAvailability(selections, false, undefined, {
+    search: [],
+    verify: [selections[0]],
+    cancel_verify: [selections[1]],
+  })
+  assert.deepEqual(requests[0].body, {
+    selections,
+    verify: [{ key: 'one', release: 0 }],
+    cancel_verify: [{ key: 'two', release: 1 }],
+  })
+  assert.equal(requests[0].keepalive, undefined)
 
-    cancelUsenetChecks([])
-    assert.equal(requests.length, 1, 'Nothing to cancel sends nothing')
-    cancelUsenetChecks([{ ...selections[1], protocol: 'usenet' }])
-    assert.deepEqual(requests[1], {
-      path: '/api/usenet/availability',
-      body: { selections: [selections[1]], cancel_verify: [{ key: 'two', release: 1 }] },
-      keepalive: true,
-    })
-    globalThis.fetch = async () => {
-      throw new Error('Fixture connection lost')
-    }
-    cancelUsenetChecks([selections[0]])
-    await new Promise(resolve => setImmediate(resolve))
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  cancelUsenetChecks([])
+  assert.equal(requests.length, 1, 'Nothing to cancel sends nothing')
+  cancelUsenetChecks([{ ...selections[1], protocol: 'usenet' }])
+  assert.deepEqual(requests[1], {
+    path: '/api/usenet/availability',
+    body: { selections: [selections[1]], cancel_verify: [{ key: 'two', release: 1 }] },
+    keepalive: true,
+  })
+  fetched.mock.mockImplementation(async () => {
+    throw new Error('Fixture connection lost')
+  })
+  cancelUsenetChecks([selections[0]])
+  await new Promise(resolve => setImmediate(resolve))
 })
 
-test('successful configuration saves invalidate availability even when a secret stays configured', async () => {
-  const originalFetch = globalThis.fetch
+test('successful configuration saves invalidate availability even when a secret stays configured', async t => {
   const before = getUsenetAvailabilityRevision()
   let notifications = 0
-  const unsubscribe = subscribeUsenetAvailability(() => {
-    notifications += 1
-  })
-  globalThis.fetch = async () => Response.json({ amenzb_key_configured: true })
-  try {
-    await saveConfig({ amenzb_key: 'replacement-fixture-key' })
-    assert.equal(getUsenetAvailabilityRevision(), before + 1)
-    assert.equal(notifications, 1)
-    await saveConfig({ datetime_format: 'YYYY-MM-DD HH:mm:ss' })
-    assert.equal(getUsenetAvailabilityRevision(), before + 1, 'Unrelated settings preserve compatible availability')
-    globalThis.fetch = async () => Response.json({ error: 'Fixture save failed' }, { status: 503 })
-    await assert.rejects(saveConfig({ amenzb_key: 'another-fixture-key' }))
-    assert.equal(getUsenetAvailabilityRevision(), before + 1, 'Failed saves leave the active scope unchanged')
-  } finally {
-    unsubscribe()
-    globalThis.fetch = originalFetch
-  }
+  t.after(
+    subscribeUsenetAvailability(() => {
+      notifications += 1
+    }),
+  )
+  const fetched = mockFetch(t, async () => Response.json({ amenzb_key_configured: true }))
+  await saveConfig({ amenzb_key: 'replacement-fixture-key' })
+  assert.equal(getUsenetAvailabilityRevision(), before + 1)
+  assert.equal(notifications, 1)
+  await saveConfig({ datetime_format: 'YYYY-MM-DD HH:mm:ss' })
+  assert.equal(getUsenetAvailabilityRevision(), before + 1, 'Unrelated settings preserve compatible availability')
+  fetched.mock.mockImplementation(async () => Response.json({ error: 'Fixture save failed' }, { status: 503 }))
+  await assert.rejects(saveConfig({ amenzb_key: 'another-fixture-key' }))
+  assert.equal(getUsenetAvailabilityRevision(), before + 1, 'Failed saves leave the active scope unchanged')
 })
 
-test('provider URL changes rebind availability while repeated config reads preserve its scope', async () => {
-  const originalFetch = globalThis.fetch
+test('provider URL changes rebind availability while repeated config reads preserve its scope', async t => {
   let url = 'https://fixture-provider.invalid'
-  globalThis.fetch = async () =>
-    Response.json({ animetosho_enabled: true, animetosho_url: url, amenzb_key_configured: true })
-  try {
-    await getConfig()
-    const before = getUsenetAvailabilityRevision()
-    await getConfig()
-    assert.equal(getUsenetAvailabilityRevision(), before)
-    url = 'https://replacement-provider.invalid'
-    await saveConfig({ animetosho_url: url })
-    assert.equal(getUsenetAvailabilityRevision(), before + 1)
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  mockFetch(t, async () =>
+    Response.json({ animetosho_enabled: true, animetosho_url: url, amenzb_key_configured: true }),
+  )
+  await getConfig()
+  const before = getUsenetAvailabilityRevision()
+  await getConfig()
+  assert.equal(getUsenetAvailabilityRevision(), before)
+  url = 'https://replacement-provider.invalid'
+  await saveConfig({ animetosho_url: url })
+  assert.equal(getUsenetAvailabilityRevision(), before + 1)
 })
 
 test('a configuration save reads download progress again only when it changes a download client', () => {
@@ -257,38 +231,28 @@ test('a configuration save reads download progress again only when it changes a 
   )
 })
 
-test('a scan of one title names its library key, and a library scan names none', async () => {
-  const originalFetch = globalThis.fetch
+test('a scan of one title names its library key, and a library scan names none', async t => {
   const posted: { path: string; body: unknown }[] = []
-  globalThis.fetch = async (input, init) => {
+  mockFetch(t, async (input, init) => {
     posted.push({ path: String(input), body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) })
     return Response.json({ ok: true })
-  }
-  try {
-    await startScan('Sonarr@uhd4k:item3')
-    await startScan()
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  })
+  await startScan('Sonarr@uhd4k:item3')
+  await startScan()
   assert.deepEqual(posted, [
     { path: '/api/scan', body: { library_key: 'Sonarr@uhd4k:item3' } },
     { path: '/api/scan', body: undefined },
   ])
 })
 
-test('an AniList search can be abandoned: aborting its signal cancels the request', async () => {
-  const originalFetch = globalThis.fetch
-  globalThis.fetch = async (_input, init) => {
+test('an AniList search can be abandoned: aborting its signal cancels the request', async t => {
+  mockFetch(t, async (_input, init) => {
     const { promise, reject } = Promise.withResolvers<Response>()
     init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
     return promise
-  }
-  try {
-    const controller = new AbortController()
-    const pending = searchAniList('Frieren', controller.signal)
-    controller.abort()
-    await assert.rejects(pending, error => error instanceof DOMException && error.name === 'AbortError')
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  })
+  const controller = new AbortController()
+  const pending = searchAniList('Frieren', controller.signal)
+  controller.abort()
+  await assert.rejects(pending, error => error instanceof DOMException && error.name === 'AbortError')
 })
