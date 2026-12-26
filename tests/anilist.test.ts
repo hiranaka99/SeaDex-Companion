@@ -693,62 +693,11 @@ test('a split season is searched under the AniList titles of every part, in layo
   ])
 })
 
-test('legacy anilist_cache.json files upgrade seamlessly, recheck OVA matches once, and detect corrupt JSON', async t => {
-  const kissXSisCandidates = [
-    { id: 5042, format: 'OVA', seasonYear: 2009, title: { romaji: 'kiss×sis', english: 'Kiss x Sis' } },
-    { id: 7593, format: 'TV', seasonYear: 2010, title: { romaji: 'kiss×sis (TV)', native: 'kiss×sis (TV)' } },
-  ]
+test('a corrupt anilist_cache.json is reported, and clearing it starts an empty one', t => {
   const env = testAniListRuntime(t, {
     now: () => 1_000_000,
     sleep: async () => {},
   })
-
-  writeFileSync(
-    env.cacheFile,
-    JSON.stringify({
-      'lookup:v3:KissXSis': { id: 5042 },
-      'media:v1:5042': { media: media(5042, [], { format: 'OVA' }), fetched_at: 999_000 },
-      'lookup:v3:Dororo': { id: 101347 },
-      'media:v1:101347': { media: media(101347, [], { format: 'TV' }), fetched_at: 999_000 },
-      'lookup:v3:FailedCheck': { id: 1 },
-      'media:v1:1': { media: media(1, [], { format: 'OVA' }), fetched_at: 999_000 },
-      'chain:v10:101347': {
-        chain: [{ id: 101347, ids: [101347], season: 1, parts: [{ id: 101347, episodeCount: 12 }] }],
-        fetched_at: 999_000,
-      },
-    }),
-  )
-
-  const searchedTerms: string[] = []
-  const upgraded = env.restart({
-    fetch: async (_url, init) => {
-      const { variables } = parseGraphQL(init)
-      if (variables.t) {
-        if (variables.t === 'FailedCheck') throw new Error('AniList unavailable')
-        searchedTerms.push(String(variables.t))
-        return Response.json({
-          data: { Page: { media: variables.t === 'Kiss X Sis' ? kissXSisCandidates : [] } },
-        })
-      }
-      return Response.json({
-        data: { Page: { media: (variables.ids as number[]).map(id => media(id)) } },
-      })
-    },
-  })
-
-  const kiss = await upgraded.resolveTitle({ title: 'KissXSis', kind: 'series', requiredSeasons: [1] })
-  assert.equal(kiss.groupId, 7593)
-  assert.deepEqual(searchedTerms, ['KissXSis', 'Kiss X Sis'], 'Rechecked the legacy OVA lookup with normalized spacing')
-  await upgraded.resolveTitle({ title: 'KissXSis', kind: 'series', requiredSeasons: [1] })
-  assert.deepEqual(searchedTerms, ['KissXSis', 'Kiss X Sis'], 'Upgraded TV lookup stays cached')
-
-  const dororo = await upgraded.resolveTitle({ title: 'Dororo', kind: 'series', requiredSeasons: [1] })
-  assert.equal(dororo.groupId, 101347)
-  assert.deepEqual(searchedTerms, ['KissXSis', 'Kiss X Sis'], 'Legacy TV lookup is not searched again')
-
-  const fallback = await upgraded.resolveTitle({ title: 'FailedCheck', kind: 'series', requiredSeasons: [1] })
-  assert.equal(fallback.groupId, 1, 'Failed OVA recheck keeps the earlier cached match')
-
   writeFileSync(env.cacheFile, '{broken json')
   const corrupt = env.restart()
   assert.deepEqual(corrupt.cacheInfo(), { entries: 0, valid: false })

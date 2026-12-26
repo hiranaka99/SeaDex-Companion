@@ -84,7 +84,7 @@ export async function forEachArrInstance(
   write: (instance: ArrInstance, items: LocalItem[], seasonsByTitle: Map<string, ResultItem[]>) => Promise<void>,
 ): Promise<void> {
   const seasonsByTitle = new Map<string, ResultItem[]>()
-  for (const result of input.results) if (result.library_key) addToList(seasonsByTitle, result.library_key, result)
+  for (const result of input.results) addToList(seasonsByTitle, result.library_key, result)
   const instances = configuredArrInstances(config)
   await forEachBounded(instances, instances.length, async instance => {
     if (input.sourceErrors[instance.name]) return

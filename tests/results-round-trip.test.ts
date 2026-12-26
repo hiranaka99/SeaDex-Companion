@@ -42,7 +42,6 @@ const RESULT_FIELDS: Record<OptionalKeys<ResultItem>, 'scan' | 'read'> = {
   held_episodes: 'scan',
   season_mapping_ids: 'scan',
   search_titles: 'scan',
-  library_key: 'scan',
   mapping_override: 'scan',
   season_mapping_override: 'scan',
 }

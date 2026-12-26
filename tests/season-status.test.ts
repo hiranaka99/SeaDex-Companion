@@ -204,16 +204,6 @@ describe('the status of a season', () => {
       upgradeAvailable: false,
       history: 'review',
     },
-    {
-      name: 'a season saved before match status, with no AniList entry and nothing listed',
-      season: season({ status: 'missing', anilist_id: null, releases: [], parts: [{ outcome: 'not_listed' }] }),
-      kind: 'review',
-      label: 'Match needs review',
-      preciseKind: 'review',
-      precise: 'Match needs review',
-      upgradeAvailable: false,
-      history: 'review',
-    },
   ]
   for (const { name, season: result, ...expected } of cases)
     test(name, () => {

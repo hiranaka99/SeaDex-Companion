@@ -803,12 +803,6 @@ function metadataFetchedAt(ids: number[], cache: JsonObject, now: number): numbe
   return Math.min(now, ...ids.map(id => Number(cache[`media:v1:${id}`]?.fetched_at ?? now)))
 }
 
-function needsLookupRecheck(entry: JsonObject, cache: JsonObject): boolean {
-  if (entry.format !== undefined) return false
-  const format = cache[`media:v1:${entry.id}`]?.media?.format
-  return typeof format === 'string' && !SEASON_FORMATS.has(format)
-}
-
 interface TitleLookup {
   search: TitleSearch
   seasons: number[]
@@ -930,17 +924,9 @@ export function createAniList(options: AniListOptions = {}): AniList {
 
   const entryRemoved = (id: unknown): boolean => store.data()[`media:v1:${String(id)}`]?.media === null
 
-  function settledLookup(key: string): JsonObject | undefined {
-    const cache = store.data()
-    const cached = cache[key]
-    return cached && !needsLookupRecheck(cached, cache) ? cached : undefined
-  }
-
   function knownUnmatched(search: TitleSearch): boolean {
-    const cache = store.data()
-    if (cache[lookupKey(search)]) return false
     const current = now()
-    return freshCache(cache[noMatchKey(search)], current, current, NO_MATCH_TTL_MS)
+    return freshCache(store.data()[noMatchKey(search)], current, current, NO_MATCH_TTL_MS)
   }
 
   async function idMatches(lookups: ReadonlyMap<string, TitleLookup>): Promise<Map<string, readonly number[]>> {
@@ -961,20 +947,12 @@ export function createAniList(options: AniListOptions = {}): AniList {
       warmedLookups.delete(cacheKey)
       return warmed
     }
-    const settled = settledLookup(cacheKey)
-    if (settled) return settled
-    if (knownUnmatched(search)) return null
     const cache = store.data()
-    const cached = cache[cacheKey]
+    if (cache[cacheKey]) return cache[cacheKey]
+    if (knownUnmatched(search)) return null
     let answered = true
     for (const candidate of searchCandidates(search.title)) {
-      let results: JsonObject[]
-      try {
-        results = await source.search(candidate, LOOKUP_SEARCH_QUERY, 'paced')
-      } catch (error) {
-        if (cached && !scanRequests.getStore()?.aborted) return cached
-        throw error
-      }
+      const results = await source.search(candidate, LOOKUP_SEARCH_QUERY, 'paced')
       if (results === NOT_FOUND) answered = false
       // AniList's search can name an entry an earlier metadata answer left out, so only a new answer rules it out.
       const removed = results.map(result => Number(result.id)).filter(entryRemoved)
@@ -992,7 +970,6 @@ export function createAniList(options: AniListOptions = {}): AniList {
         return entry
       }
     }
-    if (cached) return cached
     if (answered) {
       cache[noMatchKey(search)] = { fetched_at: now() }
       store.markDirty()
@@ -1102,7 +1079,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       for (const id of overrideIds) addChainIds(id)
       for (const key of lookups.keys()) addChainIds(cache[key]?.id)
       const unsettled = () =>
-        new Map([...lookups].filter(([key, { search }]) => !settledLookup(key) && !knownUnmatched(search)))
+        new Map([...lookups].filter(([key, { search }]) => !cache[key] && !knownUnmatched(search)))
       const matchById = async (titles: ReadonlyMap<string, TitleLookup>) => {
         const matched = await idMatches(titles)
         for (const id of [...matched.values()].flat()) addChainIds(id)

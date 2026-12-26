@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { stampedFile } from './file-version.js'
-import { ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.js'
+import { SECRETS_KEY_FILE } from './paths.js'
 import { createFileOnce } from './persistence.js'
 import { log } from './logging.js'
 import { SECRET_CONFIG_KEYS, type CredentialId, type SecretConfigKey } from '../shared/contracts.js'
@@ -109,17 +109,4 @@ export function decryptSecretValues(payload: EncryptedSecretsPayload, key: Buffe
   } catch {
     throw new Error('The encryption key does not match the saved credentials, or they are damaged.')
   }
-}
-
-export function loadEncryptedSecrets(): SecretValues {
-  if (!existsSync(ENCRYPTED_SECRETS_FILE)) return {}
-  const raw = readCredentialFile(ENCRYPTED_SECRETS_FILE, 'The credentials file')
-  let payload: EncryptedSecretsPayload | null = null
-  try {
-    payload = JSON.parse(raw.toString('utf8'))
-  } catch {
-    /* reported as damaged below */
-  }
-  if (!payload) throw new Error(`The saved credentials in ${ENCRYPTED_SECRETS_FILE} are damaged.`)
-  return decryptSecretValues(payload, loadSecretKey())
 }

@@ -9,7 +9,7 @@ import { saveSettings } from '../server/config-service.js'
 import { downloadRoutes } from '../server/download-routes.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { addDownloadRecord, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
-import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { CONFIG_FILE, DATA_DIR, RESULTS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrFingerprint, prowlarrIndexers } from '../server/prowlarr.js'
 import { routeTable } from '../server/router.js'
 import { createScanCoordinator } from '../server/scan-coordinator.js'
@@ -242,7 +242,7 @@ function gate() {
 }
 
 function storeConfig(t: TestContext, settings: Config): void {
-  const files = [CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE, RESULTS_FILE]
+  const files = [CONFIG_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE, RESULTS_FILE]
   const saved = files.map(file => (fs.existsSync(file) ? fs.readFileSync(file) : null))
   for (const file of files) fs.rmSync(file, { force: true })
   saveConfig(settings)

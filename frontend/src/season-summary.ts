@@ -9,7 +9,6 @@ import {
   type Reading,
   type SeasonStatus,
 } from '../../shared/season-status.js'
-import { PRIVATE_ONLY_REASON } from '../../shared/settings.js'
 import type { Release, ResultItem } from './types.js'
 import type { IgnoreKind } from '../../shared/contracts.js'
 import { ignoreTargets } from '../../shared/ignore-targets.js'
@@ -40,7 +39,6 @@ export interface MatchSummary {
   season: boolean
   review: { text: string; label: string } | null
   correct: { text: string; label: string } | null
-  blocked: string | null
 }
 
 export interface PartSummary {
@@ -82,7 +80,7 @@ const DETAILS_UNAVAILABLE: Record<UnavailablePart['outcome'], { named: string; u
   no_releases: { named: 'No releases available on SeaDex', unnamed: 'This season has no releases on SeaDex.' },
   none_in_scope: { named: 'This cour has no releases on SeaDex.', unnamed: 'This season has no releases on SeaDex.' },
   private_only: {
-    named: PRIVATE_ONLY_REASON,
+    named: 'No release on a public tracker',
     unnamed:
       'SeaDex lists releases for this season only on private trackers, which are turned off in Release preferences.',
   },
@@ -119,7 +117,6 @@ function matchSummary(season: ResultItem, name: string, review: boolean): MatchS
       !review && season.arr === 'Sonarr' && !!season.season
         ? { text: `${verb} season match`, label: `${verb} Season ${season.season} match` }
         : null,
-    blocked: season.library_key ? null : 'Run a new scan to enable manual matching.',
   }
 }
 
@@ -138,7 +135,6 @@ export function seasonSummary(season: ResultItem): SeasonSummary {
   const releases = unnamed?.releases ?? []
   const seasonKind = seasonIgnoreKind(season) ?? null
   const ignored = seasonKind !== null
-  const unscanned = season.library_key ? null : 'Run a new scan to enable season rules.'
   const name = detailsSeasonName(season)
   const seadex = parts.some(part => part.url) ? unnamed?.url : season.url || undefined
   return {
@@ -165,7 +161,7 @@ export function seasonSummary(season: ResultItem): SeasonSummary {
           ignored: ignored || part.ignored,
           kind: seasonKind ?? part.ignoreKind ?? null,
           waitable: ignoreTargets(season, part.key).length > 0,
-          blocked: ignored ? 'Restore the season to change individual cour rules.' : unscanned,
+          blocked: ignored ? 'Restore the season to change individual cour rules.' : null,
         },
         notes: notesOf(part.notes),
         link: part.url
@@ -180,7 +176,7 @@ export function seasonSummary(season: ResultItem): SeasonSummary {
     releases,
     unavailable: (!split && status.unavailable && DETAILS_UNAVAILABLE[status.unavailable].unnamed) || null,
     noDetails: !split && !releases.length && status.kind !== 'missing' && status.kind !== 'review',
-    rule: { ignored, kind: seasonKind, waitable: ignoreTargets(season, '').length > 0, blocked: unscanned },
+    rule: { ignored, kind: seasonKind, waitable: ignoreTargets(season, '').length > 0, blocked: null },
     ignoredParts: ignored ? [] : parts.filter(part => part.ignored && part.releases.length > 0).map(part => part.name),
     mismatched: mismatchedGroups(season),
     notes:

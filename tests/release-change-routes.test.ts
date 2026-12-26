@@ -8,7 +8,6 @@ import type {
   ReleaseChange,
   ReleaseChangeRestore,
   ReleaseChangeReview,
-  ResultItem,
   ResultsResponse,
   Status,
 } from '../shared/contracts.js'
@@ -39,7 +38,7 @@ function saveLibrary(changes: ReleaseChange[]): void {
     join(dataDir, 'last_results.json'),
     JSON.stringify({ results: titles, last_run: '2026-12-01T12:00:00.000Z' }),
   )
-  const key = releaseResultIdentity(titles[0] as unknown as ResultItem)
+  const key = releaseResultIdentity(titles[0])
   writeFileSync(join(dataDir, 'release_changes.json'), JSON.stringify({ [key]: changes }))
 }
 

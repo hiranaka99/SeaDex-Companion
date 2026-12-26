@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import crypto, { scryptSync } from 'node:crypto'
 import { once } from 'node:events'
 import fs, { rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -97,81 +96,6 @@ test('removing the auth file by hand returns the app to account setup', async t 
   assert.equal(again.status, 201)
   assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: cookie(again) } })).status, 200)
   assert.equal((await fetch(`${baseUrl}/api/config`, { headers: { Cookie: session } })).status, 401)
-})
-
-async function overlappingScrypt<T>(width: number, body: (mostAtOnce: () => number) => Promise<T>): Promise<T> {
-  const original = crypto.scrypt
-  let running = 0
-  let most = 0
-  const held: Array<() => void> = []
-  const scrypt = (
-    password: crypto.BinaryLike,
-    salt: crypto.BinaryLike,
-    length: number,
-    options: crypto.ScryptOptions,
-    callback: (error: Error | null, key: Buffer) => void,
-  ) => {
-    running++
-    most = Math.max(most, running)
-    let released = false
-    let answer: (() => void) | undefined
-    const release = () => {
-      if (released) return
-      released = true
-      answer?.()
-    }
-    held.push(release)
-    if (held.length >= width) for (const each of held) each()
-    setTimeout(release, 1_500).unref()
-    original(password, salt, length, options, (error, key) => {
-      answer = () => {
-        running--
-        callback(error, key)
-      }
-      if (released) answer()
-    })
-  }
-  Object.assign(crypto, { scrypt })
-  syncBuiltinESMExports()
-  try {
-    return await body(() => most)
-  } finally {
-    Object.assign(crypto, { scrypt: original })
-    syncBuiltinESMExports()
-  }
-}
-
-test('concurrent sign-ins verify in parallel, and a legacy record is migrated once', async t => {
-  const baseUrl = await serve(t)
-  const salt = Buffer.alloc(16, 7)
-  const scryptOptions = { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
-  writeFileSync(
-    AUTH_FILE,
-    JSON.stringify({
-      version: 1,
-      username: 'legacy-admin',
-      salt: salt.toString('base64'),
-      password_hash: scryptSync(PASSWORD, salt, 64, scryptOptions).toString('base64'),
-    }),
-  )
-  await watchingFiles(['renameSync'], calls =>
-    overlappingScrypt(2, async mostAtOnce => {
-      const logins = await Promise.all(
-        [1, 2].map(() => post(`${baseUrl}/api/auth/login`, { username: 'legacy-admin', password: PASSWORD })),
-      )
-      assert.deepEqual(
-        logins.map(response => response.status),
-        [200, 200],
-      )
-      assert.equal(mostAtOnce(), 2, 'The second sign-in does not wait for the first to finish verifying')
-      assert.equal(calls('renameSync', AUTH_FILE), 1, 'The record is rewritten once')
-    }),
-  )
-  const migrated = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8')) as Record<string, unknown>
-  assert.equal(migrated.version, 2)
-  assert.match(String(migrated.password_hash), /^\$argon2id\$/)
-  const after = await post(`${baseUrl}/api/auth/login`, { username: 'legacy-admin', password: PASSWORD })
-  assert.equal(after.status, 200, 'The migrated record accepts the same password')
 })
 
 const argon2: {

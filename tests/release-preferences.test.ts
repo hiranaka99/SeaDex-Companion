@@ -10,11 +10,9 @@ import { buildDownloadPlan } from '../server/download-preflight.js'
 import { applyConfigUpdate, DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
 import { privateSearchSettings, type ProwlarrIndexer } from '../server/prowlarr.js'
-import { commitResults, currentResults, loadResultSettings } from '../server/current-results.js'
-import { LEGACY_REASONS, normalizeResults } from '../server/result-model.js'
+import { currentResults, loadResultSettings } from '../server/current-results.js'
+import { normalizeResults } from '../server/result-model.js'
 import { assessmentSignature, createScanService } from '../server/scan.js'
-import { buildScanHistoryEntry } from '../server/history.js'
-import type { ScanComparison } from '../server/scan-comparison.js'
 import { listingChanges } from '../server/seadex-listing.js'
 import { SEASON_SCOPE_VERSION } from '../server/season-scope.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
@@ -22,7 +20,7 @@ import { filesSourceId } from '../server/source-files.js'
 import { releaseOffered, wantedParts } from '../shared/download-plan.js'
 import { releaseOwned, releaseOwnership } from '../shared/release-ownership.js'
 import { seasonStatus, upgradeAvailable } from '../shared/season-status.js'
-import { preferencesBlockAPart, privateOnly, sameGroup, seasonPart, unnamedPartName } from '../shared/season-parts.js'
+import { preferencesBlockAPart, privateOnly, sameGroup, seasonPart } from '../shared/season-parts.js'
 import { libraryResult } from '../server/results-view.js'
 import { seasonGrowth } from '../frontend/src/utils.js'
 import { releaseIdentity } from '../shared/releases.js'
@@ -36,7 +34,7 @@ import {
 import { stubAniList } from './support/anilist.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { sendReadiness } from '../shared/send-routes.js'
-import type { PartRecord, TrackerMode } from '../shared/contracts.js'
+import type { TrackerMode } from '../shared/contracts.js'
 import type {
   ChainEntry,
   Config,
@@ -843,133 +841,6 @@ test('every tracker mode signs its results with its settings and then the season
     `[${preferences},true,"reachable",["ab","beyondhd"],${scope}]`,
     'Covered trackers are sorted and named once, so their order never changes the signature',
   )
-})
-
-test('results saved under an earlier season scope make the next scan a baseline', async () => {
-  const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
-    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
-  )
-  const baselines: boolean[] = []
-  const local = season()
-  const service = createScanService({
-    seadexBest: async () =>
-      new Map([[42, seadexEntry(publicAlternatives(), { url: 'https://seadex.moe/42/', notes: '' })]]),
-    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: local } }],
-    anilist: stubAniList({ chain }),
-    loadUserRules: () => ({ mappings: {}, exclusions: [] }),
-    autoNotifyNew: async () => 0,
-    onScanFinished: () => {},
-    recordScanHistory: async () => ({}) as never,
-    recordReleaseChanges: async comparison => {
-      baselines.push(comparison.seasons[0].baseline && !comparison.firstScan)
-    },
-  })
-  const preferences = JSON.stringify(normalizeReleasePreferences(DEFAULT_CONFIG.release_preferences))
-  try {
-    resetRuntimeForTests()
-    for (const [file] of files) rmSync(file, { force: true })
-    await service.run(DEFAULT_CONFIG)
-    const { results } = currentResults()
-    assert.ok(results.length)
-    await commitResults(results, new Date().toISOString(), { assessment: `[${preferences},true]` })
-    resetRuntimeForTests()
-    await service.run(DEFAULT_CONFIG)
-    resetRuntimeForTests()
-    await service.run(DEFAULT_CONFIG)
-    await commitResults(currentResults().results, new Date().toISOString(), {
-      assessment: `[${preferences},true,{"season_scope":${SEASON_SCOPE_VERSION - 1}}]`,
-    })
-    resetRuntimeForTests()
-    await service.run(DEFAULT_CONFIG)
-    assert.deepEqual(baselines, [false, true, false, true])
-  } finally {
-    for (const [file, content] of files) {
-      if (content) writeFileSync(file, content)
-      else rmSync(file, { force: true })
-    }
-    resetRuntimeForTests()
-  }
-})
-
-function savedBeforePartRecords({ parts = [], ...result }: Record<string, unknown> & { parts?: PartRecord[] }) {
-  const byLabel = <Value>(value: (part: PartRecord) => Value) =>
-    Object.fromEntries(parts.map(part => [part.label, value(part)]))
-  const resolved = parts.filter(part => part.outcome === 'listed' || part.outcome === 'outside_preferences')
-  return {
-    ...result,
-    anilist_ids: parts.map(part => part.anilist_id),
-    have_by_part: byLabel(part => part.partial_holders),
-    owned_by_part: byLabel(part => part.holders),
-    settled_parts: parts.filter(part => part.settled).map(part => part.label),
-    local_size_by_part: byLabel(part => part.local_size),
-    notes_by_part: Object.fromEntries(resolved.map(part => [part.label, part.notes || '-'])),
-    urls: parts.flatMap(part => (part.url ? [{ label: part.label || 'seadex.moe', url: part.url }] : [])),
-    unavailable_parts: parts.flatMap(part =>
-      part.outcome === 'listed'
-        ? []
-        : [
-            {
-              label:
-                part.label || unnamedPartName({ season: typeof result.season === 'number' ? result.season : null }),
-              reason: LEGACY_REASONS[part.outcome],
-            },
-          ],
-    ),
-  }
-}
-
-test('results saved before seasons carried part records work without a scan, and the next scan is compared with them', async () => {
-  const files = [RESULTS_FILE, RELEASE_CHANGES_FILE].map(
-    file => [file, existsSync(file) ? readFileSync(file) : null] as const,
-  )
-  const comparisons: ScanComparison[] = []
-  const listing = publicAlternatives()
-  const service = createScanService({
-    seadexBest: async () =>
-      new Map([[42, seadexEntry(listing, { url: 'https://seadex.moe/42/', notes: 'Use the BD.' })]]),
-    localItems: async () => [{ arr: 'Sonarr', id: 1, title: 'Show', seasons: { 1: season(['Mini']) } }],
-    anilist: stubAniList({ chain }),
-    loadUserRules: () => ({ mappings: {}, exclusions: [] }),
-    autoNotifyNew: async () => 0,
-    onScanFinished: () => {},
-    recordScanHistory: async () => ({}) as never,
-    recordReleaseChanges: async comparison => {
-      comparisons.push(comparison)
-    },
-  })
-  try {
-    resetRuntimeForTests()
-    await service.run(DEFAULT_CONFIG)
-    const scanned = currentResults().results
-    assert.ok(scanned[0].parts?.length)
-    const saved = JSON.parse(readFileSync(RESULTS_FILE, 'utf8')) as { results: Record<string, unknown>[] }
-    saved.results = saved.results.map(savedBeforePartRecords)
-    writeFileSync(RESULTS_FILE, JSON.stringify(saved))
-    resetRuntimeForTests()
-    assert.deepEqual(
-      currentResults().results.map(result => result.parts),
-      scanned.map(result => withoutComparedFields(result).parts),
-      'The saved results read as the scan wrote them',
-    )
-    await service.run(DEFAULT_CONFIG)
-    const comparison = comparisons.at(-1)!
-    assert.ok(
-      comparison.seasons.every(season => !season.baseline),
-      'Not a baseline scan',
-    )
-    assert.deepEqual(
-      comparison.seasons.flatMap(({ releaseChanges }) => releaseChanges),
-      [],
-      'Nothing changed, notes included',
-    )
-    assert.deepEqual(buildScanHistoryEntry(comparison, new Date().toISOString()).changes, [])
-  } finally {
-    for (const [file, content] of files) {
-      if (content) writeFileSync(file, content)
-      else rmSync(file, { force: true })
-    }
-    resetRuntimeForTests()
-  }
 })
 
 test('a change in the trackers Prowlarr covers makes the next scan a baseline, and an unreadable Prowlarr keeps the saved coverage', async () => {

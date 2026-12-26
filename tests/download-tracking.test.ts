@@ -17,7 +17,6 @@ const {
   downloadRows,
   findDownloadRecord,
   markDownloadRemoved,
-  migrateOwnedDownloads,
   resetOwnedRuntime,
   setDownloadNative,
   setDownloadPhase,
@@ -33,8 +32,6 @@ const { activeDownloads, cancelRecords, collectDownloadProgress, controlRecord, 
 const { qbEndpointId, sabEndpoint } = await import('../server/client-identity.js')
 const { resetQbRuntime } = await import('../server/qbittorrent.js')
 
-const ownedFile = join(dataDir, 'owned_torrents.json')
-const detailsFile = join(dataDir, 'download_records.json')
 const ledgerFile = join(dataDir, 'owned_downloads.json')
 const endpoint = 'http://localhost:8080'
 const h1 = 'a'.repeat(40),
@@ -45,112 +42,10 @@ const h1 = 'a'.repeat(40),
   h6 = 'f'.repeat(40)
 
 const cleanLedger = () => {
-  for (const file of [ownedFile, detailsFile, ledgerFile, `${ledgerFile}.tmp`])
-    rmSync(file, { recursive: true, force: true })
+  for (const file of [ledgerFile, `${ledgerFile}.tmp`]) rmSync(file, { recursive: true, force: true })
   resetOwnedRuntime()
 }
 after(cleanLedger)
-
-test('migration derives cards and associations from the legacy array-form ledger and is idempotent', () => {
-  cleanLedger()
-  writeFileSync(ownedFile, JSON.stringify([h1, h2]), 'utf8')
-  writeFileSync(
-    detailsFile,
-    JSON.stringify({
-      [h1]: {
-        title: 'Title One',
-        season: 1,
-        part: 'Cour 1',
-        releaseGroup: 'Group A',
-        tracker: 'Nyaa',
-        size: 123,
-        key: 'Sonarr:1:1:Title One',
-        release: 2,
-        associations: [
-          { key: 'Sonarr:1:2:Title One', season: 2 },
-          { key: 'legacy-row', season: null },
-        ],
-      },
-    }),
-    'utf8',
-  )
-  migrateOwnedDownloads(endpoint)
-  const records = downloadRecords()
-  assert.deepEqual(records.map(record => record.id).sort(), [`t:${h1}`, `t:${h2}`].sort())
-  const first = findTorrentRecord(h1)!
-  assert.equal(first.protocol, 'torrent')
-  assert.equal(first.client, 'qbittorrent')
-  assert.equal(first.endpoint, endpoint)
-  assert.equal(first.native_id, h1)
-  assert.equal(first.state, 'accepted')
-  assert.equal(first.removed_at, undefined)
-  assert.equal(first.card?.title, 'Title One')
-  assert.equal(first.card?.season, 1)
-  assert.equal(first.card?.part, 'Cour 1')
-  assert.equal(first.card?.release_group, 'Group A')
-  assert.equal(first.card?.tracker, 'Nyaa')
-  assert.equal(first.card?.size, 123)
-  assert.deepEqual(
-    downloadRows(`t:${h1}`),
-    [
-      { key: 'Sonarr:1:1:Title One', release: 2 },
-      { key: 'Sonarr:1:2:Title One', release: 0 },
-      { key: 'legacy-row', release: 0 },
-    ],
-    'The card row and every association survive migration',
-  )
-  const second = findTorrentRecord(h2)!
-  assert.equal(second.card, undefined, 'A bare hash without details has no card')
-  assert.deepEqual(
-    downloadRows(`t:${h2}`),
-    [{ key: `torrent:${h2}`, release: 0 }],
-    'Detail-less hashes get a fallback association',
-  )
-  assert.ok(!!first.added_at && !!first.updated_at)
-
-  migrateOwnedDownloads(endpoint)
-  assert.equal(downloadRecords().length, 2)
-  resetOwnedRuntime()
-  migrateOwnedDownloads(endpoint)
-  assert.equal(downloadRecords().length, 2, 'Re-running migration after a reload never duplicates records')
-  assert.deepEqual(JSON.parse(readFileSync(ledgerFile, 'utf8')).records.length, 2)
-  assert.ok(downloadRecords().some(record => record.id === `t:${h1}` && record.endpoint === endpoint))
-})
-
-test('migration reads the versioned dict-form ledger with inline cards', () => {
-  cleanLedger()
-  writeFileSync(
-    ownedFile,
-    JSON.stringify({
-      version: 1,
-      torrents: {
-        [h3]: {
-          title: 'Dict Title',
-          season: null,
-          part: '',
-          releaseGroup: 'Group B',
-          tracker: 'Private',
-          size: 50,
-          key: 'dict-row',
-          release: 1,
-          associations: [{ key: 'dict-row-2', season: 2 }],
-        },
-      },
-    }),
-    'utf8',
-  )
-  migrateOwnedDownloads(endpoint)
-  const records = downloadRecords()
-  assert.equal(records.length, 1)
-  assert.equal(records[0].id, `t:${h3}`)
-  assert.equal(records[0].card?.title, 'Dict Title')
-  assert.equal(records[0].card?.release_group, 'Group B')
-  assert.deepEqual(downloadRows(`t:${h3}`), [
-    { key: 'dict-row', release: 1 },
-    { key: 'dict-row-2', release: 0 },
-  ])
-  assert.equal(findTorrentRecord(h3)!.endpoint, endpoint)
-})
 
 test('torrent records are keyed by hash, idempotent, and re-adding clears the removal tombstone', () => {
   cleanLedger()
@@ -516,11 +411,8 @@ test('changes staged for a torrent are not applied to the one that was sent agai
   assert.deepEqual(findDownloadRecord(seen.id), again)
 })
 
-test('lookups by record ID follow migrations, adds, widenings, native bindings and removals', () => {
+test('lookups by record ID follow adds, widenings, native bindings and removals', () => {
   cleanLedger()
-  writeFileSync(ownedFile, JSON.stringify([h1]), 'utf8')
-  migrateOwnedDownloads(endpoint)
-  assert.equal(findDownloadRecord(`t:${h1}`)?.source_hash, h1)
   const torrent: NewDownloadRecord = {
     protocol: 'torrent',
     client: 'qbittorrent',
@@ -530,6 +422,7 @@ test('lookups by record ID follow migrations, adds, widenings, native bindings a
     category: 'anime',
     scope: ['Show/01.mkv'],
   }
+  addDownloadRecord({ ...torrent, source_hash: h1 })
   const added = addDownloadRecord(torrent)
   assert.deepEqual(findDownloadRecord(added.id)?.scope, ['Show/01.mkv'])
   widenDownloadRecord(added.id, { scope: ['Show/02.mkv'], rows: [], library: [], labels: ['wider'] })
@@ -631,48 +524,6 @@ test('a ledger batch whose write fails publishes none of its changes', () => {
   }
   assert.equal(findDownloadRecord(first.id)?.last_phase, undefined)
   assert.equal(findDownloadRecord(second.id)?.removed_at, undefined)
-})
-
-test('migration retries after a failed durable write without half-applied ownership', () => {
-  cleanLedger()
-  writeFileSync(ownedFile, JSON.stringify([h1]), 'utf8')
-  mkdirSync(`${ledgerFile}.tmp`)
-  try {
-    assert.throws(() => migrateOwnedDownloads(endpoint))
-  } finally {
-    rmSync(`${ledgerFile}.tmp`, { recursive: true, force: true })
-  }
-  migrateOwnedDownloads(endpoint)
-  assert.equal(findTorrentRecord(h1)?.endpoint, endpoint)
-  assert.equal(JSON.parse(readFileSync(ledgerFile, 'utf8')).records.length, 1)
-})
-
-test('a migration that could not be written keeps its torrents and is saved with the next download', () => {
-  cleanLedger()
-  writeFileSync(ownedFile, JSON.stringify([h1]), 'utf8')
-  mkdirSync(`${ledgerFile}.tmp`)
-  try {
-    assert.throws(() => migrateOwnedDownloads(endpoint))
-    assert.equal(findTorrentRecord(h1)?.endpoint, endpoint, 'Readers see the earlier torrent meanwhile')
-  } finally {
-    rmSync(`${ledgerFile}.tmp`, { recursive: true, force: true })
-  }
-  addDownloadRecord({
-    protocol: 'torrent',
-    client: 'qbittorrent',
-    endpoint,
-    state: 'accepted',
-    source_hash: h2,
-    category: 'anime',
-  })
-  resetOwnedRuntime()
-  migrateOwnedDownloads(endpoint)
-  assert.deepEqual(
-    downloadRecords()
-      .map(record => record.source_hash)
-      .sort(),
-    [h1, h2],
-  )
 })
 
 const progressConfig = () => ({

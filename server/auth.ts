@@ -1,7 +1,7 @@
 import { isRecord } from '../shared/guards.js'
 import { createFileOnce, writeJsonAtomic } from './persistence.js'
 import { existsSync, readFileSync } from 'node:fs'
-import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes } from 'node:crypto'
 import argon2, { Algorithm } from '@node-rs/argon2'
 import type { IncomingMessage } from 'node:http'
 import { join } from 'node:path'
@@ -27,20 +27,11 @@ const ARGON2_OPTIONS = {
   parallelism: 1,
 } as const
 
-interface LegacyAuthRecord {
-  version: 1
-  username: string
-  salt: string
-  password_hash: string
-}
-
 interface AuthRecord {
   version: 2
   username: string
   password_hash: string
 }
-
-type StoredAuthRecord = LegacyAuthRecord | AuthRecord
 
 interface Session {
   username: string
@@ -95,7 +86,7 @@ let accountQueue: Promise<void> = Promise.resolve()
 
 interface AuthFileView {
   version: string
-  record?: StoredAuthRecord
+  record?: AuthRecord
 }
 
 let authFile: AuthFileView | undefined
@@ -107,7 +98,7 @@ const basicKey = randomBytes(32)
 const basicVerified = new Map<string, number>()
 const basicVerifying = new Map<string, Promise<boolean>>()
 
-function noteAuthFile(version: string, record?: StoredAuthRecord): AuthFileView {
+function noteAuthFile(version: string, record?: AuthRecord): AuthFileView {
   authFileChange += 1
   basicVerified.clear()
   return (authFile = { version, record })
@@ -135,19 +126,19 @@ function authFileSeen(): boolean {
   return holdsAccount(authFile)
 }
 
-function storedAuthRecord(): StoredAuthRecord | null {
+function storedAuthRecord(): AuthRecord | null {
   const file = checkAuthFile()
   if (!holdsAccount(file)) return null
   return (file.record ??= loadAuthRecord())
 }
 
-function accountRecord(): StoredAuthRecord {
+function accountRecord(): AuthRecord {
   const record = storedAuthRecord()
   if (!record) throw new AuthError(409, 'Create the administrator account first')
   return record
 }
 
-function sameRecord(left: StoredAuthRecord | null, right: StoredAuthRecord): boolean {
+function sameRecord(left: AuthRecord | null, right: AuthRecord): boolean {
   return left?.username === right.username && left.password_hash === right.password_hash
 }
 
@@ -165,15 +156,6 @@ async function withAccountLock<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-function deriveLegacyPassword(password: string, salt: Buffer): Promise<Buffer> {
-  const { promise, resolve, reject } = Promise.withResolvers<Buffer>()
-  scrypt(password, salt, 64, { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (error, key) => {
-    if (error) reject(error)
-    else resolve(key)
-  })
-  return promise
-}
-
 async function createAuthRecord(username: string, password: string): Promise<AuthRecord> {
   return { version: 2, username, password_hash: await argon2.hash(password, ARGON2_OPTIONS) }
 }
@@ -181,13 +163,6 @@ async function createAuthRecord(username: string, password: string): Promise<Aut
 function saveAuthRecord(record: AuthRecord): void {
   writeJsonAtomic(AUTH_FILE, record, true, 0o600)
   noteAuthFile(fileVersion(AUTH_FILE), record)
-}
-
-async function verifyPassword(record: StoredAuthRecord, password: string): Promise<boolean> {
-  if (record.version === 2) return argon2.verify(record.password_hash, password)
-  const actualHash = await deriveLegacyPassword(password, Buffer.from(record.salt, 'base64'))
-  const expectedHash = Buffer.from(record.password_hash, 'base64')
-  return actualHash.length === expectedHash.length && timingSafeEqual(actualHash, expectedHash)
 }
 
 function credentialsOf(usernameValue: unknown, passwordValue: unknown): { username: string; password: string } {
@@ -205,7 +180,7 @@ function validateCredentials(usernameValue: unknown, passwordValue: unknown): { 
   return { username, password }
 }
 
-function loadAuthRecord(): StoredAuthRecord {
+function loadAuthRecord(): AuthRecord {
   let parsed: Record<string, unknown>
   try {
     parsed = JSON.parse(readFileSync(AUTH_FILE, 'utf8')) as Record<string, unknown>
@@ -214,11 +189,10 @@ function loadAuthRecord(): StoredAuthRecord {
   }
   if (!isRecord(parsed)) throw new AuthError(500, 'The authentication file is invalid')
   const validBase = typeof parsed.username === 'string' && typeof parsed.password_hash === 'string'
-  const validLegacy = parsed.version === 1 && typeof parsed.salt === 'string'
-  if (!validBase || (parsed.version !== 2 && !validLegacy)) {
+  if (!validBase || parsed.version !== 2) {
     throw new AuthError(500, 'The authentication file is invalid')
   }
-  return parsed as unknown as StoredAuthRecord
+  return parsed as unknown as AuthRecord
 }
 
 export function requestToken(request: IncomingMessage): string | null {
@@ -359,20 +333,7 @@ async function setupAccountLocked(
   return { token: createSession(username), username }
 }
 
-let lastMigration: { from: string; to: AuthRecord } | undefined
-
-function migrateLegacyRecord(verified: LegacyAuthRecord, password: string): Promise<AuthRecord | null> {
-  return withAccountLock(async () => {
-    if (lastMigration?.from === verified.password_hash) return lastMigration.to
-    if (!sameRecord(storedAuthRecord(), verified)) return null
-    const record = await createAuthRecord(verified.username, password)
-    saveAuthRecord(record)
-    lastMigration = { from: verified.password_hash, to: record }
-    return record
-  })
-}
-
-function basicFingerprint(username: string, password: string, record: StoredAuthRecord): string {
+function basicFingerprint(username: string, password: string, record: AuthRecord): string {
   return createHmac('sha256', basicKey)
     .update(JSON.stringify([username, password, record.password_hash]))
     .digest('base64url')
@@ -425,7 +386,7 @@ async function verifyAccount(
   request: IncomingMessage,
   usernameValue: unknown,
   passwordValue: unknown,
-): Promise<StoredAuthRecord> {
+): Promise<AuthRecord> {
   accountRecord()
   const address = clientAddress(request)
   const endTurn = await admitLogin(address)
@@ -436,15 +397,14 @@ async function verifyAccount(
       throw new AuthError(401, 'Invalid username or password')
     }
     const record = accountRecord()
-    const validHash = await verifyPassword(record, password)
+    const validHash = await argon2.verify(record.password_hash, password)
     if (username !== record.username || !validHash) {
       recordFailedLogin(address)
       throw new AuthError(401, 'Invalid username or password')
     }
     loginLimits.delete(address)
-    const verified = record.version === 1 ? await migrateLegacyRecord(record, password) : record
-    if (!verified || !sameRecord(storedAuthRecord(), verified)) throw new AuthError(401, 'Invalid username or password')
-    return verified
+    if (!sameRecord(storedAuthRecord(), record)) throw new AuthError(401, 'Invalid username or password')
+    return record
   } finally {
     endTurn()
   }
@@ -479,7 +439,7 @@ async function updateAccountLocked(
   if (!currentPassword) throw new AuthError(400, 'Current password is required')
   const current = storedAuthRecord()
   if (!current) throw new AuthError(401, 'Authentication required')
-  if (!(await verifyPassword(current, currentPassword))) {
+  if (!(await argon2.verify(current.password_hash, currentPassword))) {
     throw new AuthError(401, 'Current password is incorrect')
   }
   const requestedPassword = String(newPasswordValue ?? '')

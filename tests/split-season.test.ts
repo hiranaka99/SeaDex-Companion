@@ -109,7 +109,7 @@ test('linking again replaces what was saved, so saved results offer only what th
   const loaded = normalizeResults(JSON.parse(JSON.stringify(saved)))
   for (const season of [1, 2, 3]) assert.equal(wholeOf(loaded, season), undefined)
   const fitting = normalizeResults(
-    JSON.parse(JSON.stringify([saved[0], splitSeason(2, { have: ['Group'] }), saved[2]])),
+    JSON.parse(JSON.stringify([saved[0], splitSeason(2, { have: ['Group'] }, { ownership: 'named' }), saved[2]])),
   )
   assert.deepEqual(wholeOf(fitting, 1), { seasons: [1, 2, 3], held: [2] })
   assert.deepEqual(linkSplitSeasons(fitting), fitting, 'linking is idempotent')

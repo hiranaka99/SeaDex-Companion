@@ -248,16 +248,10 @@ export function pickPart(
   }
 }
 
-type CopyExclusion = Pick<ReleaseCandidate, 'excluded_by' | 'excluded_kind'>
-
-export function replacesCopy(
-  copy: CopyExclusion,
-  listed: CopyExclusion,
-  hasTorrent: { copy: boolean; listed: boolean },
-): boolean {
+function replacesCopy({ release: copy }: HeldCandidate, { release: listed }: HeldCandidate): boolean {
   if (releaseForbidden(copy) !== releaseForbidden(listed)) return releaseForbidden(listed)
   if (Boolean(copy.excluded_by) !== Boolean(listed.excluded_by)) return Boolean(listed.excluded_by)
-  return hasTorrent.copy && !hasTorrent.listed
+  return isDownloadable(copy) && !isDownloadable(listed)
 }
 
 const excluded = (candidate: ScopedCandidate, release: Partial<ReleaseCandidate>): ScopedCandidate => ({
@@ -341,13 +335,7 @@ function distinctReleases(
   for (const candidate of [first, ...others]) {
     const index = listings.findIndex(listing => same(listing, candidate))
     if (index < 0) listings.push(candidate)
-    else if (
-      replacesCopy(candidate.release, listings[index].release, {
-        copy: isDownloadable(candidate.release),
-        listed: isDownloadable(listings[index].release),
-      })
-    )
-      listings[index] = candidate
+    else if (replacesCopy(candidate, listings[index])) listings[index] = candidate
   }
   return listings
 }

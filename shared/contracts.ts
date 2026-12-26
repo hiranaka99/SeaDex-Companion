@@ -218,7 +218,7 @@ export interface ResultItem {
   season_mapping_ids?: number[]
   search_titles?: string[]
   arr_url: string | null
-  library_key?: string
+  library_key: string
   mapping_override?: boolean
   season_mapping_override?: boolean
   excluded?: boolean

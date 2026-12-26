@@ -107,7 +107,7 @@ describe('in public-tracker mode, a private release listed because the library h
   test('is announced as lost only where the season is not ignored', async () => {
     const show = library({ releases: [priv], held: { Priv: EPISODES } })
     await show.scan()
-    await setExclusion(show.season('Show').library_key!, 1, '', true)
+    await setExclusion(show.season('Show').library_key, 1, '', true)
     show.hold('Weekly')
     await show.scan()
     assert.equal(show.history()[0]?.type, 'regression')

@@ -1667,14 +1667,8 @@ test('a manifest arriving rebuilds only the seasons of its title', async () => {
   assert.notEqual(after.other, before.other)
 })
 
-test('a result saved before results named their library title inspects every file, with no manifest', async () => {
-  const world = memoryWorld()
-  const saved = (release: Release) => {
-    const { library_key: _libraryKey, ...result } = splitSeason(release)
-    return result
-  }
-  const { row } = await openCard(config('torrent_only'), [saved(splitRelease())], world)
-  assert.deepEqual(world.calls.filesLoaded, [], 'No manifest is asked for')
+test('the files, size and episodes of selected files and of a whole release', async () => {
+  const { row } = await openCard(config('torrent_only'), [splitSeason(splitRelease())], memoryWorld())
   assert.deepEqual(row().files, {
     state: 'ready',
     selected: true,
@@ -1696,7 +1690,7 @@ test('a result saved before results named their library title inspects every fil
     size: 2 * GiB,
     torrent_files: [{ hash: 'a'.repeat(40), files: splitFiles.slice(0, 2) }],
   }
-  const whole = (await openCard(config('torrent_only'), [saved(batch)], memoryWorld())).row()
+  const whole = (await openCard(config('torrent_only'), [splitSeason(batch)], memoryWorld())).row()
   assert.equal(whole.send.facts, 'Whole release · Eps 1–2 · to qBittorrent')
   assert.deepEqual(
     whole.files?.state === 'ready' && whole.files.files,
@@ -2033,14 +2027,6 @@ test("a season names its ignored parts, and each ignore rule says whether it is 
     assert.equal(part.ignored, false, 'A part is not ignored on its own while its season is')
     assert.deepEqual(part.rule, rule('always', 'Restore the season to change individual cour rules.'))
   }
-
-  const unscanned = summariesOf([twoParts({ library_key: undefined })]).show
-  const notScanned = rule(null, 'Run a new scan to enable season rules.')
-  assert.deepEqual(unscanned.rule, notScanned, 'A result saved before results named their title takes no rules')
-  assert.deepEqual(
-    unscanned.namedParts.map(part => part.rule),
-    [notScanned, notScanned],
-  )
 })
 
 test('each ignore rule says which kind covers it, and offers an ignore until SeaDex changes only where there is a target', () => {
@@ -2082,7 +2068,6 @@ test("a season's match options and links name the season, or the title when the 
     season: true,
     review: null,
     correct: { text: 'Correct season match', label: 'Correct Season 1 match' },
-    blocked: null,
   })
   assert.deepEqual(
     show.links,
@@ -2117,11 +2102,10 @@ test("a season's match options and links name the season, or the title when the 
       label: 'Change Season 1 match',
     },
     correct: null,
-    blocked: null,
   })
 
   const title = summariesOf([
-    seasonResult({ ...season([publicRelease]), match_status: 'unmatched', group_id: null, library_key: undefined }),
+    seasonResult({ ...season([publicRelease]), match_status: 'unmatched', group_id: null }),
   ]).show
   assert.deepEqual(title.match, {
     season: false,
@@ -2130,7 +2114,6 @@ test("a season's match options and links name the season, or the title when the 
       label: 'Choose AniList match',
     },
     correct: null,
-    blocked: 'Run a new scan to enable manual matching.',
   })
 
   const movie = summariesOf([seasonResult({ ...season([publicRelease]), arr: 'Radarr', season: 0 })]).show

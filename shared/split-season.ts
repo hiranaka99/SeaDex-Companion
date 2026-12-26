@@ -50,7 +50,7 @@ interface Listing<T extends SplitResult> {
 function splitListings<T extends SplitResult>(results: readonly T[]) {
   const seasonsByLibrary = new Map<string, T[]>()
   for (const result of results) {
-    if (result.library_key && result.season !== null) addToList(seasonsByLibrary, result.library_key, result)
+    if (result.season !== null) addToList(seasonsByLibrary, result.library_key, result)
   }
   const identities = new WeakMap<Release, string>()
   const identity = (release: Release): string => getOrCreate(identities, release, () => wholeReleaseIdentity(release))
@@ -69,7 +69,7 @@ function splitListings<T extends SplitResult>(results: readonly T[]) {
   }
 
   return (result: SplitResult, release: Release): Listing<T>[] => {
-    if (!result.library_key || !result.split_seasons?.length) return []
+    if (!result.split_seasons?.length) return []
     const splitSeasons = new Set(result.split_seasons)
     const wanted = identity(release)
     return (seasonsByLibrary.get(result.library_key) || []).flatMap(other => {

@@ -3,7 +3,6 @@ import { describe, test } from 'node:test'
 import type { PartOutcome, PartRecord, ResultItem } from '../shared/contracts.js'
 import {
   groupKey,
-  isUnmatched,
   preferencesBlockAPart,
   privateOnly,
   sameGroup,
@@ -158,11 +157,6 @@ describe('the parts of a season', () => {
       season: season({ match_status: 'unmatched', parts: [record('', { outcome: 'not_listed' })], local_size: 5 }),
       parts: [],
     },
-    {
-      name: 'a result saved before match status counts as unmatched when it has no AniList entry and nothing listed',
-      season: season({ anilist_id: null, status: 'missing', local_size: 5, parts: [record('')] }),
-      parts: [],
-    },
   ]
 
   for (const { name, season: result, parts } of cases)
@@ -252,13 +246,6 @@ test('release groups are compared ignoring case and surrounding space', () => {
   assert.equal(groupKey('  SubsPlease '), 'subsplease')
   assert.equal(sameGroup(' Vault', 'vault  '), true)
   assert.equal(sameGroup('Vault', 'Vaults'), false)
-})
-
-test('a season is unmatched when its match needs review, or a saved result has no AniList entry and nothing listed', () => {
-  assert.equal(isUnmatched({ match_status: 'unmatched', anilist_id: 1, status: 'upgrade' }), true)
-  assert.equal(isUnmatched({ anilist_id: null, status: 'missing' }), true)
-  assert.equal(isUnmatched({ anilist_id: null, status: 'upgrade' }), false)
-  assert.equal(isUnmatched({ match_status: 'matched', anilist_id: 1, status: 'missing' }), false)
 })
 
 describe("the season's AniList entries", () => {

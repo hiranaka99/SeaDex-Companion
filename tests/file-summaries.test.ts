@@ -10,7 +10,7 @@ import { currentResults } from '../server/current-results.js'
 import { libraryRoutes } from '../server/library-routes.js'
 import { RESULTS_FILE } from '../server/paths.js'
 import { routeTable } from '../server/router.js'
-import { libraryRelease, libraryResult } from '../server/results-view.js'
+import { libraryRelease } from '../server/results-view.js'
 import { estimateDownloads } from '../shared/download-estimate.js'
 import { planTorrents } from '../shared/download-plan.js'
 import { releaseIdentity } from '../shared/releases.js'
@@ -291,18 +291,6 @@ test('the library upgrade summary unites the scopes of titles and split seasons 
   const slim = results.map(result => ({ ...result, releases: result.releases.map(reduced) }))
   assert.deepEqual(summary(slim), summary(results as unknown as LibraryResult[]))
   assert.deepEqual(summary(slim).download, { bytes: 12 * GiB + 3 + (2 * GiB + 1), unknown: 0 })
-})
-
-test('a result saved before results named their library title keeps every file named, as it has no manifest', () => {
-  const titled = libraryResult(seasonResult({ key: 'Sonarr:1:2', library_key: 'Sonarr:1', releases: [batch(2)] }))
-  const saved = libraryResult(
-    seasonResult({ key: 'Sonarr:1:2', releases: [batch(2), { ...batch(2), selected_files: undefined }] }),
-  )
-  assert.equal(titled.releases[0].torrent_files![0].scope_files?.length, 2)
-  assert.deepEqual(
-    saved.releases.map(release => release.torrent_files![0].scope_files),
-    [batch(2).torrent_files![0].files, batch(2).torrent_files![0].files],
-  )
 })
 
 test('a release whose file lists share a path names every file, so the path is counted once', () => {

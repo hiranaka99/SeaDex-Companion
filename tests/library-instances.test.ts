@@ -10,7 +10,7 @@ import {
   sabnzbdCategories,
   saveConfig,
 } from '../server/config.js'
-import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { CONFIG_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
 import { DIRECT_READ_LIMIT, loadLocalLibrary } from '../server/library.js'
 import {
   arrInstances,
@@ -279,7 +279,7 @@ test('additional instances are validated, keep their key when it is left blank, 
 })
 
 test('instance keys are stored encrypted with the other credentials', () => {
-  const files = [CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE]
+  const files = [CONFIG_FILE, SECRETS_KEY_FILE]
   const saved = files.map(file => (existsSync(file) ? readFileSync(file) : null))
   try {
     for (const file of files) rmSync(file, { force: true })
@@ -1100,7 +1100,7 @@ describe('settings changed before a scan that cannot reach one instance', () => 
     const library = twoSonarrs()
     await library.scan(config)
     const { library_key, season, releases } = library.additional().current
-    await setExclusion(library_key!, season!, '', true, ignoreTargets({ releases }, ''))
+    await setExclusion(library_key, season!, '', true, ignoreTargets({ releases }, ''))
     for (let scans = 0; scans < 2; scans++) {
       await library.scan(smallest, 'sonarr4k')
       assert.deepEqual(Object.keys(scanCoordinator().statusFields().source_errors), ['Sonarr 4K'])

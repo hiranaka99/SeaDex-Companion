@@ -58,7 +58,7 @@ test('an unchanged configuration is read without copying it, reading a file or a
   assert.equal(config.sonarr_key, 'secret')
   assert.equal(watched.copies(), 0, 'A read-only reader gets the shared configuration, not a copy')
   assert.equal(watched.readsOf(CONFIG_FILE) + watched.readsOf(SECRETS_KEY_FILE), 0)
-  assert.equal(watched.failedStats(), 0, 'The absent legacy secrets file costs no exception')
+  assert.equal(watched.failedStats(), 0)
 })
 
 test('the read right after a save takes the saved configuration without reading it back', t => {
@@ -117,7 +117,15 @@ function loadedSchedule(stored: Record<string, unknown>): Config['scan_schedule'
   return loadConfig().scan_schedule
 }
 
-const DAILY = { enabled: true, mode: 'interval', interval_minutes: 1440 }
+const DAILY = {
+  enabled: true,
+  mode: 'interval',
+  interval_minutes: 1440,
+  times: ['03:00'],
+  weekdays: [0],
+  timezone: 'UTC',
+  missed_run: 'run_once',
+}
 
 test('a new install loads with one automatic scan a day', t => {
   keepConfigFiles(t)
@@ -125,20 +133,6 @@ test('a new install loads with one automatic scan a day', t => {
   assert.partialDeepStrictEqual(loadConfig().scan_schedule, DAILY)
   assert.partialDeepStrictEqual(JSON.parse(JSON.stringify(publicConfig(loadConfig()))).scan_schedule, DAILY)
   assert.partialDeepStrictEqual(loadedSchedule({ sonarr_url: 'http://sonarr' }), DAILY)
-})
-
-test('an old automatic scan setting is carried over only when it holds a number', t => {
-  keepConfigFiles(t)
-  assert.partialDeepStrictEqual(loadedSchedule({ autocheck_minutes: 90 }), { ...DAILY, interval_minutes: 90 })
-  for (const off of [0, -5])
-    assert.partialDeepStrictEqual(loadedSchedule({ autocheck_minutes: off }), { ...DAILY, enabled: false })
-  for (const unusable of [null, '', 'often'])
-    assert.partialDeepStrictEqual(loadedSchedule({ autocheck_minutes: unusable }), DAILY, JSON.stringify(unusable))
-  assert.partialDeepStrictEqual(
-    loadedSchedule({ autocheck_minutes: 90, scan_schedule: { enabled: false, interval_minutes: 60 } }),
-    { enabled: false, interval_minutes: 60 },
-    'A saved schedule wins over the old setting',
-  )
 })
 
 test('an unusable interval loads as 24 hours when the schedule does not run by it', t => {

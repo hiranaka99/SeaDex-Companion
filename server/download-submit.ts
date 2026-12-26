@@ -102,7 +102,7 @@ function libraryTargets(unit: SubmissionUnit, resultsById: Map<string, ResultIte
   for (const selection of selections) {
     const result = resultsById.get(selection.key)
     const release = result?.releases?.[selection.release]
-    if (!result?.library_key || !release) continue
+    if (!result || !release) continue
     const localSize = seasonPart(result, release.part)?.localSize
     const choice = release.episode_selection
     const requested = choice && (unit.whole_release ? choice.covered : selectedEpisodes(choice))

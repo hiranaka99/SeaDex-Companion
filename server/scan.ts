@@ -445,7 +445,7 @@ async function performScan(
     const unreachable = (result: ResultItem) => Boolean(sourceErrors[findInstance(result)?.name ?? ''])
     const scanResults = beginScanResults(result => {
       if (unreachable(result)) return true
-      if (scoped) return !scopedKeys.has(String(result.library_key || ''))
+      if (scoped) return !scopedKeys.has(result.library_key)
       return !['Sonarr', 'Radarr'].includes(String(result.arr || ''))
     })
     stage = 'resolving library titles'

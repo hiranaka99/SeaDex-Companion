@@ -6,14 +6,13 @@ import {
   CredentialFileReadError,
   decryptSecretValues,
   encryptSecretValues,
-  loadEncryptedSecrets,
   loadSecretKey,
   type EncryptedSecretsPayload,
   type SecretValues,
 } from './config-secrets.js'
 import { currentGeneration } from './config-generation.js'
 import { fileVersion } from './file-version.js'
-import { CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from './paths.js'
+import { CONFIG_FILE, SECRETS_KEY_FILE } from './paths.js'
 import { readJson, writeJsonAtomic } from './persistence.js'
 import { log } from './logging.js'
 import { DEFAULT_DATETIME_FORMAT, isValidDateTimeFormat } from '../shared/datetime-format.js'
@@ -131,8 +130,7 @@ function deepFreeze(value: unknown): void {
   for (const child of Object.values(value)) deepFreeze(child)
 }
 
-const configFilesVersion = (): string =>
-  [CONFIG_FILE, SECRETS_KEY_FILE, ENCRYPTED_SECRETS_FILE].map(fileVersion).join('|')
+const configFilesVersion = (): string => [CONFIG_FILE, SECRETS_KEY_FILE].map(fileVersion).join('|')
 
 export function configRevision(): string {
   return `${currentGeneration()}|${configFilesVersion()}|${credentialsProblem() ?? ''}`
@@ -197,7 +195,6 @@ export function loadConfig(): Config {
 }
 
 type StoredConfig = Partial<Config> & {
-  autocheck_minutes?: unknown
   scan_webhook_secret?: string
   webhook_debounce_seconds?: number
   _secrets?: EncryptedSecretsPayload | null
@@ -227,7 +224,6 @@ function readStoredConfig(): StoredConfig {
 }
 
 function readSecrets(stored: StoredConfig): SecretValues {
-  if (!('_secrets' in stored)) return loadEncryptedSecrets()
   return stored._secrets ? decryptSecretValues(stored._secrets, loadSecretKey()) : {}
 }
 
@@ -284,11 +280,7 @@ function configFrom(
   for (const key of SECRET_CONFIG_KEYS) {
     if (typeof stored[key] === 'string' && stored[key]) plaintextSecrets[key] = stored[key]
   }
-  const legacyMinutes = stored.autocheck_minutes
-  const scanSchedule = normalizeScanSchedule(
-    stored.scan_schedule,
-    typeof legacyMinutes === 'number' && Number.isFinite(legacyMinutes) ? legacyMinutes : undefined,
-  )
+  const scanSchedule = normalizeScanSchedule(stored.scan_schedule)
   const { arr_instance_keys: instanceKeys = {}, ...namedSecrets } = encryptedSecrets
   const config = {
     ...applyConfigUpdate({ ...DEFAULT_CONFIG, scan_schedule: scanSchedule }, stored),

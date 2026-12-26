@@ -1,4 +1,3 @@
-import { isInfoHash } from '../shared/ids.js'
 import { isRecord } from '../shared/guards.js'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -34,7 +33,6 @@ interface UnitSeed {
 
 const object = (value: unknown): Record<string, unknown> | null => (isRecord(value) ? value : null)
 const validProtocol = (value: unknown): value is DownloadProtocol => value === 'torrent' || value === 'usenet'
-const text = (value: unknown, fallback = ''): string => (typeof value === 'string' && value ? value : fallback)
 
 const validEntry = (value: unknown): value is DownloadUnitEntry => {
   const entry = object(value)
@@ -67,22 +65,8 @@ const validTargets = (value: unknown): value is DownloadSelection[] =>
     )
   })
 
-function legacyUnit(
-  value: unknown,
-  label: string,
-  fallbackSelections: { key: string; release: number }[],
-): DownloadUnitEntry | null {
-  if (!isInfoHash(value)) return null
-  const hash = value.toLowerCase()
-  return {
-    unit_id: `torrent:${hash}`,
-    protocol: 'torrent',
-    source_hash: hash,
-    native_id: hash,
-    label: label || hash,
-    selections: fallbackSelections,
-  }
-}
+const everyOne = <Entry>(list: unknown, valid: (entry: unknown) => entry is Entry): Entry[] | null =>
+  Array.isArray(list) && list.every(valid) ? list : null
 
 function decodeJobs(value: unknown): DownloadJob[] {
   const container = object(value)
@@ -94,55 +78,13 @@ function decodeJobs(value: unknown): DownloadJob[] {
   return rawJobs.flatMap(raw => {
     const job = object(raw)
     if (!job || typeof job.id !== 'string' || typeof job.finished !== 'boolean' || !validTargets(job.targets)) return []
-    const targets = job.targets
-    const rows = targets.map(({ key, release }) => ({ key, release }))
-    const labelsByHash = new Map<string, string>()
-    if (Array.isArray(job.failures))
-      for (const rawFailure of job.failures) {
-        const failure = object(rawFailure)
-        if (failure && isInfoHash(failure.hash))
-          labelsByHash.set(failure.hash.toLowerCase(), text(failure.label, failure.hash.toLowerCase()))
-      }
-    const mapEntries = (items: unknown): DownloadUnitEntry[] =>
-      Array.isArray(items)
-        ? items.flatMap(item => {
-            if (validEntry(item)) return [item]
-            const unit = legacyUnit(item, isInfoHash(item) ? labelsByHash.get(item.toLowerCase()) || '' : '', rows)
-            return unit ? [unit] : []
-          })
-        : []
-    const failures: DownloadUnitFailure[] = Array.isArray(job.failures)
-      ? job.failures.flatMap(failure => {
-          if (validFailure(failure)) return [failure]
-          const legacy = object(failure)
-          if (legacy && isInfoHash(legacy.hash) && typeof legacy.error === 'string') {
-            const hash = legacy.hash.toLowerCase()
-            return [
-              {
-                unit_id: `torrent:${hash}`,
-                protocol: 'torrent' as const,
-                source_hash: hash,
-                label: text(legacy.label, hash),
-                code: 'failed',
-                error: legacy.error,
-                selections: rows,
-              },
-            ]
-          }
-          return []
-        })
-      : []
-    return [
-      {
-        id: job.id,
-        finished: job.finished === true,
-        pending: mapEntries(job.pending),
-        added: mapEntries(job.added),
-        existing: mapEntries(job.existing),
-        failures,
-        targets,
-      },
-    ]
+    const { id, finished, targets } = job
+    const pending = everyOne(job.pending, validEntry)
+    const added = everyOne(job.added, validEntry)
+    const existing = everyOne(job.existing, validEntry)
+    const failures = everyOne(job.failures, validFailure)
+    if (!pending || !added || !existing || !failures) return []
+    return [{ id, finished, pending, added, existing, failures, targets }]
   })
 }
 

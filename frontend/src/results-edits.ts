@@ -78,7 +78,7 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
   async function ignore(season: ResultItem, part: string, ignored: boolean, given?: IgnoreKind) {
     const kind = ignoreKindOf(given)
     const libraryKey = season.library_key
-    if (!libraryKey || snapshot.ignoring) return
+    if (snapshot.ignoring) return
     update({ ignoring: { season: season.key, part } })
     try {
       await ports.results(
@@ -147,7 +147,6 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
     if (!correction) return
     const { result, season } = correction
     const libraryKey = result.library_key
-    if (!libraryKey) throw new Error('Run a new scan before correcting this match')
     if (season) await ports.api.setSeasonMappingOverride(libraryKey, season, anilistIds)
     else await ports.api.setMappingOverride(libraryKey, anilistIds?.[0] ?? null)
     update({ correction: null })

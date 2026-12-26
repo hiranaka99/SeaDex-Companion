@@ -14,7 +14,7 @@ import { downloadRoutes } from '../server/download-routes.js'
 import { settleImports } from '../server/import-follow.js'
 import { downloadRecords, markDownloadRemoved, resetOwnedRuntime, setDownloadPhase } from '../server/download-store.js'
 import { acceptDownloadPlan, type PlanRejected } from '../server/download-submit.js'
-import { CONFIG_FILE, DATA_DIR, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE } from '../server/paths.js'
+import { CONFIG_FILE, DATA_DIR, SECRETS_KEY_FILE } from '../server/paths.js'
 import { prowlarrIndexers } from '../server/prowlarr.js'
 import { routeTable } from '../server/router.js'
 import { createScanCoordinator } from '../server/scan-coordinator.js'
@@ -1108,7 +1108,7 @@ test("a Usenet copy is checked against the season's files and its bundled specia
 const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
 
 function storeConfig(t: TestContext, settings: Config): Config {
-  const files = [CONFIG_FILE, ENCRYPTED_SECRETS_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE]
+  const files = [CONFIG_FILE, SECRETS_KEY_FILE, SCHEDULE_FILE]
   const saved = files.map(file => (fs.existsSync(file) ? fs.readFileSync(file) : null))
   for (const file of files) fs.rmSync(file, { force: true })
   saveConfig(settings)

@@ -39,8 +39,7 @@ export interface ScanComparison {
 }
 
 export function resultIdentity(result: ResultItem): string {
-  const base = result.library_key || `${sourceKeyOf(result)}:${result.group_id ?? result.anilist_id ?? result.title}`
-  return `${base}:${result.season || 0}`
+  return `${result.library_key}:${result.season || 0}`
 }
 
 function titleIdentity(result: ResultItem): string {

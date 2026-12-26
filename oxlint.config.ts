@@ -1,26 +1,12 @@
 import { defineConfig } from 'oxlint'
 
-const SAVED_BEFORE_PART_RECORDS =
-  'Results saved before part records carried this per-part field; only the results loader (server/result-model.ts) converts it. Ask the season-parts reader in shared/season-parts.ts.'
-
 // Ownership is decided once, by server/part-ownership.ts, and read once: a release's in shared/release-ownership.ts,
 // a part's in shared/season-parts.ts (see "One eligibility policy" in CODING_STANDARDS.md). A season's part records
-// are read only by the season-parts reader, and the per-part fields saved before them only by the results loader.
+// are read only by the season-parts reader.
 // A season result's stored `status` and `upgrade_available` are read only by the season-status module.
 const RESTRICTED_PROPERTIES = {
   ownership:
     'Ask releaseOwnership, releaseOwned or mismatchedGroups in shared/release-ownership.ts, the one reading of ownership.',
-  have_by_part: SAVED_BEFORE_PART_RECORDS,
-  owned_by_part: SAVED_BEFORE_PART_RECORDS,
-  settled_parts: SAVED_BEFORE_PART_RECORDS,
-  local_size_by_part: SAVED_BEFORE_PART_RECORDS,
-  notes_by_part: SAVED_BEFORE_PART_RECORDS,
-  urls: SAVED_BEFORE_PART_RECORDS,
-  unavailable_parts: SAVED_BEFORE_PART_RECORDS,
-  excluded_parts: SAVED_BEFORE_PART_RECORDS,
-  preference_blocked: SAVED_BEFORE_PART_RECORDS,
-  private_only: SAVED_BEFORE_PART_RECORDS,
-  anilist_ids: SAVED_BEFORE_PART_RECORDS,
   parts:
     "Ask seasonParts, seasonPart or seasonAnilistIds in shared/season-parts.ts, the one reading of a season's part records.",
   status:
@@ -146,10 +132,9 @@ export default defineConfig({
       rules: restrictedProperties('parts'),
     },
     {
-      // The season-parts reader reads the part records, and `isUnmatched` recognises results saved before match statuses
-      // by their stored `status`.
+      // The season-parts reader reads the part records.
       files: ['shared/season-parts.ts'],
-      rules: restrictedProperties('parts', 'status', 'upgrade_available'),
+      rules: restrictedProperties('parts'),
     },
     {
       // The season-status module is the one reading of a season result's stored `status` and `upgrade_available`.
@@ -207,12 +192,7 @@ export default defineConfig({
       rules: restrictedProperties('status'),
     },
     {
-      // A season match request names its AniList entries as `anilist_ids`.
-      files: ['server/library-routes.ts'],
-      rules: restrictedProperties('anilist_ids'),
-    },
-    {
-      // The results loader reads every saved field, converting the per-part fields of older saves, and tests build them.
+      // The results loader reads every saved field, and tests build them.
       files: ['server/result-model.ts', 'tests/**'],
       rules: { 'eslint/no-restricted-properties': 'off' },
     },

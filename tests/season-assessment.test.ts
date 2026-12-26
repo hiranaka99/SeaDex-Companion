@@ -369,7 +369,7 @@ test("a part whose entry lists no releases is told apart from one whose entry's 
   )
 })
 
-test('a season result records its parts only in its part records', () => {
+test("a season's part records hold each part's outcome, link and notes", () => {
   const upload = release('Upload', unlabelled('Upload', range(1, 12)))
   const result = assess({
     seasons: { 1: 24 },
@@ -377,23 +377,6 @@ test('a season result records its parts only in its part records', () => {
     chain: [entry(1, 10, 12, 12)],
     best: new Map([[10, seadexEntry([upload], { url: 'https://releases.moe/10/', notes: 'One' })]]),
   })
-  const perPart = [
-    'have_by_part',
-    'owned_by_part',
-    'settled_parts',
-    'local_size_by_part',
-    'notes_by_part',
-    'urls',
-    'unavailable_parts',
-    'excluded_parts',
-    'preference_blocked',
-    'private_only',
-    'anilist_ids',
-  ]
-  assert.deepEqual(
-    perPart.filter(field => field in result),
-    [],
-  )
   assert.deepEqual(
     result.parts?.map(part => [part.label, part.outcome, part.notes]),
     [

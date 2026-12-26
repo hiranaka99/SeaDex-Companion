@@ -23,10 +23,6 @@ export const DEFAULT_RELEASE_PREFERENCES: ReleasePreferences = {
   strict: false,
 }
 
-export const PREFERENCE_BLOCKED_REASON = 'No listed release fits your release preferences'
-
-export const PRIVATE_ONLY_REASON = 'No release on a public tracker'
-
 export const unreachableTrackerReason = (tracker: string): string =>
   `On ${String(tracker || '').trim() || 'a private tracker'}, which Prowlarr cannot reach`
 
