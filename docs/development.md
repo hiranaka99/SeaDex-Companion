@@ -178,14 +178,9 @@ See the [maintainability notes](maintainability/) for how each subsystem is buil
 
 ## Continuous integration
 
-The [CI workflow](../.github/workflows/ci.yml) runs on every pull request, and on every push to `main` unless only Markdown files, `docs/` or `LICENSE` change. Its jobs run side by side:
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request, and on every push to `main` unless only Markdown files, `docs/` or `LICENSE` change. Its last job, **check**, passes only when all the others did. The "Require CI" ruleset requires it before a pull request merges into `main`, so renaming the job means changing the ruleset too. Repository admins can bypass the ruleset, which lets a release commit be pushed straight to `main`.
 
-- **Format, lint, typecheck and test** runs `zizmor` (configured in `.github/zizmor.yml`), builds and typechecks in parallel with `lint`, runs `npm test` across parallel workers, and then `format:check`, also when a test failed.
-- **Browser smoke test** runs `npm run test:browser` in the runner's Google Chrome as two parallel jobs, each running two parts side by side (`BROWSER_WORKERS=2`).
-
-A last job, **check**, passes only when all of them did. The "Require CI" ruleset requires it before a pull request merges into `main`, so renaming the job means changing the ruleset too. Repository admins can bypass the ruleset, which lets a release commit be pushed straight to `main`.
-
-The [Docker image workflow](../.github/workflows/docker.yml) builds the production image for amd64 and runs `tests/docker-smoke.mjs` against it. Pull requests run it when they change the image's packaging (`Dockerfile`, `.dockerignore`, `docker-entrypoint.sh`, the package and lock files, `tsconfig.json`, `scripts/`) or any server or shared code (`server/`, `shared/`), since the container checks cover startup, shutdown and updates, which code anywhere in the server can reach. Pull requests read the shared build cache without uploading intermediate layers; every push to `main` refreshes the cache for releases. It is the only run of these checks for a change made on a machine without Docker.
+The [Docker image workflow](../.github/workflows/docker.yml) builds the production image for amd64 and runs `tests/docker-smoke.mjs` against it. Pull requests run it only when they change something the container uses; the workflow lists the paths. It is the only run of these checks for a change made on a machine without Docker.
 
 The browser smoke test is one sequence of checks, cut into four parts of about equal length. `npm run test:browser` runs them all in one browser, `BROWSER_WORKERS=4 npm run test:browser` runs the parts in parallel browsers, and `npm run test:browser -- 2/4` runs only the second. Within a part, a check may rely on what the checks before it left behind. A part itself must pass in a browser and fixture server that have just started, so anything two parts need is declared above the first. To add a part, wrap its checks in `runsPart` and update `PARTS` in `tests/browser-smoke.ts` and `tests/run-browser-smoke.mjs`.
 
@@ -201,11 +196,9 @@ Rules for a check in the browser smoke test:
 
 ## Dependency updates
 
-[Dependabot](https://docs.github.com/code-security/dependabot) is configured in [`.github/dependabot.yml`](../.github/dependabot.yml). Every Monday it checks for new versions and opens pull requests, which run CI like any other pull request:
+[Dependabot](https://docs.github.com/code-security/dependabot) is configured in [`.github/dependabot.yml`](../.github/dependabot.yml). Every Monday it checks for new versions and opens pull requests, which run CI like any other pull request.
 
-- **npm** (`/` and `/frontend`): minor and patch updates are grouped into one pull request per directory for production packages and one for development packages. Each major update gets its own pull request. Releases younger than 3 days (7 for majors) are skipped, which gives the registry time to catch broken or compromised publishes. `@types/node` majors are ignored because they follow the Node.js runtime.
-- **GitHub Actions**: all action updates arrive in one pull request, with the pinned SHA and its version comment updated together. Releases younger than 3 days are skipped. Dependabot cannot tell majors apart for actions, so there is no separate major cooldown.
-- **Docker**: proposes a new `node:<major>-alpine` base image once it is 7 days old, the npm cooldown for majors. Patch and minor Node.js releases already arrive on every image build. A Node.js major update also needs `node-version` in every workflow, `engines` in `package.json`, and `@types/node` changed in the same pull request.
+A Node.js major update also needs `node-version` in every workflow, `engines` in `package.json`, and `@types/node` changed in the same pull request. Leave a Node.js major's pull request open until that major is LTS (October of its release year); closing it makes Dependabot ignore the version.
 
 Dependabot security updates are separate from this schedule. They open a pull request as soon as an advisory affects a locked version, with no cooldown.
 
@@ -230,6 +223,7 @@ The Worker's SeaDex Companion entry (`apps.ts` in usage-stats) checks every repo
 3. Only then release a version that sends it.
 
 Never add a field that holds an address, a name, a key, a title or an exact count, and add each new field to the README's list.
+
 ## Publishing a release
 
 The [Publish Docker image workflow](../.github/workflows/docker-release.yml) builds and pushes Linux amd64 and arm64 images when a GitHub release is published.
@@ -258,11 +252,7 @@ After the images are pushed, the workflow attaches two assets to the GitHub rele
 - `seadex-companion-app-<version>.tar.gz`: the compiled server and frontend.
 - `seadex-companion-update.json`: the package's size and SHA-256, and the container runtime it needs.
 
-Running installations read the manifest from the latest release. They offer **Install and restart** only when the runtime matches the image they run. Otherwise they warn that a new Docker image is required. The runtime covers:
-
-- the `Dockerfile` and `docker-entrypoint.sh`, including the Node.js version and system packages;
-- `server/launcher.ts`;
-- every production package version in `package-lock.json`.
+Running installations read the manifest from the latest release. They offer **Install and restart** only when the runtime matches the image they run. Otherwise they warn that a new Docker image is required. The runtime is described in [In-app updates](maintainability/in-app-updates.md): the image's packaging, the launcher and every production package version.
 
 A change to any of these makes the release an image-only update for every existing installation. Group such changes into one release where possible, and say so in its release notes. A release without the manifest, for example while the workflow is still running, is also reported as needing a new image; installations check again within five minutes.
 
@@ -272,5 +262,3 @@ To build and inspect the package locally:
 npm run build
 node scripts/release-bundle.mjs bundle release-assets
 ```
-
-The first release that contains the launcher must be installed by pulling the image, because older images cannot install updates in-app.
