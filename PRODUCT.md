@@ -33,6 +33,8 @@ Connects SeaDex release recommendations to the user's actual Sonarr/Radarr libra
 ## Capabilities and Constraints
 
 - Preserve existing workflows, matching details, and download safeguards. This is an explicit user commitment for future UI work.
+- Explain a recommendation through the user's own season, cour, episodes and release details.
+- Keep confirmed information distinct from missing, partial, stale or uncertain information.
 - Preserve the distinctions between Upgrade available, Best owned, Partially on SeaDex, Not on SeaDex, and Match needs review, together with missing-episode information.
 - Keep split seasons, cours, multi-part releases, current-versus-target sizes, and release identities understandable.
 - Ownership of a release is confirmed by exact file sizes where both sides provide them; a matching group name with different files is not the listed release. Keep verified, mismatched, and unverified ownership distinct.
@@ -48,27 +50,4 @@ Connects SeaDex release recommendations to the user's actual Sonarr/Radarr libra
 
 ## Brand Commitments
 
-Use the existing name, SeaDex Companion, and established integration terminology: SeaDex, Sonarr, Radarr, qBittorrent, AniList, and Discord. Existing application artwork and integration marks are available in the repository. No new voice or visual direction was selected during initialization.
-
-## Evidence on Hand
-
-- `README.md`: product overview, supported capabilities, deployment, configuration, and security guidance.
-- `frontend/src/`: the existing React interface and user-facing workflows; `frontend/public/`: application assets.
-- `server/` and `shared/`: implementation and shared domain contracts.
-- `tests/`: regression and browser workflow fixtures.
-- `docs/screenshots/`: reference captures of release-related reviews, scan history, and sign-in.
-- `docs/ui-ux-audit.md`, `docs/ui-ux-follow-up-audit.md`, and `docs/ui-ux-follow-up-implementation.md`: prior scoped interface reviews and their reported validation limits.
-
-Repository screenshots and audit results are evidence of specific existing states, not testimonials, accessibility certification, or guaranteed production performance.
-
-## Product Principles
-
-1. Make recommendations explainable through the user's actual season, cour, episode, and release details.
-2. Keep users in control of download scope and preserve review, acknowledgement, and file-deletion safeguards.
-3. Distinguish confirmed information from missing, partial, stale, or uncertain information.
-4. Preserve established workflows and domain behavior while improving presentation.
-5. Keep self-hosted operation understandable through configuration, scan history, and actionable diagnostics.
-
-## Open Decisions
-
-No product-specific accessibility standard or additional audience requirement was established during initialization. Future work should preserve existing accessibility behavior; prior audit scores do not establish conformance.
+Use the existing name, SeaDex Companion, and the names of the integrations: SeaDex, Sonarr, Radarr, qBittorrent, SABnzbd, Prowlarr, AnimeTosho, AmeNZB, AniList and Discord. The artwork and integration marks are in the repository.
