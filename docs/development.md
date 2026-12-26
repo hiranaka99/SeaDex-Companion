@@ -95,51 +95,29 @@ When a title's releases look wrong (listed twice, scoped to the wrong episodes, 
 npm run replay:seadex -- --series "To LOVE-Ru" --files
 ```
 
-`--series` looks the title up on AniList as a scan does and replays every season of its match with AniList's IDs, episode counts and titles (`--season <n>` replays one). It fetches the seasons' entries from seadex.moe and assesses each for a one-title library that holds every episode of the season. AniList's match says nothing of the title's Sonarr seasons, so give the series' TVDB ID with `--tvdb` or its seasons with `--sonarr` (below); without either, the replay assumes each season has AniList's episode count and its output starts with `Sonarr seasons assumed from AniList`. It then prints each part's releases with the episodes they select and the bundled specials they take, and lists any broken listing rule with exit code 1. `--files` also prints every file of each release, `+` picked and `-` left out. Run it with `--help` for every option. `--save <file>` keeps the fetched entries, and `--from <file>` replays them offline.
+It prints each part's releases with the episodes they select. A broken listing rule makes it exit with code 1. Every option is in `--help`.
 
-To replay entries by hand, as for a season whose Sonarr numbering differs from AniList's, give the AniList IDs (one per part, in order) and their episode counts:
-
-```sh
-npm run replay:seadex -- --alid 131518,162670 --episodes 11,11 --season 3 --sonarr 24,11,22,37 --own sam
-```
-
-`--episodes` gives AniList's count per part. `--sonarr` gives the title's Sonarr seasons, so the replay describes a library that can exist: each season's episode count under the series' episode order, from season 1 on, as TVDB has them. The replay numbers each season's episodes from 1 and their absolute numbers through the series in order, and gives the library item those episodes as the library reader does. Where TVDB numbers absolutely in another way (it gives some specials an absolute number), or the series' specials matter, pass a saved Sonarr episode list with `--sonarr-episodes <file>` instead: the JSON answer of Sonarr's `/api/v3/episode?seriesId=<id>`, which `tests/fixtures/sonarr/fate-grand-order-babylonia-episodes.json` is an example of. When the series follows another episode order than AniList, give the counts of that order and the order with `--order` (`official`, `dvd`…, as Sonarr v5 names it; leave it out to replay a Sonarr v3 series). `--own-files <group>` puts that group's listed files in the library byte for byte, so ownership is proven by file size rather than by group name. For example, Panty & Stocking's Season 2 in DVD order, where NAN0's 30 segment files do not fit:
-
-```sh
-npm run replay:seadex -- --alid 151799 --episodes 13 --season 2 --sonarr 13,13 --order dvd --own GetItTwisted
-```
-
-A multi-series release (see `GLOSSARY.md`) needs each part's AniList title, which a scan takes from AniList. `--series` passes it; with `--alid`, give `--title` once per part, in the same order. Without it, the replay selects every series' files. For example, To LOVE-Ru's Season 1 from Holomux's multi-series release:
-
-```sh
-npm run replay:seadex -- --alid 3455 --episodes 26 --title "To LOVE-Ru"
-```
-
-A multi-season batch (see `GLOSSARY.md`) is read against the title's other seasons, which a scan has in the title's AniList chain. `--series` passes them all; with `--alid`, give each one with `--other <season>:<id>=<episodes>` (repeat the option, and list a season's parts with commas). Without it, the replay reads the batch as the season's own and takes its first episodes. For example, Valvrave the Liberator's Season 2 from FFF's batch numbered 01–24:
-
-```sh
-npm run replay:seadex -- --alid 18295 --episodes 12 --season 2 --other 1:16668=12 --sonarr 12,12
-```
-
-`--tvdb <id>` reads the series' episodes, specials and absolute numbers from TVDB through Sonarr's metadata service (`skyhook.sonarr.tv`), the episodes Sonarr itself would list, in place of `--sonarr`; `--save-episodes <file>` keeps them, as for a fixture under `tests/fixtures/sonarr/`. With `--series`, it replays the title as a scan reads it: every season TVDB has aired, against AniList's whole chain, which the season layout aligns with them. This is the replay to reach for when a season looks matched to the wrong AniList entry:
+AniList does not know the title's Sonarr seasons, so without `--tvdb` the replay assumes each season has AniList's episode count, and says so. Give the series' TVDB ID to replay the title as a scan reads it. This is the replay to reach for when a season looks matched to the wrong AniList entry:
 
 ```sh
 npm run replay:seadex -- --series "Tokyo Revengers" --tvdb 393478
 ```
 
-Without `--tvdb`, `--series` replays one Sonarr season of each of AniList's seasons, which is not always how TVDB cuts the title: TVDB keeps Black Lagoon's two AniList seasons as one season of 24. Where they differ, replay the season by hand with `--alid`, the parts TVDB puts in it and `--sonarr` or `--tvdb`.
+TVDB can cut a title differently from AniList: it keeps Black Lagoon's two AniList seasons as one season of 24. Use `--tvdb` there, or replay the season by hand with `--alid`. By hand, give the AniList IDs (one per part, in order), their episode counts and the title's Sonarr seasons:
 
-For a Radarr movie, start from its title with `--movie`, which looks it up on AniList as a scan does for a movie and prints the file the movie takes of each release, or `whole torrent`. Radarr's year and other titles, which a scan also goes by, are not known here, so the title can lead to another film: "The Girl from the Other Side" finds the 2022 one, with or without a year. For the 2019 one, give a title only it has on AniList (`"Totsukuni no Shoujo"`), or its AniList ID with `--alid 108354`, as below. Adding the year (`"<title> (2019)"`) helps only where both films have that title on AniList:
+```sh
+npm run replay:seadex -- --alid 131518,162670 --episodes 11,11 --season 3 --sonarr 24,11,22,37 --own sam
+```
+
+For a Radarr movie, start from its title:
 
 ```sh
 npm run replay:seadex -- --movie "Broken Blade 3" --files
 ```
 
-With `--alid`, nothing is looked up: `--movie` is one of the movie's AniList titles, and `--title` gives the others (repeat the option). The movie's file is told by those titles, so give both the English and the romaji one. `--own-file <name>` puts that listed file in the library, to check what a library holding it, or another movie of the same torrent, owns. `replayMovie` does the same from a test.
+A movie title can match another film: "The Girl from the Other Side" finds the 2022 one. For the 2019 one, add `--alid 108354`.
 
-For an entry that TVDB splits into several Sonarr seasons (split seasons), pass `--split` with each season's episode count instead of `--episodes` and `--season`, for example `npm run replay:seadex -- --alid 269 --split 20,21,22,28,18,22,20,16,22,16,7,17,36,51,26,24` for Bleach. The split seasons are the Sonarr seasons, so it takes no `--sonarr`. It prints every split season's releases and, for each release that covers more than its season, the seasons and files of its whole release. `replaySplitCatalog` does the same from a test. Both replays finish their results as a scan adds them (`finishResults`), so they check the results as the app serves them.
-
-Saved entries live in `tests/fixtures/seadex/`. `tests/fixtures/seadex/cases.json` says for each fixture what it holds, when it was fetched, and the cases it is replayed in: a replayed `season` with the title's Sonarr `seasons`, a `split`, or a `movie` with its `alid` and AniList `titles`, with the same options as the command line. A `split` also takes release `preferences`, such as `{ "accept_alternatives": true }`, in place of the defaults. Each Sonarr season gives its `episodes` count, optionally its `specials` (each with its `episode` number in season 0, `title` and `air_date`, and no absolute number, so one is never a leading episode, as the counted episodes have no dates; a case that needs another names a saved list, below), and the `parts` of its SeaDex entries where it has them, as `--alid` and `--other` do. A case can name a saved Sonarr episode list under `tests/fixtures/sonarr/` as `sonarrEpisodes` in place of the counts and specials. A case that gives AniList's `chain` (each AniList season's parts, in order, with AniList's `year` where it decides the match) and a `sonarrEpisodes` list replays the whole title as `--series` with `--tvdb` does, every season shown by its `now` day aligned by the season layout, so it guards which AniList entries each Sonarr season takes (`tests/fixtures/seadex/tokyo-revengers.json` is one). Every case states the seasons TVDB has, never AniList's, and replaying a case that leaves a count to AniList fails. `npm run replay:seadex -- --case bleach` replays every case of one fixture. `tests/fixtures/seadex/movies.json` holds the movies: one of a torrent of six (Broken Blade 3), one of a multi-series release (Kizumonogatari Part 2), one numbered by chapter (The Garden of Sinners 3), one beside numbered extras (Venus Wars), two that only one of their titles tells from the other files (Nichijou Episode 0 and The Empire of Corpses), and two taken whole, as several files fit the title (Pop in Q) or one entry covers two movies (Date A Bullet).
+Fixtures live in `tests/fixtures/seadex/`, and `cases.json` there describes each one and the cases it is replayed in. Every case states the seasons TVDB has, never AniList's. `npm run replay:seadex -- --case bleach` replays every case of one fixture. A case with AniList's `chain` and a `sonarrEpisodes` list replays the whole title as `--series` with `--tvdb` does, as of its `now` day; `tokyo-revengers` is one.
 
 Each fixture's replayed listing is recorded beside it in `<fixture>.listing.txt`, and `npm test -- seadex-listings` fails when a replay lists anything else. After a change to the catalog, the season layout, the title assessment or the season scope that moves a listing on purpose, run `UPDATE_LISTINGS=1 npm test -- seadex-listings` and read the diff of the listing files: every line it changes is a listing the change moved.
 
@@ -149,13 +127,11 @@ To turn a case into a regression test, save its entries with `--save`, add the f
 
 ### Replaying mixed ownership
 
-`--own` accepts a comma-separated list of release groups. A bare name holds the whole season. Append an inclusive range of Sonarr episode numbers to hold only those episodes. Repeated ranges for one group are combined. With `--split`, a range counts the entry's episodes through its seasons, so `--split 58,78,12 --own "sam:1-75,Vodes:76-148"` holds sam through the seventeenth episode of Season 2. For example, these files settle Black Clover under the default preferences.
+`--own` takes release groups, each with an optional range of Sonarr episode numbers. For example, these files settle Black Clover under the default preferences:
 
 ```sh
 npm run replay:seadex -- --from tests/fixtures/seadex/black-clover.json --alid 97940 --episodes 170 --sonarr 170 --own "CloverKnights:1-51,iAHD:52-100,iAHD:101-170"
 ```
-
-In tests, `seasonResult` accepts `uncoveredEpisodes` on a part. Use synthetic assessment tests for gaps that do not occur in the real TVDB season.
 
 ### Auditing the whole catalog
 
