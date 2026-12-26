@@ -974,11 +974,17 @@ test('progress is read again only after a send reached the client, not when it w
 })
 
 test('a send the client never confirmed asks the person to check that client, and Try again repeats it', async () => {
-  const world = memoryWorld({ outcome: () => ({ kind: 'acceptance_unknown', client: 'qbittorrent' }) })
+  const world = memoryWorld({
+    outcome: () => ({
+      kind: 'acceptance_unknown',
+      client: 'qbittorrent',
+      reason: 'qBittorrent did not confirm acceptance.',
+    }),
+  })
   const { card, row } = await openCard(config('torrent_only'), [show], world)
   await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
   assert.deepEqual(row(0).failure, {
-    message: 'qBittorrent was asked to start this download but did not confirm it. Check qBittorrent before retrying.',
+    message: 'qBittorrent did not confirm acceptance. Check qBittorrent before retrying.',
     retryable: true,
   })
   assert.deepEqual(world.notes, [], 'Open details show the failure in the row, not as a notification')

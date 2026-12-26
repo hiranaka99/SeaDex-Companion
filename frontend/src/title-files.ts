@@ -1,6 +1,7 @@
 import type { Release as FullRelease, ReleaseFiles, SeasonFiles, TitleFiles } from '../../shared/contracts.js'
 import { errorMessage } from '../../shared/errors.js'
 import { getTitleFiles } from './api.js'
+import { listeners } from './listeners.js'
 import type { Release, ResultItem } from './types.js'
 
 export type Loadable<T> = { state: 'loading' } | { state: 'failed'; error: string } | ({ state: 'ready' } & T)
@@ -23,10 +24,7 @@ export function createTitleFilesCache(fetchFiles: Fetch): TitleFilesCache {
   let revision: string | undefined
   let states = new Map<string, TitleFilesState>()
   let requests = new Map<string, AbortController>()
-  const listeners = new Set<() => void>()
-  const notify = () => {
-    for (const listener of [...listeners]) listener()
-  }
+  const { subscribe, notify } = listeners()
 
   const request = (libraryKey: string) => {
     const controller = new AbortController()
@@ -63,10 +61,7 @@ export function createTitleFilesCache(fetchFiles: Fetch): TitleFilesCache {
     retry(libraryKey) {
       if (states.get(libraryKey)?.state === 'failed') request(libraryKey)
     },
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => void listeners.delete(listener)
-    },
+    subscribe,
   }
 }
 

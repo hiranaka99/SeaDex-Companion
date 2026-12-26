@@ -8,6 +8,7 @@ import type {
   setSeasonMappingOverride,
 } from './api.js'
 import { withIgnoreRule } from './ignore-rules.js'
+import { listeners } from './listeners.js'
 import { IGNORE_KIND_LABELS, ignoreKindOf } from '../../shared/ignore-kinds.js'
 import { releaseResultIdentity } from '../../shared/release-changes.js'
 import { withChangesRestored, withChangesReviewed, type ReviewedChange } from './release-changes.js'
@@ -69,10 +70,10 @@ export interface ResultsEdits {
 
 export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
   let snapshot: ResultsEditsSnapshot = { ignoring: null, markingReviewed: false, correction: null }
-  const listeners = new Set<() => void>()
+  const { subscribe, notify } = listeners()
   const update = (changes: Partial<ResultsEditsSnapshot>) => {
     snapshot = { ...snapshot, ...changes }
-    for (const listener of listeners) listener()
+    notify()
   }
 
   async function ignore(season: ResultItem, part: string, ignored: boolean, given?: IgnoreKind) {
@@ -180,10 +181,7 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
         }
       }
     },
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
+    subscribe,
     getSnapshot: () => snapshot,
   }
 }

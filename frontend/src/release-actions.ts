@@ -1562,12 +1562,9 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         if (reviewed) expired = true
         else report(outcome.reason)
       } else if (outcome.kind === 'rejected') report(outcome.reason)
-      else if (outcome.kind === 'acceptance_unknown') {
-        const where = clientName(outcome.client)
-        report(
-          `${outcome.reason ?? `${where} was asked to start this download but did not confirm it.`} Check ${where} before retrying.`,
-        )
-      } else if (outcome.kind === 'covered')
+      else if (outcome.kind === 'acceptance_unknown')
+        report(`${outcome.reason} Check ${clientName(outcome.client)} before retrying.`)
+      else if (outcome.kind === 'covered')
         ports.host.notify(`${label()} is already in ${clientName(outcome.client)}. Nothing new was sent.`, 'info')
       else ports.host.notify(`Sent ${label()} to ${clientName(outcome.client)}${freeSpaceNote(plan.checks)}`, 'success')
     } catch (error) {

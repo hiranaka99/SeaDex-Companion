@@ -1,6 +1,6 @@
 import type {
   AllDownloadProgress,
-  CancelableDownload,
+  CancelableDownloads,
   DownloadCancelResult,
   DownloadClient,
   DownloadControlResult,
@@ -9,37 +9,28 @@ import type {
   DownloadProtocol,
   DownloadReceipt,
   DownloadSelection,
+  DownloadSpaceLocation,
   DownloadSubmission,
-  DownloadUnitFailure,
   ReviewKind,
 } from '../../shared/download-contracts.js'
-
-export { jobResult } from '../../shared/download-contracts.js'
 
 export type {
   AllDownloadProgress,
   CancelableDownload,
+  DiskSpaceCheck,
   DownloadCancelResult,
-  DownloadCapabilities,
   DownloadControlResult,
-  DownloadJob,
   DownloadJobStatus,
-  DownloadMode,
   DownloadPhase,
   DownloadPreflight,
   DownloadProgress,
   DownloadProtocol,
-  DownloadReceipt,
-  DownloadSubmission,
-  DownloadUnitEntry,
-  DownloadUnitFailure,
-  DiskSpaceCheck,
-  PlannedUnit,
-  PreflightBlocked,
-  SubmissionRow,
+  DownloadSpaceLocation,
 } from '../../shared/download-contracts.js'
+export type { AniListSearchResult } from '../../shared/contracts.js'
 import {
   SECRET_CONFIG_KEYS,
+  type AniListSearchResult,
   type ArrScopeOptions,
   type ConfigUpdate,
   type IgnoreKind,
@@ -55,13 +46,14 @@ import type { ReviewedChange } from './release-changes.js'
 import type { AuthState, Config, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
 import type { UpdateInfo, UpdateStatus } from '../../shared/update-contracts.js'
 
-export const DOWNLOAD_ACTIONS = ['pause', 'resume', 'remove'] as const
-export type DownloadAction = (typeof DOWNLOAD_ACTIONS)[number]
+export type DownloadAction = 'pause' | 'resume' | 'remove'
 
 export type DownloadAcknowledge = NonNullable<DownloadSubmission['acknowledge']>
 
-import { availabilityFingerprint } from './send-routes.js'
+import type { IntegrationService } from './config-services.js'
 import { protocolClient } from './download-entry.js'
+import { listeners } from './listeners.js'
+import { availabilityFingerprint } from './send-routes.js'
 
 export const AUTH_REQUIRED_EVENT = 'seadex:authentication-required'
 
@@ -79,10 +71,6 @@ async function api<T = unknown>(path: string, opts: RequestInit = {}, timeoutMs:
       const j = await r.json()
       if (j && typeof j === 'object') detail = j
       if (typeof j?.error === 'string') msg = j.error
-      else if (typeof j?.error?.message === 'string') {
-        msg = j.error.message
-        detail = j
-      } else if (typeof j?.message === 'string') msg = j.message
     } catch {
       /* body was not JSON */
     }
@@ -90,6 +78,12 @@ async function api<T = unknown>(path: string, opts: RequestInit = {}, timeoutMs:
   }
   return r.json()
 }
+
+const post = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
 
 export const reviewExpired = (error: unknown): boolean => error instanceof SubmissionError && error.status === 410
 
@@ -109,27 +103,15 @@ export class SubmissionError extends Error {
 export const getAuthStatus = () => api<AuthState>('/api/auth/status')
 
 export const setupAuth = (username: string, password: string) =>
-  api<AuthState>('/api/auth/setup', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
-  })
+  api<AuthState>('/api/auth/setup', post({ username, password }))
 
 export const login = (username: string, password: string) =>
-  api<AuthState>('/api/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
-  })
+  api<AuthState>('/api/auth/login', post({ username, password }))
 
 export const logout = () => api<{ ok: boolean }>('/api/auth/logout', { method: 'POST' })
 
 export const updateAccount = (username: string, currentPassword: string, newPassword: string) =>
-  api<AuthState>('/api/auth/account', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, current_password: currentPassword, new_password: newPassword }),
-  })
+  api<AuthState>('/api/auth/account', post({ username, current_password: currentPassword, new_password: newPassword }))
 
 export const getProwlarrCoverage = (trackers: string[]) =>
   api<{ ok: boolean; coverage: ProwlarrCoverage }>(
@@ -148,11 +130,7 @@ export const clearScannedData = () =>
 export const getScannedDataInfo = () => api<{ ok: boolean } & ScannedDataInfo>('/api/scanned-data')
 
 export const saveConfig = (cfg: ConfigUpdate) =>
-  api<Config>('/api/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cfg),
-  }).then(config => {
+  api<Config>('/api/config', post(cfg)).then(config => {
     const secrets = changedSecrets(cfg)
     rememberAvailabilityConfig(
       config,
@@ -186,25 +164,14 @@ export const downloadClientsChanged = (before: Config | null, saved: Config, upd
   )
 }
 
-export type IntegrationService =
-  'sonarr' | 'radarr' | 'qbittorrent' | 'discord' | 'sabnzbd' | 'animetosho' | 'amenzb' | 'prowlarr' | `arr:${string}`
-
 export const getArrOptions = (service: IntegrationService, config: ConfigUpdate) =>
-  api<{ ok: boolean } & ArrScopeOptions>('/api/arr/options', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ service, config }),
-  })
+  api<{ ok: boolean } & ArrScopeOptions>('/api/arr/options', post({ service, config }))
 
 export const removeArrTags = () =>
   api<{ ok: boolean; removed: number }>('/api/arr-tags/remove', { method: 'POST' }, 120_000)
 
 export const testConnection = (service: IntegrationService, config: ConfigUpdate) =>
-  api<{ ok: boolean; message: string }>('/api/config/test', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ service, config }),
-  })
+  api<{ ok: boolean; message: string }>('/api/config/test', post({ service, config }))
 
 export const getStatus = () => api<Status>('/api/status')
 
@@ -231,54 +198,27 @@ export const getTitleFiles = (libraryKey: string, signal?: AbortSignal) =>
 export const getScanHistory = () => api<{ scans: ScanHistoryEntry[] }>('/api/history')
 
 export const reviewReleaseChanges = (ids: string[]) =>
-  api<ReleaseChangeReview>('/api/release-changes/review', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids }),
-  })
+  api<ReleaseChangeReview>('/api/release-changes/review', post({ ids }))
 
 export const restoreReleaseChanges = (changes: readonly ReviewedChange[]) =>
-  api<ReleaseChangeRestore>('/api/release-changes/restore', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ changes }),
-  })
-
-export interface DownloadSpaceLocation {
-  client: 'qbittorrent' | 'sabnzbd'
-  label: string
-  free_bytes: number | null
-  reason?: string
-}
+  api<ReleaseChangeRestore>('/api/release-changes/restore', post({ changes }))
 
 export const getDownloadSpace = () => api<{ ok: boolean; locations: DownloadSpaceLocation[] }>('/api/download-space')
-
-export interface AniListSearchResult {
-  id: number
-  title: string
-  romaji: string | null
-  year: number | null
-  format: string | null
-  episodes: number | null
-  cover: string | null
-}
 
 export const searchAniList = (query: string, signal?: AbortSignal) =>
   api<{ results: AniListSearchResult[] }>(`/api/anilist/search?q=${encodeURIComponent(query)}`, { signal })
 
 export const setMappingOverride = (libraryKey: string, anilistId: number | null) =>
-  api<{ ok: boolean; anilist_id: number | null }>('/api/mapping-overrides', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ library_key: libraryKey, anilist_id: anilistId }),
-  })
+  api<{ ok: boolean; anilist_id: number | null }>(
+    '/api/mapping-overrides',
+    post({ library_key: libraryKey, anilist_id: anilistId }),
+  )
 
 export const setSeasonMappingOverride = (libraryKey: string, season: number, anilistIds: number[] | null) =>
-  api<{ ok: boolean; season: number; anilist_ids: number[] | null }>('/api/mapping-overrides', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ library_key: libraryKey, season, anilist_ids: anilistIds }),
-  })
+  api<{ ok: boolean; season: number; anilist_ids: number[] | null }>(
+    '/api/mapping-overrides',
+    post({ library_key: libraryKey, season, anilist_ids: anilistIds }),
+  )
 
 export const setExclusion = (
   libraryKey: string,
@@ -287,11 +227,10 @@ export const setExclusion = (
   excluded: boolean,
   kind?: IgnoreKind,
 ) =>
-  api<IgnoreRuleChange>('/api/exclusions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ library_key: libraryKey, season, part, excluded, ...(kind ? { kind } : {}) }),
-  })
+  api<IgnoreRuleChange>(
+    '/api/exclusions',
+    post({ library_key: libraryKey, season, part, excluded, ...(kind ? { kind } : {}) }),
+  )
 
 export const getLogs = (lines = 500) =>
   api<{ lines: string[]; total: number; last_id: string }>(`/api/logs?lines=${lines}`)
@@ -299,35 +238,20 @@ export const getLogs = (lines = 500) =>
 export const startScan = (libraryKey?: string) =>
   api<{ ok: boolean; error?: string }>(
     '/api/scan',
-    libraryKey === undefined
-      ? { method: 'POST' }
-      : {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ library_key: libraryKey }),
-        },
+    libraryKey === undefined ? { method: 'POST' } : post({ library_key: libraryKey }),
   )
 
 export const cancelScan = () => api<{ ok: boolean; error?: string }>('/api/scan/cancel', { method: 'POST' })
 
 export type SelectionInput = DownloadSelection
 
-export type {
-  UsenetAvailabilityResponse,
-  UsenetAvailabilityResult,
-  UsenetHashAvailability,
-  UsenetUnitState,
-} from '../../shared/usenet-contracts.js'
+export type { UsenetAvailabilityResponse, UsenetAvailabilityResult } from '../../shared/usenet-contracts.js'
 import type { UsenetAvailabilityRequest, UsenetAvailabilityResponse } from '../../shared/usenet-contracts.js'
 
 export const getAllDownloadProgress = () => api<AllDownloadProgress>('/api/downloads')
 
 export const controlDownload = (record_id: string, action: DownloadAction, deleteFiles = false) =>
-  api<DownloadControlResult>('/api/download_control', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ record_id, action, delete_files: deleteFiles }),
-  })
+  api<DownloadControlResult>('/api/download_control', post({ record_id, action, delete_files: deleteFiles }))
 
 export const preflightDownload = (
   selections: SelectionInput[],
@@ -338,9 +262,7 @@ export const preflightDownload = (
   api<DownloadPreflight>(
     '/api/download_bulk/preflight',
     {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ selections, review, refresh: refresh || undefined }),
+      ...post({ selections, review, refresh: refresh || undefined }),
       signal,
     },
     null,
@@ -362,9 +284,7 @@ export const usenetAvailability = (
     '/api/usenet/availability',
     {
       ...init,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+      ...post({
         selections,
         refresh: refresh || undefined,
         search: rowRefs(work.search),
@@ -386,17 +306,12 @@ export const cancelUsenetChecks = (rows: SelectionInput[]): void => {
 }
 
 let usenetAvailabilityRevision = 0
-const usenetAvailabilitySubscribers = new Set<() => void>()
+const availabilityListeners = listeners()
 export const getUsenetAvailabilityRevision = () => usenetAvailabilityRevision
-export const subscribeUsenetAvailability = (listener: () => void) => {
-  usenetAvailabilitySubscribers.add(listener)
-  return () => {
-    usenetAvailabilitySubscribers.delete(listener)
-  }
-}
+export const subscribeUsenetAvailability = availabilityListeners.subscribe
 export const invalidateUsenetAvailability = () => {
   usenetAvailabilityRevision += 1
-  for (const listener of usenetAvailabilitySubscribers) listener()
+  availabilityListeners.notify()
 }
 
 let usenetConfigScope: string | null = null
@@ -415,67 +330,32 @@ export type SendOutcome =
   | { kind: 'sent'; client: DownloadClient }
   | { kind: 'covered'; client: DownloadClient }
   | { kind: 'rejected'; reason: string }
-  | { kind: 'acceptance_unknown'; client: DownloadClient; reason?: string }
+  | { kind: 'acceptance_unknown'; client: DownloadClient; reason: string }
   | { kind: 'expired'; reason: string }
-
-const acceptanceUnknown = (body: Partial<DownloadReceipt> | Record<string, unknown>) =>
-  body.acceptance_unknown === true ||
-  (Array.isArray(body.failures) &&
-    body.failures.some(failure => (failure as Partial<DownloadUnitFailure> | null)?.code === 'acceptance_unknown'))
 
 export async function sendDownload(
   plan_id: string,
   protocol: DownloadProtocol,
   acknowledge?: DownloadAcknowledge,
 ): Promise<SendOutcome> {
-  let receipt: DownloadReceipt
   try {
-    receipt = await api<DownloadReceipt>(
-      '/api/download',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan_id, acknowledge }),
-      },
-      120_000,
-    )
+    const receipt = await api<DownloadReceipt>('/api/download', post({ plan_id, acknowledge }), 120_000)
+    return { kind: receipt.covered ? 'covered' : 'sent', client: receipt.client }
   } catch (error) {
     if (!(error instanceof SubmissionError)) throw error
     if (reviewExpired(error)) return { kind: 'expired', reason: error.message }
-    if (!error.detail || !acceptanceUnknown(error.detail)) return { kind: 'rejected', reason: error.message }
-    const named = error.detail.client
-    const client = named === 'sabnzbd' || named === 'qbittorrent' ? named : protocolClient(protocol)
-    return { kind: 'acceptance_unknown', client, reason: error.message }
+    if (!error.detail?.acceptance_unknown) return { kind: 'rejected', reason: error.message }
+    return { kind: 'acceptance_unknown', client: protocolClient(protocol), reason: error.message }
   }
-  if (acceptanceUnknown(receipt)) return { kind: 'acceptance_unknown', client: receipt.client }
-  if (!receipt.ok) return { kind: 'rejected', reason: receipt.error || 'The download client rejected the submission' }
-  return { kind: receipt.covered ? 'covered' : 'sent', client: receipt.client }
 }
 
 export const startDownloadJob = (plan_id: string, acknowledge?: DownloadAcknowledge) =>
-  api<{ ok: true; job_id: string }>(
-    '/api/download-jobs',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan_id, acknowledge }),
-    },
-    60_000,
-  )
+  api<{ ok: true; job_id: string }>('/api/download-jobs', post({ plan_id, acknowledge }), 60_000)
 
 export const getDownloadJobStatus = (id?: string) =>
   api<DownloadJobStatus>(`/api/download-jobs/${id ? encodeURIComponent(id) : 'latest'}`)
 
-export const getCancelableDownloads = () =>
-  api<{ ok: boolean; items: CancelableDownload[]; error?: string }>('/api/downloads/cancelable')
+export const getCancelableDownloads = () => api<CancelableDownloads>('/api/downloads/cancelable')
 
 export const cancelDownloads = (record_ids: string[], removeFiles: boolean) =>
-  api<DownloadCancelResult>(
-    '/api/downloads/cancel',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ record_ids, remove_files: removeFiles }),
-    },
-    120_000,
-  )
+  api<DownloadCancelResult>('/api/downloads/cancel', post({ record_ids, remove_files: removeFiles }), 120_000)

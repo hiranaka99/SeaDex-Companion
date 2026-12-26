@@ -357,6 +357,13 @@ export interface CancelableDownload {
   capabilities: DownloadCapabilities
 }
 
+export interface DownloadSpaceLocation {
+  client: DownloadClient
+  label: string
+  free_bytes: number | null
+  reason?: string
+}
+
 export interface CancelableDownloads {
   ok: boolean
   items: CancelableDownload[]

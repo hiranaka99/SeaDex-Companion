@@ -484,3 +484,13 @@ export function parseLogLineId(id: string | null | undefined): { epoch: string; 
   const number = Number(id.slice(cut + 1))
   return Number.isInteger(number) ? { epoch: id.slice(0, cut), number } : null
 }
+
+export interface AniListSearchResult {
+  id: number
+  title: string
+  romaji: string | null
+  year: number | null
+  format: string | null
+  episodes: number | null
+  cover: string | null
+}
