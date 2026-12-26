@@ -16,8 +16,6 @@ A row whose release has more than one upload without a proven copy lists the res
 
 A failed send keeps what it sent (the season's files, the whole release, or the chosen NZBs), so Try again repeats exactly that, and only while it can still be sent.
 
-The store reaches the outside world through four ports: the single review and send (`api.ts`), Usenet availability (`usenet-observation.ts` and the availability revision), owned downloads (`download-store.ts`, whose progress rows the card reads by each season's lasting key through `bySeason()`), and the card itself for notifications and the remove confirmation.
-
 ## Season and title summaries
 
 Each season's summary (`seasonSummary` in `frontend/src/season-summary.ts`) is what the library says of the season: its chip (one reading per part SeaDex lists releases for), its precise reading and each named part's, the parts and their releases, the Not on SeaDex wording of a season or part, which parts are **ignored**, whether each ignore rule is on and why it cannot be changed, the groups whose files differ, the match review or correction and the SeaDex and AniList links. The store builds it once per season result, since a result is never changed in place, for a closed card too (the snapshot's `seasons`, which the season badges read), and the season's view in Details carries the same object; the season badge and the season details derive none of it.
@@ -30,23 +28,21 @@ A card tells its readers only when one of its own progress rows changed: another
 
 Within Details, each season's view is built again only when something it is built from changed: its result, its own progress rows, the send routes, its Usenet answers, a protocol pick or failed send of one of its rows, or a send or download control starting or ending anywhere on the card. A Torrent/Usenet pick, a season's Usenet answer or a download's progress therefore leaves every other season the very view it was, and the season details and release rows, memoized with callbacks that stay the same, skip their render. The card's one prompt goes on a copy of its season's view, never on the view kept for the next snapshot.
 
-What the rows read from one release alone (its identity, its file scope and its whole release's, and the episodes those cover) is worked out once per release object and kept with it, since a result's releases are never changed in place. The episodes read as a range of numbers (`episodeRangeLabel`), or as how many there are when the file names label several seasons, whose numbers can repeat. `tests/release-actions.test.ts` drives the store through its interface with an in-memory adapter of those ports.
+What the rows read from one release alone (its identity, its file scope and its whole release's, and the episodes those cover) is worked out once per release object and kept with it, since a result's releases are never changed in place. The episodes read as a range of numbers (`episodeRangeLabel`), or as how many there are when the file names label several seasons, whose numbers can repeat.
 
 The season details mount only what is open. A season, a part and a release's file list are each a `LazyDetails` (`frontend/src/components/LazyDetails.tsx`): a native `<details>` whose contents mount the first time it opens, from the click on its summary before the browser paints it, and then stay mounted while it is collapsed, so what they hold keeps its state. With every season collapsed, Details hold the season summaries alone. A season that starts open, the only season of a title, one that needs a decision or the one a season badge opened Details on, mounts open on the first frame. Download activity opens its season and the part holding its release through `reveal`, which mounts them the same way and, unlike `open`, never collapses them when the activity ends.
 
 ## Following a submitted download
 
-One frontend observer handles submission and reload recovery, and the retained download store survives card pagination and unmounts. The observer (`createBulkJobStore` in `frontend/src/bulk-job-store.ts`) reads the latest job when its first reader starts watching, and takes that read's answer even when the stream connects meanwhile, since a tab that shares another tab's stream is not sent the job that stream opened with.
+One observer, the bulk-job store (`frontend/src/bulk-job-store.ts`), follows a download job from its submission and after a reload, whichever tab or browser started it. It follows its topic as the other stores do (see [Following a topic](browser-polling.md#following-a-topic)), and reads the latest job as its first reader starts watching.
 
-While the event stream is connected it polls nothing: the stream opens with the latest job as a `download_job` event, the body `GET /api/download-jobs/latest` answers, and sends it again at each change to it (its beginning, each unit settling, its finish), whichever tab or browser started it; the observer takes each event as a poll answer, drops any poll answer asked before it, and tells its readers only when the job reads differently, so a repeated event re-renders nothing. A job a submission is followed for (`followDownloadJob`) may already have finished over the stream before the request that started it is answered, so it resolves at once from the job already shown.
+A followed job can be overtaken: it ends while the tab is hidden and another send begins, so the observer follows that one, and the operation banner with it. `followDownloadJob` then reads its own job until it has finished. The server keeps the last 20 jobs; a followed job it no longer keeps ends as a failure, so bulk downloads never stay locked.
 
-A followed job can be overtaken: it ends while the tab is hidden and another send begins, so the observer follows that one, and the operation banner with it. On hearing of another job, `followDownloadJob` reads its own job until it has finished, apart from the job the observer follows. The server keeps the last 20 jobs; a followed job it no longer keeps ends as a failure, so bulk downloads never stay locked.
+While the stream is down, polling stops once the followed job has finished. It resumes when a status names another running job (`active_download_job_id`), unless the observer already saw that job finish.
 
-While the stream is down the observer polls: it stops once the job it follows has finished, and follows a job started in another tab or browser as soon as a status poll names it (`active_download_job_id`), unless it saw that job finish; the moment the stream drops it reads the job it was following and polls on. It waits for its next request with `whenShownAfter`, so a hidden tab asks nothing and asks at once when shown again.
+`frontend/src/bulk-operation.ts` turns that observer's job into the operation banner, one projection for live batches and reloads. It owns dismissal, the review of the batch started in the session, and the cancellation outcome, and is read app-wide.
 
-`frontend/src/bulk-operation.ts` turns that observer's job into the operation banner, one projection for live batches and reloads, and owns dismissal, the review of the batch started in the session, and the cancellation outcome. It is a module of its own, read app-wide: `createBulkOperation` builds it over the bulk-job store it follows and the storage that remembers a dismissal (the tab's `bulkJobStore` and `localStorage` for the module-level `bulkOperation`); the sidebar, the mobile banner and the app shell read it through `useBulkOperation`, and the bulk session through its port.
-
-The frontend `api.ts` reports a single-release send as a `SendOutcome` (sent, rejected with a reason, acceptance unknown with the client named, or expired when the server no longer holds the plan); callers never read the receipt or the error body themselves. Display helpers for owned downloads that hooks need live in `download-entry.ts`, not in a component module.
+`sendDownload` in `frontend/src/api.ts` reports a single-release send as a `SendOutcome`, so callers never read the receipt or the error body themselves. Display helpers for owned downloads that hooks need live in `download-entry.ts`, not in a component module.
 
 ## The bulk session
 
@@ -54,7 +50,7 @@ A download from **Upgrade plan** is one session, from opening the plan to the ba
 
 A cancellation that left downloads behind keeps its review open: the cancel dialog reads its list again, keeps only the rows it already listed that are left, with their checks (`remainingCancelList` in `frontend/src/bulk-cancel-list.ts`), and closes when none is left. Nothing can be chosen or removed until the list has been read, so when that read fails the rows stay locked and **Reload list** beside the error reads it again.
 
-A running scan or the session's `locked` flag prevents starting a scan, a batch or a cancellation. The plan can still be opened and edited during a scan; only **Download selected** waits. It reaches the outside world through ports: the API's start and cancel, the bulk-job store, the operation banner, the download store's `invalidateDownloadProgress` and the toasts. `tests/bulk-session.test.ts` drives it over a fake API and a bulk-job store and banner built on the shared live-update fakes. The Library captures the scope and results for the Upgrade plan page.
+A running scan or the session's `locked` flag prevents starting a scan, a batch or a cancellation. The plan can still be opened and edited during a scan; only **Download selected** waits. The Library captures the scope and results for the Upgrade plan page.
 
 ## The bulk review
 
@@ -73,8 +69,6 @@ The store observes the Usenet availability of the rows a Usenet lookup may send,
 The server's review of the selection (the bulk preflight) runs shortly after the selection settles, waits while checks run, and starts over, with its acknowledgements cleared, whenever the selection changes; once the batch has run it is not asked again, and its totals stay.
 
 The server keeps a reviewed plan for 15 minutes. When it refuses one as expired, the session asks the review to `renew` it: the same selection is checked again and sent at once if it would download the same and needs no new acknowledgement (a disk now too small needs its own, whatever was confirmed while the free space or the size was unknown), and otherwise the batch does not start and the summary is refreshed. A Usenet choice whose source went away stays chosen and blocks the batch until the person picks Torrent or leaves the row out. Refresh review bypasses cached provider answers in both the observation and the preflight, and lets rows be checked once more.
-
-The store reaches the outside world through four ports: the bulk preflight (`api.ts`), Usenet availability (`usenet-observation.ts`, the availability revision and `cancelUsenetChecks`), the session's submission, and a timer for the preflight's wait. `tests/bulk-review.test.ts` drives it through its interface with an in-memory adapter of those ports.
 
 ## Upgrade plan
 
