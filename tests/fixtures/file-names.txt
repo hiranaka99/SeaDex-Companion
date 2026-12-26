@@ -3327,7 +3327,6 @@ S1:1	Zetsuen no Tempest	Zetsuen no Tempest - 1x01 - The Mage in the Barrel.mkv
 -:10/b?	Arpeggio of Blue Steel	[MD] Arpeggio of Blue Steel 10b - The Ultimate Price (1920x1080 Blu-ray AAC) [50741F66].mkv
 -:10?	_Pretear	[Xanth]_Pretear_10_DVDrip_x264_10b_AAC_[59BA492C].mkv
 ∅		[Xanth]_(PA1)_Project_A-ko_R2JDVDrip_AC3+AAC_x264_10b_[CFEAA8F5].mkv
-∅		[OZR] The Eminence in Shadow - NCOP 01b (v2) (BD 1080p HEVC Opus) [40F19238].mkv
 ∅		Dragon Ball Super S00/Hybrid Opening 1b - Chozetsu Dynamic.mkv
 -:5?	_Show	[Group]_Show_05_BD_10b_[ABCD1234].mkv
 -:5?	Show	[Group] Show 05 Hi10P 10b [ABCD1234].mkv
