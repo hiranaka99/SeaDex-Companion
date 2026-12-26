@@ -24,7 +24,7 @@ import { resultItem, seasonResult, seedResults } from './support/results.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { loadScanHistory } from '../server/history.js'
 import { loadUserRules } from '../server/user-rules.js'
-import { qbGetTorrents } from '../server/qbittorrent.js'
+import { qbReadTorrents } from '../server/qbittorrent.js'
 import { readLogTail } from '../server/logging.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import { createScanService } from '../server/scan.js'
@@ -399,11 +399,10 @@ test('saved results are parsed once and read again whenever the results file cha
   })
 })
 
-test('qBittorrent connection changes invalidate cached torrents and credentials', async () => {
+test('a changed qBittorrent address or password signs in again', async () => {
   resetRuntimeForTests()
   const original = globalThis.fetch
   const logins: string[] = []
-  let hash = 'a'.repeat(40)
   globalThis.fetch = async (input, init) => {
     if (String(input).endsWith('/auth/login')) {
       logins.push(String(init?.body))
@@ -411,6 +410,7 @@ test('qBittorrent connection changes invalidate cached torrents and credentials'
     }
     return Response.json([{ hash }])
   }
+  const hash = 'a'.repeat(40)
   try {
     const config = {
       ...DEFAULT_CONFIG,
@@ -418,14 +418,8 @@ test('qBittorrent connection changes invalidate cached torrents and credentials'
       qbittorrent_user: 'user',
       qbittorrent_pass: 'first',
     }
-    assert.equal((await qbGetTorrents(config))[0].hash, hash)
-    hash = 'b'.repeat(40)
-    assert.equal((await qbGetTorrents({ ...config, qbittorrent_url: 'http://two.test' }))[0].hash, hash)
-    hash = 'c'.repeat(40)
-    assert.equal(
-      (await qbGetTorrents({ ...config, qbittorrent_url: 'http://two.test', qbittorrent_pass: 'second' }))[0].hash,
-      hash,
-    )
+    for (const changed of [{}, { qbittorrent_url: 'http://two.test' }, { qbittorrent_pass: 'second' }])
+      await qbReadTorrents({ ...config, ...changed }, [hash])
     assert.equal(logins.length, 3)
     assert.equal(new URLSearchParams(logins[2]).get('password'), 'second')
   } finally {
@@ -434,7 +428,7 @@ test('qBittorrent connection changes invalidate cached torrents and credentials'
   }
 })
 
-test('invalid qBittorrent lists produce an actionable error without poisoning the cache', async () => {
+test('an invalid qBittorrent list is an error, and the next read stands on its own', async () => {
   resetRuntimeForTests()
   const original = globalThis.fetch
   let list: unknown = { error: 'bad response' }
@@ -449,9 +443,10 @@ test('invalid qBittorrent lists produce an actionable error without poisoning th
       qbittorrent_user: 'user',
       qbittorrent_pass: 'pass',
     }
-    await assert.rejects(qbGetTorrents(config), /invalid torrent list/)
-    list = [{ hash: 'a'.repeat(40) }]
-    assert.equal((await qbGetTorrents(config)).length, 1)
+    const hash = 'a'.repeat(40)
+    await assert.rejects(qbReadTorrents(config, [hash]), /invalid torrent list/)
+    list = [{ hash }]
+    assert.equal((await qbReadTorrents(config, [hash])).length, 1)
   } finally {
     globalThis.fetch = original
     resetRuntimeForTests()

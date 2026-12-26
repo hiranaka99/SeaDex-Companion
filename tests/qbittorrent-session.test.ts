@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, test } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import {
   qbAddTorrent,
-  qbControlTorrents,
-  qbGetTorrents,
+  qbControlUntil,
   qbReadTorrents,
+  qbRemoveTorrents,
   resetQbRuntime,
 } from '../server/qbittorrent.js'
 
@@ -55,10 +55,10 @@ describe('qBittorrent session cookies', () => {
       return Response.json([{ hash }], { headers })
     }
 
-    await qbGetTorrents(config)
+    await qbReadTorrents(config, [hash])
     sessions.delete('SID=companion-1')
     for (let poll = 0; poll < 40; poll++) {
-      assert.deepEqual(await qbGetTorrents(config, undefined, true), [{ hash }])
+      assert.deepEqual(await qbReadTorrents(config, [hash]), [{ hash }])
     }
     assert.equal(created, 2, 'Only one replacement session should be created')
     assert.equal(logins, 1, 'Successful whitelist recovery should not require another login')
@@ -87,7 +87,7 @@ describe('qBittorrent session cookies', () => {
       return Response.json([{ hash }], { headers })
     }
 
-    for (let poll = 0; poll < 3; poll++) await qbGetTorrents(config, undefined, true)
+    for (let poll = 0; poll < 3; poll++) await qbReadTorrents(config, [hash])
     assert.equal(requests, 3)
   })
 
@@ -100,8 +100,8 @@ describe('qBittorrent session cookies', () => {
       return Response.json([{ hash }], { headers: requests === 1 ? { 'Set-Cookie': 'SID=recovered; Path=/' } : {} })
     }
 
-    await qbGetTorrents(config)
-    await qbGetTorrents(config, undefined, true)
+    await qbReadTorrents(config, [hash])
+    await qbReadTorrents(config, [hash])
   })
 
   test('uses updated cookies throughout selected-file downloads and torrent controls', async () => {
@@ -129,10 +129,10 @@ describe('qBittorrent session cookies', () => {
       return new Response('Ok.', { headers })
     }
 
-    await qbAddTorrent(config, `magnet:?xt=urn:btih:${hash}`, 'anime', ['episode.mkv'])
-    await qbControlTorrents(config, [hash], 'pause')
-    await qbControlTorrents(config, [hash], 'resume')
-    await qbControlTorrents(config, [hash], 'remove', false)
+    await qbAddTorrent(config, { hash }, 'anime', ['episode.mkv'])
+    await qbControlUntil(config, hash, 'pause', () => true)
+    await qbControlUntil(config, hash, 'resume', () => true)
+    await qbRemoveTorrents(config, [hash], false)
     assert.equal(paths.filter(path => path.endsWith('/filePrio')).length, 1)
     assert.equal(
       paths.filter(path => path.endsWith('/pause')).length,
@@ -162,7 +162,10 @@ describe('qBittorrent session cookies', () => {
       return new Response('Ok.')
     }
 
-    await Promise.all([qbControlTorrents(config, [hash], 'pause'), qbControlTorrents(config, [otherHash], 'resume')])
+    await Promise.all([
+      qbControlUntil(config, hash, 'pause', () => true),
+      qbControlUntil(config, otherHash, 'resume', () => true),
+    ])
     assert.equal(logins, 2)
     assert.equal(forbidden, 2)
   })
@@ -183,21 +186,22 @@ describe('qBittorrent session cookies', () => {
         entered()
         return oldResponse
       }
-      if (String(input).endsWith('/torrents/info'))
+      if (String(input).includes('/torrents/info'))
         return Response.json([{ hash }], { headers: { 'Set-Cookie': 'SID=new; Path=/' } })
       return new Response('Ok.')
     }
 
-    const pending = qbControlTorrents(config, [hash], 'pause')
+    const pending = qbControlUntil(config, hash, 'pause', () => true)
     try {
       await ready
-      await qbGetTorrents(config)
+      await qbReadTorrents(config, [hash])
     } finally {
       finishOld(new Response('Ok.', { headers: { 'Set-Cookie': 'SID=obsolete; Path=/' } }))
       await pending
     }
-    await qbControlTorrents(config, [hash], 'resume')
-    assert.deepEqual(cookies, ['SID=old', 'SID=old', 'SID=new'])
+    await qbControlUntil(config, hash, 'resume', () => true)
+    assert.deepEqual(cookies.slice(0, 2), ['SID=old', 'SID=old'])
+    assert.deepEqual(new Set(cookies.slice(2)), new Set(['SID=new']))
   })
 
   test('retries with an already refreshed cookie when an older forbidden response arrives late', async () => {
@@ -218,16 +222,16 @@ describe('qBittorrent session cookies', () => {
         entered()
         return oldResponse
       }
-      if (String(input).endsWith('/torrents/info'))
+      if (String(input).includes('/torrents/info'))
         return Response.json([{ hash }], { headers: { 'Set-Cookie': 'SID=new' } })
       assert.equal(requestCookie(init), 'SID=new')
       return new Response('Ok.')
     }
 
-    const pending = qbControlTorrents(config, [hash], 'pause')
+    const pending = qbControlUntil(config, hash, 'pause', () => true)
     try {
       await ready
-      await qbGetTorrents(config)
+      await qbReadTorrents(config, [hash])
     } finally {
       finishOld(new Response('Forbidden', { status: 403 }))
       await pending
@@ -247,33 +251,11 @@ describe('qBittorrent session cookies', () => {
       return new Response('Forbidden', { status: 403 })
     }
 
-    await assert.rejects(qbGetTorrents(config), /login failed/)
-    await assert.rejects(qbGetTorrents(config), /HTTP 403/)
+    await assert.rejects(qbReadTorrents(config, [hash]), /login failed/)
+    await assert.rejects(qbReadTorrents(config, [hash]), /HTTP 403/)
     assert.equal(logins, 3)
     assert.equal(requests, 2, 'An unrecoverable 403 must not cause an unbounded retry loop')
   })
-})
-
-test('the torrent list is read again after two seconds, also when the system clock is set back', async t => {
-  resetQbRuntime()
-  t.after(() => resetQbRuntime())
-  let reads = 0
-  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-    if (String(input).endsWith('/auth/login')) return new Response('Ok.', { headers: { 'Set-Cookie': 'SID=read' } })
-    reads++
-    return Response.json([{ hash }])
-  })
-  let elapsed = performance.now()
-  t.mock.method(performance, 'now', () => elapsed)
-  const clock = Date.now()
-  await qbGetTorrents(config)
-  t.mock.method(Date, 'now', () => clock - 3_600_000)
-  elapsed += 1_900
-  await qbGetTorrents(config)
-  assert.equal(reads, 1)
-  elapsed += 200
-  await qbGetTorrents(config)
-  assert.equal(reads, 2)
 })
 
 test('progress reads ask qBittorrent only for the tracked torrents', async () => {

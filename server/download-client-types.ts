@@ -174,7 +174,7 @@ export interface SelectableFile {
 }
 
 export interface SubmissionOwnership {
-  accepted(nativeIds: string[]): void
+  accepted(nativeId: string): void
   forgotten(): void
 }
 
@@ -196,8 +196,7 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   submit(unit: U, ownership: SubmissionOwnership): Promise<string>
   ambiguity(error: unknown): string | null
   control(nativeId: string, action: 'pause' | 'resume'): Promise<LiveJob | void>
-  remove(nativeId: string, removeFiles: boolean, job: LiveJob | undefined): Promise<void>
-  removeMany?(removals: JobRemoval[]): Promise<RemovalOutcome[]>
+  removeMany(removals: JobRemoval[]): Promise<RemovalOutcome[]>
   diskChecks(units: U[], presence: ClientPresence): Promise<DiskSpaceCheck[]>
   freeSpace(categories: string[]): Promise<DownloadSpaceLocation[]>
   unknownCategories?(categories: string[]): Promise<string[] | null>

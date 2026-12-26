@@ -2,11 +2,9 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import {
   SabnzbdAmbiguousError,
-  SabnzbdAuthError,
   SabnzbdError,
   sabAddNzb,
-  sabDeleteHistoryJob,
-  sabDeleteQueueJob,
+  sabDeleteJobs,
   sabEndpointId,
   sabMissingCategories,
   sabFindJobsByName,
@@ -63,7 +61,7 @@ function heldFetch(expected: number, respond: (url: URL) => Response): { fetchIm
 }
 
 function queueResponse(slots: unknown[], extra: Record<string, unknown> = {}): Response {
-  return Response.json({ queue: { paused_all: false, slots, ...extra } })
+  return Response.json({ queue: { slots, ...extra } })
 }
 
 function historyResponse(slots: unknown[]): Response {
@@ -77,9 +75,7 @@ function isPlainSabError(error: unknown): boolean {
 describe('sabTestConnection', () => {
   test('reads the version without a key then proves the key with a targeted queue probe', async () => {
     const { fetchImpl, calls } = recordingFetch(url =>
-      url.searchParams.get('mode') === 'version'
-        ? Response.json({ version: '5.1.3' })
-        : Response.json({ queue: { paused_all: false, slots: [] } }),
+      url.searchParams.get('mode') === 'version' ? Response.json({ version: '5.1.3' }) : queueResponse([]),
     )
 
     assert.deepEqual(await sabTestConnection(settings, fetchImpl), { version: '5.1.3' })
@@ -93,16 +89,15 @@ describe('sabTestConnection', () => {
     assert.ok(calls.every(call => call.url.searchParams.get('mode') !== 'addurl' && call.init.method !== 'POST'))
   })
 
-  test('add-only key rejected on the queue probe raises SabnzbdAuthError with guidance', async () => {
+  test('an add-only key rejected on the queue probe is an error with guidance', async () => {
     const { fetchImpl } = recordingFetch(url =>
       url.searchParams.get('mode') === 'version'
         ? Response.json({ version: '5.1.3' })
         : Response.json({ error: 'API Key Incorrect' }),
     )
     await assert.rejects(sabTestConnection(settings, fetchImpl), (error: unknown) => {
-      assert.ok(error instanceof SabnzbdAuthError)
-      assert.match(error.message, /full API key \(not the NZB add-only key\)/)
-      assert.ok(!error.message.includes(settings.apiKey))
+      assert.ok(isPlainSabError(error))
+      assert.match((error as Error).message, /full API key \(not the NZB add-only key\)/)
       return true
     })
   })
@@ -188,21 +183,14 @@ describe('sabAddNzb', () => {
     }
   })
 
-  test('an API Key Incorrect add response raises SabnzbdAuthError', async () => {
-    const { fetchImpl } = recordingFetch(() => Response.json({ status: false, error: 'API Key Incorrect' }))
-    await assert.rejects(sabAddNzb(settings, nzbBytes, 'name', 'cat', fetchImpl), (error: unknown) => {
-      assert.ok(error instanceof SabnzbdAuthError)
-      assert.ok(!error.message.includes(settings.apiKey))
-      return true
-    })
-  })
-
-  test('HTML rejection text is stripped, collapsed and bounded', async () => {
+  test('HTML rejection text is stripped, collapsed and bounded, without the API key it repeats', async () => {
     const { fetchImpl } = recordingFetch(() =>
-      Response.json({ status: false, error: `<b>${'x'.repeat(500)}</b>  bad\n\n input` }),
+      Response.json({ status: false, error: `<b>bad\n\n key ${settings.apiKey}</b>  ${'x'.repeat(500)}` }),
     )
     await assert.rejects(sabAddNzb(settings, nzbBytes, 'name', 'cat', fetchImpl), (error: unknown) => {
       assert.ok(isPlainSabError(error))
+      assert.match((error as Error).message, /bad key \[redacted\] x/)
+      assert.ok(!(error as Error).message.includes(settings.apiKey))
       assert.ok(!(error as Error).message.includes('<'))
       assert.ok(!(error as Error).message.includes('\n'))
       assert.ok((error as Error).message.length <= 300)
@@ -210,37 +198,17 @@ describe('sabAddNzb', () => {
     })
   })
 
-  test('a timed out submission maps to ambiguous and is never retried internally', async () => {
-    let calls = 0
-    const fetchImpl = ((_input: RequestInfo | URL, init?: RequestInit) => {
-      const { promise, reject } = Promise.withResolvers<Response>()
-      calls++
-      const signal = init?.signal
-      if (!signal) {
-        reject(new Error('client must pass a signal'))
-        return promise
-      }
-      if (signal.aborted) reject(signal.reason)
-      else signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-      return promise
-    }) as typeof fetch
-    const timedOut: SabnzbdSettings = { ...settings, signal: AbortSignal.timeout(1) }
-    await assert.rejects(sabAddNzb(timedOut, nzbBytes, 'name', 'cat', fetchImpl), (error: unknown) => {
-      assert.ok(error instanceof SabnzbdAmbiguousError)
-      assert.ok(!error.message.includes(settings.apiKey))
-      return true
-    })
-    assert.equal(calls, 1)
-  })
-
-  test('a network failure during the add POST is ambiguous, not a safe failure', async () => {
-    const { fetchImpl } = recordingFetch(() => {
-      throw new Error('socket hang up')
-    })
-    await assert.rejects(
-      sabAddNzb(settings, nzbBytes, 'name', 'cat', fetchImpl),
-      (error: unknown) => error instanceof SabnzbdAmbiguousError,
-    )
+  test('a network failure or timeout during the add POST is ambiguous and never sent again', async () => {
+    for (const failure of [new Error('socket hang up'), new DOMException('timed out', 'TimeoutError')]) {
+      const { fetchImpl, calls } = recordingFetch(() => {
+        throw failure
+      })
+      await assert.rejects(
+        sabAddNzb(settings, nzbBytes, 'name', 'cat', fetchImpl),
+        (error: unknown) => error instanceof SabnzbdAmbiguousError,
+      )
+      assert.equal(calls.length, 1)
+    }
   })
 })
 
@@ -257,7 +225,6 @@ describe('sabQueueJobs', () => {
             mb: '10.5',
             mbleft: '5.25',
             percentage: '50.5',
-            labels: ['DUPLICATE'],
             nzf_id: 'ignored',
           },
           {
@@ -268,7 +235,6 @@ describe('sabQueueJobs', () => {
             mb: '1',
             mbleft: '1',
             percentage: '0',
-            labels: [],
           },
         ],
         { diskspace1: '161.16', diskspace2: '0.5' },
@@ -276,7 +242,6 @@ describe('sabQueueJobs', () => {
     )
     const read = await sabQueueJobs(settings, ['q1', 'q2'], fetchImpl)
     assert.equal(read.read_complete, true)
-    assert.equal(read.globalPaused, false)
     assert.equal(read.incomplete_free_bytes, Math.round(161.16 * 2 ** 30))
     assert.equal(read.complete_free_bytes, 2 ** 29)
     assert.deepEqual(read.jobs, [
@@ -286,10 +251,8 @@ describe('sabQueueJobs', () => {
         status: 'Downloading',
         category: 'sonarr-anime',
         total_bytes: 10.5 * 2 ** 20,
-        remaining_bytes: 5.25 * 2 ** 20,
         downloaded_bytes: 5.25 * 2 ** 20,
         percentage: 50.5,
-        labels: ['DUPLICATE'],
       },
       {
         nzo_id: 'q2',
@@ -297,18 +260,15 @@ describe('sabQueueJobs', () => {
         status: 'Paused',
         category: '',
         total_bytes: 2 ** 20,
-        remaining_bytes: 2 ** 20,
         downloaded_bytes: 0,
         percentage: 0,
-        labels: [],
       },
     ])
   })
 
-  test('global pause and unparseable diskspace surface as true and null', async () => {
-    const { fetchImpl } = recordingFetch(() => queueResponse([], { paused_all: true, diskspace1: 'n/a' }))
+  test('unparseable or absent diskspace is unknown', async () => {
+    const { fetchImpl } = recordingFetch(() => queueResponse([], { diskspace1: 'n/a' }))
     const read = await sabQueueJobs(settings, ['q1'], fetchImpl)
-    assert.equal(read.globalPaused, true)
     assert.equal(read.incomplete_free_bytes, null)
     assert.equal(read.complete_free_bytes, null)
     assert.equal(read.read_complete, true)
@@ -394,7 +354,6 @@ describe('sabHistoryJobs', () => {
               category: 'cat',
               bytes: 2000,
               downloaded: 2000,
-              storage: '/archive/h2',
               loaded: false,
             },
           ])
@@ -407,7 +366,6 @@ describe('sabHistoryJobs', () => {
               category: 'cat',
               bytes: 1000,
               downloaded: 800,
-              storage: null,
               loaded: true,
             },
           ]),
@@ -425,7 +383,6 @@ describe('sabHistoryJobs', () => {
         category: 'cat',
         total_bytes: 1000,
         downloaded_bytes: 800,
-        storage: null,
         loaded: true,
       },
       {
@@ -436,7 +393,6 @@ describe('sabHistoryJobs', () => {
         category: 'cat',
         total_bytes: 2000,
         downloaded_bytes: 2000,
-        storage: '/archive/h2',
         loaded: false,
       },
     ])
@@ -451,7 +407,6 @@ describe('sabHistoryJobs', () => {
       category: 'cat',
       bytes: 1000,
       downloaded: 1000,
-      storage: null,
       loaded: false,
     })
     const ids = Array.from({ length: 25 }, (_, index) => `id-${index}`)
@@ -537,6 +492,11 @@ describe('controls', () => {
     await assert.rejects(sabResumeJob(settings, nzoId, fetchImpl), isPlainSabError)
   })
 
+  async function deleteJob(queue: boolean, delFiles: boolean, fetchImpl: typeof fetch): Promise<void> {
+    const [outcome] = await sabDeleteJobs(settings, [{ nzoId, queue, delFiles }], fetchImpl)
+    if (!outcome.ok) throw outcome.error
+  }
+
   // Answers like SABnzbd while a job leaves its queue for the history just before the delete arrives.
   function movingJob(status: string, queueDeleteAccepted: boolean, historyDeletes = true) {
     let inHistory = true
@@ -562,7 +522,7 @@ describe('controls', () => {
   test('a queue delete also deletes the job that moved into the history meanwhile', async () => {
     for (const accepted of [true, false]) {
       const { fetchImpl, calls } = movingJob('Queued', accepted)
-      await sabDeleteQueueJob(settings, nzoId, true, fetchImpl)
+      await deleteJob(true, true, fetchImpl)
       assert.deepEqual(deletesOf(calls), [
         ['queue', nzoId, null, '1'],
         ['history', nzoId, '0', '1'],
@@ -572,12 +532,12 @@ describe('controls', () => {
 
   test('a job SABnzbd goes on unpacking after a queue delete is not reported as removed', async () => {
     const { fetchImpl } = movingJob('Extracting', true, false)
-    await assert.rejects(sabDeleteQueueJob(settings, nzoId, false, fetchImpl), /still in SABnzbd history.*Extracting/)
+    await assert.rejects(deleteJob(true, false, fetchImpl), /still in SABnzbd history.*Extracting/)
   })
 
   test('a job that completed during its queue delete is left alone and not reported as removed', async () => {
     const { fetchImpl, calls } = movingJob('Completed', true)
-    await assert.rejects(sabDeleteQueueJob(settings, nzoId, true, fetchImpl), /finished this job before/)
+    await assert.rejects(deleteJob(true, true, fetchImpl), /finished this job before/)
     assert.deepEqual(deletesOf(calls), [['queue', nzoId, null, '1']])
   })
 
@@ -586,7 +546,7 @@ describe('controls', () => {
       if (url.searchParams.get('name') === 'delete') return Response.json({ status: true })
       return url.searchParams.get('mode') === 'queue' ? queueResponse([]) : new Response('lost', { status: 503 })
     })
-    await assert.rejects(sabDeleteQueueJob(settings, nzoId, false, fetchImpl), /history state could not be read/)
+    await assert.rejects(deleteJob(true, false, fetchImpl), /history state could not be read/)
   })
 
   test('a queue delete SABnzbd refused is an error when the job is in neither list', async () => {
@@ -594,7 +554,7 @@ describe('controls', () => {
       if (url.searchParams.get('name') === 'delete') return Response.json({ status: false, nzo_ids: [] })
       return url.searchParams.get('mode') === 'queue' ? queueResponse([]) : historyResponse([])
     })
-    await assert.rejects(sabDeleteQueueJob(settings, nzoId, false, fetchImpl), /not successful/)
+    await assert.rejects(deleteJob(true, false, fetchImpl), /not successful/)
   })
 
   test('queue delete keeps files by default and throws while the job is still queued', async () => {
@@ -603,7 +563,7 @@ describe('controls', () => {
         ? Response.json({ status: true })
         : queueResponse([{ nzo_id: nzoId, filename: 'Show', status: 'Downloading', mb: '1', mbleft: '0.5' }]),
     )
-    await assert.rejects(sabDeleteQueueJob(settings, nzoId, false, fetchImpl), (error: unknown) => {
+    await assert.rejects(deleteJob(true, false, fetchImpl), (error: unknown) => {
       assert.ok(isPlainSabError(error))
       assert.match((error as Error).message, /still in the SABnzbd queue/)
       return true
@@ -617,7 +577,7 @@ describe('controls', () => {
         ? Response.json({ status: true })
         : new Response('lost', { status: 503 }),
     )
-    await assert.rejects(sabDeleteQueueJob(settings, nzoId, false, fetchImpl), (error: unknown) => {
+    await assert.rejects(deleteJob(true, false, fetchImpl), (error: unknown) => {
       assert.ok(isPlainSabError(error))
       assert.match((error as Error).message, /could not confirm/i)
       return true
@@ -629,7 +589,7 @@ describe('controls', () => {
       if (url.searchParams.get('name') === 'delete') return Response.json({ status: true })
       return historyResponse([])
     })
-    await sabDeleteHistoryJob(settings, nzoId, false, fetchImpl)
+    await deleteJob(false, false, fetchImpl)
     const control = calls[0]
     assert.equal(control.url.searchParams.get('mode'), 'history')
     assert.equal(control.url.searchParams.get('name'), 'delete')
@@ -649,18 +609,9 @@ describe('controls', () => {
       }
       return historyResponse([])
     })
-    await assert.rejects(sabDeleteHistoryJob(settings, nzoId, true, fetchImpl), (error: unknown) => {
+    await assert.rejects(deleteJob(false, true, fetchImpl), (error: unknown) => {
       assert.ok(isPlainSabError(error))
       assert.match((error as Error).message, /still in SABnzbd history or archive/)
-      return true
-    })
-  })
-
-  test('an API key rejection on a control raises SabnzbdAuthError, not ambiguous', async () => {
-    const { fetchImpl } = recordingFetch(() => Response.json({ error: 'API Key Incorrect' }))
-    await assert.rejects(sabResumeJob(settings, nzoId, fetchImpl), (error: unknown) => {
-      assert.ok(error instanceof SabnzbdAuthError)
-      assert.ok(!(error instanceof SabnzbdAmbiguousError))
       return true
     })
   })
@@ -701,20 +652,6 @@ describe('sabEndpointId', () => {
       sabEndpointId('https://reverse.proxy:9443/sabnzbd/api/'),
     ])
     assert.deepEqual([...proxied], ['https://reverse.proxy:9443/sabnzbd'])
-  })
-
-  test('malformed or unsupported endpoints throw without echoing input', () => {
-    for (const bad of ['', 'not a url', 'sab.lan/api', 'ftp://sab.lan/api', 'https://:8443/api', 'https://[bad/api']) {
-      assert.throws(
-        () => sabEndpointId(bad),
-        (error: unknown) => {
-          assert.ok(error instanceof Error)
-          if (bad !== '') assert.ok(!error.message.includes(bad))
-          return true
-        },
-        `input ${JSON.stringify(bad)}`,
-      )
-    }
   })
 })
 

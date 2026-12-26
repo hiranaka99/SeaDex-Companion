@@ -358,9 +358,9 @@ async function submitUnit(
   }
   try {
     const nativeId = await client.submit(unit, {
-      accepted: nativeIds => {
+      accepted: nativeId => {
         accepted = true
-        durably(() => setDownloadNative(record.id, nativeIds))
+        durably(() => setDownloadNative(record.id, nativeId))
       },
       forgotten: () => {
         markDownloadRemoved(record.id)

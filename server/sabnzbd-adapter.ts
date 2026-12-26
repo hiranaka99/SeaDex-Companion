@@ -3,9 +3,7 @@ import type { DiskSpaceCheck, DownloadPhase } from '../shared/download-contracts
 import {
   sabAddNzb,
   sabCategories,
-  sabDeleteHistoryJob,
   sabDeleteJobs,
-  sabDeleteQueueJob,
   sabDiskSpace,
   sabFindJobsByName,
   sabHistoryJobs,
@@ -228,7 +226,7 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
           job => !owned.has(job.nzo_id) && job.category.trim().toLowerCase() === record.category.trim().toLowerCase(),
         )
         if (jobs.length !== 1) continue
-        setDownloadNative(record.id, [jobs[0].nzo_id])
+        setDownloadNative(record.id, jobs[0].nzo_id)
         owned.add(jobs[0].nzo_id)
         unconfirmedAttempts.delete(record.id)
         adopted = true
@@ -289,9 +287,14 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
         if (!unit.provider || !entryId)
           throw new Error('The Usenet source reference is no longer available. Re-run the review.')
         const nzb = await fetchUsenetNzb(config, unit.provider, entryId, unit.source_hash, sourceFiles)
-        const nzoIds = await sabAddNzb(settings, nzb, sabSubmissionName(unit.nzb_name, unit.source_hash), unit.category)
-        ownership.accepted(nzoIds)
-        return nzoIds[0]
+        const [nzoId] = await sabAddNzb(
+          settings,
+          nzb,
+          sabSubmissionName(unit.nzb_name, unit.source_hash),
+          unit.category,
+        )
+        ownership.accepted(nzoId)
+        return nzoId
       } catch (error) {
         // The job may well be in SABnzbd. The record is kept and the add is never retried automatically.
         if (error instanceof SabnzbdAmbiguousError)
@@ -309,11 +312,6 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
       return liveQueueJob(
         action === 'pause' ? await sabPauseJob(settings, nativeId) : await sabResumeJob(settings, nativeId),
       )
-    },
-    async remove(nativeId, removeFiles, job) {
-      if (!settings) throw new OwnershipError('SABnzbd is not configured.')
-      if (job?.active) await sabDeleteQueueJob(settings, nativeId, removeFiles)
-      else await sabDeleteHistoryJob(settings, nativeId, removeFiles)
     },
     async removeMany(removals) {
       if (!settings) throw new OwnershipError('SABnzbd is not configured.')

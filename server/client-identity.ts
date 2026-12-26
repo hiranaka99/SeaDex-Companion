@@ -17,12 +17,7 @@ export function qbEndpointId(config: Config): string {
 
 export function sabEndpoint(config: Config): { apiUrl: string; endpointId: string } {
   const apiUrl = sabnzbdApiUrl(config)
-  if (!apiUrl) return { apiUrl: '', endpointId: '' }
-  try {
-    return { apiUrl, endpointId: sabEndpointId(apiUrl) }
-  } catch {
-    return { apiUrl, endpointId: '' }
-  }
+  return { apiUrl, endpointId: apiUrl && sabEndpointId(apiUrl) }
 }
 
 export function sabSettings(config: Config): SabnzbdSettings | null {

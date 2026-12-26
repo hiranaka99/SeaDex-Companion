@@ -10,7 +10,7 @@ import { estimateDownloads } from '../shared/download-estimate.js'
 import { normalizeResults } from '../server/result-model.js'
 import { createDownloadJobStore } from '../server/download-jobs.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
-import { qbAddTorrent, qbControlTorrents, qbGetTorrents, resetQbRuntime } from '../server/qbittorrent.js'
+import { qbAddTorrent, qbControlUntil, qbReadTorrents, resetQbRuntime } from '../server/qbittorrent.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
 import { createScanService } from '../server/scan.js'
 import { partRecord } from './support/results.js'
@@ -280,7 +280,7 @@ test('metadata loading does not block status reads or controls for another torre
       return Response.json([{ index: 0, name: '01.mkv' }])
     }
     if (url.pathname.endsWith('/torrents/info'))
-      return Response.json(url.searchParams.has('hashes') ? [] : [{ hash: b }])
+      return Response.json(url.searchParams.get('hashes') === b ? [{ hash: b }] : [])
     if (url.pathname.endsWith('/torrents/stop')) controls.push(new URLSearchParams(String(init?.body)).get('hashes')!)
     return new Response('Ok.')
   }
@@ -290,19 +290,21 @@ test('metadata loading does not block status reads or controls for another torre
     qbittorrent_user: 'user',
     qbittorrent_pass: 'password',
   }
-  const add = qbAddTorrent(config, `magnet:?xt=urn:btih:${a}`, 'anime', ['01.mkv'])
+  const add = qbAddTorrent(config, { hash: a }, 'anime', ['01.mkv'])
   let deadline: ReturnType<typeof setTimeout> | undefined
   let sameHashControl: Promise<void> | undefined
   let sameHashFinished = false
   try {
     await ready
-    sameHashControl = qbControlTorrents({ ...config, qbittorrent_pass: 'updated-password' }, [a], 'pause').then(() => {
-      sameHashFinished = true
-    })
+    sameHashControl = qbControlUntil({ ...config, qbittorrent_pass: 'updated-password' }, a, 'pause', () => true).then(
+      () => {
+        sameHashFinished = true
+      },
+    )
     await Promise.race([
       Promise.all([
-        qbGetTorrents(config).then(torrents => assert.equal(torrents[0].hash, b)),
-        qbControlTorrents(config, [b], 'pause'),
+        qbReadTorrents(config, [b]).then(torrents => assert.equal(torrents[0].hash, b)),
+        qbControlUntil(config, b, 'pause', () => true),
       ]),
       new Promise((_, reject) => {
         deadline = setTimeout(() => reject(new Error('Independent reads and controls were blocked by metadata')), 1000)

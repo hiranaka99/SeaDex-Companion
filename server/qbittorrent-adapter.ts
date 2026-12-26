@@ -2,12 +2,12 @@ import type { Config, JsonObject } from './types.js'
 import type { DiskSpaceCheck, DownloadCapabilities, DownloadPhase } from '../shared/download-contracts.js'
 import {
   qbAddTorrent,
-  qbControlTorrents,
   qbControlUntil,
   qbEnableTorrentFiles,
   qbGetDownloadStorage,
   qbReadFileSelection,
   qbReadTorrents,
+  qbRemoveTorrents,
   QbittorrentAmbiguousError,
 } from './qbittorrent.js'
 import { qbEndpointId } from './client-identity.js'
@@ -115,7 +115,7 @@ async function removeTorrents(config: Config, removals: JobRemoval[]): Promise<R
     [...groups].map(async ([removeFiles, { hashes, indexes }]) => {
       let outcome: RemovalOutcome = { ok: true }
       try {
-        await qbControlTorrents(config, hashes, 'remove', removeFiles)
+        await qbRemoveTorrents(config, hashes, removeFiles)
       } catch (error) {
         outcome = { ok: false, error }
       }
@@ -235,19 +235,17 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
     async submit(unit, ownership) {
       if (unit.send.widen) {
         await qbEnableTorrentFiles(config, unit.source_hash, unit.send.widen.addPaths)
-        ownership.accepted([unit.source_hash])
+        ownership.accepted(unit.source_hash)
         return unit.source_hash
       }
       await qbAddTorrent(
         config,
-        unit.send.torrentFile
-          ? { hash: unit.source_hash, file: unit.send.torrentFile }
-          : `magnet:?xt=urn:btih:${unit.source_hash}`,
+        { hash: unit.source_hash, file: unit.send.torrentFile },
         unit.category,
         unit.send.requestedPaths,
         undefined,
         {
-          record: () => ownership.accepted([unit.source_hash]),
+          record: () => ownership.accepted(unit.source_hash),
           forget: () => ownership.forgotten(),
         },
       )
@@ -258,7 +256,6 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
         ? `Submission status unknown. Check qBittorrent before retrying. ${errorMessage(error)}`
         : null,
     control: (nativeId, action) => pauseOrResume(config, nativeId, action),
-    remove: (nativeId, removeFiles) => qbControlTorrents(config, [nativeId], 'remove', removeFiles),
     removeMany: removals => removeTorrents(config, removals),
     diskChecks: units => torrentDiskChecks(config, units),
     freeSpace: categories => torrentFreeSpace(config, endpointId, categories),

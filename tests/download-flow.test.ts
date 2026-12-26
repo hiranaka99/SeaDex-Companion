@@ -17,7 +17,8 @@ import {
   setDownloadPhase,
 } from '../server/download-store.js'
 import { findTorrentRecord } from './support/ledger.js'
-import { collectDownloadProgress, cancelRecords, controlRecord, OwnershipError } from '../server/download-progress.js'
+import { collectDownloadProgress, cancelRecords, controlRecord } from '../server/download-progress.js'
+import { OwnershipError } from '../server/download-client-types.js'
 import { qbPhase } from '../server/qbittorrent-adapter.js'
 import { historyPhase, queuePhase } from '../server/sabnzbd-adapter.js'
 import { resetQbRuntime } from '../server/qbittorrent.js'

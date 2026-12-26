@@ -1,6 +1,7 @@
 import { isRecord } from '../shared/guards.js'
 import { errorMessage } from '../shared/errors.js'
 import { forEachBounded, settleAll } from './concurrency.js'
+import { readResponseCapped } from './indexer-http.js'
 import type { RemovalOutcome } from './download-client-types.js'
 // Every read and control targets explicit nzo_ids, never the broad forms (`value=all`, category purges, global pause).
 // The API key goes in the query string only and is redacted from all error text. A timed-out submission is a
@@ -11,12 +12,10 @@ const ADD_TIMEOUT_MS = 20_000
 const MAX_JSON_BYTES = 8 * 1024 * 1024
 const ID_CHUNK_SIZE = 20
 const MAX_ERROR_TEXT = 200
-const API_PATH_SUFFIX = '/api'
 
 export interface SabnzbdSettings {
   apiUrl: string
   apiKey: string
-  signal?: AbortSignal
 }
 
 export interface SabQueueJob {
@@ -25,10 +24,8 @@ export interface SabQueueJob {
   status: string
   category: string
   total_bytes: number
-  remaining_bytes: number
   downloaded_bytes: number
   percentage: number
-  labels: string[]
 }
 
 export interface SabHistoryJob {
@@ -39,13 +36,11 @@ export interface SabHistoryJob {
   category: string
   total_bytes: number
   downloaded_bytes: number
-  storage: string | null
   loaded: boolean
 }
 
 export interface SabQueueRead {
   jobs: SabQueueJob[]
-  globalPaused: boolean
   incomplete_free_bytes: number | null
   complete_free_bytes: number | null
   read_complete: boolean
@@ -56,19 +51,7 @@ export interface SabHistoryRead {
   read_complete: boolean
 }
 
-export class SabnzbdError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options)
-    this.name = 'SabnzbdError'
-  }
-}
-
-export class SabnzbdAuthError extends SabnzbdError {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options)
-    this.name = 'SabnzbdAuthError'
-  }
-}
+export class SabnzbdError extends Error {}
 
 class SabnzbdRedirectError extends SabnzbdError {
   constructor(response: Response, asked: string) {
@@ -96,12 +79,7 @@ function redirectAddress(response: Response, asked: string): { url: string; base
 // A mutating submission's outcome could not be established (timeout, abort,
 // connection loss). Callers must treat acceptance as unknown and must NOT
 // retry automatically.
-export class SabnzbdAmbiguousError extends SabnzbdError {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options)
-    this.name = 'SabnzbdAmbiguousError'
-  }
-}
+export class SabnzbdAmbiguousError extends SabnzbdError {}
 
 const AUTH_KEY_MESSAGE = 'SABnzbd rejected the API key; the full API key (not the NZB add-only key) is required'
 
@@ -175,49 +153,12 @@ function chunkIds(ids: string[]): string[][] {
   return chunks
 }
 
-function requestSignal(settings: SabnzbdSettings, timeoutMs: number): AbortSignal {
-  const timer = AbortSignal.timeout(timeoutMs)
-  return settings.signal ? AbortSignal.any([settings.signal, timer]) : timer
-}
-
 function buildApiUrl(settings: SabnzbdSettings, params: Record<string, string>): string {
   return `${settings.apiUrl}?${new URLSearchParams(params).toString()}`
 }
 
 function keyParams(settings: SabnzbdSettings): Record<string, string> {
   return { apikey: settings.apiKey, output: 'json' }
-}
-
-async function readBoundedBytes(response: Response): Promise<Uint8Array> {
-  if (!response.body) return new Uint8Array(await response.arrayBuffer())
-  const reader = response.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  let completed = false
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) {
-        completed = true
-        break
-      }
-      if (value) {
-        total += value.byteLength
-        if (total > MAX_JSON_BYTES) throw new Error(`response exceeded ${MAX_JSON_BYTES} bytes`)
-        chunks.push(value)
-      }
-    }
-  } finally {
-    if (!completed) await reader.cancel().catch(() => undefined)
-    reader.releaseLock()
-  }
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return bytes
 }
 
 interface JsonResult {
@@ -227,18 +168,17 @@ interface JsonResult {
 }
 
 async function requestJson(
-  settings: SabnzbdSettings,
   url: string,
   init: RequestInit,
   timeoutMs: number,
   fetchImpl: typeof fetch,
 ): Promise<JsonResult> {
-  const response = await fetchImpl(url, { ...init, redirect: 'manual', signal: requestSignal(settings, timeoutMs) })
+  const response = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })
   if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel()
     throw new SabnzbdRedirectError(response, url)
   }
-  const bodyText = new TextDecoder().decode(await readBoundedBytes(response))
+  const bodyText = new TextDecoder().decode(await readResponseCapped(response, MAX_JSON_BYTES))
   if (!response.ok) {
     let errorPayload: unknown
     try {
@@ -270,19 +210,15 @@ function parseQueueSlot(slot: unknown): SabQueueJob | null {
   const nzoId = text(slot.nzo_id).trim()
   if (nzoId === '') return null
   const total = mbToBytes(slot.mb)
-  const remaining = mbToBytes(slot.mbleft)
-  const status = text(slot.status)
   const percentage = toNumber(slot.percentage)
   return {
     nzo_id: nzoId,
     name: text(slot.filename),
-    status,
+    status: text(slot.status),
     category: text(slot.cat),
     total_bytes: total,
-    remaining_bytes: remaining,
-    downloaded_bytes: Math.max(0, total - remaining),
+    downloaded_bytes: Math.max(0, total - mbToBytes(slot.mbleft)),
     percentage: Number.isFinite(percentage) && percentage > 0 ? percentage : 0,
-    labels: Array.isArray(slot.labels) ? slot.labels.filter((label): label is string => typeof label === 'string') : [],
   }
 }
 
@@ -290,7 +226,6 @@ function parseHistorySlot(slot: unknown): SabHistoryJob | null {
   if (!isRecord(slot)) return null
   const nzoId = text(slot.nzo_id).trim()
   if (nzoId === '') return null
-  const storage = text(slot.storage)
   return {
     nzo_id: nzoId,
     name: text(slot.name),
@@ -299,7 +234,6 @@ function parseHistorySlot(slot: unknown): SabHistoryJob | null {
     category: text(slot.category),
     total_bytes: byteCount(slot.bytes),
     downloaded_bytes: byteCount(slot.downloaded),
-    storage: storage === '' ? null : storage,
     loaded: slot.loaded === true,
   }
 }
@@ -325,7 +259,6 @@ export async function sabQueueJobs(
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<SabQueueRead> {
   const jobs = new Map<string, SabQueueJob>()
-  let globalPaused = false
   let incompleteFreeBytes: number | null = null
   let completeFreeBytes: number | null = null
   let readComplete = true
@@ -338,7 +271,7 @@ export async function sabQueueJobs(
         limit: String(chunk.length),
       })
       return readSection(
-        await requestJson(settings, url, { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
+        await requestJson(url, { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
         'queue',
         settings.apiKey,
       )
@@ -351,14 +284,12 @@ export async function sabQueueJobs(
       continue
     }
     const queue = read.value
-    if (queue.paused_all === true) globalPaused = true
     incompleteFreeBytes ??= gbToBytes(queue.diskspace1)
     completeFreeBytes ??= gbToBytes(queue.diskspace2)
     if (!collectJobs(queue.slots, parseQueueSlot, jobs)) readComplete = false
   }
   return {
     jobs: [...jobs.values()],
-    globalPaused,
     incomplete_free_bytes: incompleteFreeBytes,
     complete_free_bytes: completeFreeBytes,
     read_complete: readComplete,
@@ -384,7 +315,7 @@ export async function sabHistoryJobs(
         }
         if (archive) params.archive = '1'
         return readSection(
-          await requestJson(settings, buildApiUrl(settings, params), { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
+          await requestJson(buildApiUrl(settings, params), { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
           'history',
           settings.apiKey,
         )
@@ -459,7 +390,6 @@ export async function sabFindJobsByName(
   for (const [params, section] of reads) {
     const body = readSection(
       await requestJson(
-        settings,
         buildApiUrl(settings, { ...keyParams(settings), ...params }),
         { method: 'GET' },
         READ_TIMEOUT_MS,
@@ -484,7 +414,6 @@ export async function sabCategories(
 ): Promise<string[] | null> {
   try {
     const result = await requestJson(
-      settings,
       buildApiUrl(settings, { ...keyParams(settings), mode: 'get_cats' }),
       { method: 'GET' },
       READ_TIMEOUT_MS,
@@ -525,7 +454,7 @@ export async function sabDiskSpace(
 ): Promise<{ incomplete_free_bytes: number | null; complete_free_bytes: number | null }> {
   const url = buildApiUrl(settings, { ...keyParams(settings), mode: 'queue', limit: '0' })
   const queue = readSection(
-    await requestJson(settings, url, { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
+    await requestJson(url, { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl),
     'queue',
     settings.apiKey,
   )
@@ -537,7 +466,7 @@ export async function sabTestConnection(
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<{ version: string }> {
   const read = (params: Record<string, string>) =>
-    requestJson(settings, buildApiUrl(settings, params), { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl).catch(
+    requestJson(buildApiUrl(settings, params), { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl).catch(
       (error: unknown) => {
         if (error instanceof SabnzbdRedirectError) throw error
         throw new SabnzbdError(`Could not reach SABnzbd: ${describeError(error, settings.apiKey)}`, { cause: error })
@@ -559,7 +488,7 @@ export async function sabTestConnection(
   const queueResult = queueRead()
   const keyText = providerErrorText(queueResult.payload, settings.apiKey)
   if (keyText) {
-    if (isApiKeyRejection(keyText)) throw new SabnzbdAuthError(AUTH_KEY_MESSAGE)
+    if (isApiKeyRejection(keyText)) throw new SabnzbdError(AUTH_KEY_MESSAGE)
     throw new SabnzbdError(`SABnzbd rejected the API key check: ${keyText}`)
   }
   if (!queueResult.ok) throw new SabnzbdError(`SABnzbd API key check failed (HTTP ${queueResult.status})`)
@@ -585,7 +514,7 @@ export async function sabAddNzb(
   const url = buildApiUrl(settings, { apikey: settings.apiKey, output: 'json' })
   let result: JsonResult
   try {
-    result = await requestJson(settings, url, { method: 'POST', body: form }, ADD_TIMEOUT_MS, fetchImpl)
+    result = await requestJson(url, { method: 'POST', body: form }, ADD_TIMEOUT_MS, fetchImpl)
   } catch (error) {
     if (error instanceof SabnzbdRedirectError) throw error
     throw new SabnzbdAmbiguousError(
@@ -608,10 +537,7 @@ export async function sabAddNzb(
       `SABnzbd reported acceptance with an inconsistent response: ${errorText || `HTTP ${result.status}`}. Check SABnzbd before retrying.`,
     )
   }
-  if (errorText) {
-    if (isApiKeyRejection(errorText)) throw new SabnzbdAuthError(`SABnzbd rejected the NZB submission: ${errorText}`)
-    throw new SabnzbdError(`SABnzbd rejected the NZB submission: ${errorText}`)
-  }
+  if (errorText) throw new SabnzbdError(`SABnzbd rejected the NZB submission: ${errorText}`)
   if (!result.ok) throw new SabnzbdError(`SABnzbd NZB submission failed (HTTP ${result.status})`)
   if (!accepted) {
     throw new SabnzbdError('SABnzbd did not accept the NZB submission')
@@ -633,17 +559,14 @@ async function runControl(
   const url = buildApiUrl(settings, { ...keyParams(settings), ...params })
   let result: JsonResult
   try {
-    result = await requestJson(settings, url, { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl)
+    result = await requestJson(url, { method: 'GET' }, READ_TIMEOUT_MS, fetchImpl)
   } catch (error) {
     throw new SabnzbdError(`SABnzbd ${operation} request failed: ${describeError(error, settings.apiKey)}`, {
       cause: error,
     })
   }
   const errorText = providerErrorText(result.payload, settings.apiKey)
-  if (errorText) {
-    if (isApiKeyRejection(errorText)) throw new SabnzbdAuthError(`SABnzbd ${operation} failed: ${errorText}`)
-    throw new SabnzbdError(`SABnzbd ${operation} failed: ${errorText}`)
-  }
+  if (errorText) throw new SabnzbdError(`SABnzbd ${operation} failed: ${errorText}`)
   if (!result.ok) throw new SabnzbdError(`SABnzbd ${operation} failed (HTTP ${result.status})`)
   if (!isRecord(result.payload) || result.payload.status !== true) {
     throw new SabnzbdRefusedError(`SABnzbd ${operation} failed: SABnzbd reported the operation was not successful`)
@@ -811,44 +734,10 @@ export async function sabDeleteJobs(
   return outcomes
 }
 
-async function deleteJob(settings: SabnzbdSettings, deletion: SabDeletion, fetchImpl: typeof fetch): Promise<void> {
-  const [outcome] = await sabDeleteJobs(settings, [deletion], fetchImpl)
-  if (!outcome.ok) throw outcome.error
-}
-
-export async function sabDeleteQueueJob(
-  settings: SabnzbdSettings,
-  nzoId: string,
-  delFiles: boolean,
-  fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<void> {
-  await deleteJob(settings, { nzoId, queue: true, delFiles }, fetchImpl)
-}
-
-export async function sabDeleteHistoryJob(
-  settings: SabnzbdSettings,
-  nzoId: string,
-  delFiles: boolean,
-  fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<void> {
-  await deleteJob(settings, { nzoId, queue: false, delFiles }, fetchImpl)
-}
-
 // Credential-free normalized identity for job ownership: scheme, lowercase
 // host (with non-default port), and path with a trailing /api removed. A
 // rotated key or an added trailing slash must not orphan existing jobs.
 export function sabEndpointId(apiUrl: string): string {
-  let parsed: URL
-  try {
-    parsed = new URL(apiUrl)
-  } catch {
-    throw new Error('Invalid SABnzbd API URL: expected an absolute http(s) URL')
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Invalid SABnzbd API URL: only http and https endpoints are supported')
-  }
-  let path = parsed.pathname
-  while (path.endsWith('/')) path = path.slice(0, -1)
-  if (path.endsWith(API_PATH_SUFFIX)) path = path.slice(0, -API_PATH_SUFFIX.length)
-  return `${parsed.protocol}//${parsed.host}${path}`
+  const { protocol, host, pathname } = new URL(apiUrl)
+  return `${protocol}//${host}${pathname.replace(/\/+$/, '').replace(/\/api$/, '')}`
 }

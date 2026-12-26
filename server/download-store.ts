@@ -51,7 +51,7 @@ export interface OwnedDownloadRecord {
   updated_at: string
   removed_at?: string
   last_phase?: DownloadPhase
-  card?: { title: string; season: number | null; part: string; release_group: string; tracker: string; size: number }
+  card?: CardSnapshot
   labels: string[]
   library?: LibraryTarget[]
   import?: ImportTracking
@@ -490,24 +490,13 @@ function changeRecord(
   return current().byId.get(id) ?? null
 }
 
-export interface NewDownloadRecord {
-  protocol: DownloadProtocol
-  client: DownloadClient
-  endpoint: string
+export interface NewDownloadRecord extends Omit<
+  OwnedDownloadRecord,
+  'id' | 'native_id' | 'added_at' | 'updated_at' | 'removed_at' | 'last_phase' | 'labels' | 'import' | 'other_imports'
+> {
   native_id?: string
-  state: OwnedDownloadRecord['state']
-  source_hash: string
-  source_alias?: string
-  category: string
-  scope?: string[]
-  provider?: UsenetSource
-  proof?: UsenetProof
-  entry_id?: string
-  nzb_name?: string
-  card?: CardSnapshot
   labels?: string[]
   rows?: AssociationRow[]
-  library?: LibraryTarget[]
 }
 
 const uniqueRows = (rows: readonly AssociationRow[]): AssociationRow[] => [
@@ -645,40 +634,10 @@ export function allDownloadRecords(): readonly OwnedDownloadRecord[] {
   return current().file.records
 }
 
-export function setDownloadNative(id: string, nativeIds: string[]): OwnedDownloadRecord | null {
-  const accepted = [...new Set(nativeIds.map(value => value.trim()).filter(Boolean))]
-  const first = accepted[0]
-  const { file, byId } = current()
-  const stored = byId.get(id)
-  if (!first || !stored) return null
-  const parent = draft(stored)
-  parent.native_id = parent.protocol === 'torrent' ? parent.source_hash : first
-  parent.state = 'accepted'
-  parent.updated_at = now()
-  const changed = [parent]
-  const rows = { ...file.rows }
-  if (parent.protocol === 'usenet')
-    for (const nativeId of accepted.slice(1)) {
-      if (
-        file.records.some(
-          record =>
-            record.client === parent.client &&
-            record.endpoint === parent.endpoint &&
-            record.native_id === nativeId &&
-            !record.removed_at,
-        )
-      )
-        continue
-      const clone = draft({
-        ...parent,
-        id: `u:${parent.source_hash.slice(0, 12)}:${randomUUID()}`,
-        native_id: nativeId,
-        added_at: parent.updated_at,
-      })
-      changed.push(clone)
-      if (file.rows[id]) rows[clone.id] = file.rows[id]
-    }
-  save(changed, rows)
+export function setDownloadNative(id: string, nativeId: string): OwnedDownloadRecord | null {
+  const stored = current().byId.get(id)
+  if (!stored) return null
+  save([{ ...stored, native_id: nativeId, state: 'accepted', updated_at: now() }])
   return current().byId.get(id)!
 }
 

@@ -96,7 +96,7 @@ function recordingClients(real: DownloadClients, fake: FakeSend = {}) {
         if (refusal) throw refusal
         const nativeId = adapter.protocol === 'torrent' ? hash : `nzo-${key}`
         fake.beforeAccepting?.(key)
-        ownership.accepted([nativeId])
+        ownership.accepted(nativeId)
         if (!ledgerOnDisk().some(record => record.source_hash === hash && record.state === 'accepted'))
           problems.push(`${key} was accepted but its native ID was not on disk`)
         return nativeId

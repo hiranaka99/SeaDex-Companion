@@ -114,7 +114,7 @@ test('download submission writes durable intent, handles rejection and ambiguity
       torrent: {
         submit: (unit, ownership) => {
           stateDuringSubmit = findTorrentRecord(unit.source_hash)?.state || ''
-          ownership.accepted([unit.source_hash])
+          ownership.accepted(unit.source_hash)
           return unit.source_hash
         },
       },

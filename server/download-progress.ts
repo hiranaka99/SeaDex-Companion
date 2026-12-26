@@ -3,7 +3,6 @@ import type {
   AllDownloadProgress,
   CancelableDownloads,
   DownloadCancelResult,
-  DownloadCapabilities,
   DownloadClient,
   DownloadControlResult,
   DownloadImport,
@@ -43,8 +42,6 @@ import { currentResults } from './current-results.js'
 import { releaseAges } from './import-follow.js'
 import { log } from './logging.js'
 import { errorMessage } from '../shared/errors.js'
-
-export { OwnershipError }
 
 function baseProgress(record: OwnedDownloadRecord): DownloadProgress {
   return {
@@ -110,19 +107,13 @@ function importView(config: Config, record: OwnedDownloadRecord): DownloadImport
   }
 }
 
-const UNCONFIRMED_CAPABILITIES: DownloadCapabilities = {
-  pause: false,
-  resume: false,
-  remove: true,
-  remove_files: false,
-}
-
 function unconfirmedView(record: OwnedDownloadRecord, client: DownloadClientAdapter): DownloadProgress {
+  const view = baseProgress(record)
   return {
-    ...baseProgress(record),
+    ...view,
     phase: 'acceptance_unknown',
     error: `Submission status unknown. Check ${client.label} before retrying.`,
-    capabilities: { ...UNCONFIRMED_CAPABILITIES },
+    capabilities: { ...view.capabilities, remove: true },
   }
 }
 
@@ -141,12 +132,7 @@ function absentView(
   readComplete: boolean,
 ): DownloadProgress {
   const view = baseProgress(record)
-  if (!readComplete)
-    return {
-      ...view,
-      phase: record.last_phase || 'unavailable',
-      error: `${client.label} could not be reached; showing the last known state.`,
-    }
+  if (!readComplete) return { ...view, error: `${client.label} could not be reached; showing the last known state.` }
   return {
     ...view,
     phase: 'missing',
@@ -208,8 +194,7 @@ const UNOBSERVED_GRACE_MS = 10 * 60_000
 
 function isStaleUnobserved(record: OwnedDownloadRecord): boolean {
   if (record.last_phase || record.state !== 'accepted') return false
-  const added = Date.parse(record.added_at)
-  return Number.isFinite(added) && Date.now() - added > UNOBSERVED_GRACE_MS
+  return Date.now() - Date.parse(record.added_at) > UNOBSERVED_GRACE_MS
 }
 
 function onItsWay(record: OwnedDownloadRecord): boolean {
@@ -269,7 +254,7 @@ async function readClient(
   for (let record of bound) {
     const unconfirmed = record.state === 'acceptance_unknown'
     if (unconfirmed && client.nativeIdIsSourceHash && clientState.jobs.has(record.source_hash))
-      record = setDownloadNative(record.id, [record.source_hash]) || record
+      record = setDownloadNative(record.id, record.source_hash) || record
     if (record.state === 'acceptance_unknown') {
       downloads[record.id] = unconfirmedView(record, client)
       continue
@@ -352,32 +337,9 @@ export async function listCancelable(config: Config, clients: DownloadClients): 
   return { ok: true, items: cancelableDownloads(Object.values(progress.downloads), currentResults().results) }
 }
 
-function assertRemovable(record: OwnedDownloadRecord, view: DownloadProgress): void {
-  if (record.state === 'acceptance_unknown')
-    throw new OwnershipError('Submission status is unknown; check the download client before removing this record.')
+function assertRemovable(view: DownloadProgress): void {
   if (!view.capabilities.remove)
     throw new OwnershipError(view.error || 'This download cannot be removed in its current state.')
-}
-
-async function removeJobs(client: DownloadClientAdapter, removals: JobRemoval[]): Promise<RemovalOutcome[]> {
-  if (!removals.length) return []
-  if (client.removeMany) {
-    try {
-      return await client.removeMany(removals)
-    } catch (error) {
-      return removals.map(() => ({ ok: false, error }))
-    }
-  }
-  const outcomes: RemovalOutcome[] = []
-  for (const { nativeId, removeFiles, job } of removals) {
-    try {
-      await client.remove(nativeId, removeFiles, job)
-      outcomes.push({ ok: true })
-    } catch (error) {
-      outcomes.push({ ok: false, error })
-    }
-  }
-  return outcomes
 }
 
 interface Removal {
@@ -404,7 +366,9 @@ async function removeDownloads(
   try {
     await Promise.all(
       [...byClient].map(async ([client, { indexes, jobs }]) => {
-        const answered = await removeJobs(client, jobs)
+        const answered = await client
+          .removeMany(jobs)
+          .catch((error: unknown) => jobs.map((): RemovalOutcome => ({ ok: false, error })))
         indexes.forEach((index, at) => {
           outcomes[index] = answered[at] ?? {
             ok: false,
@@ -462,7 +426,7 @@ export async function cancelRecords(
     const record = findDownloadRecord(view.record_id)
     if (!record) continue
     try {
-      assertRemovable(record, view)
+      assertRemovable(view)
       cancellations.push({ view, record })
     } catch (error) {
       cancellations.push({ view, error: errorMessage(error) })
@@ -527,7 +491,7 @@ export async function controlRecord(
   if (!view) throw new OwnershipError('Download record not found.', 404)
   const job = live.get(record.id)
   if (action === 'remove') {
-    assertRemovable(record, view)
+    assertRemovable(view)
     const [outcome] = await removeDownloads(clients, [{ record, view, job }], deleteFiles)
     if (!outcome.ok) throw outcome.error
     return { ok: true, download: null }
