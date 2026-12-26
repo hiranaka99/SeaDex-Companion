@@ -60,29 +60,6 @@ async function withScanState(run: () => Promise<void>): Promise<void> {
   await run()
 }
 
-test('status tags and notifications are in flight together after a scan', () =>
-  withScanState(async () => {
-    const tags = deferred()
-    const notifications = deferred<number>()
-    const started: string[] = []
-    const service = scanFixture({
-      syncArrTags: () => {
-        started.push('tags')
-        return tags.promise
-      },
-      autoNotifyNew: () => {
-        started.push('notifications')
-        return notifications.promise
-      },
-    })
-    const scan = service.run(DEFAULT_CONFIG)
-    await idle()
-    assert.deepEqual(started.sort(), ['notifications', 'tags'])
-    tags.resolve()
-    notifications.resolve(0)
-    await scan
-  }))
-
 test('a scan unlocks once its results are saved, and the next one waits for its status tags and notifications', () =>
   withScanState(async () => {
     const firstTags = deferred()

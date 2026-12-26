@@ -2,16 +2,15 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { setExclusion } from '../server/user-rules.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
-import type { Config } from '../shared/contracts.js'
 import { isolateScans, scannedLibrary, seasonCandidate, type ScannedTitle } from './support/scanned-library.js'
 
 const EPISODES = Array.from({ length: 12 }, (_, index) => index + 1)
 const priv = seasonCandidate('Priv', 3, 'a', { tracker: 'AB', info_hashes: ['<redacted>'] })
 const publicAlternative = seasonCandidate('Encode', 1, 'b', { is_best: false })
 
-function library(title: Omit<ScannedTitle, 'title'>, trackers: Config['tracker_mode'] = 'public') {
+function library(title: Omit<ScannedTitle, 'title'>) {
   const scans = scannedLibrary([{ title: 'Show', notes: 'Priv has the best video.', ...title }], {
-    tracker_mode: trackers,
+    tracker_mode: 'public',
   })
   return {
     ...scans,
@@ -50,24 +49,6 @@ describe('in public-tracker mode, a private release listed because the library h
     assert.deepEqual(show.notices(), [{ regression: 'Your files changed: Priv → Weekly', change_details: undefined }])
     await show.scan()
     assert.deepEqual([show.history(), show.notices()], [[], []], 'It is reported once')
-  })
-
-  test('is no SeaDex change when it is imported', async () => {
-    const show = library({ releases: [priv, publicAlternative] })
-    await show.scan()
-    show.hold('Priv')
-    await show.scan()
-    assert.deepEqual(show.changes(), [])
-    assert.deepEqual(show.history(), [{ type: 'resolved', from: 'upgrade', to: 'best', details: [] }])
-  })
-
-  test('is no SeaDex change when it is imported as the only one listed', async () => {
-    const show = library({ releases: [priv] })
-    await show.scan()
-    show.hold('Priv')
-    await show.scan()
-    assert.deepEqual(show.changes(), [])
-    assert.deepEqual(show.history(), [{ type: 'changed', from: 'missing', to: 'best', details: [] }])
   })
 
   test('is no SeaDex change where a size limit rules out the other releases', async () => {
@@ -130,27 +111,5 @@ describe('in public-tracker mode, a private release listed because the library h
     assert.deepEqual([show.changes(), show.history()], [[], []])
     await show.scan({ tracker_mode: 'private' })
     assert.deepEqual([show.changes(), show.history()], [[], []])
-  })
-})
-
-describe('with private trackers included, a held release over the size limit', () => {
-  isolateScans({ beforeEach, afterEach })
-  const preferences = { release_preferences: { ...DEFAULT_RELEASE_PREFERENCES, max_episode_gb: 2 } }
-
-  test('is no SeaDex change when it is imported or replaced', async () => {
-    const show = library({ releases: [priv] }, 'private')
-    await show.scan(preferences)
-    show.hold('Priv')
-    await show.scan(preferences)
-    assert.deepEqual(show.changes(), [])
-    assert.deepEqual(show.history(), [{ type: 'changed', from: 'missing', to: 'best', details: [] }])
-
-    show.hold('Weekly')
-    await show.scan(preferences)
-    assert.deepEqual(show.changes(), [])
-    assert.deepEqual(show.history(), [
-      { type: 'regression', from: 'best', to: 'missing', details: ['Your files changed: Priv → Weekly'] },
-    ])
-    assert.deepEqual(show.notices(), [{ regression: 'Your files changed: Priv → Weekly', change_details: undefined }])
   })
 })

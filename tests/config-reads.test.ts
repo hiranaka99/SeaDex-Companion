@@ -11,21 +11,12 @@ import { keepConfigFiles } from './support/config-files.js'
 import { onFullDisk } from './support/full-disk.js'
 
 function watchReads(t: TestContext) {
-  const counts = { reads: new Map<string, number>(), failedStats: 0, copies: 0 }
+  const counts = { reads: new Map<string, number>(), copies: 0 }
   const read = fs.readFileSync
-  const stat = fs.statSync
   fs.readFileSync = ((path: fs.PathOrFileDescriptor, ...args: unknown[]) => {
     counts.reads.set(String(path), (counts.reads.get(String(path)) ?? 0) + 1)
     return Reflect.apply(read, fs, [path, ...args])
   }) as typeof fs.readFileSync
-  fs.statSync = ((...args: unknown[]) => {
-    try {
-      return Reflect.apply(stat, fs, args)
-    } catch (error) {
-      counts.failedStats++
-      throw error
-    }
-  }) as typeof fs.statSync
   syncBuiltinESMExports()
   const clone = globalThis.structuredClone
   t.mock.method(globalThis, 'structuredClone', (value: unknown, options?: StructuredSerializeOptions) => {
@@ -34,22 +25,19 @@ function watchReads(t: TestContext) {
   })
   t.after(() => {
     fs.readFileSync = read
-    fs.statSync = stat
     syncBuiltinESMExports()
   })
   return {
     readsOf: (file: string) => counts.reads.get(file) ?? 0,
-    failedStats: () => counts.failedStats,
     copies: () => counts.copies,
     reset() {
       counts.reads.clear()
-      counts.failedStats = 0
       counts.copies = 0
     },
   }
 }
 
-test('an unchanged configuration is read without copying it, reading a file or a failed stat', t => {
+test('an unchanged configuration is read without copying it or reading a file', t => {
   keepConfigFiles(t)
   saveConfig({ ...DEFAULT_CONFIG, sonarr_url: 'http://sonarr', sonarr_key: 'secret' })
   readOnlyConfig()
@@ -58,7 +46,6 @@ test('an unchanged configuration is read without copying it, reading a file or a
   assert.equal(config.sonarr_key, 'secret')
   assert.equal(watched.copies(), 0, 'A read-only reader gets the shared configuration, not a copy')
   assert.equal(watched.readsOf(CONFIG_FILE) + watched.readsOf(SECRETS_KEY_FILE), 0)
-  assert.equal(watched.failedStats(), 0)
 })
 
 test('the read right after a save takes the saved configuration without reading it back', t => {

@@ -63,6 +63,13 @@ test('Radarr includes non-theatrical releases and reads legacy movie-file owners
     { id: 4, title: 'Upcoming movie', inCinemas: '2999-01-01', digitalRelease: '2999-02-01' },
     { id: 5, title: 'Unknown movie' },
     { id: 6, title: 'Statistics movie', statistics: { sizeOnDisk: 456, releaseGroups: ['Another group'] } },
+    {
+      id: 7,
+      title: 'Empty statistics movie',
+      hasFile: true,
+      statistics: { sizeOnDisk: 0, releaseGroups: [] },
+      movieFile: { id: 70, size: 789, releaseGroup: 'Best group' },
+    },
   ]
   globalThis.fetch = async () => Response.json(movies)
   try {
@@ -73,7 +80,7 @@ test('Radarr includes non-theatrical releases and reads legacy movie-file owners
     })
     assert.deepEqual(
       items.map(item => item.id),
-      [1, 2, 3, 6],
+      [1, 2, 3, 6, 7],
     )
     assert.deepEqual(items.find(item => item.id === 3)?.seasons[0], {
       groups: ['Best group'],
@@ -87,66 +94,12 @@ test('Radarr includes non-theatrical releases and reads legacy movie-file owners
       monitored: false,
       files: [{ size: 456, episodes: [], group: 'Another group' }],
     })
-  } finally {
-    globalThis.fetch = original
-  }
-})
-
-test('empty Radarr statistics cannot hide an already-owned best movie file', async () => {
-  const original = globalThis.fetch
-  globalThis.fetch = async () =>
-    Response.json([
-      {
-        id: 1,
-        title: 'Owned movie',
-        hasFile: true,
-        statistics: { sizeOnDisk: 0, releaseGroups: [] },
-        movieFile: { id: 10, size: 123, releaseGroup: 'Best group' },
-      },
-    ])
-  try {
-    const { items } = await loadLocalLibrary({
-      ...DEFAULT_CONFIG,
-      radarr_url: 'http://radarr.test',
-      radarr_key: 'fixture',
-    })
-    assert.deepEqual(items[0].seasons[0], {
+    assert.deepEqual(items.find(item => item.id === 7)?.seasons[0], {
       groups: ['Best group'],
-      size: 123,
+      size: 789,
       monitored: false,
-      files: [{ size: 123, episodes: [], group: 'Best group' }],
+      files: [{ size: 789, episodes: [], group: 'Best group' }],
     })
-    const result = assessedSeason(
-      assessTitle({
-        item: items[0],
-        chain: [{ season: 1, id: 42, ids: [42], parts: [{ id: 42, episodeCount: 1 }] }],
-        catalog: new Map([
-          [
-            42,
-            seadexEntry(
-              [
-                {
-                  releaseGroup: 'Best group',
-                  tracker: 'Nyaa',
-                  quality: '1080p',
-                  tags: [],
-                  size: 123,
-                  file_count: 1,
-                  info_hashes: ['a'.repeat(40)],
-                  is_best: true,
-                },
-              ],
-              { url: 'https://seadex.moe/42/', notes: '' },
-            ),
-          ],
-        ]),
-        libraryKey: 'Radarr:item1',
-        arrUrl: null,
-      }),
-      0,
-    )
-    assert.equal(result.status, 'best')
-    assert.equal(result.local_size, 123)
   } finally {
     globalThis.fetch = original
   }

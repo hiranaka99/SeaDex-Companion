@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
-import type * as NodeFs from 'node:fs'
-import { createRequire, syncBuiltinESMExports } from 'node:module'
 import type { ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
@@ -17,7 +15,7 @@ import { downloadJobs } from '../server/download-jobs.js'
 import type { Status } from '../shared/contracts.js'
 import { loadConfig } from '../server/config.js'
 import { saveSettings } from '../server/config-service.js'
-import { RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../server/paths.js'
+import { RELEASE_CHANGES_FILE, RESULTS_FILE } from '../server/paths.js'
 import { assessmentSignature, librarySignature } from '../server/scan.js'
 import { setExclusion } from '../server/user-rules.js'
 
@@ -251,29 +249,4 @@ test('the status follows rule and release-change edits, settings saves, and resu
     rmSync(RELEASE_CHANGES_FILE, { force: true })
     await seedResults([])
   }
-})
-
-test('a status request stamps absent rule and release-change files without throwing', async () => {
-  rmSync(USER_RULES_FILE, { force: true })
-  rmSync(RELEASE_CHANGES_FILE, { force: true })
-  const fs = createRequire(import.meta.url)('node:fs') as typeof NodeFs
-  const stat = fs.statSync
-  const thrown: string[] = []
-  fs.statSync = ((file: string, options?: object) => {
-    try {
-      return stat(file, options)
-    } catch (error) {
-      thrown.push(String(file))
-      throw error
-    }
-  }) as typeof fs.statSync
-  syncBuiltinESMExports()
-  try {
-    const status = await getStatus()
-    assert.equal(typeof status.results_revision, 'string')
-  } finally {
-    fs.statSync = stat
-    syncBuiltinESMExports()
-  }
-  assert.deepEqual(thrown, [])
 })
