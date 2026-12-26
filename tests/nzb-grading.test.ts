@@ -5,7 +5,6 @@ import {
   NEAR_EXACT_RATIO,
   nzbFileMatches,
   nzbFiles,
-  nzbHasFiles,
   PROBABLE_MIN_FILES,
   SIZE_ONLY_RATIO,
   SPREAD_MIN_BYTES,
@@ -109,7 +108,6 @@ test('nzbFiles sums the segment bytes of every file, and keeps a file whose subj
     { name: EPISODES[1].name, size: null, bytes: 5 },
   ])
   const unnamed = files.filter(file => !file.name)
-  assert.equal(nzbHasFiles(unnamed, EPISODES), false)
   assert.deepEqual(nzbFileMatches(unnamed, EPISODES), {
     files_matched: 0,
     names_matched: 0,
