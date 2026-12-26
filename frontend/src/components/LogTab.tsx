@@ -1,14 +1,4 @@
-import {
-  Fragment,
-  memo,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { Fragment, memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { copyText } from '../clipboard'
 import Icon from './Icons'
 import { buttonBase, control, cx } from '../styles'
@@ -79,7 +69,7 @@ function downloadText(text: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function LogTab({ active }: Props) {
+export default function LogTab({ active }: Props) {
   const [lines, setLines] = useState<string[]>([])
   const [filter, setFilter] = useState<LogFilter>('all')
   const [search, setSearch] = useState('')
@@ -90,6 +80,7 @@ function LogTab({ active }: Props) {
   const [following, setFollowing] = useState(true)
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const boxRef = useRef<HTMLDivElement>(null)
+  const outputRef = useRef<HTMLPreElement>(null)
   const seenKey = useRef<string | null>(null)
   const lastTop = useRef(0)
   const followingRef = useRef(true)
@@ -134,27 +125,14 @@ function LogTab({ active }: Props) {
     seenKey.current = entries.length ? entries[entries.length - 1].key : null
     autoScroll()
   }, [entries, filter, shownSearch, following])
-  const observer = useRef<ResizeObserver | null>(null)
-  const output = useRef<HTMLPreElement | null>(null)
+  const showOutput = !loading && visible.length > 0
   useEffect(() => {
-    const box = boxRef.current
-    if (!box || typeof ResizeObserver === 'undefined') return
-    const watch = new ResizeObserver(() => {
+    const observer = new ResizeObserver(() => {
       if (followingRef.current) autoScroll()
     })
-    watch.observe(box)
-    if (output.current) watch.observe(output.current)
-    observer.current = watch
-    return () => {
-      observer.current = null
-      watch.disconnect()
-    }
-  }, [])
-  const outputRef = useCallback((node: HTMLPreElement | null) => {
-    if (output.current) observer.current?.unobserve(output.current)
-    output.current = node
-    if (node) observer.current?.observe(node)
-  }, [])
+    for (const element of [boxRef.current, outputRef.current]) if (element) observer.observe(element)
+    return () => observer.disconnect()
+  }, [showOutput])
   const rows = useMemo(
     () =>
       visible.map((entry, index) => {
@@ -207,28 +185,17 @@ function LogTab({ active }: Props) {
             : 'The level filter is also narrowing this search.',
         action: clear('Clear search', () => setSearch('')),
       }
-    return filter === 'error'
-      ? {
-          title: `No errors in the latest ${lines.length} lines`,
-          hint: 'The server has not reported a failure recently.',
-          action: clear('Show all entries', () => setFilter('all')),
-        }
-      : {
-          title: `No warnings or errors in the latest ${lines.length} lines`,
-          hint: 'Nothing needs attention right now.',
-          action: clear('Show all entries', () => setFilter('all')),
-        }
+    return {
+      title: `No ${filter === 'error' ? 'errors' : 'warnings or errors'} in the latest ${lines.length} lines`,
+      hint: null,
+      action: clear('Show all entries', () => setFilter('all')),
+    }
   }
 
   return (
     <section className="log-view flex min-h-0 flex-1 flex-col">
       <header className="app-page-header mb-6 flex shrink-0 flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Server log</h1>
-          <p className="log-subtitle mt-2 mb-0 max-w-prose text-sm text-muted">
-            Live backend activity, scan events, and integration errors. Copy or download it when reporting a problem.
-          </p>
-        </div>
+        <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Server log</h1>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -344,7 +311,7 @@ function LogTab({ active }: Props) {
           </div>
         </div>
         <div
-          className="log-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+          className="app-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
           ref={boxRef}
           tabIndex={0}
           role="region"
@@ -377,7 +344,7 @@ function LogTab({ active }: Props) {
                   <div className="max-w-sm">
                     <Icon name="logs" size={28} className="mx-auto mb-3 text-muted-dim" />
                     <p className="m-0 text-sm font-semibold text-ink">{state.title}</p>
-                    <p className="mt-1 mb-0 text-sm text-muted">{state.hint}</p>
+                    {state.hint && <p className="mt-1 mb-0 text-sm text-muted">{state.hint}</p>}
                     {state.action}
                   </div>
                 </div>
@@ -419,9 +386,6 @@ function LogTab({ active }: Props) {
             )}
           </div>
           <span className="log-meta inline-flex flex-wrap items-center gap-x-2 text-xs text-muted-dim">
-            <span aria-hidden="true" className={cx('size-2 rounded-full', error ? 'bg-bad' : 'bg-good')} />
-            {error ? 'Connection interrupted' : 'Connected'}
-            <span aria-hidden="true">·</span>
             {visible.length === entries.length
               ? `${entries.length} entries`
               : `${visible.length} of ${entries.length} entries`}
@@ -433,5 +397,3 @@ function LogTab({ active }: Props) {
     </section>
   )
 }
-
-export default memo(LogTab)

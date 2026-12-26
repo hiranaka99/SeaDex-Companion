@@ -49,7 +49,6 @@ type ScanView = 'all' | 'changes' | 'attention'
 const SCAN_VIEWS: ScanView[] = ['all', 'changes', 'attention']
 
 const SCAN_PAGE = 10
-const OPEN_HINT_ID = 'history-open-hint'
 const summaryTone: Record<string, string> = {
   regression: 'text-bad',
   upgrade: 'text-accent-bright',
@@ -168,7 +167,6 @@ function TitleLink({
         className,
       )}
       title={'Open ' + change.title + ' in the library'}
-      aria-describedby={OPEN_HINT_ID}
       onClick={() => onOpenResult(result.key)}
     >
       {change.title}
@@ -495,6 +493,15 @@ const ScanCard = memo(function ScanCard({
   const listedTypes = useMemo(() => new Set<string>(changes.map(change => change.type)), [changes])
   const meta = [age, triggerLabel(scan), durationText(scan)].filter(Boolean).join(' · ')
   const rows = useMemo(() => (open && expandable ? groupChanges(changes) : []), [open, expandable, changes])
+  const title = (
+    <>
+      <time className="font-extrabold tabular-nums text-ink" title={stamp} dateTime={scan.run_at.replace(' ', 'T')}>
+        {time}
+      </time>
+      {latest && <span className="text-xs font-bold text-accent-bright">Latest scan</span>}
+      {outcome && <span className={cx('text-xs font-bold', tone)}>{outcomeLabel[outcome]}</span>}
+    </>
+  )
   const [jumpTo, setJumpTo] = useState<string | null>(null)
   useEffect(() => {
     if (!jumpTo || !open) return
@@ -533,11 +540,11 @@ const ScanCard = memo(function ScanCard({
                 className="flex cursor-pointer flex-wrap items-baseline gap-x-2 text-left after:absolute after:inset-0 after:content-['']"
                 onClick={() => onToggle(scan.id, !open)}
               >
-                <ScanTitle scan={scan} time={time} stamp={stamp} latest={latest} outcome={outcome} tone={tone} />
+                {title}
               </button>
             ) : (
               <span id={`${id}-title`} className="flex flex-wrap items-baseline gap-x-2">
-                <ScanTitle scan={scan} time={time} stamp={stamp} latest={latest} outcome={outcome} tone={tone} />
+                {title}
               </span>
             )}
           </h3>
@@ -606,32 +613,6 @@ const ScanCard = memo(function ScanCard({
     </article>
   )
 })
-
-function ScanTitle({
-  scan,
-  time,
-  stamp,
-  latest,
-  outcome,
-  tone,
-}: {
-  scan: ScanHistoryEntry
-  time: string
-  stamp: string
-  latest: boolean
-  outcome: string | null
-  tone: string
-}) {
-  return (
-    <>
-      <time className="font-extrabold tabular-nums text-ink" title={stamp} dateTime={scan.run_at.replace(' ', 'T')}>
-        {time}
-      </time>
-      {latest && <span className="text-xs font-bold text-accent-bright">Latest scan</span>}
-      {outcome && <span className={cx('text-xs font-bold', tone)}>{outcomeLabel[outcome]}</span>}
-    </>
-  )
-}
 
 const QuietScan = memo(function QuietScan({
   entry,
@@ -709,7 +690,7 @@ const QuietScan = memo(function QuietScan({
 
 type Block = ({ kind: 'card' } & TimedEntry) | { kind: 'quiet'; entries: TimedEntry[] }
 
-function HistoryTab({
+export default function HistoryTab({
   active,
   results,
   resultsLoading,
@@ -876,9 +857,6 @@ function HistoryTab({
       <header className="app-page-header mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h1 className="m-0 text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Scan history</h1>
-          <p className="mt-2 mb-0 text-sm text-pretty text-muted">
-            See what changed and open a title to review its current releases.
-          </p>
           {totals.length > 0 && (
             <p className="mt-1 mb-0 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
               <span>As of the last completed scan:</span>
@@ -917,9 +895,6 @@ function HistoryTab({
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
       </p>
-      <span id={OPEN_HINT_ID} hidden>
-        Opens in the library
-      </span>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <label className="relative min-w-0 basis-48 flex-1">
           <span className="sr-only">Search history by title, release group or season</span>
@@ -1136,5 +1111,3 @@ function HistoryTab({
     </section>
   )
 }
-
-export default memo(HistoryTab)

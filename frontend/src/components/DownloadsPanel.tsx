@@ -221,7 +221,7 @@ export default function DownloadsPanel({ downloads, busyId, onPause, onResume, o
   return (
     <div className="rounded-lg border border-accent/25 bg-accent/6 px-2.5 py-2">
       <ul
-        className="download-scrollbar m-0 flex max-h-56 list-none flex-col gap-3 overflow-y-auto p-0"
+        className="app-scrollbar m-0 flex max-h-56 list-none flex-col gap-3 overflow-y-auto p-0"
         aria-label="Active downloads"
       >
         {downloads.map(entry => (

@@ -523,7 +523,9 @@ function AnimeTab({
               className={cx(
                 buttonBase,
                 'library-action justify-center wrap-anywhere max-[600px]:text-xs',
-                hasUpgrades ? 'border-line bg-panel text-ink hover:bg-panel-raised' : 'library-action-emphasis',
+                hasUpgrades
+                  ? 'border-line bg-panel text-ink hover:bg-panel-raised'
+                  : 'min-h-11 border-accent-bright bg-panel text-accent-bright enabled:hover:border-ink enabled:hover:bg-canvas-soft enabled:hover:text-ink enabled:active:bg-panel-raised',
               )}
               onClick={onScan}
               disabled={!connected || bulkLocked}
