@@ -93,11 +93,23 @@ export function librarySignature(config: Config): string {
   return JSON.stringify(configuredArrInstances(config).map(instance => [instance.id, instance.url, instance.scope]))
 }
 
+const savedAssessments = (settings: ResultSettings | undefined): (string | undefined)[] => [
+  settings?.assessment,
+  ...(settings?.other_assessments ?? []),
+]
+
+function withAssessment(settings: ResultSettings | undefined, assessment: string): ResultSettings | undefined {
+  if (!settings || savedAssessments(settings).includes(assessment)) return settings
+  return { ...settings, other_assessments: [...(settings.other_assessments ?? []), assessment] }
+}
+
 export function resultSettingsChanged(config: Config, saved: { count: number; settings?: ResultSettings }): boolean {
   if (!saved.count) return false
-  const { assessment, library } = saved.settings ?? {}
+  const { library } = saved.settings ?? {}
   return (
-    assessment !== assessmentSignature(config, signatureCoverage(assessment)) ||
+    savedAssessments(saved.settings).some(
+      assessment => assessment !== assessmentSignature(config, signatureCoverage(assessment)),
+    ) ||
     (library !== undefined && library !== librarySignature(config))
   )
 }
@@ -377,9 +389,12 @@ async function performScan(
       library: librarySignature(config),
     }
     const findInstance = instanceFinder(config)
-    const settingsChanged = previousResults.length > 0 && savedSettings?.assessment !== signatures.assessment
+    const judgedUnder = savedAssessments(savedSettings)
+    const settingsChanged =
+      previousResults.length > 0 && judgedUnder.some(assessment => assessment !== signatures.assessment)
     const preferencesChanged =
-      previousResults.length > 0 && !sameSignedPreferences(savedSettings?.assessment, signatures.assessment)
+      previousResults.length > 0 &&
+      judgedUnder.some(assessment => !sameSignedPreferences(assessment, signatures.assessment))
     const scopedKeys = new Set(
       arrInstances(config).flatMap(instance =>
         (scope[instance.id] || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
@@ -418,7 +433,7 @@ async function performScan(
     const finalResults = scanResults.results()
     const compared = compareScans(previousResults, finalResults, {
       settingsChanged,
-      publicOnly: trackers === 'public' || signatureParts(savedSettings?.assessment)[2] === 'public',
+      publicOnly: trackers === 'public' || judgedUnder.some(assessment => signatureParts(assessment)[2] === 'public'),
     })
     // The results before this scan may be the last ones with the label an ignore was saved under.
     await learnIgnoredEntries(previousResults)
@@ -427,9 +442,10 @@ async function performScan(
     const ignores = reviewIgnores(compared, dependencies.loadUserRules(), items, preferencesChanged)
     // Every result was judged by this scan, but only a whole scan covers the whole library scope.
     const firstSettings = { ...signatures, library: savedSettings?.library ?? signatures.library }
-    const scopedSettings = previousResults.length || !finalResults.length ? savedSettings : firstSettings
+    const keptSettings = withAssessment(savedSettings, signatures.assessment)
+    const scopedSettings = previousResults.length ? keptSettings : finalResults.length ? firstSettings : savedSettings
     const keepsEarlierResults = previousResults.some(unreachable)
-    const nextSettings = scoped ? scopedSettings : keepsEarlierResults ? savedSettings : signatures
+    const nextSettings = scoped ? scopedSettings : keepsEarlierResults ? keptSettings : signatures
     stage = 'saving scan results'
     await scanResults.commit(lastRun, nextSettings)
     scan.titlesRead(instances.filter(({ name }) => sourceErrors[name]).map(({ id }) => id))

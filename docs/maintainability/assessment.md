@@ -76,7 +76,9 @@ Saved results record the signatures of the settings they were computed under. A 
 
 A full scan that keeps results of an instance it could not reach was not a judgement of all of them, so it keeps the saved signatures too, until a scan reaches every instance or the instance is removed.
 
-When the assessment signature differs from the saved one, the scan is a baseline: it records no unseen release changes and reports no regressions. While an instance stays down after a settings change, every scan is therefore a baseline, for the instances it reaches too. `/api/status` exposes `settings_changed` from these signatures, cached per version of the results file and configuration generation: ignore rules and reviewed release changes move neither, so they do not ask for it again.
+Either kind of scan can judge its titles under other settings than the saved ones. It then adds its own assessment signature to the saved settings (`other_assessments`), so putting a setting back does not make those titles look current. The next full scan of every instance clears them.
+
+When the assessment signature differs from a saved one, the scan is a baseline: it records no unseen release changes and reports no regressions. While an instance stays down after a settings change, every scan is therefore a baseline, for the instances it reaches too. `/api/status` exposes `settings_changed` from these signatures, cached per version of the results file and configuration generation: ignore rules and reviewed release changes move neither, so they do not ask for it again.
 
 The `private` signature is the preferences and file-check switch, and `public` appends `'public'`. `reachable` appends `'reachable'` and the sorted, lower-cased covered trackers, so a change of coverage makes the next full scan a baseline. Every signature ends with the season scope's version, `{"season_scope":<version>}` (`SEASON_SCOPE_VERSION` in `server/season-scope.ts`, which the tests read too), after the settings, so `signatureCoverage` still reads the mode and coverage by position.
 
