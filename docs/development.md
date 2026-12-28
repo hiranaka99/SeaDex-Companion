@@ -172,6 +172,10 @@ A match is judged against the AniList entries the audit has cached, which are th
 
 See the [maintainability notes](maintainability/) for how each subsystem is built and why; [AGENTS.md](../AGENTS.md) lists what each file covers.
 
+## Agent instructions
+
+`evals/agent` replays failures that coding agents kept making here through the real Claude Code CLI and scores the result. Before changing `AGENTS.md`, `CODING_STANDARDS.md` or a skill for a recurring failure, try the change there as a variant, on the cases it should fix and on the ones that already pass. [Its README](../evals/agent/README.md) says how. Runs count against the signed-in Claude subscription and are not part of CI.
+
 ## Git hooks
 
 `npm ci` installs the [Husky](https://typicode.github.io/husky/) hooks in `.husky/`. Before each commit, the hook formats the staged files with Prettier and runs `npm run lint`. Before each push, the hook runs `npm run typecheck`. The test suites run in CI on the pull request, so run the test files your change affects before pushing, and merge once CI passes.

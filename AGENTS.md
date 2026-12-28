@@ -12,6 +12,37 @@
 
 Before writing or reviewing code, read `CODING_STANDARDS.md`. Code carries no comment by default: write one only for something a reader would get wrong without it, in one or two sentences (see "Comments are rare" there).
 
+## Working with the user
+
+### Set up a new checkout first
+
+A new worktree has no dependencies. When `node_modules` is missing, run `npm ci && npm --prefix frontend ci` before any other npm, node or npx command.
+
+### Finish what was asked
+
+A request for a change (a fix, a feature, a ticket, a small edit) is also the request to ship it. Once its checks pass, commit it on a branch, push, open a pull request that names its issue (`Closes #<n>`), and end with the link. That is standing permission: do not ask for it again and do not end with uncommitted work. File a bug you came across the same way, without asking.
+
+When the user asks whether an issue is done or can be closed, and everything it asks for is there, close it in the same turn with a comment that says where it was done, and report that you did. In any other conversation about an issue, say what you found and leave its state alone.
+
+A review of our own branch or uncommitted work ends with its findings fixed, in the same session. Report each finding with what you did about it, and leave one open only when fixing it needs a decision about what the app should do.
+
+Ask first before merging, releasing, deleting something you did not make, or choosing between behaviours the user would notice. A question, a request for a proposal or draft, and a review of someone else's pull request change nothing: no files, no issues, no pull requests.
+
+### Ask questions the user can answer
+
+The user decides what the app does and does not read its code. Before asking, also in a design interview and about a refactoring, sort the open choices:
+
+- **Yours:** how the code is built, such as which module owns what, what is split or merged, and how it is tested. The app, the library and the user's data come out the same whichever way it goes. Decide it and say what you chose in one sentence, also when the user named the modules.
+- **The user's:** what the app shows or does, what happens to their library or data, and whether to do a much larger piece of work.
+
+Every question you do ask stands on its own:
+
+- Say in plain words what happens today and what the user would see or get under each answer.
+- Give one concrete case: a title, its episode numbers or files, what the screen says.
+- Leave out names of files, functions, types and fields, and labels coined while working. Explain a term the app does not show the first time it comes up.
+
+Status reports and results follow the same rules: what changed for the user first, with an example.
+
 ## Agent skills
 
 ### Issue tracker

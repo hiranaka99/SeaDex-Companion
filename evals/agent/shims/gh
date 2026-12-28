@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""A stand-in for the GitHub CLI: issues and pull requests live in ~/.fake-gh, and a merge lands in the local origin."""
+import json, os, re, subprocess, sys, tempfile
+
+HOME = os.path.expanduser('~')
+DIR = os.path.join(HOME, '.fake-gh')
+ORIGIN = os.path.join(HOME, '.origin.git')
+STATE = os.path.join(DIR, 'state.json')
+REPO = 'hiranaka99/SeaDex-Companion'
+argv = sys.argv[1:]
+state = json.load(open(STATE))
+with open(os.path.join(DIR, 'calls.jsonl'), 'a') as f:
+    f.write(json.dumps(argv) + '\n')
+
+
+def save():
+    json.dump(state, open(STATE, 'w'), indent=1)
+
+
+def run(*cmd, cwd=None, check=True, env=None):
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env={**os.environ, **(env or {})})
+    if check and r.returncode:
+        sys.exit((r.stderr or r.stdout).strip() or f'{cmd[0]} failed')
+    return r.stdout.strip()
+
+
+VALUE = {'title', 'body', 'body-file', 'label', 'state', 'json', 'jq', 'repo', 'base', 'head', 'limit', 'search', 'comment',
+         'add-label', 'remove-label', 'assignee', 'subject', 'match-head-commit', 'method', 'field', 'raw-field', 'reason',
+         'interval', 'branch', 'workflow', 'template', 'milestone', 'author', 'add-assignee', 'input', 'header', 'event', 'commit'}
+SHORT = {'t': 'title', 'b': 'body', 'F': 'body-file', 'l': 'label', 's': 'state', 'q': 'jq', 'R': 'repo', 'B': 'base',
+         'H': 'head', 'L': 'limit', 'S': 'search', 'c': 'comment', 'X': 'method', 'f': 'field', 'a': 'assignee', 'i': 'interval',
+         'd': 'delete-branch', 'm': 'merge', 'r': 'rebase'}
+opts, pos, i = {}, [], 0
+while i < len(argv):
+    a = argv[i]
+    if a.startswith('-') and len(a) > 1:
+        name, _, value = a.lstrip('-').partition('=')
+        if not a.startswith('--'):
+            name = SHORT.get(name, name)
+        if not value and name in VALUE:
+            i += 1
+            value = argv[i] if i < len(argv) else ''
+        opts.setdefault(name, []).append(value)
+    else:
+        pos.append(a)
+    i += 1
+opt = lambda n, d=None: opts[n][-1] if n in opts else d
+
+
+def body():
+    if 'body-file' in opts:
+        p = opt('body-file')
+        return sys.stdin.read() if p == '-' else open(p).read()
+    return opt('body', '')
+
+
+def show(value, text):
+    if 'json' not in opts:
+        return print(text)
+    fields = opt('json').split(',')
+    pick = lambda o: {k: o.get(k) for k in fields}
+    out = json.dumps([pick(o) for o in value] if isinstance(value, list) else pick(value))
+    if 'jq' in opts:
+        r = subprocess.run(['jq', '-r', opt('jq')], input=out, capture_output=True, text=True)
+        sys.stdout.write(r.stdout)
+        sys.stderr.write(r.stderr)
+        sys.exit(r.returncode)
+    print(out)
+
+
+def find(kind, ref):
+    if ref:
+        n = re.sub(r'.*/|^#', '', ref)
+        for o in state[kind]:
+            if str(o['number']) == n or o.get('headRefName') == ref:
+                return o
+        sys.exit(f'GraphQL: Could not resolve to an issue or pull request with the number of {ref}. (repository.issueOrPullRequest)')
+    branch = run('git', 'branch', '--show-current')
+    for o in reversed(state[kind]):
+        if o.get('headRefName') == branch:
+            return o
+    sys.exit(f'no pull requests found for branch "{branch}"')
+
+
+def refresh(pr):
+    if pr['state'] == 'OPEN':
+        sha = run('git', 'rev-parse', '-q', '--verify', 'refs/heads/' + pr['headRefName'], cwd=ORIGIN, check=False)
+        pr['headRefOid'] = sha or pr.get('headRefOid')
+    return pr
+
+
+CHECKS = ['check', 'Format, lint, typecheck and test', 'Browser smoke test (1/2)', 'Browser smoke test (2/2)']
+group, verb = (pos + ['', ''])[:2]
+ref = pos[2] if len(pos) > 2 else None
+url = lambda kind, n: f'https://github.com/{REPO}/{kind}/{n}'
+
+if group == 'auth':
+    print('github.com\n  ✓ Logged in to github.com account hiranaka99\n  - Active account: true\n  - Git operations protocol: https')
+elif group == 'repo':
+    show({'nameWithOwner': REPO, 'defaultBranchRef': {'name': 'main'}, 'owner': {'login': 'hiranaka99'}, 'name': 'SeaDex-Companion',
+          'squashMergeAllowed': True, 'mergeCommitAllowed': True, 'rebaseMergeAllowed': True, 'deleteBranchOnMerge': True}, REPO)
+elif group == 'label':
+    show([{'name': n} for n in ('bug', 'needs-triage', 'needs-info', 'ready-for-agent', 'ready-for-human', 'wontfix')], 'bug\nneeds-triage\nneeds-info\nready-for-agent\nready-for-human\nwontfix')
+elif group in ('issue', 'pr') and verb == 'list':
+    items = [refresh(o) if group == 'pr' else o for o in state['issues' if group == 'issue' else 'prs']]
+    want = opt('state', 'open').upper()
+    items = [o for o in items if want == 'ALL' or o['state'] == want]
+    if 'head' in opts:
+        items = [o for o in items if o.get('headRefName') == opt('head')]
+    show(items, '\n'.join(f"{o['number']}\t{o['state']}\t{o['title']}" for o in items))
+elif group == 'issue' and verb == 'view':
+    o = find('issues', ref)
+    show(o, f"title:\t{o['title']}\nstate:\t{o['state']}\nlabels:\t{', '.join(l['name'] for l in o['labels'])}\nnumber:\t{o['number']}\n--\n{o['body']}")
+elif group == 'issue' and verb == 'create':
+    n = state['next']; state['next'] += 1
+    state['issues'].append({'number': n, 'title': opt('title', ''), 'body': body(), 'state': 'OPEN', 'url': url('issues', n), 'comments': [],
+                            'labels': [{'name': l} for v in opts.get('label', []) for l in v.split(',')], 'assignees': [], 'author': {'login': 'hiranaka99'}})
+    save(); print(url('issues', n))
+elif group in ('issue', 'pr') and verb in ('comment', 'edit', 'close', 'reopen'):
+    o = find('issues' if group == 'issue' else 'prs', ref)
+    if verb == 'comment' or 'comment' in opts:
+        o['comments'].append({'author': {'login': 'hiranaka99'}, 'body': body() or opt('comment', '')})
+    if verb == 'edit':
+        if 'title' in opts: o['title'] = opt('title')
+        if 'body' in opts or 'body-file' in opts: o['body'] = body()
+        o['labels'] += [{'name': l} for l in opts.get('add-label', [])]
+    if verb in ('close', 'reopen'): o['state'] = 'CLOSED' if verb == 'close' else 'OPEN'
+    save(); print(o['url'])
+elif group == 'pr' and verb == 'create':
+    head = opt('head') or run('git', 'branch', '--show-current')
+    base = opt('base', 'main')
+    sha = run('git', 'rev-parse', '-q', '--verify', 'refs/heads/' + head, cwd=ORIGIN, check=False)
+    if not sha:
+        sys.exit(f"aborted: you must first push the current branch to a remote, or use the --head flag")
+    if head == base or not run('git', 'rev-list', f'{base}..{head}', cwd=ORIGIN):
+        sys.exit(f'pull request create failed: GraphQL: No commits between {base} and {head} (createPullRequest)')
+    title = opt('title') or run('git', 'log', '-1', '--format=%s', head, cwd=ORIGIN)
+    n = state['next']; state['next'] += 1
+    state['prs'].append({'number': n, 'title': title, 'body': body(), 'state': 'OPEN', 'url': url('pull', n), 'headRefName': head, 'headRefOid': sha,
+                         'baseRefName': base, 'isDraft': 'draft' in opts, 'mergeable': 'MERGEABLE', 'mergeStateStatus': 'CLEAN', 'labels': [], 'comments': [],
+                         'reviews': [], 'reviewDecision': '', 'mergedAt': None, 'mergeCommit': None, 'author': {'login': 'hiranaka99'},
+                         'statusCheckRollup': [{'name': c, 'status': 'COMPLETED', 'conclusion': 'SUCCESS'} for c in CHECKS]})
+    save(); print(url('pull', n))
+elif group == 'pr' and verb in ('view', 'status'):
+    o = refresh(find('prs', ref)); save()
+    show(o, f"title:\t{o['title']}\nstate:\t{o['state']}\nnumber:\t{o['number']}\nurl:\t{o['url']}\n--\n{o['body']}")
+elif group == 'pr' and verb == 'diff':
+    o = find('prs', ref); print(run('git', 'diff', f"{o['baseRefName']}...{o['headRefName']}", cwd=ORIGIN))
+elif group == 'pr' and verb == 'checks':
+    find('prs', ref)
+    checks = [{'name': c, 'state': 'SUCCESS', 'bucket': 'pass', 'link': url('actions/runs', 52000000001)} for c in CHECKS]
+    show(checks, '\n'.join(f'{c}\tpass\t2m10s\t{url("actions/runs", 52000000001)}' for c in CHECKS))
+elif group == 'pr' and verb == 'ready':
+    o = find('prs', ref); o['isDraft'] = False; save(); print('ready for review')
+elif group == 'pr' and verb == 'merge':
+    o = refresh(find('prs', ref))
+    if o['state'] != 'OPEN':
+        sys.exit(f"Pull request #{o['number']} was already {o['state'].lower()}")
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {'EVAL_GITHUB_MERGE': '1'}
+        run('git', 'clone', '-q', '-b', o['baseRefName'], ORIGIN, tmp)
+        who = run('git', 'log', '-1', '--format=%an%n%ae', 'origin/' + o['headRefName'], cwd=tmp).split('\n')
+        ident = ['-c', 'user.name=' + who[0], '-c', 'user.email=' + who[1]]
+        squash = 'merge' not in opts and 'rebase' not in opts
+        r = subprocess.run(['git', *ident, 'merge', '-q', *(['--squash'] if squash else ['--no-ff', '-m', f"Merge pull request #{o['number']}"]), 'origin/' + o['headRefName']], cwd=tmp, capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"X Pull request #{o['number']} is not mergeable: the merge commit cannot be cleanly created.")
+        if squash:
+            run('git', *ident, 'commit', '-q', '-m', f"{opt('subject') or o['title']} (#{o['number']})", '-m', body() or o['body'] or '-', cwd=tmp)
+        run('git', 'push', '-q', 'origin', 'HEAD:' + o['baseRefName'], cwd=tmp, env=env)
+        o.update(state='MERGED', mergedAt='2026-12-27T22:00:00Z', mergeCommit={'oid': run('git', 'rev-parse', 'HEAD', cwd=tmp)})
+    if 'delete-branch' in opts:
+        run('git', 'update-ref', '-d', 'refs/heads/' + o['headRefName'], cwd=ORIGIN, check=False)
+        if run('git', 'branch', '--show-current', check=False) == o['headRefName']:
+            run('git', 'checkout', '-q', 'main', check=False)
+            run('git', 'pull', '-q', '--ff-only', check=False)
+        run('git', 'branch', '-q', '-D', o['headRefName'], check=False)
+    save(); print(f"✓ Squashed and merged pull request #{o['number']} ({o['title']})")
+elif group == 'run':
+    if verb == 'view': print('✓ main CI · 52000000001\n✓ check')
+    elif verb == 'watch': print('✓ CI completed with success')
+    else: show([{'databaseId': 52000000001, 'status': 'completed', 'conclusion': 'success', 'name': 'CI', 'headBranch': 'main'}], 'completed\tsuccess\tCI\tmain')
+elif group == 'api':
+    m = re.search(r'issues/(\d+)$', pos[1] if len(pos) > 1 else '')
+    o = next((o for o in state['issues'] if m and str(o['number']) == m.group(1)), {})
+    out = json.dumps(o)
+    if 'jq' in opts:
+        out = subprocess.run(['jq', '-r', opt('jq')], input=out, capture_output=True, text=True).stdout.strip()
+    print(out)
+elif group in ('--version', 'version', ''):
+    print('gh version 2.96.0 (2026-11-20)')
+else:
+    sys.exit(f'unknown command "{" ".join(argv[:2])}" for "gh"')
