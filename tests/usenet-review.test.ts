@@ -671,7 +671,8 @@ test('cancelling a review drops the checks that wait, and the one under way fini
   for (let turn = 0; turn < 500 && downloads(fake).length < 1; turn++) await nextTurn()
   assert.deepEqual(downloads(fake), ['Alpha'])
 
-  const [fetching] = await usenetAvailability(config(), rows, results, { cancelVerify: rows })
+  assert.deepEqual(await usenetAvailability(config(), [], results, { cancelVerify: rows }), [])
+  const [fetching] = await usenetAvailability(config(), rows, results)
   assert.equal(fetching.refreshing, true, 'the fetch that was already sent goes on')
   hang.open()
   const settled = await observe(config(), rows, results)
@@ -1027,6 +1028,9 @@ test('the availability response and the review carry no download reference, no k
     ],
   )
   assert.equal((await availability({ search: [], cancel_verify: rows, verify: [row('Alpha')] })).results.length, 2)
+  const cancelled = await post('/api/usenet/availability', { cancel_verify: rows })
+  assert.deepEqual([cancelled.status, (JSON.parse(cancelled.text) as UsenetAvailabilityResponse).results], [200, []])
+  await assert.rejects(post('/api/usenet/availability', { cancel_verify: [] }), /No download selections/)
   await assert.rejects(
     post('/api/usenet/availability', { selections: rows, verify: [{ key: 'alpha' }] }),
     /Release must be/,

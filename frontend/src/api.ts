@@ -77,7 +77,7 @@ async function api<T = unknown>(path: string, opts: RequestInit = {}, timeoutMs:
   return r.json()
 }
 
-const post = (body: unknown): RequestInit => ({
+const post = (body: unknown): RequestInit & { body: string } => ({
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(body),
@@ -276,12 +276,10 @@ export const usenetAvailability = (
   refresh = false,
   signal?: AbortSignal,
   work: UsenetAvailabilityWork = {},
-  init: Pick<RequestInit, 'keepalive'> = {},
 ) =>
   api<UsenetAvailabilityResponse>(
     '/api/usenet/availability',
     {
-      ...init,
       ...post({
         selections,
         refresh: refresh || undefined,
@@ -294,13 +292,15 @@ export const usenetAvailability = (
     null,
   )
 
+const KEEPALIVE_BYTES = 60_000
+
 export const cancelUsenetChecks = (rows: SelectionInput[]): void => {
   if (!rows.length) return
-  const selections = rows.map(({ key, release, identity }) => ({ key, release, identity }))
-  // `keepalive` lets the request outlive a page that is being closed.
-  void usenetAvailability(selections, false, undefined, { cancel_verify: selections }, { keepalive: true }).catch(
-    () => {},
-  )
+  const request = post({ cancel_verify: rowRefs(rows) })
+  // `keepalive` lets the request outlive a page that is being closed, but browsers refuse one once the bodies of all
+  // such requests under way pass 64 KiB. The rows' identities list every file name, so they are left out.
+  const keepalive = new TextEncoder().encode(request.body).length < KEEPALIVE_BYTES
+  void api('/api/usenet/availability', { ...request, keepalive }, null).catch(() => {})
 }
 
 let usenetAvailabilityRevision = 0

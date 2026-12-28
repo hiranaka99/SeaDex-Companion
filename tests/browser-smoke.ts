@@ -866,7 +866,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/usenet/availability') {
       const request = body as UsenetAvailabilityRequest
       availabilityRequests.push(request)
-      if (request.selections.some(isStale)) {
+      const selections = request.selections ?? []
+      if (selections.some(isStale)) {
         res.statusCode = 409
         response = { ok: false, error: 'A selected release changed. Re-open the review.' }
       } else {
@@ -877,7 +878,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = {
           ok: true,
           config_generation: 1,
-          results: request.selections.map((selection, index): UsenetAvailabilityResult => {
+          results: selections.map((selection, index): UsenetAvailabilityResult => {
             if (availabilityOverride) return availabilityOverride(selection)
             const item = itemFor(selection)
             const release = item.releases[selection.release]
@@ -3869,7 +3870,7 @@ try {
       'An old response cannot attach availability to a replacement at the same release index',
     )
     assert.equal(
-      last(availabilityRequests).selections[0].identity,
+      last(availabilityRequests).selections?.[0].identity,
       canonicalIdentity(fixtureResults[0].releases[0]),
       'Expanded details request the replacement identity',
     )

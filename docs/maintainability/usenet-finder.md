@@ -84,7 +84,7 @@ A fetch counts as a grab on the indexer, so it runs only for a user action. The 
 
 A walk stops at the first `exact` or `near_exact` candidate or at its limit. A candidate whose indexer is paused or out of fetches is skipped without an error, and the row carries the reason ("Daily NZB check limit reached for <indexer>. Next check at <time>."). An indexer-scope fetch failure marks the candidate `unavailable` until a retry time (at least a minute, `Retry-After` and the channel pause respected) and stops fetches from that indexer for the walk; the source is then `lookup_failed`, never `no_match`, unless another candidate is proven.
 
-An `invalid_response`, whoever reported it, is the candidate's own fault: it is not fetched again for 7 days and the walk goes on. Any other Prowlarr-scope failure ends the walk. A bulk review sends its `verify` rows as `cancellable`; `cancelSourceCheck` (`cancel_verify` rows) drops a check still waiting for its slot, and a fetch already under way finishes and is stored.
+An `invalid_response`, whoever reported it, is the candidate's own fault: it is not fetched again for 7 days and the walk goes on. Any other Prowlarr-scope failure ends the walk. A bulk review sends its `verify` rows as `cancellable`; `cancelSourceCheck` (`cancel_verify` rows, which a request may send without any `selections`) drops a check still waiting for its slot, and a fetch already under way finishes and is stored.
 
 ## Freshness
 
