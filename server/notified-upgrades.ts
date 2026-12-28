@@ -1,7 +1,33 @@
 import { groupKey, seasonPart, withoutIgnores } from '../shared/season-parts.js'
-import { lastingKey } from '../shared/ids.js'
+import { entryKey, lastingKey } from '../shared/ids.js'
+import { addToList } from '../shared/maps.js'
 import { wantedParts } from '../shared/download-plan.js'
 import type { ResultItem } from './types.js'
+
+const UNSENT_REGRESSION = 'regression:'
+
+export interface UnsentRegression {
+  entry: string
+  season: string
+  description: string
+}
+
+/** Kept in the notified list, as no later scan finds the regression again. */
+export function unsentRegression(season: string, description: string): UnsentRegression {
+  return { entry: `${UNSENT_REGRESSION}${JSON.stringify([season, description])}`, season, description }
+}
+
+export function unsentRegressions(notified: ReadonlySet<string>): UnsentRegression[] {
+  return [...notified].flatMap(entry => {
+    if (!entry.startsWith(UNSENT_REGRESSION)) return []
+    try {
+      const [season, description] = JSON.parse(entry.slice(UNSENT_REGRESSION.length)) as unknown[]
+      return typeof season === 'string' && typeof description === 'string' ? [{ entry, season, description }] : []
+    } catch {
+      return []
+    }
+  })
+}
 
 interface NotifiedUpgrade {
   key: string
@@ -23,27 +49,27 @@ export const offeredUpgrades = (result: ResultItem): NotifiedUpgrade[] => wanted
 
 /**
  * The notified list without the upgrades that are gone. Up to 3.6.3 it held result keys, which name the groups of all
- * parts of a season; such an entry stands for each upgrade still offered to one of them.
+ * parts of a season; such an entry stands for each upgrade still offered to one of them. An entry whose library item no
+ * result has stands for every title of its AniList entry and season (`entryKey`).
  */
 export function stillOffered(notified: ReadonlySet<string>, results: readonly ResultItem[]): Set<string> {
   const seasons = new Set(results.map(result => lastingKey(result.key)))
+  const entries = new Set(results.map(result => entryKey(result.key)))
   const kept = new Set<string>()
-  const savedGroups = new Map<string, Set<string>>()
-  for (const entry of notified) {
-    const season = lastingKey(entry)
-    if (!seasons.has(season)) {
-      kept.add(entry)
-      continue
-    }
-    const groups = savedGroups.get(season) ?? new Set()
-    for (const group of entry.slice(season.length + 1).split(' + ')) groups.add(groupKey(group))
-    savedGroups.set(season, groups)
+  const savedNames = new Map<string, string[]>()
+  for (const saved of notified) {
+    const own = lastingKey(saved)
+    const season = seasons.has(own) ? own : entryKey(own)
+    if (seasons.has(own) || entries.has(season)) addToList(savedNames, season, saved.slice(own.length + 1))
+    else kept.add(saved)
   }
   for (const result of results) {
-    const groups = savedGroups.get(lastingKey(result.key))
-    if (!groups) continue
+    const own = lastingKey(result.key)
+    const names = new Set([own, entryKey(own)].flatMap(season => savedNames.get(season) ?? []))
+    const groups = new Set([...names].flatMap(name => name.split(' + ').map(groupKey)))
+    const nameOf = (key: string) => key.slice(own.length + 1)
     for (const { key, group } of offeredUpgrades(result))
-      if (notified.has(key) || notified.has(result.key) || groups.has(group)) kept.add(key)
+      if (names.has(nameOf(key)) || names.has(nameOf(result.key)) || groups.has(group)) kept.add(key)
   }
   return kept
 }

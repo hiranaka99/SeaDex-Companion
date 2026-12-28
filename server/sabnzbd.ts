@@ -1,6 +1,7 @@
 import { isRecord } from '../shared/guards.js'
 import { errorMessage } from '../shared/errors.js'
 import { forEachBounded, settleAll } from './concurrency.js'
+import { requireUsableAddress } from './http.js'
 import { readResponseCapped } from './indexer-http.js'
 import type { RemovalOutcome } from './download-client-types.js'
 // Every read and control targets explicit nzo_ids, never the broad forms (`value=all`, category purges, global pause).
@@ -176,6 +177,7 @@ async function requestJson(
   timeoutMs: number,
   fetchImpl: typeof fetch,
 ): Promise<JsonResult> {
+  requireUsableAddress(url)
   const response = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })
   if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel()
@@ -187,7 +189,11 @@ async function requestJson(
     try {
       errorPayload = JSON.parse(bodyText)
     } catch {
-      throw new Error(`SABnzbd responded HTTP ${response.status} without a JSON error body`)
+      if (response.status >= 500 || response.status === 408)
+        throw new Error(`SABnzbd responded HTTP ${response.status} without a JSON error body`)
+      // SABnzbd refuses a key or host name in plain text, or with nothing at all; a page comes from a proxy.
+      const refusal = bodyText.trim()
+      errorPayload = refusal.startsWith('<') ? null : { error: refusal }
     }
     return { ok: false, status: response.status, payload: errorPayload }
   }
@@ -458,7 +464,7 @@ export async function sabTestConnection(
   ])
   const versionResult = versionRead()
   const versionText = providerErrorText(versionResult.payload, settings.apiKey)
-  if (versionText) throw new SabnzbdError(`Could not reach SABnzbd: ${versionText}`)
+  if (versionText) throw new SabnzbdError(`SABnzbd refused the connection: ${versionText}`)
   if (!versionResult.ok) throw new SabnzbdError(`SABnzbd version check failed (HTTP ${versionResult.status})`)
   const version = isRecord(versionResult.payload) ? text(versionResult.payload.version).trim() : ''
   if (version === '') throw new SabnzbdError('SABnzbd responded without reporting a version')
@@ -469,11 +475,28 @@ export async function sabTestConnection(
     if (isApiKeyRejection(keyText)) throw new SabnzbdError(AUTH_KEY_MESSAGE)
     throw new SabnzbdError(`SABnzbd rejected the API key check: ${keyText}`)
   }
+  // With its API warnings off, SABnzbd refuses a wrong key without a word.
+  if (queueResult.status === 403 && isRecord(queueResult.payload) && queueResult.payload.error === '')
+    throw new SabnzbdError(AUTH_KEY_MESSAGE)
   if (!queueResult.ok) throw new SabnzbdError(`SABnzbd API key check failed (HTTP ${queueResult.status})`)
   if (!isRecord(queueResult.payload) || !isRecord(queueResult.payload.queue)) {
     throw new SabnzbdError('SABnzbd did not return a queue object for the API key check')
   }
   return { version }
+}
+
+/** The code of a connection that never opened, so that nothing was sent over it. */
+function unopenedConnection(error: unknown): string | undefined {
+  const cause = error instanceof Error ? error.cause : undefined
+  const attempts: unknown[] = cause instanceof AggregateError ? cause.errors : [cause]
+  const codes = attempts.map(attempt => {
+    if (!isRecord(attempt)) return undefined
+    const { code, syscall } = attempt
+    return syscall === 'connect' || syscall === 'getaddrinfo' || code === 'UND_ERR_CONNECT_TIMEOUT'
+      ? String(code)
+      : undefined
+  })
+  return codes.every(Boolean) ? codes[0] : undefined
 }
 
 export async function sabAddNzb(
@@ -490,11 +513,15 @@ export async function sabAddNzb(
   form.set('cat', category)
   form.set('pp', '-1')
   const url = buildApiUrl(settings, { apikey: settings.apiKey, output: 'json' })
+  requireUsableAddress(url)
   let result: JsonResult
   try {
     result = await requestJson(url, { method: 'POST', body: form }, ADD_TIMEOUT_MS, fetchImpl)
   } catch (error) {
     if (error instanceof SabnzbdRedirectError) throw error
+    const unopened = unopenedConnection(error)
+    if (unopened)
+      throw new SabnzbdError(`Could not connect to SABnzbd, so the NZB was not sent (${unopened})`, { cause: error })
     throw new SabnzbdAmbiguousError(
       `SABnzbd NZB submission outcome unknown: ${describeError(error, settings.apiKey)}`,
       { cause: error },
@@ -516,6 +543,8 @@ export async function sabAddNzb(
     )
   }
   if (errorText) throw new SabnzbdError(`SABnzbd rejected the NZB submission: ${errorText}`)
+  if (result.status === 413)
+    throw new SabnzbdError('SABnzbd, or a proxy in front of it, refused the NZB as too large (HTTP 413)')
   if (!result.ok) throw new SabnzbdError(`SABnzbd NZB submission failed (HTTP ${result.status})`)
   if (!accepted) {
     throw new SabnzbdError('SABnzbd did not accept the NZB submission')

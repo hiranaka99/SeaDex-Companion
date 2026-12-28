@@ -38,9 +38,24 @@ const routes = routeTable([
 ])
 const frontend = staticFiles(STATIC_DIR)
 
+const WEBHOOK_PATH = '/api/webhooks/'
+
+/**
+ * Another website can make a browser send this app a request, but not one that says JSON. Sonarr and Radarr send their
+ * webhooks themselves, with credentials.
+ */
+const mayComeFromAnotherSite = (request: IncomingMessage, method: string, path: string): boolean =>
+  method !== 'GET' &&
+  method !== 'HEAD' &&
+  path.startsWith('/api/') &&
+  !path.startsWith(WEBHOOK_PATH) &&
+  request.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json'
+
 async function handle(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
   const method = request.method || 'GET'
   const path = url.pathname
+  if (mayComeFromAnotherSite(request, method, path))
+    return sendJson(response, 415, { error: 'Requests that change something must be sent as application/json' })
   const match = routes.match(method, path)
   if (match?.route.access === 'public') return match.route.handle({ request, response, url, params: match.params })
   if (path.startsWith('/api/')) {

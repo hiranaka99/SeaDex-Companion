@@ -1046,7 +1046,7 @@ S0:19	Lord of Mysteries	[MoodiSubs] Lord of Mysteries - S00E19 - The Marked Hunt
 -:1?	Koukaku no Regios - 特典映像 TVKアニメまつり	[mottoj] Koukaku no Regios - 特典映像 TVKアニメまつり 1 (R2DVD 720x480 x264 Hi10p FLAC).mkv
 S0:11	Ao no Exorcist	[Moxie] Ao no Exorcist - S00E11 (OVA) - Kuro Runs Away From Home (BD Remux 1080p FLAC) [9CE32CD0].mkv
 ∅		[Moxie] Ao no Exorcist The Movie (2012) (BD Remux 1080p FLAC) [1A41DB70].mkv
-S0:8	Arifureta	[Moxie] Arifureta - S00E08-09 (BD Remux 1080p FLAC) [F5DA5AAD].mkv
+S0:8-9	Arifureta	[Moxie] Arifureta - S00E08-09 (BD Remux 1080p FLAC) [F5DA5AAD].mkv
 ∅		[Moxie] Beautiful Bones - Sakurako's Investigation - NCED (BD Remux 1080p FLAC) [2A0136B6].mkv
 ∅		[Moxie] Beautiful Bones - Sakurako's Investigation - NCED (ep.11) (BD Remux 1080p FLAC) [606CBDE8].mkv
 ∅		[Moxie] Bokutachi wa Benkyou ga Dekinai - S02NCED (BD Remux 1080p FLAC 2.0) [9851C4DC].mkv

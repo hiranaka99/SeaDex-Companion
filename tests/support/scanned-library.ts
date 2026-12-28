@@ -7,6 +7,7 @@ import { autoNotifyNew, type NotifiedResult } from '../../server/notifications.j
 import { NOTIFIED_FILE, RELEASE_CHANGES_FILE, RESULTS_FILE, USER_RULES_FILE } from '../../server/paths.js'
 import type { ProwlarrIndexer } from '../../server/prowlarr.js'
 import type { ScanComparison } from '../../server/scan-comparison.js'
+import type { ScanReading } from '../../server/import-follow.js'
 import { createScanService, type ScanDependencies } from '../../server/scan.js'
 import { scanCoordinator } from '../../server/scan-coordinator.js'
 import { saveUserRules } from './user-rules.js'
@@ -161,6 +162,7 @@ export function scannedLibrary(
   const announced: NotifiedResult[][] = []
   const history: ScanHistoryEntry[] = []
   const comparisons: ScanComparison[] = []
+  let reading: ScanReading | undefined
   const unmatched = new Set<string>()
   const episodes = new Map(
     titles.flatMap(({ title, cours }) => (cours ? [[title, firstEpisodes(total(cours.counts))]] : [])),
@@ -195,7 +197,10 @@ export function scannedLibrary(
     onScanFinished: () => {},
     syncArrTags: async () => ({ updated: 0, errors: {} }) as never,
     unmonitorBestOwned: async () => ({ updated: 0, errors: {} }) as never,
-    settleImports: () => 0,
+    settleImports: (_results, _now, { scan } = {}) => {
+      reading = scan
+      return 0
+    },
     recordReleaseChanges: async comparison => {
       comparisons.unshift(comparison)
     },
@@ -279,6 +284,10 @@ export function scannedLibrary(
       assert.equal(scanCoordinator().statusFields().error, 'The disk is full', 'The scan failed')
     },
     announced: (): NotifiedResult[] => announced.flat(),
+    titlesRead: () =>
+      [...shown.values()]
+        .map(({ id, movie }) => `${movie ? 'Radarr' : 'Sonarr'}:item${id}`)
+        .filter(key => reading?.readTitle(key)),
     recordedChanges(title: string): ReleaseChangeDetail[] {
       return comparisons[0].seasons
         .filter(({ current }) => current.title === title)

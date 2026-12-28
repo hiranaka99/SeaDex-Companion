@@ -1789,6 +1789,14 @@ details[open] > summary .disclosure-chevron {
 .plan-row:last-child {
   padding-bottom: 0;
 }
+/*
+ * Rows off screen reserve less than their real height. The last ones are always laid out, so the end of the list does
+ * not move away once it is scrolled to.
+ */
+.plan-title:nth-last-child(-n + 12 of .plan-title) .plan-row,
+.plan-unavailable > :nth-last-child(-n + 30) {
+  content-visibility: visible;
+}
 .plan-change {
   display: grid;
   grid-template-columns: minmax(0, 2fr) 1rem minmax(0, 3fr);

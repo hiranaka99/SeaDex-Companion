@@ -305,6 +305,27 @@ test('a title re-added under a new item ID keeps the release changes it had not 
     assert.deepEqual(Object.keys(loadReleaseChanges(file)), [releaseResultIdentity(readded)])
   }))
 
+test('a title re-added and scanned on its own first gets the unseen changes once the old one is gone', () =>
+  fixture(async file => {
+    const [old, next] = [result(), result({ releases: [release(), alternative] })]
+    const readded = { ...next, library_key: 'Sonarr:item2' }
+    const unseenAfter = async (removed: ResultItem[], current: ResultItem[]) => {
+      await recordReleaseChanges(compareScans([old], [next]), file)
+      const [change] = loadReleaseChanges(file)[releaseResultIdentity(next)]
+      const before = [next, ...removed, ...current]
+      await recordReleaseChanges(compareScans([next, ...removed], before), file)
+      await recordReleaseChanges(compareScans(before, current), file)
+      return [change, loadReleaseChanges(file)[releaseResultIdentity(readded)]] as const
+    }
+    const [change, moved] = await unseenAfter([], [readded])
+    assert.deepEqual(moved, [change])
+
+    const namesake = { ...readded, parts: readded.parts!.map(part => ({ ...part, anilist_id: 99 })) }
+    assert.equal((await unseenAfter([], [namesake]))[1], undefined, 'Another anime of the same name')
+    const second = { ...next, library_key: 'Sonarr:item3' }
+    assert.equal((await unseenAfter([second], [readded]))[1], undefined, 'Either of two could be the one added again')
+  }))
+
 test('removed titles and cleared scan baselines prune stale events; malformed storage recovers', () =>
   fixture(async file => {
     const old = result(),

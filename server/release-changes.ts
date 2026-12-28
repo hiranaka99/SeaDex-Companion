@@ -5,7 +5,7 @@ import { changeStampedFile, readJson } from './persistence.js'
 import { stampedFile } from './file-version.js'
 import { releaseResultIdentity } from '../shared/release-changes.js'
 import type { ScanComparison } from './scan-comparison.js'
-import type { ReleaseChange, ResultItem } from '../shared/contracts.js'
+import type { ReleaseChange, ReleaseChangeDetail, ResultItem } from '../shared/contracts.js'
 
 export type ChangeStore = Record<string, ReleaseChange[]>
 
@@ -50,6 +50,9 @@ function parseReleaseChanges(file: string): ChangeStore {
   )
 }
 
+const changeText = ({ kind, part, description }: ReleaseChangeDetail): string =>
+  JSON.stringify([kind, part || '', description])
+
 /** A season whose comparison is a baseline adds nothing: results computed under different preferences are not comparable. */
 export function recordReleaseChanges(
   comparison: ScanComparison,
@@ -59,7 +62,7 @@ export function recordReleaseChanges(
   return changeReleaseChanges(file, stored => {
     const next: ChangeStore = {}
     for (const season of comparison.seasons) {
-      if (!season.previous) continue
+      if (!season.previous && !season.replaces) continue
       const additions = season.baseline
         ? []
         : [...season.releaseChanges, ...(season.regression ? [season.regression] : [])].map(change => ({
@@ -67,7 +70,11 @@ export function recordReleaseChanges(
             id: randomUUID(),
             detected_at: detectedAt,
           }))
-      const earlier = stored[releaseResultIdentity(season.previous)] || []
+      const own = season.previous ? stored[releaseResultIdentity(season.previous)] || [] : []
+      const replaced = season.replaces ? stored[releaseResultIdentity(season.replaces)] || [] : []
+      const known = new Set([...own, ...additions].map(changeText))
+      const moved = replaced.filter(change => !known.has(changeText(change)))
+      const earlier = moved.length ? [...moved, ...own] : own
       const changes = additions.length ? [...earlier, ...additions] : earlier
       if (changes.length) next[releaseResultIdentity(season.current)] = changes
     }

@@ -2,6 +2,7 @@ import { Input } from './ui/input'
 import { Button } from './ui/button'
 import { Spinner } from './ui/spinner'
 import { useMediaQuery } from '../useMediaQuery'
+import { useMinute } from '../useMinute'
 import { Popover, PopoverAnchor, PopoverTrigger, PopoverContent } from './ui/popover'
 import { libraryConnected } from '../../../shared/arr-instances.js'
 import {
@@ -39,7 +40,7 @@ import { outdatedPicks } from '../upgrade-plan'
 import { preferencesAreDefault } from '../../../shared/settings'
 import { describeSchedule, timeUntilCheck } from '../schedule-text'
 import { groupReleaseChanges } from '../release-changes'
-import { STATUS_ORDER, type LibrarySort, type LibraryStatusFilter } from '../library-filters'
+import { DEFAULT_LIBRARY_FILTERS, STATUS_ORDER, type LibrarySort, type LibraryStatusFilter } from '../library-filters'
 import { useLibraryFilters } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_PRESENTATION } from '../status-presentation'
 import { hasCancelableDownload, subscribeDownloads } from '../download-store'
@@ -106,6 +107,43 @@ function SkeletonCards() {
   )
 }
 
+function ScanTimes({
+  lastRun,
+  nextCheck,
+  schedule,
+  compact,
+}: {
+  lastRun: string | null
+  nextCheck: number | null
+  schedule?: Config['scan_schedule']
+  compact?: boolean
+}) {
+  useMinute()
+  const lastScan = lastRun ? `Last scan ${displayTimeAgo(lastRun)}` : 'No completed scan'
+  const untilNext = timeUntilCheck(nextCheck)
+  const finished = lastRun ? displayDateTime(lastRun) : undefined
+  if (compact)
+    return (
+      <span className="text-xs text-muted-dim min-[601px]:hidden" title={finished}>
+        {lastScan}
+        {untilNext !== null && ` · next in ~${untilNext}`}
+      </span>
+    )
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted max-[600px]:hidden">
+      <span className="inline-flex items-center gap-1.5" title={finished}>
+        <Icon name="clock" size={15} />
+        {lastScan}
+      </span>
+      {untilNext !== null && (
+        <span>
+          {describeSchedule(schedule)} · next in ~{untilNext}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function StatusGuideList() {
   const rows: { key: string; icon: IconName; tone: string; label: string; meaning: string }[] = [
     ...STATUS_ORDER.map(status => ({
@@ -163,6 +201,7 @@ function AnimeTab({
   const libraryViewMode = useLibraryView()
   const comparing = libraryViewMode.mode === 'compare'
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [openTitle, setOpenTitle] = useState<string | null>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
@@ -244,14 +283,28 @@ function AnimeTab({
   )
 
   const pageCount = Math.max(1, Math.ceil(groups.length / PAGE_SIZE))
-  const requestedIndex = openResultKey
-    ? groups.findIndex(group => group.seasons.some(season => season.key === openResultKey))
-    : -1
+  // Found under the old filters, the title would open and then lose its place as the filters are cleared.
+  const filtersCleared = filters === DEFAULT_LIBRARY_FILTERS && !shownSearch
+  const requestedIndex =
+    openResultKey && filtersCleared
+      ? groups.findIndex(group => group.seasons.some(season => season.key === openResultKey))
+      : -1
   const currentPage = requestedIndex >= 0 ? Math.floor(requestedIndex / PAGE_SIZE) : Math.min(page, pageCount - 1)
   const visibleGroups = useMemo(
     () => groups.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE),
     [groups, currentPage],
   )
+  const offPageTitle =
+    openTitle !== null && !comparing && !visibleGroups.some(group => group.key === openTitle)
+      ? allGroups.find(group => group.key === openTitle)
+      : undefined
+  const mountedGroups = offPageTitle ? [...visibleGroups, offPageTitle] : visibleGroups
+  useEffect(() => {
+    if (!offPageTitle) return
+    return () => {
+      if (document.activeElement === document.body) unseenFilterRef.current?.focus()
+    }
+  }, [offPageTitle?.key])
   const requested = groups[requestedIndex]
   const selected = requested ?? visibleGroups.find(group => group.key === selectedKey) ?? visibleGroups[0]
   const statusTotals = useMemo(
@@ -303,9 +356,6 @@ function AnimeTab({
   const freeBytes = knownSpace.length ? Math.min(...knownSpace.map(location => location.free_bytes!)) : null
   const spaceShort = freeBytes !== null && downloadEstimate.bytes > freeBytes
   const connected = libraryConnected(config)
-  const autoCheckLabel = timeUntilCheck(scanStatus.next_check)
-  const scheduleDescription = describeSchedule(config?.scan_schedule)
-  const lastScanLabel = lastRun ? `Last scan ${displayTimeAgo(lastRun)}` : 'No completed scan'
   const statusFilters: { value: LibraryStatusFilter; label: string; icon: IconName; tone: string }[] = [
     { value: '', label: 'All', icon: 'library', tone: 'text-ink' },
     ...STATUS_ORDER.map(status => ({ value: status, label: STATUS_LABEL[status], ...STATUS_PRESENTATION[status] })),
@@ -333,10 +383,10 @@ function AnimeTab({
   )
   useEffect(() => bulkSession.refresh(snapshot), [bulkSession, snapshot])
   useEffect(() => {
-    if (!resumingPlan || loading || !active) return
+    if (!resumingPlan || loading || loadError || !active) return
     setResumingPlan(false)
     if (results.length && !openResultKey) bulkSession.open('start', snapshot, plannedCount)
-  }, [resumingPlan, loading, active])
+  }, [resumingPlan, loading, loadError, active])
   useEffect(() => {
     if (!resumingPlan) rememberPlanOpen(planOpen)
   }, [resumingPlan, planOpen])
@@ -412,17 +462,7 @@ function AnimeTab({
               }}
             />
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted max-[600px]:hidden">
-            <span className="inline-flex items-center gap-1.5" title={lastRun ? displayDateTime(lastRun) : undefined}>
-              <Icon name="clock" size={15} />
-              {lastScanLabel}
-            </span>
-            {autoCheckLabel !== null && (
-              <span>
-                {scheduleDescription} · next in ~{autoCheckLabel}
-              </span>
-            )}
-          </div>
+          <ScanTimes lastRun={lastRun} nextCheck={scanStatus.next_check} schedule={config?.scan_schedule} />
         </div>
         {!planning && (
           <div className="library-actions flex flex-wrap items-center gap-2">
@@ -477,7 +517,7 @@ function AnimeTab({
         </div>
       )}
 
-      {resumingPlan && <SkeletonCards />}
+      {resumingPlan && !loadError && <SkeletonCards />}
       {!planning && (
         <>
           <div
@@ -796,18 +836,12 @@ function AnimeTab({
                   </span>
                 </p>
               )}
-              <span
-                className="text-xs text-muted-dim min-[601px]:hidden"
-                title={lastRun ? displayDateTime(lastRun) : undefined}
-              >
-                {lastScanLabel}
-                {autoCheckLabel !== null && ` · next in ~${autoCheckLabel}`}
-              </span>
+              <ScanTimes compact lastRun={lastRun} nextCheck={scanStatus.next_check} />
               <span className="library-summary-count">{groups.length} shown</span>
             </div>
           )}
           {(loading || (scanStatus.running && results.length === 0)) && <SkeletonCards />}
-          {!loading && results.length > 0 && groups.length > 0 && (
+          {!loading && results.length > 0 && (groups.length > 0 || offPageTitle) && (
             <div ref={resultsRef} className="library-results" tabIndex={-1} role="region" aria-label="Library results">
               {pageCount > 1 && (
                 <nav
@@ -877,9 +911,10 @@ function AnimeTab({
                   ref={gridRef}
                   className="library-grid grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))]"
                 >
-                  {visibleGroups.map((group, index) => (
+                  {mountedGroups.map((group, index) => (
                     <Fragment key={group.key}>
                       {sectionLabels &&
+                        group !== offPageTitle &&
                         (index === 0 || visibleGroups[index - 1].titleStatus.kind !== group.titleStatus.kind) && (
                           <h2 className="library-section-label">
                             <Icon
@@ -893,8 +928,10 @@ function AnimeTab({
                         )}
                       <Card
                         active={active}
-                        openRequested={group.seasons.some(season => season.key === openResultKey)}
+                        openRequested={group === requested}
                         onOpened={onResultOpened}
+                        onDetailsOpen={setOpenTitle}
+                        offPage={group === offPageTitle}
                         group={group}
                         config={config}
                       />

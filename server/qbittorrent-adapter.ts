@@ -4,6 +4,7 @@ import {
   qbAddTorrent,
   qbControlUntil,
   qbEnableTorrentFiles,
+  qbFinishSelection,
   qbGetDownloadStorage,
   qbReadFileSelection,
   qbReadTorrents,
@@ -125,6 +126,30 @@ async function removeTorrents(config: Config, removals: JobRemoval[]): Promise<R
   return outcomes
 }
 
+/** qBittorrent does not say which disk a folder is on, and measures each while downloads may be writing to it. */
+const SAME_DISK_MARGIN = 256 * 1024 ** 2
+
+function withSharedDisks(checks: readonly DiskSpaceCheck[], units: readonly TorrentUnit[]): DiskSpaceCheck[] {
+  return checks.map(check => {
+    const { free_bytes: free, categories } = check
+    if (free === null || !check.sufficient) return check
+    const others = checks.filter(
+      other =>
+        other.free_bytes !== null &&
+        Math.abs(other.free_bytes - free) <= SAME_DISK_MARGIN &&
+        other.categories.some(category => !categories.includes(category)),
+    )
+    const filed = new Set([check, ...others].flatMap(each => each.categories))
+    const { required, uncertain, unsized } = unitSizing(units.filter(unit => filed.has(unit.category)))
+    if (spaceVerdict(free, required, uncertain - unsized, unsized)) return check
+    return {
+      ...check,
+      sufficient: null,
+      reason: `Probably on one disk with ${others.map(other => other.path).join(' and ')}, as the free space is the same. The downloads for these folders may not fit there together.`,
+    }
+  })
+}
+
 async function torrentDiskChecks(config: Config, units: TorrentUnit[]): Promise<DiskSpaceCheck[]> {
   const categories = [...new Set(units.map(unit => unit.category))]
   const grouped = new Map<string, { check: DiskSpaceCheck; unsized: number }>()
@@ -152,10 +177,11 @@ async function torrentDiskChecks(config: Config, units: TorrentUnit[]): Promise<
     }
     grouped.set(key, entry)
   }
-  return [...grouped.values()].map(({ check, unsized }) => ({
+  const checks = [...grouped.values()].map(({ check, unsized }) => ({
     ...check,
     sufficient: spaceVerdict(check.free_bytes, check.required_bytes, check.unknown_units - unsized, unsized),
   }))
+  return withSharedDisks(checks, units)
 }
 
 async function torrentFreeSpace(
@@ -231,11 +257,12 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       }
     },
     planUnits: (rows, review) => planTorrentUnits(config, identity, rows, review.blocks),
-    recordFields: unit => (unit.whole_source ? {} : { scope: unit.send.requestedPaths }),
+    recordFields: unit => (unit.whole_source ? {} : { scope: unit.send.requestedPaths, selecting: true }),
     async submit(unit, ownership) {
       if (unit.send.widen) {
-        await qbEnableTorrentFiles(config, unit.source_hash, unit.send.widen.addPaths)
-        ownership.accepted(unit.source_hash)
+        await qbEnableTorrentFiles(config, unit.source_hash, unit.send.widen.addPaths, () =>
+          ownership.accepted(unit.source_hash),
+        )
         return unit.source_hash
       }
       await qbAddTorrent(
@@ -246,6 +273,7 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
         undefined,
         {
           record: () => ownership.accepted(unit.source_hash),
+          selected: () => ownership.selected(),
           forget: () => ownership.forgotten(),
         },
       )
@@ -255,6 +283,7 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       error instanceof QbittorrentAmbiguousError
         ? `Submission status unknown. Check qBittorrent before retrying. ${errorMessage(error)}`
         : null,
+    finishSelection: (nativeId, pending, selected) => qbFinishSelection(config, nativeId, pending, selected),
     control: (nativeId, action) => pauseOrResume(config, nativeId, action),
     removeMany: removals => removeTorrents(config, removals),
     diskChecks: units => torrentDiskChecks(config, units),

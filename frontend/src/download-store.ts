@@ -1,4 +1,4 @@
-import { lastingKey, resultFinder, rowKey } from '../../shared/ids.js'
+import { entryKey, resultFinder, rowKey } from '../../shared/ids.js'
 import * as api from './api.js'
 import { isCancelable, movingPhase, revisionBefore, type DownloadProgress } from '../../shared/download-contracts.js'
 import type { ActiveDownloads } from '../../shared/contracts.js'
@@ -42,13 +42,13 @@ export function currentDownloadAssociations(
   return [...current.values()]
 }
 
-/** Keyed by `lastingKey`: a download keeps the result key it was sent under. */
+/** Keyed by `entryKey`: a download keeps the result key it was sent under. */
 export type DownloadsBySeason = ReadonlyMap<string, readonly DownloadProgress[]>
 
 export function indexDownloadsBySeason(records: Record<string, DownloadProgress>): DownloadsBySeason {
   const index = new Map<string, DownloadProgress[]>()
   for (const item of Object.values(records))
-    for (const key of new Set(item.associations.map(ref => lastingKey(ref.key)))) {
+    for (const key of new Set(item.associations.map(ref => entryKey(ref.key)))) {
       const list = index.get(key)
       if (list) list.push(item)
       else index.set(key, [item])
@@ -221,7 +221,7 @@ export function createDownloadStore({
   }
 
   function expectedAfter(view: DownloadProgress, action: api.DownloadAction): DownloadProgress | undefined {
-    if (action === 'remove') return undefined
+    if (action === 'remove' || action === 'stop_tracking') return undefined
     const pause = action === 'pause'
     return {
       ...view,

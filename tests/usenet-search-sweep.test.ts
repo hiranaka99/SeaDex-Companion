@@ -12,6 +12,7 @@ import { prowlarrFingerprint } from '../server/prowlarr.js'
 import { createScanCoordinator } from '../server/scan-coordinator.js'
 import { filesSourceId } from '../server/source-files.js'
 import type { Config, PrivateSource, ResultItem } from '../server/types.js'
+import { resolveUsenetCopies } from '../server/usenet-copies.js'
 import { SWEEP_CONCURRENCY, usenetPrefetchProgress } from '../server/usenet-prefetch.js'
 import { SEARCH_PACING, searchSnapshot } from '../server/usenet-search.js'
 import { usenetParts, type UsenetRuntimeOptions } from '../server/usenet-runtime.js'
@@ -122,6 +123,7 @@ interface Fake {
   tosho: (hash: string) => Response
   latencyMs?: (indexerId: number) => number
   refuses?: number
+  limits?: { id: number; retryAfter: number }
   asked: { indexer: number; at: number; query: string }[]
 }
 
@@ -153,6 +155,8 @@ function setup(t: TestContext, overrides: Partial<Fake> = {}, options: UsenetRun
       if (latency) await new Promise(resolve => setTimeout(resolve, latency))
       if (fake.refuses === Number(search[1]))
         return new Response('<error code="100" description="Incorrect user credentials"/>')
+      if (fake.limits?.id === Number(search[1]))
+        return new Response('', { status: 429, headers: { 'retry-after': String(fake.limits.retryAfter) } })
       return feed(Number(search[1]), url.searchParams.get('q') ?? '', fake.found)
     }
     throw new Error(`unexpected request: ${url.pathname}`)
@@ -487,6 +491,67 @@ test('an indexer skipped from the first search on starts its run of absences whe
   assert.deepEqual(daysAsked(fake, GEEK), [5, 6])
   assert.deepEqual(daysAsked(fake, SLUG), [0, 1, 4])
   assert.deepEqual(streaks, [undefined, undefined, undefined, undefined, undefined, 1])
+})
+
+test('a release not found while an indexer was left out for its daily limit is not checked yet, and a check asks that indexer', async t => {
+  const fake = setup(t, { indexers: [LIMITED_GEEK, SLUG] })
+  let state: string | undefined
+  await sweepDaily(t, [privateRow('Alpha')], 1, day => {
+    if (day) state = searchSnapshot(config(), show('Alpha').id).availability.state
+    spendGeek()
+  })
+  assert.equal(state, 'not_checked')
+  assert.deepEqual([daysAsked(fake, GEEK), daysAsked(fake, SLUG)], [[], [0, 1]])
+
+  usenet.runtime.flush()
+  usenet.restart()
+  fake.asked.length = 0
+  fake.found.add('Alpha')
+  const result = privateRow('Alpha')
+  await resolveUsenetCopies(config(), [{ release: result.releases[0], result, intent: 'check' }])
+  await until(() => !searchSnapshot(config(), show('Alpha').id).running)
+  assert.deepEqual([...new Set(fake.asked.map(call => call.indexer))], [GEEK.id])
+})
+
+test('a check searches again once an absence is no longer fresh, also for an indexer added since', async t => {
+  let now = FIRST_DAY
+  t.mock.method(Date, 'now', () => now)
+  const fake = setup(t)
+  const result = privateRow('Alpha')
+  const check = async () => {
+    await resolveUsenetCopies(config(), [{ release: result.releases[0], result, intent: 'check' }])
+    await until(() => !searchSnapshot(config(), show('Alpha').id).running)
+    const asked = [...new Set(fake.asked.splice(0).map(call => call.indexer))]
+    return { asked, state: searchSnapshot(config(), show('Alpha').id).availability.state }
+  }
+  assert.deepEqual(await check(), { asked: [GEEK.id], state: 'no_match' })
+  assert.deepEqual(await check(), { asked: [], state: 'no_match' })
+  now += 40 * DAY
+  fake.indexers = [GEEK, SLUG]
+  assert.deepEqual(await check(), { asked: [GEEK.id, SLUG.id], state: 'no_match' })
+})
+
+test('a rate-limited indexer does not hold the sweep back from another one', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: FIRST_DAY })
+  const tags = Array.from({ length: 12 }, (_, index) => `Show${String.fromCharCode(65 + index)}`)
+  const fake = setup(
+    t,
+    { indexers: [GEEK, SLUG], limits: { id: SLUG.id, retryAfter: 3600 } },
+    { pacing: { search: { backgroundMinIntervalMs: 2_000 } } },
+  )
+  sweepResults(
+    config(),
+    tags.map(tag => privateRow(tag)),
+    'test',
+  )
+  await settleOnFakeClock(t.mock.timers, sweepFinished(), { stepMs: 100, limitMs: 5 * 60_000 })
+  assert.deepEqual(searchedTags(fake, tags), tags)
+  assert.equal(fake.asked.filter(call => call.indexer === SLUG.id).length, 1, 'nothing is sent during the pause')
+  const { availability, stale } = searchSnapshot(config(), show(tags[11]).id)
+  assert.deepEqual(
+    [availability.state, availability.error, stale],
+    ['lookup_failed', 'Slug is rate limiting requests and is not asked for now.', false],
+  )
 })
 
 test('searches stored by 3.5.3 keep their results and their time, and only held-back indexers are asked at once', async t => {

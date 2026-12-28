@@ -60,6 +60,9 @@ interface Entry {
   value: PrivateTorrentLookup
 }
 
+/** An answer kept later than now was kept before the system clock was set back. */
+const isFresh = ({ at, ttl }: Entry, now: number): boolean => now >= at && now - at < ttl
+
 export class PrivateTorrentCache {
   readonly torrents = new Map<string, Entry>()
   readonly inFlight = new Map<string, Promise<PrivateTorrentLookup>>()
@@ -87,7 +90,7 @@ export class PrivateTorrentCache {
 
   keep(key: string, value: PrivateTorrentLookup): void {
     const at = this.now()
-    for (const [old, entry] of this.torrents) if (at - entry.at >= entry.ttl) this.torrents.delete(old)
+    for (const [old, entry] of this.torrents) if (!isFresh(entry, at)) this.torrents.delete(old)
     this.torrents.set(key, { at, ttl: TTL[value.kind], value })
   }
 
@@ -203,7 +206,7 @@ export async function resolvePrivateTorrent(
   const key = lookupKey(settings, source, context.tracker)
   const current = usenetParts().privateSources
   const hit = current.torrents.get(key)
-  if (hit && current.now() - hit.at < hit.ttl) return hit.value
+  if (hit && isFresh(hit, current.now())) return hit.value
   const shared = current.inFlight.get(key)
   if (shared) return shared
   const valid = current.stamp()

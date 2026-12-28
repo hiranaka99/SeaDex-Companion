@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer, type AddressInfo } from 'node:net'
 import { describe, test } from 'node:test'
 import {
   SabnzbdAmbiguousError,
@@ -90,17 +92,23 @@ describe('sabTestConnection', () => {
     assert.ok(calls.every(call => call.url.searchParams.get('mode') !== 'addurl' && call.init.method !== 'POST'))
   })
 
-  test('an add-only key rejected on the queue probe is an error with guidance', async () => {
-    const { fetchImpl } = recordingFetch(url =>
-      url.searchParams.get('mode') === 'version'
-        ? Response.json({ version: '5.1.3' })
-        : Response.json({ error: 'API Key Incorrect' }),
-    )
-    await assert.rejects(sabTestConnection(settings, fetchImpl), (error: unknown) => {
-      assert.ok(isPlainSabError(error))
-      assert.match((error as Error).message, /full API key \(not the NZB add-only key\)/)
-      return true
-    })
+  test('a refusal is told apart by who gives it: SABnzbd in plain text or with nothing, a proxy with a page', async () => {
+    const version = () => Response.json({ version: '5.1.3' })
+    const refused = (body: string) => () => new Response(body, { status: 403 })
+    const hostname = 'Access denied - Hostname verification failed: https://sabnzbd.org/hostname-check'
+    const cases: [version: () => Response, queue: () => Response, message: string | RegExp][] = [
+      [version, refused('API Key Incorrect'), /full API key \(not the NZB add-only key\)/],
+      [version, refused(''), /full API key \(not the NZB add-only key\)/],
+      [version, refused('<html><h1>403 Forbidden</h1></html>'), 'SABnzbd API key check failed (HTTP 403)'],
+      [refused(hostname), refused(hostname), `SABnzbd refused the connection: ${hostname}`],
+      [refused(''), refused(''), 'SABnzbd version check failed (HTTP 403)'],
+    ]
+    for (const [versionAnswer, queueAnswer, message] of cases) {
+      const { fetchImpl } = recordingFetch(url =>
+        url.searchParams.get('mode') === 'version' ? versionAnswer() : queueAnswer(),
+      )
+      await assert.rejects(sabTestConnection(settings, fetchImpl), { message })
+    }
   })
 
   test('a redirect is not followed, and the error names the address to enter without the API key', async () => {
@@ -199,10 +207,59 @@ describe('sabAddNzb', () => {
     })
   })
 
-  test('a network failure or timeout during the add POST is ambiguous and never sent again', async () => {
-    for (const failure of [new Error('socket hang up'), new DOMException('timed out', 'TimeoutError')]) {
+  test('a send that was certainly refused fails plainly with the reason', async () => {
+    const answers: [answer: Response, message: RegExp][] = [
+      [new Response('API Key Incorrect', { status: 403 }), /rejected the NZB submission: API Key Incorrect$/],
+      [new Response(`no ${settings.apiKey}`, { status: 401 }), /: no \[redacted\]$/],
+      [new Response('<html>nginx</html>', { status: 413 }), /too large \(HTTP 413\)$/],
+      [new Response('<html>nginx</html>', { status: 404 }), /failed \(HTTP 404\)$/],
+    ]
+    for (const [answer, message] of answers) {
+      const { fetchImpl } = recordingFetch(() => answer)
+      await assert.rejects(sabAddNzb(settings, nzbBytes, 'name', 'cat', fetchImpl), (error: unknown) => {
+        assert.ok(isPlainSabError(error))
+        assert.match((error as Error).message, message)
+        return true
+      })
+    }
+  })
+
+  test('a connection that never opened sent nothing, so the send fails plainly', async () => {
+    const attempt = (code: string, syscall?: string) => Object.assign(new Error(code), { code, syscall })
+    for (const [cause, code] of [
+      [attempt('EAI_AGAIN', 'getaddrinfo'), 'EAI_AGAIN'],
+      [attempt('UND_ERR_CONNECT_TIMEOUT'), 'UND_ERR_CONNECT_TIMEOUT'],
+      [new AggregateError([attempt('ECONNREFUSED', 'connect'), attempt('EHOSTUNREACH', 'connect')]), 'ECONNREFUSED'],
+    ] as const) {
+      const { fetchImpl } = recordingFetch(() => {
+        throw new TypeError('fetch failed', { cause })
+      })
+      await assert.rejects(sabAddNzb(settings, nzbBytes, 'name', 'cat', fetchImpl), (error: unknown) => {
+        assert.ok(isPlainSabError(error))
+        assert.equal((error as Error).message, `Could not connect to SABnzbd, so the NZB was not sent (${code})`)
+        return true
+      })
+    }
+    const server = createServer().listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const { port } = server.address() as AddressInfo
+    server.close()
+    await once(server, 'close')
+    const stopped = { ...settings, apiUrl: `http://127.0.0.1:${port}/api` }
+    await assert.rejects(sabAddNzb(stopped, nzbBytes, 'name', 'cat'), /was not sent \(ECONNREFUSED\)$/)
+  })
+
+  test('a dropped connection, a timeout or a proxy that gave up is ambiguous and never sent again', async () => {
+    const reset = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', syscall: 'read' })
+    for (const outcome of [
+      new TypeError('fetch failed', { cause: reset }),
+      new DOMException('timed out', 'TimeoutError'),
+      new Response('<html>nginx</html>', { status: 502 }),
+      new Response('', { status: 408 }),
+    ]) {
       const { fetchImpl, calls } = recordingFetch(() => {
-        throw failure
+        if (outcome instanceof Response) return outcome
+        throw outcome
       })
       await assert.rejects(
         sabAddNzb(settings, nzbBytes, 'name', 'cat', fetchImpl),

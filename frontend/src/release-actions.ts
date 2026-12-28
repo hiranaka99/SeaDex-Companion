@@ -24,7 +24,7 @@ import type {
 import { DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
 import { localBytes, seasonParts, type SeasonPart } from '../../shared/season-parts.js'
 import { errorMessage } from '../../shared/errors.js'
-import { lastingKey, rowKey } from '../../shared/ids.js'
+import { entryKey, lastingKey, rowKey } from '../../shared/ids.js'
 import type {
   DiskSpaceCheck,
   DownloadAction,
@@ -527,6 +527,9 @@ export interface UsenetRowView {
     intro: string
     ready: boolean
     sendable: boolean
+    /** The post is sent as the whole release, since Usenet cannot fetch the row's own files alone. */
+    whole: boolean
+    refused: string | null
     uploads: (UploadCandidates & { label: string | null })[]
     /** Set when more than one upload needs an NZB; `waits` says what is still missing. */
     choice: { nzbs: Record<string, string>; waits: string | null } | null
@@ -807,9 +810,9 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
   let nzbPicks: Record<string, Record<string, string>> = {}
   let prompt: StoredPrompt | null = null
   let promptSeq = 0
-  let sending: (DownloadSelectionRef & { whole: boolean }) | null = null
+  let sending: (DownloadSelectionRef & { whole: boolean; protocol: DownloadProtocol }) | null = null
   const leftSeasons = new Set<string>()
-  const failures = new Map<string, { identity: string; message: string; payload: SendPayload }>()
+  const failures = new Map<string, { message: string; payload: SendPayload }>()
   let busy: string | null = null
   const listeners = new Set<() => void>()
   let stopDownloads: (() => void) | null = null
@@ -841,6 +844,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const chosen = cutPicks[cutKey(key, release)] ?? []
     return cutsListed(release, chosen) ? chosen : []
   }
+  const failureKey = (key: string, identity: string) => `${lastingKey(key)}\u0000${identity}`
   const seasonOf = (key: string) => inputs.group.seasons.find(season => season.key === key)
   const observing = () => detailsOpen && sendRoutes().usenetAllowed
 
@@ -874,7 +878,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const index = ports.downloads.bySeason()
     if (grouped?.index === index && grouped.group === inputs.group) return grouped
     const seasons = inputs.group.seasons
-    const own = [...new Set(seasons.flatMap(season => index.get(lastingKey(season.key)) ?? []))]
+    const own = [...new Set(seasons.flatMap(season => index.get(entryKey(season.key)) ?? []))]
     if (
       grouped?.group === inputs.group &&
       grouped.own.length === own.length &&
@@ -894,7 +898,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const previous = grouped
     const sources: Record<string, readonly DownloadProgress[]> = {}
     for (const season of seasons) {
-      const rows = (sources[season.key] = index.get(lastingKey(season.key)) ?? [])
+      const rows = (sources[season.key] = index.get(entryKey(season.key)) ?? [])
       const kept = previous?.sources[season.key]
       const same = kept && previous.group.seasons.includes(season) && sameValues(kept, rows)
       bySeason[season.key] = same ? previous.bySeason[season.key] : (bySeason[season.key] ?? NO_DOWNLOADS)
@@ -1071,6 +1075,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const nzbCandidates = uploads.flatMap(({ list }) => list.map(item => item.candidate))
     const refreshing = Boolean(seasonAvailability?.loading) || rowAvailability?.refreshing === true
     const refreshError = rowAvailability ? availabilityErrors([rowAvailability]) : null
+    const nzbRefused = (!offer && sendRoute.usenet.refused) || null
     const usenet: UsenetRowView | null =
       usenetEnabled && !forbidden
         ? {
@@ -1108,9 +1113,13 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
             refreshError: refreshError ? { message: refreshError, usable: usenetUsable } : null,
             candidates: nzbCandidates.length
               ? {
-                  intro: candidatesIntro(nzbCandidates, uploads.length),
+                  intro: nzbRefused
+                    ? `Found but not proven. ${nzbRefused}.`
+                    : candidatesIntro(nzbCandidates, uploads.length),
                   ready: send.usenetReady,
-                  sendable: send.usenetReady && !inClient && !complete,
+                  sendable: send.usenetReady && !inClient && !complete && !nzbRefused,
+                  whole: offer !== null,
+                  refused: nzbRefused,
                   uploads: uploads.map(upload => ({
                     ...upload,
                     label: uploads.length > 1 ? uploadLabel(inspected ?? rel, upload) : null,
@@ -1121,6 +1130,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           }
         : null
 
+    const running = sending?.key === key && sending.release === index ? sending : null
     const torrentOf = (release: AnyRelease) => {
       const byHash = new Map((release.torrent_files || []).map(catalog => [catalog.hash.toLowerCase(), catalog]))
       return (transfer: DownloadEntry) =>
@@ -1144,12 +1154,12 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
       status,
       send: verdict,
       whole,
-      sending: sending?.key === key && sending.release === index ? (sending.whole ? 'whole' : 'season') : null,
+      sending: running && (running.whole ? 'whole' : 'season'),
       locked: sending !== null,
       busy: busy !== null,
       prompt: null,
       failure: null,
-      destination: protocolClientName(protocol),
+      destination: protocolClientName(running?.protocol ?? protocol),
       recommended: recommended.has(index),
       targeted: !selection && Boolean(rel.target) && competing && ownership !== 'verified' && !complete && !inClient,
       episodeRange: item.arr === 'Sonarr' && part && inspected && !rel.episode_misfit ? episodesOf(inspected) : null,
@@ -1224,7 +1234,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           ? {
               torrent: {
                 checked: protocol === 'torrent',
-                disabled: !torrentUsable,
+                disabled: !torrentUsable || sending !== null,
                 title: rel.torrent_available
                   ? 'Download with qBittorrent'
                   : torrentRoute.viaProwlarr
@@ -1233,7 +1243,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
               },
               usenet: {
                 checked: protocol === 'usenet',
-                disabled: !usenetUsable,
+                disabled: !usenetUsable || sending !== null,
                 title: usenetInfo?.detail || 'Usenet availability not checked',
               },
             }
@@ -1253,9 +1263,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
               sent,
             ),
     }
-    const failure = failures.get(rowKey(ref))
-    if (failure?.identity === identity)
-      row.failure = { message: failure.message, retryable: allowed(row, failure.payload) }
+    const failure = failures.get(failureKey(key, identity))
+    if (failure) row.failure = { message: failure.message, retryable: allowed(row, failure.payload) }
     return row
   }
 
@@ -1327,11 +1336,11 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     currentSeasonAvailability(item),
     sending,
     busy !== null,
-    ...item.releases.flatMap((release, index) => [
+    ...item.releases.flatMap(release => [
       picks[pickKey(item.key, identityOf(release))],
       cutPicks[cutKey(item.key, release)],
       nzbPicks[cutKey(item.key, release)],
-      failures.get(rowKey({ key: item.key, release: index })),
+      failures.get(failureKey(item.key, identityOf(release))),
     ]),
   ]
   const summaries = new WeakMap<ResultItem, SeasonSummary>()
@@ -1452,7 +1461,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     return snapshot
   }
 
-  const watched = (key: string) => detailsOpen && !leftSeasons.has(key)
+  const watched = (ref: DownloadSelectionRef, identity: string) => {
+    const release = seasonOf(ref.key)?.releases[ref.release]
+    return detailsOpen && !leftSeasons.has(ref.key) && release !== undefined && identityOf(release) === identity
+  }
 
   const rowOf = (ref: DownloadSelectionRef) =>
     detailsOpen ? getSnapshot().details?.seasons[ref.key]?.rows[ref.release] : undefined
@@ -1471,20 +1483,20 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const season = seasonOf(ref.key)
     const release = season?.releases[ref.release]
     if (sending || !season || !release) return false
-    const id = rowKey(ref)
     const identity = identityOf(release)
+    const id = failureKey(ref.key, identity)
     const label = () =>
-      [!watched(ref.key) && season.title, seasonLabel(season), release.releaseGroup || season.title]
+      [!watched(ref, identity) && season.title, seasonLabel(season), release.releaseGroup || season.title]
         .filter((name, index, names) => name && names.indexOf(name) === index)
         .join(' · ')
-    sending = { ...ref, whole: payload.kind === 'whole' }
+    sending = { ...ref, whole: payload.kind === 'whole', protocol }
     prompt = null
     failures.delete(id)
     changed()
     const report = (message: string) => {
-      failures.set(id, { identity, message, payload })
+      failures.set(id, { message, payload })
       changed()
-      if (!watched(ref.key)) ports.host.notify(`Could not send ${label()}: ${message}`, 'error')
+      if (!watched(ref, identity)) ports.host.notify(`Could not send ${label()}: ${message}`, 'error')
     }
     let submitted = false
     let expired = false
@@ -1522,7 +1534,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     payload: SendPayload,
     protocol: DownloadProtocol,
   ): Promise<ReviewedPlan | null> => {
-    const release = seasonOf(ref.key)?.releases[ref.release]
+    const season = seasonOf(ref.key)
+    const release = season?.releases[ref.release]
+    const whole =
+      payload.kind === 'whole' || (payload.kind === 'nzb' && season && release && wholeReleaseOf(season, release))
     const cuts = release && payload.kind === 'season' && protocol === 'torrent' ? cutsOf(ref.key, release) : []
     const preflight = await ports.review.preflightDownload(
       [
@@ -1531,7 +1546,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           identity,
           protocol,
           ...(payload.kind === 'nzb' ? { nzb: payload.nzb } : {}),
-          ...(payload.kind === 'whole' ? { whole_release: true } : {}),
+          ...(whole ? { whole_release: true } : {}),
           ...(cuts.length ? { cuts } : {}),
         },
       ],
@@ -1543,7 +1558,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const low = preflight.disk_space.some(check => check.sufficient === false)
     const unknown = preflight.disk_space.some(check => check.free_bytes === null)
     if (low || unknown) {
-      if (!watched(ref.key))
+      if (!watched(ref, identity))
         throw new Error(
           `${low ? 'there is not enough free space' : 'the free space could not be checked'}. Download it again to confirm.`,
         )
@@ -1597,7 +1612,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
 
   const retry = async (ref: DownloadSelectionRef) => {
     const row = rowOf(ref)
-    const failure = failures.get(rowKey(ref))
+    const failure = row && failures.get(failureKey(ref.key, row.identity))
     if (!row?.failure?.retryable || !failure || sending) return false
     return run(ref, failure.payload, payloadProtocol(row, failure.payload))
   }
@@ -1614,10 +1629,11 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           deleteFiles ? `Download and files removed from ${where}` : `Download removed from ${where}; files were kept`,
           'success',
         )
-      }
+      } else if (action === 'stop_tracking')
+        ports.host.notify(`Download no longer tracked; ${clientName(entry.client)} was not changed`, 'success')
       return true
     } catch (error) {
-      ports.host.notify(`Could not ${action} the download: ${errorMessage(error)}`, 'error')
+      ports.host.notify(`Could not ${action.replace('_', ' ')} the download: ${errorMessage(error)}`, 'error')
       return false
     } finally {
       busy = null
@@ -1661,6 +1677,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     void Promise.all(reconcile())
   }
 
+  const dropPrompt = (ref: DownloadSelectionRef) => {
+    if (prompt && rowKey(prompt) === rowKey(ref)) prompt = null
+  }
+
   const dispatch: Dispatch = async command => {
     switch (command.type) {
       case 'sync':
@@ -1684,7 +1704,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         return true
       case 'pick': {
         const row = rowOf(command.ref)
-        if (!row) return false
+        if (!row || sending) return false
         picks = { ...picks, [pickKey(command.ref.key, row.identity)]: command.protocol }
         changed()
         return true
@@ -1694,6 +1714,8 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         if (!release || !cutsListed(release, command.files)) return false
         if (sameValues(cutsOf(command.ref.key, release), command.files)) return true
         cutPicks = { ...cutPicks, [cutKey(command.ref.key, release)]: command.files }
+        if (prompt?.kind === 'low_space' && prompt.payload.kind === 'season' && prompt.protocol === 'torrent')
+          dropPrompt(command.ref)
         changed()
         return true
       }
@@ -1706,7 +1728,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         const pickedKey = cutKey(command.ref.key, release)
         const others = Object.entries(nzbPicks[pickedKey] ?? {}).filter(([, nzb]) => nzb !== command.nzb)
         nzbPicks = { ...nzbPicks, [pickedKey]: { ...Object.fromEntries(others), [command.source]: command.nzb } }
-        if (prompt?.kind === 'nzb' && rowKey(prompt) === rowKey(command.ref)) prompt = null
+        if (prompt?.payload.kind === 'nzb') dropPrompt(command.ref)
         changed()
         return true
       }
@@ -1721,10 +1743,12 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         return true
       case 'retry':
         return retry(command.ref)
-      case 'dismiss':
-        if (!failures.delete(rowKey(command.ref))) return false
+      case 'dismiss': {
+        const row = rowOf(command.ref)
+        if (!row || !failures.delete(failureKey(command.ref.key, row.identity))) return false
         changed()
         return true
+      }
       case 'usenet': {
         if (!rowOf(command.ref) || !observing()) return false
         const { key, release } = command.ref
@@ -1742,6 +1766,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         ports.host.confirmRemove(command.entry)
         return true
       case 'remove':
+        if (command.entry.capabilities.stop_tracking) {
+          if (await control(command.entry, 'stop_tracking')) return true
+          throw new Error('Could not stop tracking this download. Please retry.')
+        }
         if (!(await control(command.entry, 'remove', command.deleteFiles)))
           throw new Error(
             `Could not remove this download. Please retry or open ${clientName(command.entry.client)} to manage it.`,

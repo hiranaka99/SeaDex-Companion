@@ -5,9 +5,15 @@ import { releaseIdentity } from '../shared/releases.js'
 import type { DownloadSelectionRef, NzbChoice } from '../shared/download-contracts.js'
 import { rowKey } from '../shared/ids.js'
 import type { PrivateSource, Release } from '../shared/contracts.js'
-import type { UsenetAvailabilityResult, UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
+import {
+  searchExpired,
+  type UsenetAvailabilityResult,
+  type UsenetHashAvailability,
+  type UsenetUnitState,
+} from '../shared/usenet-contracts.js'
 import { knownProwlarrIndexers, prowlarrSettings } from './prowlarr.js'
 import { sendReadiness, sendRoutes } from '../shared/send-routes.js'
+import { wholeRelease, wholeReleaseOf } from '../shared/split-season.js'
 import { searchContext } from './private-sources.js'
 import {
   aggregateHashStates,
@@ -211,8 +217,8 @@ async function prowlarrCopy(
       await resolveSource(config, source, searchContext(request.result, request.release), { limit: spend.fetches })
     ).availability
   if (spend.kind === 'start' && !call.started.has(source.id)) {
-    const { state } = searchSnapshot(config, source.id).availability
-    if (!spend.onlyUnsettled || state === 'not_checked' || state === 'unverified') {
+    const copy = storedCopy(config, source.id)
+    if (!spend.onlyUnsettled || copy.state === 'not_checked' || copy.state === 'unverified' || searchExpired(copy)) {
       call.started.add(source.id)
       const options = {
         limit: spend.fetches,
@@ -304,22 +310,23 @@ async function sourceCopies(config: Config, request: CopyRequest, call: CallStat
       aggregate: aggregateHashStates(answers.map(answer => answer.state)),
       fileListSources: sources,
     }
-  let found = false
+  const found: UsenetUnitState[] = []
   const hashes = await Promise.all(
     answers.map(async (answer): Promise<UsenetHashAvailability> => {
       const source = sources.find(entry => entry.id === answer.hash)
       if (!source) return answer
       const copy = await prowlarrCopy(config, source, request, call)
       if (copy.state === 'not_configured' || (copy.state === 'not_checked' && !copy.refreshing)) return answer
-      found = true
+      found.push(copy.state)
       return { ...copy, ...(answer.providers_checked ? { providers_checked: answer.providers_checked } : {}) }
     }),
   )
+  const unsearched = found.length < sources.length
   return {
     by: 'hash',
     hashes,
     aggregate: aggregateHashStates(hashes.map(hash => hash.state)),
-    prowlarr: found ? 'found' : 'searchable',
+    prowlarr: unsearched && found.every(state => state === 'available') ? 'searchable' : 'found',
     fileListSources: sources,
   }
 }
@@ -363,6 +370,9 @@ export async function usenetAvailability(
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const releaseAt = (row: DownloadSelectionRef) =>
     Number.isSafeInteger(row.release) && row.release >= 0 ? resultsByKey.get(row.key)?.releases[row.release] : undefined
+  /** Usenet sends a release that covers more than its row only as a whole, so every upload of it needs a copy. */
+  const sentOverUsenet = (row: DownloadSelectionRef, release: Release) =>
+    wholeReleaseOf(resultsByKey.get(row.key)!, release) ? wholeRelease(release) : release
   const listed = selections.map(selection => {
     const release = releaseAt(selection)
     if (!release)
@@ -382,14 +392,14 @@ export async function usenetAvailability(
   const selected = listed.filter(({ release }) => !releaseForbidden(release))
   for (const row of cancelVerify) {
     const release = releaseAt(row)
-    if (release) cancelCopyChecks(config, release)
+    if (release) cancelCopyChecks(config, sentOverUsenet(row, release))
   }
   const searched = new Set(search.map(rowKey))
   const verified = new Set(verify.map(rowKey))
   const copies = await resolveUsenetCopies(
     config,
     selected.map(({ selection, release }) => ({
-      release,
+      release: sentOverUsenet(selection, release),
       result: resultsByKey.get(selection.key),
       intent: searched.has(rowKey(selection)) ? 'search' : verified.has(rowKey(selection)) ? 'check' : 'look',
       refresh,

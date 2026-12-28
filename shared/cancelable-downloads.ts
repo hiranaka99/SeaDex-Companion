@@ -30,7 +30,7 @@ export function cancelableDownloads(
       season: view.season,
       part: view.part,
       release_group: view.release_group,
-      associations: titles.size ? [...titles.values()] : view.labels,
+      associations: titles.size ? [...new Set(titles.values())] : view.labels,
       size: view.size,
       capabilities: view.capabilities,
     })

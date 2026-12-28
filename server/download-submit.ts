@@ -13,9 +13,10 @@ import type { StoredPlan, StoredPlanSelection } from './download-plans.js'
 import { planDownloads, selectionLabel } from './download-preflight.js'
 import { instanceImports } from './download-filing.js'
 import { downloadJobs } from './download-jobs.js'
-import { invalidateProgressSnapshot } from './download-progress.js'
+import { invalidateProgressSnapshot, whileSending } from './download-progress.js'
 import {
   addDownloadRecord,
+  downloadSelected,
   findDownloadRecord,
   linkDownloadRecord,
   markDownloadRemoved,
@@ -318,16 +319,19 @@ async function submitUnit(
     }
   }
   try {
-    await client.submit(unit, {
-      accepted: nativeId => {
-        accepted = true
-        durably(() => setDownloadNative(record.id, nativeId))
-      },
-      forgotten: () => {
-        markDownloadRemoved(record.id)
-        forgotten = true
-      },
-    })
+    await whileSending(record.id, () =>
+      client.submit(unit, {
+        accepted: nativeId => {
+          accepted = true
+          durably(() => setDownloadNative(record.id, nativeId))
+        },
+        selected: () => durably(() => downloadSelected(record.id)),
+        forgotten: () => {
+          markDownloadRemoved(record.id)
+          forgotten = true
+        },
+      }),
+    )
     downloadJobs.added(jobId, unit.unit_id)
   } catch (error) {
     const ambiguity = client.ambiguity(error)
@@ -370,6 +374,7 @@ async function widenUnit(
           throw error
         }
       },
+      selected: () => undefined,
       forgotten: () => undefined,
     })
     downloadJobs.added(jobId, unit.unit_id)

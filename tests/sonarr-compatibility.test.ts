@@ -19,8 +19,8 @@ async function serve(handler: RequestListener) {
   }
 }
 
-for (const version of [4, 5]) {
-  test(`scans Sonarr ${version} with its advertised API and URL base`, async () => {
+for (const version of [3, 4, 5]) {
+  test(`scans Sonarr ${version} with ${version === 3 ? 'the API it does not advertise' : 'its advertised API'} and URL base`, async () => {
     const apiVersion = version === 5 ? 'v5' : 'v3'
     const requests: string[] = []
     const fixture = await serve((request, response) => {
@@ -34,7 +34,7 @@ for (const version of [4, 5]) {
         response.writeHead(301, { Location: 'api/' }).end()
         return
       }
-      if (url.pathname === '/sonarr/api' || url.pathname === '/sonarr/api/') {
+      if (version !== 3 && (url.pathname === '/sonarr/api' || url.pathname === '/sonarr/api/')) {
         response.setHeader('Content-Type', 'application/json')
         response.end(JSON.stringify({ current: apiVersion, deprecated: version === 5 ? ['v3'] : [] }))
         return
@@ -223,6 +223,25 @@ test('a redirect that keeps the address passes the test of Sonarr, which scans f
     await fixture.close()
   }
 })
+
+for (const [entered, answering] of [
+  ['Sonarr', 'Radarr'],
+  ['Radarr', 'Sonarr'],
+])
+  test(`testing ${entered} with the address of ${answering} fails`, async () => {
+    const fixture = await serve((request, response) => {
+      response.end(JSON.stringify(request.url === '/api' ? { current: 'v3' } : { appName: answering, version: '5.0' }))
+    })
+    const service = entered.toLowerCase()
+    const config = { ...DEFAULT_CONFIG, [`${service}_url`]: fixture.url, [`${service}_key`]: 'key' }
+    try {
+      await assert.rejects(testIntegration(config, service), {
+        message: `This is ${answering}'s address. Enter the Server URL and API key of ${entered}.`,
+      })
+    } finally {
+      await fixture.close()
+    }
+  })
 
 test('Sonarr redirect loops fail rather than hanging the scan', async () => {
   let requests = 0

@@ -145,19 +145,19 @@ export function useTitleDetails(group: GroupedCard, config: Config | null, { act
       {removeTarget && (
         <ConfirmDialog
           title={
-            removeTarget.phase === 'acceptance_unknown'
+            removeTarget.capabilities.stop_tracking
               ? 'Stop tracking this download?'
               : `Remove download from ${clientName(removeTarget.client)}?`
           }
           description={
-            removeTarget.phase === 'acceptance_unknown'
-              ? `${clientName(removeTarget.client)} never confirmed this download. SeaDex Companion forgets it without changing anything in ${clientName(removeTarget.client)}. Check ${clientName(removeTarget.client)} first: if the download is there, it keeps running and this release should not be sent again.`
-              : `The download will be removed from ${clientName(removeTarget.client)}. Its downloaded files are kept unless you choose to delete them below.`
+            removeTarget.unbound
+              ? `This download was sent to another ${clientName(removeTarget.client)} address. SeaDex Companion forgets it without changing anything in ${clientName(removeTarget.client)}, and you can send the release again. If ${clientName(removeTarget.client)} still runs at that address, the download stays there.`
+              : removeTarget.capabilities.stop_tracking
+                ? `${clientName(removeTarget.client)} never confirmed this download. SeaDex Companion forgets it without changing anything in ${clientName(removeTarget.client)}. Check ${clientName(removeTarget.client)} first: if the download is there, it keeps running and this release should not be sent again.`
+                : `The download will be removed from ${clientName(removeTarget.client)}. Its downloaded files are kept unless you choose to delete them below.`
           }
           confirmLabel={
-            removeTarget.phase === 'acceptance_unknown'
-              ? 'Stop tracking'
-              : `Remove from ${clientName(removeTarget.client)}`
+            removeTarget.capabilities.stop_tracking ? 'Stop tracking' : `Remove from ${clientName(removeTarget.client)}`
           }
           dangerous
           onConfirm={async () => {
@@ -200,5 +200,5 @@ export function useTitleDetails(group: GroupedCard, config: Config | null, { act
       )}
     </>
   )
-  return { view, dispatch, titleId, unseenChanges, open: openDetails, preload: preloadDetails, dialogs }
+  return { view, dispatch, titleId, unseenChanges, detailsOpen, open: openDetails, preload: preloadDetails, dialogs }
 }

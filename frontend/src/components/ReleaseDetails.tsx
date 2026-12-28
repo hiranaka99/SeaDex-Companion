@@ -14,7 +14,7 @@ import MethodPicker from './MethodPicker'
 import ProgressFill from './ProgressFill'
 import LazyDetails from './LazyDetails'
 import { DownloadActions, downloadHint, ImportStatusLine } from './DownloadsPanel'
-import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from '../download-entry'
+import { clientName, phaseLabel, type DownloadEntry } from '../download-entry'
 import type { DownloadProtocol } from '../api'
 import { DiskLine } from './PlanReview'
 import type { Dispatch, RowView, SendPayload } from '../release-actions'
@@ -135,6 +135,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const usenet = row.usenet
   const candidates = usenet?.candidates
   const nzbGroup = useId()
+  const nzbSuffix = candidates?.whole ? ' as the whole release' : ''
   const files = row.files
   const releaseLabel = [seasonLabel(r), rel.part, rel.releaseGroup].filter(Boolean).join(' · ')
   const plan = useContext(PlanContext)
@@ -164,10 +165,11 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const retryRef = useRef<HTMLButtonElement>(null)
   const keepFocus = useRef(false)
   /**
-   * The browser can still report a button it just removed as focused until its next frame: that focus has not moved on
-   * anywhere, it is lost.
+   * The browser can still report a button that was just removed or disabled as focused until its next frame: that focus
+   * has not moved on anywhere, it is lost.
    */
-  const focusIsLost = (current: Element | null) => !current || current === document.body || !current.isConnected
+  const focusIsLost = (current: Element | null) =>
+    !current || current === document.body || !current.isConnected || current.matches(':disabled')
   const focusIsHere = () => {
     const current = document.activeElement
     return focusIsLost(current) || Boolean(rowRef.current?.contains(current))
@@ -433,9 +435,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               ) : (
                 <Icon name={whole.complete ? 'check' : 'download'} size={17} />
               )}
-              <span className="min-w-0 wrap-anywhere">
-                {sendingWhole ? `Sending to ${protocolClientName(whole.protocol)}…` : whole.label}
-              </span>
+              <span className="min-w-0 wrap-anywhere">{sendingWhole ? `Sending to ${destination}…` : whole.label}</span>
             </button>
             {prompt?.kind === 'whole' && (
               <RowAlert
@@ -792,11 +792,12 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                               )}
                               disabled={!candidates.sendable || sendLocked}
                               title={
-                                candidates.ready
+                                candidates.refused ??
+                                (candidates.ready
                                   ? 'Send this NZB to SABnzbd after confirming it'
-                                  : 'Set up SABnzbd first'
+                                  : 'Set up SABnzbd first')
                               }
-                              aria-label={`Download this NZB · ${item.candidate.title}`}
+                              aria-label={`Download this NZB${nzbSuffix} · ${item.candidate.title}`}
                               onClick={() =>
                                 void dispatch({
                                   type: 'send',
@@ -806,7 +807,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                               }
                             >
                               <Icon name="download" size={14} />
-                              Download this NZB
+                              Download this NZB{nzbSuffix}
                             </button>
                           )}
                         </li>
@@ -830,16 +831,17 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
                     )}
                     disabled={!candidates.sendable || sendLocked || candidates.choice.waits !== null}
                     title={
-                      candidates.ready ? 'Send these NZBs to SABnzbd after confirming them' : 'Set up SABnzbd first'
+                      candidates.refused ??
+                      (candidates.ready ? 'Send these NZBs to SABnzbd after confirming them' : 'Set up SABnzbd first')
                     }
-                    aria-label={`Download the chosen NZBs · ${releaseLabel}`}
+                    aria-label={`Download the chosen NZBs${nzbSuffix} · ${releaseLabel}`}
                     onClick={() =>
                       candidates.choice &&
                       void dispatch({ type: 'send', ref, payload: { kind: 'nzb', nzb: candidates.choice.nzbs } })
                     }
                   >
                     <Icon name="download" size={14} />
-                    Download the chosen NZBs
+                    Download the chosen NZBs{nzbSuffix}
                   </button>
                 </div>
               )}

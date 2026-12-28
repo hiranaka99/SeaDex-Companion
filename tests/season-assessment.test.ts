@@ -1108,3 +1108,54 @@ test('a movie is never judged by episode order', () => {
   )
   assert.equal(row(result, 'Film').excluded_by, undefined)
 })
+
+test('one file of several specials names each of them and is sized once', () => {
+  const special = '[Batch] Anime - S00E01-E02.mkv'
+  const extra = '[Batch] Anime - Menu.mkv'
+  const batch = release('Batch', [...labelled('Batch', 1, range(1, 12)), special, extra])
+  const result = assess({
+    seasons: { 1: 12 },
+    season: 1,
+    chain: [entry(1, 100, 12)],
+    best: new Map([[100, seadexEntry([batch])]]),
+    episodes: sonarrEpisodes(
+      { 1: 12 },
+      {
+        specials: [
+          { episodeNumber: 1, title: 'One' },
+          { episodeNumber: 2, title: 'Two' },
+        ],
+      },
+    ),
+  })
+  const listed = row(result, 'Batch')
+  assert.deepEqual(listed.bundled_specials, [
+    { episode: 1, title: 'One', file: special },
+    { episode: 2, title: 'Two', file: special },
+  ])
+  const taken = batch.source_files!.slice(0, 13)
+  assert.deepEqual(
+    listed.selected_files,
+    taken.map(file => file.name),
+  )
+  assert.equal(
+    listed.size,
+    taken.reduce((sum, file) => sum + file.length, 0),
+  )
+})
+
+test('of a file name listed twice in one torrent, the largest file is the episode', () => {
+  const names = labelled('Twice', 1, range(1, 12))
+  const twice = release('Twice', [...names, 'Menu.mkv'])
+  const files = [{ name: names[4], length: 5_000_000 }, ...twice.source_files!]
+  const result = assess({
+    seasons: { 1: 12 },
+    season: 1,
+    chain: [entry(1, 100, 12)],
+    best: new Map([
+      [100, seadexEntry([{ ...twice, source_files: files, torrent_files: [{ hash: twice.info_hashes[0], files }] }])],
+    ]),
+  })
+  const others = files.slice(1, 13).reduce((sum, file) => sum + file.length, 0) - files[5].length
+  assert.equal(row(result, 'Twice').size, others + 5_000_000)
+})

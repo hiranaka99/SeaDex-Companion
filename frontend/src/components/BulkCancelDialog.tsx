@@ -1,5 +1,4 @@
 import { Spinner } from './ui/spinner'
-import { seasonTag } from '../../../shared/ids.js'
 import { useEffect, useRef, useState } from 'react'
 import { formatBytes } from '../utils'
 import { cx } from '../styles'
@@ -7,7 +6,7 @@ import Icon from './Icons'
 import { getCancelableDownloads } from '../api'
 import { refreshedCancelList, remainingCancelList, seedCancelList, type CancelList } from '../bulk-cancel-list'
 import type { ResultItem } from '../types'
-import { clientName, phaseLabel } from '../download-entry'
+import { clientName, downloadSeason, phaseLabel } from '../download-entry'
 import { useBulkOperation } from '../useBulkOperation'
 import Modal from './Modal'
 import { OperationErrors } from './OperationParts'
@@ -145,53 +144,45 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
                 </button>
               </div>
               <div className="space-y-1.5">
-                {downloads.map(item => {
-                  const season =
-                    item.season === null
-                      ? item.part || 'Release'
-                      : item.part
-                        ? `${seasonTag(item.season)} · ${item.part}`
-                        : seasonTag(item.season)
-                  return (
-                    <label
-                      key={item.record_id}
-                      className={cx(
-                        bulkDialog.row,
-                        'cursor-pointer',
-                        enabled[item.record_id] !== false ? bulkDialog.rowSelected : bulkDialog.rowUnchecked,
-                      )}
+                {downloads.map(item => (
+                  <label
+                    key={item.record_id}
+                    className={cx(
+                      bulkDialog.row,
+                      'cursor-pointer',
+                      enabled[item.record_id] !== false ? bulkDialog.rowSelected : bulkDialog.rowUnchecked,
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={locked}
+                      className="size-3.5 shrink-0 accent-bad"
+                      checked={enabled[item.record_id] !== false}
+                      onChange={event =>
+                        setEnabled(current => ({ ...current, [item.record_id]: event.target.checked }))
+                      }
+                    />
+                    <span
+                      className="min-w-0 flex-1 font-semibold text-ink wrap-anywhere max-[600px]:basis-[70%]"
+                      title={item.title}
                     >
-                      <input
-                        type="checkbox"
-                        disabled={locked}
-                        className="size-3.5 shrink-0 accent-bad"
-                        checked={enabled[item.record_id] !== false}
-                        onChange={event =>
-                          setEnabled(current => ({ ...current, [item.record_id]: event.target.checked }))
-                        }
-                      />
-                      <span
-                        className="min-w-0 flex-1 font-semibold text-ink wrap-anywhere max-[600px]:basis-[70%]"
-                        title={item.title}
-                      >
-                        {item.release_group || item.title}
+                      {item.release_group || item.title}
+                    </span>
+                    <span className="flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere max-[600px]:basis-full">
+                      <span className={bulkDialog.seasonBadge}>{downloadSeason(item)}</span>
+                      <span className="rounded-md border border-line bg-panel-raised px-1.5 py-0.5 text-xs font-bold text-muted-dim">
+                        {clientName(item.client)}
                       </span>
-                      <span className="flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere max-[600px]:basis-full">
-                        <span className={bulkDialog.seasonBadge}>{season}</span>
-                        <span className="rounded-md border border-line bg-panel-raised px-1.5 py-0.5 text-xs font-bold text-muted-dim">
-                          {clientName(item.client)}
-                        </span>
+                    </span>
+                    <span className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                      <span className="min-w-0 basis-full text-muted wrap-anywhere">
+                        {item.associations.join(', ') || item.title}
                       </span>
-                      <span className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-                        <span className="min-w-0 basis-full text-muted wrap-anywhere">
-                          {item.associations.join(', ') || item.title}
-                        </span>
-                        <span className="font-semibold text-ink">{formatBytes(item.size) || 'Unknown'}</span>
-                        <span className="text-muted">{phaseLabel(item.phase)}</span>
-                      </span>
-                    </label>
-                  )
-                })}
+                      <span className="font-semibold text-ink">{formatBytes(item.size) || 'Unknown'}</span>
+                      <span className="text-muted">{phaseLabel(item.phase)}</span>
+                    </span>
+                  </label>
+                ))}
               </div>
             </>
           ) : error ? null : (

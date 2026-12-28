@@ -38,6 +38,25 @@ describe('an upgrade that was announced', () => {
     assert.deepEqual(await announced(), [])
   })
 
+  test('is announced once its files are replaced, whether or not a scan that found Radarr down saw them', async () => {
+    const show = scannedLibrary([
+      { title: 'Show', releases: [seasonCandidate('Remux', 1, 'a')] },
+      { title: 'Film', movie: true, releases: [encode] },
+    ])
+    await show.scan()
+    show.hold('Show', { Remux: EPISODES })
+    await show.scanWithRadarrDown()
+    assert.equal(show.season('Show').status, 'best')
+    show.hold('Show', { Old: EPISODES })
+    await show.scanWithRadarrDown()
+    assert.deepEqual(show.announced(), [])
+    await show.scan()
+    assert.deepEqual(
+      show.announced().map(result => [result.title, Boolean(result.regression)]),
+      [['Show', true]],
+    )
+  })
+
   test('is not announced again when a scan finds no AniList match for its title in between', async () => {
     const show = scannedLibrary([{ title: 'Show', releases: [remux] }])
     await show.scan()
@@ -162,6 +181,25 @@ describe('an announced upgrade of one cour', () => {
       await show.scan()
       assert.equal(show.announced().length, 1)
     })
+  })
+})
+
+describe('what a scan tells the import follow-through', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  test('is which titles it read, without those left out or of an instance that did not answer', async () => {
+    const library = scannedLibrary([
+      { title: 'Show', releases: [remux] },
+      { title: 'Other', releases: [remux] },
+      { title: 'Film', releases: [remux], movie: true },
+    ])
+    const keys = { sonarr_key: 'key', radarr_url: 'http://radarr', radarr_key: 'key' }
+    await library.scan(keys)
+    assert.deepEqual(library.titlesRead(), ['Sonarr:item1', 'Sonarr:item2', 'Radarr:item3'])
+    await library.scan(keys, { sonarr: [2] })
+    assert.deepEqual(library.titlesRead(), ['Sonarr:item2'])
+    await library.scanWithRadarrDown()
+    assert.deepEqual(library.titlesRead(), ['Sonarr:item1', 'Sonarr:item2'])
   })
 })
 

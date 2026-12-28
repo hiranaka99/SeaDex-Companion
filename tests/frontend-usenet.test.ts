@@ -122,6 +122,19 @@ test('a release names a Prowlarr search that has not run yet', () => {
   assert.equal(label('show', 'no_match', { search: 'prowlarr' }), 'No matching copy on Usenet')
 })
 
+test('a release found for one of its torrents says what is missing', () => {
+  const found: UsenetHashAvailability = { hash: 'a'.repeat(40), state: 'available', provider: 'animetosho' }
+  const label = (changes: Parameters<typeof row>[2], ...rest: UsenetHashAvailability[]) =>
+    describeUsenet(row('show', 'incomplete', { hashes: [found, ...rest], ...changes }), true)!.label
+  const absent: UsenetHashAvailability = { hash: 'b'.repeat(40), state: 'no_match' }
+  const missing = 'Found on Usenet for 1 of 2 torrents'
+  assert.equal(label({ fallback: 'prowlarr' }, absent), `${missing}; Prowlarr not searched yet`)
+  assert.equal(label({ fallback: 'prowlarr', refreshing: true }, absent), 'Searching Prowlarr…')
+  assert.equal(label({ search: 'prowlarr' }, { ...absent, provider: 'prowlarr' }), missing)
+  assert.equal(label({}, { ...absent, state: 'processing' }), missing)
+  assert.equal(label({ refreshing: true }, { ...absent, state: 'not_checked' }), 'Checking Usenet sources…')
+})
+
 test('search candidates are worded by proof level, and only a checked one can be chosen', () => {
   assert.deepEqual(candidateFinding(candidate({ proof: 'probable' })), {
     text: 'File sizes match an obfuscated post',

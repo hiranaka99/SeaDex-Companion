@@ -43,6 +43,8 @@ export interface OwnedDownloadRecord {
   source_alias?: string
   category: string
   scope?: string[]
+  /** The torrent may still have files outside `scope` switched on. */
+  selecting?: true
   provider?: UsenetSource
   proof?: UsenetProof
   entry_id?: string
@@ -75,6 +77,8 @@ export interface ImportTracking {
   completed_at?: string
   rescans?: number
   rescan_at?: string
+  /** When the scan that answered the rescan started. */
+  read_at?: string
   message?: string
   notified?: boolean
 }
@@ -198,6 +202,7 @@ function decodeRecord(value: unknown): OwnedDownloadRecord | null {
     ...(Array.isArray(raw.scope)
       ? { scope: raw.scope.filter((path): path is string => typeof path === 'string' && Boolean(path)) }
       : {}),
+    ...(raw.selecting === true ? { selecting: true } : {}),
     ...(raw.provider === 'animetosho' || raw.provider === 'amenzb' || raw.provider === 'prowlarr'
       ? { provider: raw.provider }
       : {}),
@@ -277,6 +282,7 @@ function decodeImport(value: unknown): ImportTracking | undefined {
     ...(typeof raw.completed_at === 'string' ? { completed_at: raw.completed_at } : {}),
     ...(Number.isInteger(raw.rescans) ? { rescans: raw.rescans as number } : {}),
     ...(typeof raw.rescan_at === 'string' ? { rescan_at: raw.rescan_at } : {}),
+    ...(typeof raw.read_at === 'string' ? { read_at: raw.read_at } : {}),
     ...(typeof raw.message === 'string' && raw.message ? { message: safeText(raw.message, 600) } : {}),
     ...(raw.notified === true ? { notified: true } : {}),
   }
@@ -431,7 +437,8 @@ const importChange =
     const next: ImportTracking = { ...previous, ...change }
     if (change.state && change.state !== previous.state) next.since = at
     for (const key of Object.keys(next) as (keyof ImportTracking)[]) if (next[key] === undefined) delete next[key]
-    return trackedImports(record, [{ instanceId, tracking: next }])
+    // `updated_at` tells since when a download is missing from its client, which following its import does not change.
+    return { ...trackedImports(record, [{ instanceId, tracking: next }]), updated_at: record.updated_at }
   }
 
 type SeenRecord = Pick<OwnedDownloadRecord, 'id' | 'added_at'>
@@ -466,7 +473,7 @@ export function beginLedgerBatch(): LedgerBatch {
         const record = changed.get(id) ?? byId.get(id)
         const fields = record?.added_at === added_at && change(record, at)
         if (!record || !fields) continue
-        changed.set(id, { ...record, ...fields, updated_at: at })
+        changed.set(id, { ...record, updated_at: at, ...fields })
         if (then) applied.push(then)
       }
       if (!changed.size) return []
@@ -523,6 +530,7 @@ export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord
       : {}),
     category: input.category || '',
     ...(input.scope?.length ? { scope: [...new Set(input.scope)] } : {}),
+    ...(input.selecting ? { selecting: true } : {}),
     ...(input.provider ? { provider: input.provider } : {}),
     ...(input.proof ? { proof: input.proof } : {}),
     ...(input.entry_id ? { entry_id: input.entry_id.slice(0, 80) } : {}),
@@ -639,6 +647,11 @@ export function setDownloadNative(id: string, nativeId: string): OwnedDownloadRe
   if (!stored) return null
   save([{ ...stored, native_id: nativeId, state: 'accepted', updated_at: now() }])
   return current().byId.get(id)!
+}
+
+export function downloadSelected(id: string): void {
+  const { selecting, ...record } = current().byId.get(id) ?? {}
+  if (selecting) save([{ ...(record as OwnedDownloadRecord), updated_at: now() }])
 }
 
 export function markDownloadRemoved(id: string): OwnedDownloadRecord | null {

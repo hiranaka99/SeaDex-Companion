@@ -5,6 +5,7 @@ import * as api from '../api'
 import type { AuthState } from '../types'
 import AuthGallery, { AUTH_GALLERY_MEDIA } from './AuthGallery'
 import Icon from './Icons'
+import { useFocusWhileBusy } from '../useFocusWhileBusy'
 import { useMediaQuery } from '../useMediaQuery'
 
 interface Props {
@@ -17,6 +18,7 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
   const [confirmation, setConfirmation] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const holdFocus = useFocusWhileBusy(busy)
   const [showPassword, setShowPassword] = useState(false)
   const id = useId()
   const mismatch = error === 'Passwords do not match'
@@ -30,6 +32,7 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
       setError('Passwords do not match')
       return
     }
+    holdFocus()
     setBusy(true)
     try {
       const state = setupRequired ? await api.setupAuth(username, password) : await api.login(username, password)

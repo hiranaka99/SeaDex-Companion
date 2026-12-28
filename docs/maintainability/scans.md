@@ -8,9 +8,11 @@ Two questions tell whether scans are in the way, and each caller asks the one it
 
 While an update installs the coordinator admits no scan (`updateInstalling()` in `server/lifecycle.ts`), and a manual one is refused with 409 and that reason. A scheduled run that comes due waits, as it does behind another scan, and so does the queue. They run on the first tick after an install that failed. The queue is in memory only: titles still queued when the server stops are read by the next full scan.
 
-The queue's precedence lives in it and is tested through it (`tests/scan-coordinator.test.ts`): a manual scan (`startManual`) is refused while a scan runs. A full manual scan otherwise empties the queue and moves a scheduled run already due to its next time, as it scans what they would. A manual scan of one title (`isScopedScan`) leaves both waiting, as it scans neither.
+The queue's precedence lives in it and is tested through it (`tests/scan-coordinator.test.ts`): a manual scan (`startManual`) is refused while a scan runs. A full manual scan otherwise takes the queued titles and moves a scheduled run already due to its next time, as it scans what they would. A manual scan of one title (`isScopedScan`) leaves both waiting, as it scans neither.
 
 Webhooks and import follow-through queue the titles they name (`queueWebhook`, `queueImport`) and run as one scan of those titles once the 10-second debounce elapses, and an import never postpones a scan already due; a scheduled run that comes due while a scan runs or one is queued waits, and runs once nothing runs and the debounce has elapsed, in the queue's place as one full scan.
+
+The titles a scan takes from the queue stay the coordinator's until that scan says it read them (`titlesRead`, after its results are saved). Those it did not read go back: all of them after a failure, and those of the instances that were down after a partial scan. They are tried again after a few minutes and for as long as it takes, since nothing else brings a new title in before the next full scan, which may be a day away or switched off. Cancelling a scan of queued titles drops them, as the person stopped that very scan; cancelling a full scan that had taken them does not. A retry that fails leaves no scan history entry, as the retries of one long outage would push out the 30 scans it keeps.
 
 The scheduler's tick asks `runDue`, which starts what the schedule has due and then what the queue has due, with the starter it is given; it reads the clock and the configuration (the `readConfig` it is given) again before the queue's step, so a webhook scan that came due during a scheduled scan starts as soon as that scan ends, with the settings as they are saved by then. While the saved credentials cannot be read ([saved-data.md](saved-data.md#settings-and-credentials)), a tick starts nothing and the queue waits, and a manual scan is refused with the reason.
 
@@ -44,7 +46,7 @@ A scan loads the SeaDex catalog, the library and, in reachable-tracker mode, Pro
 
 ## Scans of single titles and the recent catalog
 
-Import webhook events are accepted only for titles already present in the results; add events are always accepted.
+Import webhook events are accepted only for titles already present in the results or read by the scan that runs, which may have asked Sonarr before the import; add events are always accepted.
 
 A manual scan request (`POST /api/scan`) may name a `library_key`, as a card does after its AniList match is saved or restored: `libraryKeyScope` (`server/library.ts`) turns it into the scan scope of that one item, and the request is refused, with no scan started, when the key is malformed (400) or names no instance of its kind or no title in the saved results (404).
 
@@ -55,6 +57,8 @@ Scans of single titles (webhooks, import follow-through, and these manual reques
 A regression (`describeRegression`) is a season that was best, and now is upgradable or has a part that is no longer settled, while the SeaDex listing is unchanged apart from notes and the library's groups or size changed. A part can stop being settled without an upgrade in its place: public-tracker mode has no public release for it, or the preferences rule out every release but the one the library held.
 
 A regression is recorded as its own scan-history type, as an unseen change of kind `regression`, and replaces the wording of the upgrade notification for that season. A season with nothing offered in place of the lost release has no wanted part, so notifications announce its regression when a part has nothing offered (`hasUnignoredUnavailablePart` in `shared/download-plan.ts`), unless the user ignored the season or that part.
+
+Only the scan that finds a regression can tell that there was one. Until Discord has accepted its message, the regression therefore waits in the notified list (`unsentRegression` in `server/notified-upgrades.ts`), also when the scan was partial or its notifications failed or were cancelled. It is dropped when the season is best again, is ignored or leaves the results, and when a scan finds notifications switched off.
 
 ## What changed on SeaDex
 
@@ -70,10 +74,12 @@ What the comparison corrects:
 - A part outside the preferences reads as listed, since SeaDex does list releases for it.
 - A best group whose releases are all on different trackers, listed apart as their episodes differ, still counts as one release when another group replaces it (`release_replacement`).
 - Releases of one group on one tracker are paired by a shared torrent, then by size, then in order, as a private release has no hash.
+- A best mark SeaDex gives another release of a group that had one already is reported for that release, as the comparison of best groups does not see it. Where the group has several releases on the tracker, their sizes tell them apart ("New best release: BlackRose (Nyaa) · 42.1 GB"). The group is not in `newBest`.
+- A quality without a resolution (`?`) on the earlier side is not compared: 3.8.0 and earlier read none from names such as "1920x1080", and SeaDex cannot change it without a new torrent or size.
 
 Results saved by 3.6.3 or earlier have no `seadex_listing`. When either season of a comparison lacks it, both are read from their release rows, so the first scan after an update reports nothing SeaDex did not change. That reading takes `listed_size` and `listedHashes` (`shared/download-plan.ts`) rather than `size` and `info_hashes`, which are those of the files taken; for results without `listed_size` (3.6.2 or earlier), `normalizeResults` adds up the files of the saved `torrent_files`, or else `private_sources`, then falls back on the size a narrowed selection kept and on `size`. Rows give a private-only part its notes only while the library holds it, so notes it gains or loses are then not reported. After a settings change that reading also keeps the best mark a release had, since where SeaDex marks no release the settings allow, the part pick marks the one they choose.
 
-A new episode that gives the season other parts or another AniList entry is still reported, as the season layout decides which entries are compared.
+A new episode that gives the season other parts or another AniList entry is still reported, as the season layout decides which entries are compared. A season that gains or loses its AniList match reports nothing, as one side has no listing. Neither does a match the person changed from one anime to another (`rematchedByHand` in `server/scan-comparison.ts`, read from each season's `manual_match`): it is no regression either, and Discord does not announce the upgrade it brings, which the person has just seen.
 
 ## What changed in the library
 
@@ -83,9 +89,9 @@ What changed on the library's side (`libraryChanges`: files that stopped matchin
 
 `server/scan-comparison.ts` owns the comparison of a scan's results with the previous ones. The scan calls `compareScans` once and passes the `ScanComparison` to the release-change store, scan history and notifications. None of them matches seasons or compares results itself. A first scan, or one after the assessment settings changed, is a baseline ([Settings signatures](assessment.md#settings-signatures)).
 
-The comparison also carries, for each current season, why each ignore on it or one of its parts ended in that scan (`endedIgnores`, one line each, such as "S01 no longer ignored: its target changed"): history records the lines on the season's change, also when nothing else about it changed, for the History tab to show beside its release changes, and the notified list forgets those seasons and parts (`forgetEndedIgnores`) once the last scan's notifications are done, whether or not this scan sends any.
+The comparison also carries, for each current season, why each ignore on it or one of its parts ended in that scan (`endedIgnores`, one line each, such as "S01 no longer ignored: its target changed"): history records the lines on the season's change, also when nothing else about it changed, for the History tab to show beside its release changes, and the notified list forgets those seasons and parts (`updateNotified`) once the last scan's notifications are done, whether or not this scan sends any.
 
-A season is the previous season with the same `resultIdentity` (its `library_key` and season number), or else the previous season with the same source, title and season whose own item is gone: a title re-added to Sonarr or Radarr under a new item ID. Titles are compared without case, punctuation and Latin, Greek and Cyrillic accents, and one made of symbols alone exactly. Each previous season is matched once, and seasons that share an identity are matched in order. The release-change store keeps its own key, `releaseResultIdentity`, and moves a re-added title's unseen changes to its new key. A failed or cancelled scan records history from the previous results compared with themselves.
+A season is the previous season with the same `resultIdentity` (its `library_key` and season number), or else the previous season with the same source, title and season whose own item is gone: a title re-added to Sonarr or Radarr under a new item ID. Titles are compared without case, punctuation and Latin, Greek and Cyrillic accents, and one made of symbols alone exactly. Each previous season is matched once, and seasons that share an identity are matched in order. The release-change store keeps its own key, `releaseResultIdentity`, and moves a re-added title's unseen changes to its new key. With webhooks on, a scan of the new item alone comes first and keeps the old item's results, so the changes move when a full scan finds the old item gone (`replaces`), if one season alone can be the one that was added again. A failed or cancelled scan records history from the previous results compared with themselves.
 
 The results are committed first, and everything a scan says about them is written after: the unseen release changes, the ended ignores, then history. A scan whose results cannot be saved therefore reports nothing, and the next scan finds the same differences once. A failed write of the release changes is logged and loses that scan's unseen changes, while history and notifications still name them.
 

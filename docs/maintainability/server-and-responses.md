@@ -10,6 +10,14 @@ The rules behind a request live with the data they change (`user-rules.ts`, `con
 
 Identities and guards used on both sides of the API are defined once under `shared/`: `ids.ts` (info hashes, review-row keys, season tags, card keys), `guards.ts`, and `errors.ts`.
 
+## Requests from other sites
+
+Every `/api/` request other than a read must say `Content-Type: application/json`, also without a body, or it is answered with HTTP 415. A page of another site cannot make a browser send that header. The browser's `change` and `post` (`frontend/src/api.ts`) set it. Webhooks are exempt, as each carries its own credentials.
+
+## Addresses in errors
+
+`fetch` quotes an address it refuses, and a webhook address or one with a password is a secret. `fetchWithTimeout` and the SABnzbd client therefore check the address first (`requireUsableAddress`) and say what is wrong without repeating it. Saved settings are not checked for this when they are read, because a refused setting would stop the app from starting.
+
 ## Request bodies
 
 `readJson` (`server/http-response.ts`) reads a JSON request body and refuses one above 1 MiB. Two session routes accept 16 MiB (`LIBRARY_BODY_BYTES`), because their requests grow with the library: the plan's preflight, which names every selected file of each planned release, and the undo of reviewed release changes, which sends the changes whole. Public routes keep the small limit, since anyone who can reach the server can call them.

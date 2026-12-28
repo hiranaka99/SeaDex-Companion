@@ -690,10 +690,11 @@ test('failed, incomplete, unbound, and unknown-acceptance reads never permit led
   for (const record of [unknownTorrent, unknownUsenet]) {
     assert.deepEqual(
       unavailable.downloads[record.id].capabilities,
-      { pause: false, resume: false, remove: true, remove_files: false },
+      { pause: false, resume: false, remove: false, remove_files: false, stop_tracking: true },
       'An unconfirmed send can only be untracked',
     )
     await assert.rejects(controlRecord(config, record.id, 'pause', false, clients))
+    await assert.rejects(controlRecord(config, record.id, 'remove', true, clients))
   }
   state.qbReadError = false
   state.sabHistoryError = false
@@ -720,16 +721,17 @@ test('failed, incomplete, unbound, and unknown-acceptance reads never permit led
   assert.equal(findAcquisitionRecord(h3)?.state, 'acceptance_unknown')
   assert.equal(findAcquisitionRecord(h4)?.state, 'acceptance_unknown')
   assert.equal(downloadRecords().length, 5)
-  await controlRecord(config, unknownUsenet.id, 'remove', true, clients)
+  await controlRecord(config, unknownUsenet.id, 'stop_tracking', true, clients)
+  await controlRecord(config, unbound.id, 'stop_tracking', true, clients)
+  await assert.rejects(controlRecord(config, torrent.id, 'stop_tracking', false, clients), /still tracked/)
   assert.deepEqual(
     state.controls,
     [],
-    'Untracking an unconfirmed send never touches the client, even when file deletion was requested',
+    'Stopping to track never touches the client, even when file deletion was requested',
   )
-  assert.equal(downloadRecords().length, 4)
-  assert.equal(
-    downloadRecords().some(record => record.id === unknownUsenet.id),
-    false,
+  assert.deepEqual(
+    downloadRecords().map(record => record.id),
+    [torrent.id, usenet.id, unknownTorrent.id],
   )
 })
 

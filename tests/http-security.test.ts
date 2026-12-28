@@ -165,7 +165,7 @@ test('a weekly schedule without a day and cancelling when no scan runs are refus
   const invalid = await post('/api/config', { scan_schedule: schedule }, { Cookie: session })
   assert.equal(invalid.status, 400)
   assert.match(String((await invalid.json()).error), /at least one day/)
-  const cancel = await fetch(`${baseUrl}/api/scan/cancel`, { method: 'POST', headers: { Cookie: session } })
+  const cancel = await post('/api/scan/cancel', {}, { Cookie: session })
   assert.equal(cancel.status, 409)
 })
 
@@ -204,6 +204,23 @@ test('a season match is checked, saved beside the match of its show, and removed
     { [library_key]: 100 },
     'Restoring automatic matching only removes the selected season rule',
   )
+})
+
+test('a change that does not say JSON is refused, except a webhook', async () => {
+  for (const [method, path] of [
+    ['POST', '/api/auth/setup'],
+    ['POST', '/api/auth/logout'],
+    ['POST', '/api/scan'],
+    ['DELETE', '/api/scanned-data'],
+  ])
+    for (const headers of [{}, { 'Content-Type': 'text/plain' }] as Record<string, string>[]) {
+      const response = await fetch(`${baseUrl}${path}`, { method, headers })
+      assert.equal(response.status, 415, `${method} ${path}`)
+    }
+  const charset = await post('/api/scan', {}, { 'Content-Type': 'application/json; charset=utf-8' })
+  assert.equal(charset.status, 401)
+  const webhook = await fetch(`${baseUrl}/api/webhooks/sonarr`, { method: 'POST', body: '{}' })
+  assert.equal(webhook.status, 401)
 })
 
 test('malformed request targets return 400 without terminating the server', async () => {
@@ -267,6 +284,8 @@ test('large JSON answers are compressed for browsers that accept it, with an exa
 
 // Last, because it locks the address every test signs in from.
 test('the sign-in limit holds for wrong passwords sent at once', async () => {
+  const right = await post('/api/auth/login', { ...ACCOUNT, password: NEW_PASSWORD })
+  assert.equal(right.status, 200, 'Mistakes of the tests above no longer count')
   const wrong = { ...ACCOUNT, password: 'definitely incorrect' }
   const failures = await Promise.all(Array.from({ length: 8 }, () => post('/api/auth/login', wrong)))
   assert.deepEqual(failures.map(response => response.status).sort(), [401, 401, 401, 401, 401, 429, 429, 429])

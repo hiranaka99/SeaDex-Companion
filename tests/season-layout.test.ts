@@ -305,6 +305,25 @@ test('a short entry of half a season or more takes no season that aired years af
   assert.deepEqual(aligned(alignedWith(seasons, ...yuuna)), [[100], [200], [300], [400]])
 })
 
+test('a season still airing takes its own entry, not a short one of an earlier year TVDB files as specials', () => {
+  // The Seven Deadly Sins: "Signs of Holy War" (2016) comes before the Season 2 of 2018.
+  const chain = [ofYear(2014, entry(1, 100, 24)), ofYear(2016, entry(2, 200, 4)), ofYear(2018, entry(3, 300, 24))]
+  for (const listed of [1, 4, 6, 10, 21, 24])
+    assert.deepEqual(
+      aligned(
+        alignedWith(
+          [
+            { episodes: 24, year: 2014 },
+            { episodes: listed, year: 2018 },
+          ],
+          ...chain,
+        ),
+      ),
+      [[100], [300]],
+      `${listed} listed`,
+    )
+})
+
 test('separate entries that add up to a season share it only when they aired by the time it did', () => {
   const [first, second] = [ofYear(2010, entry(1, 100, 13)), ofYear(2025, entry(2, 200, 13))]
   const original = { episodes: 26, year: 2010 }
@@ -341,6 +360,25 @@ test('a new season with one episode listed does not split the entry the season b
   )
   assert.deepEqual(season(alignedWith([11, 1], stampede), 2).split, { seasons: [1, 2], spanEpisodes: 12 })
   assert.deepEqual(season(alignedWith([7, 5, 12], stampede, stargaze), 2).split, { seasons: [1, 2], spanEpisodes: 12 })
+})
+
+test('the first episode of a new season does not move the finished seasons before it to other entries', () => {
+  // Lupin III: the 24 episodes of Season 5 and the first of Season 6 are as many as the 25 of Part 6.
+  const later = entry(2, 200, 24, 24, 25)
+  const lupin = (listed: number) =>
+    aligned(
+      alignedWith(
+        [
+          { episodes: 23, year: 1971 },
+          { episodes: 26, year: 2015 },
+          { episodes: 24, year: 2018 },
+          { episodes: listed, year: 2021 },
+        ],
+        ofYear(1971, entry(1, 100, 23)),
+        { ...later, parts: later.parts.map((part, index) => ({ ...part, year: [2015, 2018, 2021][index] })) },
+      ),
+    )
+  for (const listed of [1, 2, 24]) assert.deepEqual(lupin(listed), [[100], [200], [201], [202]], `${listed} listed`)
 })
 
 test('new episodes belong to the first part AniList gives no count for, not to a part announced after it', () => {

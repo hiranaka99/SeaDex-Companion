@@ -8,6 +8,8 @@
 
 The whole scan has one freshness cutoff, taken once its sources are ready. Every title is resolved against it (`warmedAt`), so a later title cannot start a series of individual refreshes as the clock advances. Cache writes keep the actual fetch times, and the next scan checks expiry afresh.
 
+A chain's entries come in the order the walk finds them. Two neighbours change places when AniList names the second as the first's prequel and dates it earlier: *.hack//SIGN* (2002) has *Roots* (2006) as a direct sequel and reaches *Legend of the Twilight* (2003), the prequel of *Roots*, only through an OVA. AniList's links or years alone do not decide it. It names the 2017 web series of *Gundam Build Fighters* as the prequel of the 2014 season, and ordering whole chains by year renumbers *Monogatari*, whose seasons are matched by those numbers when the library does not show Season 1.
+
 A fresh chain that misses a Sonarr season its title must reach is refreshed once, together with every other such chain and not title by title.
 
 ## Matching a series by its TVDB ID
@@ -52,7 +54,7 @@ Within a quota window the transport keeps the lower of the local balance and the
 
 A 429 holds back both lanes. One with a `Retry-After` ends the quota window no later than that, because the reported reset time is on AniList's clock: on a machine whose clock is behind, it would hold requests for as long as the clocks differ.
 
-Pacing, backoff and the quota window are measured on a clock that stands still when the system clock is set back (`neverBack`), so none of them grows by the change. The dates of cache entries keep the system clock.
+Pacing, backoff and the quota window are measured on a clock that stands still when the system clock is set back (`neverBack`), so none of them grows by the change. The dates of cache entries keep the system clock, and what warming loaded up to the scan's cutoff counts as fresh for that scan also when the clock is set back before every title is resolved.
 
 ## The metadata cache
 

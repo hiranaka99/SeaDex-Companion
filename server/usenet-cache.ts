@@ -27,6 +27,7 @@ export interface UsenetCacheRecord {
   lookup?: Observation
   failure?: Failure
   negativeStreak?: number
+  removed?: { entry_id: string; at: number }
 }
 
 export function providerFingerprint(provider: UsenetProvider, settings: ProviderSettings): string {
@@ -165,6 +166,12 @@ export class PersistentUsenetCache {
     this.prune(record => record.fingerprint === fingerprints[record.provider])
   }
 
+  retryFailures(provider: UsenetProvider): void {
+    this.load()
+    for (const [key, record] of this.records)
+      if (record.provider === provider && record.failure) this.records.set(key, { ...record, retryAt: 0 })
+  }
+
   retainHashes(hashes: ReadonlySet<string>): number {
     return this.prune(record => hashes.has(record.hash))
   }
@@ -190,7 +197,10 @@ export class PersistentUsenetCache {
 
   private snapshot(): unknown {
     const observed = [...this.records.values()].filter(record => record.lookup)
-    return { version: 1, records: observed.map(record => ({ ...record, retryAt: 0, failure: undefined })) }
+    return {
+      version: 1,
+      records: observed.map(record => ({ ...record, retryAt: 0, failure: undefined, removed: undefined })),
+    }
   }
 
   flush(): boolean {

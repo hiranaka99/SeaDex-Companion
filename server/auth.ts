@@ -15,7 +15,10 @@ import { errorMessage } from '../shared/errors.js'
 
 export const AUTH_FILE = join(DATA_DIR, 'auth.json')
 export const AUTH_SESSIONS_FILE = join(DATA_DIR, 'auth_sessions.json')
-const SESSION_COOKIE = 'seadex_session'
+// Browsers never let a plain HTTP answer replace a Secure cookie, so each scheme has its own. 3.8.0 and earlier used
+// the first name for both, so both are read whatever the scheme.
+const SECURE_SESSION_COOKIE = 'seadex_session'
+const HTTP_SESSION_COOKIE = 'seadex_session_http'
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const LOGIN_ATTEMPTS_PER_WINDOW = 5
@@ -172,23 +175,25 @@ function loadAuthRecord(): AuthRecord {
   return parsed as unknown as AuthRecord
 }
 
-export function requestToken(request: IncomingMessage): string | null {
-  const header = request.headers.cookie || ''
-  for (const part of header.split(';')) {
+function requestTokens(request: IncomingMessage): string[] {
+  return (request.headers.cookie || '').split(';').flatMap(part => {
     const [name, ...valueParts] = part.trim().split('=')
-    if (name !== SESSION_COOKIE) continue
+    if (name !== SECURE_SESSION_COOKIE && name !== HTTP_SESSION_COOKIE) return []
     try {
-      return decodeURIComponent(valueParts.join('='))
+      return [decodeURIComponent(valueParts.join('='))]
     } catch {
-      return null
+      return []
     }
-  }
-  return null
+  })
 }
 
-function sessionUsername(request: IncomingMessage): string | null {
-  const token = requestToken(request)
-  if (!token) return null
+/** A browser may send two session cookies of which one has ended, so the one still signed in counts. */
+export function requestToken(request: IncomingMessage): string | null {
+  const tokens = requestTokens(request)
+  return tokens.find(token => liveSession(token)) ?? tokens[0] ?? null
+}
+
+function liveSession(token: string): Session | null {
   const session = sessions.get(token)
   if (!session) return null
   if (session.expiresAt <= Date.now()) {
@@ -200,7 +205,12 @@ function sessionUsername(request: IncomingMessage): string | null {
     }
     return null
   }
-  return session.username
+  return session
+}
+
+function sessionUsername(request: IncomingMessage): string | null {
+  const token = requestToken(request)
+  return token === null ? null : (liveSession(token)?.username ?? null)
 }
 
 function createSession(username: string): string {
@@ -210,26 +220,31 @@ function createSession(username: string): string {
   return token
 }
 
-function failedLogins(address: string): number {
-  const limit = loginLimits.get(address)
+type LimitedAccess = 'login' | 'webhook'
+
+/** Counted apart: behind a proxy Sonarr and the person share one address, and an old webhook password would lock both. */
+const limitKey = (access: LimitedAccess, request: IncomingMessage): string => `${access}:${clientAddress(request)}`
+
+function failedLogins(key: string): number {
+  const limit = loginLimits.get(key)
   if (!limit || limit.resetAt <= Date.now()) {
-    loginLimits.delete(address)
+    loginLimits.delete(key)
     return 0
   }
   return limit.attempts
 }
 
-function checkLoginLimit(address: string): void {
-  if (failedLogins(address) < LOGIN_ATTEMPTS_PER_WINDOW) return
-  const minutes = Math.max(1, Math.ceil((loginLimits.get(address)!.resetAt - Date.now()) / 60_000))
+function checkLoginLimit(key: string): void {
+  if (failedLogins(key) < LOGIN_ATTEMPTS_PER_WINDOW) return
+  const minutes = Math.max(1, Math.ceil((loginLimits.get(key)!.resetAt - Date.now()) / 60_000))
   throw new AuthError(429, `Too many login attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`)
 }
 
-function recordFailedLogin(address: string): void {
+function recordFailedLogin(key: string): void {
   const now = Date.now()
-  const current = loginLimits.get(address)
+  const current = loginLimits.get(key)
   if (!current || current.resetAt <= now) {
-    loginLimits.set(address, { attempts: 1, resetAt: now + LOGIN_WINDOW_MS })
+    loginLimits.set(key, { attempts: 1, resetAt: now + LOGIN_WINDOW_MS })
   } else {
     current.attempts += 1
   }
@@ -284,33 +299,27 @@ export async function verifyBasicCredentials(request: IncomingMessage, credentia
     const fingerprint = basicFingerprint(username, password, record)
     const trustedUntil = basicVerified.get(fingerprint)
     if (trustedUntil !== undefined && trustedUntil > Date.now()) {
-      const address = clientAddress(request)
-      checkLoginLimit(address)
-      loginLimits.delete(address)
+      const key = limitKey('webhook', request)
+      checkLoginLimit(key)
+      loginLimits.delete(key)
       return record.username
     }
     basicVerified.delete(fingerprint)
-    await verifyAccount(request, record, username, password)
+    await verifyAccount(limitKey('webhook', request), record, username, password)
     basicVerified.set(fingerprint, Date.now() + BASIC_TRUST_MS)
     return record.username
   })
 }
 
 /** Runs under the account lock, so the limit counts every earlier attempt and the account cannot change meanwhile. */
-async function verifyAccount(
-  request: IncomingMessage,
-  record: AuthRecord,
-  username: string,
-  password: string,
-): Promise<void> {
-  const address = clientAddress(request)
-  checkLoginLimit(address)
+async function verifyAccount(limit: string, record: AuthRecord, username: string, password: string): Promise<void> {
+  checkLoginLimit(limit)
   const tooLong = username.length > 64 || password.length > 1024
   if (tooLong || !(await argon2.verify(record.password_hash, password)) || username !== record.username) {
-    recordFailedLogin(address)
+    recordFailedLogin(limit)
     throw new AuthError(401, 'Invalid username or password')
   }
-  loginLimits.delete(address)
+  loginLimits.delete(limit)
 }
 
 export async function login(
@@ -321,7 +330,7 @@ export async function login(
   return withAccountLock(async () => {
     const record = accountRecord()
     const { username, password } = credentialsOf(usernameValue, passwordValue)
-    await verifyAccount(request, record, username, password)
+    await verifyAccount(limitKey('login', request), record, username, password)
     return { token: createSession(username), username }
   })
 }
@@ -344,16 +353,21 @@ export async function updateAccount(
     const requestedPassword = String(newPasswordValue ?? '')
     const { username, password } = validateCredentials(usernameValue, requestedPassword || currentPassword)
     const record = await createAuthRecord(username, password)
-    saveAuthRecord(record)
+    // Saved first: were only this write to fail, the next start would bring back the sessions of the old password.
     sessions.clear()
+    saveSessions()
+    saveAuthRecord(record)
     const token = createSession(username)
     return { token, username }
   })
 }
 
 export function logout(request: IncomingMessage): void {
-  const token = requestToken(request)
-  if (token && sessions.delete(token)) saveSessions()
+  const tokens = requestTokens(request)
+  if (!tokens.length) return
+  for (const token of tokens) sessions.delete(token)
+  // Also when it is no longer in memory: an earlier sign-out may have failed to write the file.
+  saveSessions()
 }
 
 function requestIsSecure(request: IncomingMessage): boolean {
@@ -365,10 +379,14 @@ function requestIsSecure(request: IncomingMessage): boolean {
   )
 }
 
+const COOKIE_ATTRIBUTES = 'Path=/; HttpOnly; SameSite=Strict'
+
 export function sessionCookie(request: IncomingMessage, token: string): string {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_SECONDS}${requestIsSecure(request) ? '; Secure' : ''}`
+  const secure = requestIsSecure(request)
+  return `${secure ? SECURE_SESSION_COOKIE : HTTP_SESSION_COOKIE}=${encodeURIComponent(token)}; ${COOKIE_ATTRIBUTES}; Max-Age=${SESSION_TTL_SECONDS}${secure ? '; Secure' : ''}`
 }
 
-export function expiredSessionCookie(request: IncomingMessage): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${requestIsSecure(request) ? '; Secure' : ''}`
+export function expiredSessionCookies(request: IncomingMessage): string[] {
+  const secure = requestIsSecure(request) ? '; Secure' : ''
+  return [SECURE_SESSION_COOKIE, HTTP_SESSION_COOKIE].map(name => `${name}=; ${COOKIE_ATTRIBUTES}; Max-Age=0${secure}`)
 }

@@ -110,7 +110,7 @@ test('progress, cancelable listing, control, and cancellation run through in-mem
     assert.deepEqual(cancelled.removed, [{ record_id: usenetRecord.id, client: 'sabnzbd' }])
     assert.deepEqual(memory.usenet.removed, [{ nativeId: 'nzo-1', removeFiles: false }])
 
-    await controlRecord(config, unconfirmedRecord.id, 'remove', false, memory.clients)
+    await controlRecord(config, unconfirmedRecord.id, 'stop_tracking', false, memory.clients)
     assert.deepEqual(memory.usenet.forgotten, [unconfirmedRecord.id])
     assert.deepEqual(downloadRecords(), [])
   })

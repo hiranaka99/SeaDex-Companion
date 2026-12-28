@@ -291,7 +291,13 @@ export async function qbReadFileSelection(config: Config, hash: string): Promise
   return (await qbTorrentFiles(config, hash)).map(file => ({ name: String(file.name || ''), on: switchedOn(file) }))
 }
 
-export async function qbEnableTorrentFiles(config: Config, hash: string, paths: string[]): Promise<void> {
+/** `enabled` runs before another change to the torrent can start. */
+export async function qbEnableTorrentFiles(
+  config: Config,
+  hash: string,
+  paths: string[],
+  enabled?: () => void,
+): Promise<void> {
   const id = hash.toLowerCase()
   return withTorrentLocks(config, [id], async () => {
     const files = await qbTorrentFiles(config, id)
@@ -310,11 +316,37 @@ export async function qbEnableTorrentFiles(config: Config, hash: string, paths: 
         new URLSearchParams({ hash: id, id: ids, priority: '1' }),
       )
     }
+    enabled?.()
+  })
+}
+
+/** Finishes choosing the files of a torrent whose add was cut short. `pending` is asked once no other send holds it. */
+export async function qbFinishSelection(
+  config: Config,
+  hash: string,
+  pending: () => string[] | null,
+  selected: () => void,
+): Promise<void> {
+  const id = hash.toLowerCase()
+  return withTorrentLocks(config, [id], async () => {
+    const paths = pending()
+    if (!paths) return
+    const stateBody = new URLSearchParams({ hashes: id })
+    try {
+      if (paths.length) await qbSelectTorrentFiles(config, id, paths)
+      else await qbSetTorrentState(config, 'start', stateBody)
+    } catch (error) {
+      // Left running, it would download every file as soon as its metadata arrives.
+      await qbSetTorrentState(config, 'stop', stateBody).catch(() => {})
+      throw error
+    }
+    selected()
   })
 }
 
 export interface QbOwnershipHooks {
   record: (hash: string) => void
+  selected?: () => void
   forget: (hash: string) => void
 }
 
@@ -415,6 +447,7 @@ export async function qbAddTorrent(
           }
           throw error
         }
+        if (selectedFiles.length) ownership?.selected?.()
         return
       }
     }

@@ -44,7 +44,7 @@ import type { ReviewedChange } from './release-changes.js'
 import type { AuthState, Config, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
 import type { UpdateInfo, UpdateStatus } from '../../shared/update-contracts.js'
 
-export type DownloadAction = 'pause' | 'resume' | 'remove'
+export type DownloadAction = 'pause' | 'resume' | 'remove' | 'stop_tracking'
 
 export type DownloadAcknowledge = NonNullable<DownloadSubmission['acknowledge']>
 
@@ -77,11 +77,13 @@ async function api<T = unknown>(path: string, opts: RequestInit = {}, timeoutMs:
   return r.json()
 }
 
-const post = (body: unknown): RequestInit => ({
-  method: 'POST',
+/** The server refuses a change whose request does not say JSON, also one without a body. */
+const change = (method: 'POST' | 'DELETE'): RequestInit => ({
+  method,
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
 })
+
+const post = (body: unknown): RequestInit & { body: string } => ({ ...change('POST'), body: JSON.stringify(body) })
 
 export const reviewExpired = (error: unknown): boolean => error instanceof SubmissionError && error.status === 410
 
@@ -106,7 +108,7 @@ export const setupAuth = (username: string, password: string) =>
 export const login = (username: string, password: string) =>
   api<AuthState>('/api/auth/login', post({ username, password }))
 
-export const logout = () => api<{ ok: boolean }>('/api/auth/logout', { method: 'POST' })
+export const logout = () => api<{ ok: boolean }>('/api/auth/logout', change('POST'))
 
 export const updateAccount = (username: string, currentPassword: string, newPassword: string) =>
   api<AuthState>('/api/auth/account', post({ username, current_password: currentPassword, new_password: newPassword }))
@@ -123,7 +125,7 @@ export const getConfig = () =>
   })
 
 export const clearScannedData = () =>
-  api<{ ok: boolean; cleared: { cacheEntries: number; results: number } }>('/api/scanned-data', { method: 'DELETE' })
+  api<{ ok: boolean; cleared: { cacheEntries: number; results: number } }>('/api/scanned-data', change('DELETE'))
 
 export const getScannedDataInfo = () => api<{ ok: boolean } & ScannedDataInfo>('/api/scanned-data')
 
@@ -166,7 +168,7 @@ export const getArrOptions = (service: IntegrationService, config: ConfigUpdate)
   api<{ ok: boolean } & ArrScopeOptions>('/api/arr/options', post({ service, config }))
 
 export const removeArrTags = () =>
-  api<{ ok: boolean; removed: number }>('/api/arr-tags/remove', { method: 'POST' }, 120_000)
+  api<{ ok: boolean; removed: number }>('/api/arr-tags/remove', change('POST'), 120_000)
 
 export const testConnection = (service: IntegrationService, config: ConfigUpdate) =>
   api<{ ok: boolean; message: string }>('/api/config/test', post({ service, config }))
@@ -180,7 +182,7 @@ export const getUpdateStatus = () => api<UpdateStatus>('/api/update/status', {},
 export const installUpdate = (attempt: string) =>
   api<{ ok: boolean; version: string; restarting: boolean }>(
     `/api/update/install?attempt=${encodeURIComponent(attempt)}`,
-    { method: 'POST' },
+    change('POST'),
     6 * 60_000,
   )
 
@@ -236,10 +238,10 @@ export const getLogs = (lines = 500) =>
 export const startScan = (libraryKey?: string) =>
   api<{ ok: boolean; error?: string }>(
     '/api/scan',
-    libraryKey === undefined ? { method: 'POST' } : post({ library_key: libraryKey }),
+    libraryKey === undefined ? change('POST') : post({ library_key: libraryKey }),
   )
 
-export const cancelScan = () => api<{ ok: boolean; error?: string }>('/api/scan/cancel', { method: 'POST' })
+export const cancelScan = () => api<{ ok: boolean; error?: string }>('/api/scan/cancel', change('POST'))
 
 export type SelectionInput = DownloadSelection
 
@@ -276,12 +278,10 @@ export const usenetAvailability = (
   refresh = false,
   signal?: AbortSignal,
   work: UsenetAvailabilityWork = {},
-  init: Pick<RequestInit, 'keepalive'> = {},
 ) =>
   api<UsenetAvailabilityResponse>(
     '/api/usenet/availability',
     {
-      ...init,
       ...post({
         selections,
         refresh: refresh || undefined,
@@ -294,13 +294,15 @@ export const usenetAvailability = (
     null,
   )
 
+const KEEPALIVE_BYTES = 60_000
+
 export const cancelUsenetChecks = (rows: SelectionInput[]): void => {
   if (!rows.length) return
-  const selections = rows.map(({ key, release, identity }) => ({ key, release, identity }))
-  // `keepalive` lets the request outlive a page that is being closed.
-  void usenetAvailability(selections, false, undefined, { cancel_verify: selections }, { keepalive: true }).catch(
-    () => {},
-  )
+  const request = post({ cancel_verify: rowRefs(rows) })
+  // `keepalive` lets the request outlive a page that is being closed, but browsers refuse one once the bodies of all
+  // such requests under way pass 64 KiB. The rows' identities list every file name, so they are left out.
+  const keepalive = new TextEncoder().encode(request.body).length < KEEPALIVE_BYTES
+  void api('/api/usenet/availability', { ...request, keepalive }, null).catch(() => {})
 }
 
 let usenetAvailabilityRevision = 0

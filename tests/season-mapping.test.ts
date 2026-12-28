@@ -90,6 +90,28 @@ describe('AniList season chains', () => {
     )
   })
 
+  test('puts an entry after the earlier one AniList names as its prequel, also when the walk finds it first', async () => {
+    const nodes = new Map([
+      [48, node(48, '.hack//SIGN', 2002, 'SPRING', 26, { sequel: 873 })],
+      [299, node(299, '.hack//Liminality', 2002, null, 4, { format: 'OVA', sequel: 298, prequel: 48 })],
+      [298, node(298, '.hack//Legend of the Twilight', 2003, 'WINTER', 12, { prequel: 299 })],
+      [873, node(873, '.hack//Roots', 2006, 'SPRING', 26, { prequel: 298 })],
+    ])
+    nodes.get(48)!.relations.edges.push({ relationType: 'SEQUEL', node: { id: 299 } })
+    const order = async () => (await makeChain(nodes)).map(entry => [entry.season, entry.id])
+    assert.deepEqual(await order(), [
+      [1, 48],
+      [2, 298],
+      [3, 873],
+    ])
+    nodes.get(298)!.seasonYear = 2017
+    assert.deepEqual(await order(), [
+      [1, 48],
+      [2, 873],
+      [3, 298],
+    ])
+  })
+
   test('prefers canonical titles over side stories or sequels', () => {
     const frieren = [
       { id: 170068, format: 'ONA', seasonYear: 2023, title: { romaji: 'Sousou no Frieren: ●● no Mahou' } },

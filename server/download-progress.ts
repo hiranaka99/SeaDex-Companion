@@ -17,6 +17,7 @@ import {
   donePhase,
   downloadRecords,
   downloadRows,
+  downloadSelected,
   findDownloadRecord,
   finishedRevision,
   importTracks,
@@ -104,22 +105,40 @@ function importView(config: Config, record: OwnedDownloadRecord): DownloadImport
   }
 }
 
+const sending = new Set<string>()
+
+/** Forgotten before its send ends, a download the client then accepts would be followed nowhere. */
+export async function whileSending(recordId: string, send: () => Promise<unknown>): Promise<void> {
+  sending.add(recordId)
+  try {
+    await send()
+  } finally {
+    sending.delete(recordId)
+  }
+}
+
+const sendingText = (record: OwnedDownloadRecord, client: DownloadClientAdapter): string =>
+  `The ${record.protocol === 'usenet' ? 'NZB' : 'torrent'} is being sent to ${client.label}.`
+
 function unconfirmedView(record: OwnedDownloadRecord, client: DownloadClientAdapter): DownloadProgress {
   const view = baseProgress(record)
+  if (sending.has(record.id)) return { ...view, phase: 'queued', state: 'sending', error: sendingText(record, client) }
   return {
     ...view,
     phase: 'acceptance_unknown',
     error: `Submission status unknown. Check ${client.label} before retrying.`,
-    capabilities: { ...view.capabilities, remove: true },
+    capabilities: { ...view.capabilities, stop_tracking: true },
   }
 }
 
 function unboundView(record: OwnedDownloadRecord, client: DownloadClientAdapter): DownloadProgress {
+  const view = baseProgress(record)
   return {
-    ...baseProgress(record),
+    ...view,
     phase: record.last_phase === 'error' ? 'error' : 'unavailable',
     state: 'unbound',
-    error: `Saved from a different ${client.label} URL; controls are disabled until it is restored.`,
+    error: `Sent to another ${client.label} address. Set that address again to control this download, or stop tracking it if the address is gone.`,
+    capabilities: { ...view.capabilities, stop_tracking: true },
   }
 }
 
@@ -202,6 +221,51 @@ export function activeDownloads(): ActiveDownloads {
   return { count, revision: ledgerRevision(), finished: finishedRevision() }
 }
 
+const SELECTION_RETRY_MS = 60_000
+const selectionRetries = new Map<string, number>()
+
+/** A send cut short by a restart or a lost answer leaves a torrent with every file on. */
+function finishSelection(client: DownloadClientAdapter, { id, native_id }: OwnedDownloadRecord): void {
+  if (!client.finishSelection || performance.now() < (selectionRetries.get(id) ?? 0)) return
+  selectionRetries.set(id, Infinity)
+  const pending = () => {
+    const record = findDownloadRecord(id)
+    return record?.selecting && !record.removed_at ? (record.scope ?? []) : null
+  }
+  void client
+    .finishSelection(native_id, pending, () => downloadSelected(id))
+    .then(
+      () => void selectionRetries.delete(id),
+      (error: unknown) => {
+        selectionRetries.set(id, performance.now() + SELECTION_RETRY_MS)
+        log('WARNING', `Could not finish choosing the files of a torrent, trying again later: ${errorMessage(error)}`)
+      },
+    )
+    .finally(invalidateProgressSnapshot)
+}
+
+/** Resumed before its files are chosen, the torrent would download all of them. */
+const whileSelecting = (job: LiveJob): LiveJob => ({
+  ...job,
+  phase: job.phase === 'paused' ? 'queued' : job.phase,
+  capabilities: { ...job.capabilities, pause: false, resume: false },
+})
+
+let saveFailed = false
+
+/** A full disk must not stop a read: removing downloads is what frees it. The next read finds the same changes again. */
+function saveRead(save: () => unknown): boolean {
+  try {
+    save()
+    saveFailed = false
+  } catch (error) {
+    if (!saveFailed)
+      log('WARNING', `Could not save the state of the downloads, trying again at the next read: ${errorMessage(error)}`)
+    saveFailed = true
+  }
+  return !saveFailed
+}
+
 interface ProgressRead {
   progress: AllDownloadProgress
   live: Map<string, LiveJob>
@@ -210,6 +274,8 @@ interface ProgressRead {
 interface ClientRead {
   downloads: Record<string, DownloadProgress>
   live: Map<string, LiveJob>
+  /** What to log once the read is saved. */
+  untracked: string[]
 }
 
 async function readClient(
@@ -245,13 +311,18 @@ async function readClient(
   let handedOff = 0
   for (let record of bound) {
     const unconfirmed = record.state === 'acceptance_unknown'
-    if (unconfirmed && client.nativeIdIsSourceHash && clientState.jobs.has(record.source_hash))
-      record = setDownloadNative(record.id, record.source_hash) || record
+    if (unconfirmed && client.nativeIdIsSourceHash && clientState.jobs.has(record.source_hash)) {
+      const { id, source_hash } = record
+      saveRead(() => setDownloadNative(id, source_hash))
+      record = findDownloadRecord(id) || record
+    }
     if (record.state === 'acceptance_unknown') {
       downloads[record.id] = unconfirmedView(record, client)
       continue
     }
-    const job = clientState.jobs.get(record.native_id)
+    const listed = clientState.jobs.get(record.native_id)
+    if (listed && record.selecting) finishSelection(client, record)
+    const job = listed && record.selecting ? whileSelecting(listed) : listed
     if (job) {
       downloads[record.id] = liveView(record, job)
       live.set(record.id, job)
@@ -265,7 +336,11 @@ async function readClient(
       if (nothingLeftToFollow(config, record)) {
         batch.markRemoved(record)
         handedOff++
-      } else downloads[record.id] = handedOffView(record)
+      } else {
+        downloads[record.id] = handedOffView(record)
+        // A part linked since the last read waits for a finish that no later read can see.
+        if (record.last_phase && donePhase(record.last_phase)) batch.setPhase(record, record.last_phase)
+      }
     } else if (clientState.complete && client.nativeIdIsSourceHash && isStaleUnobserved(record)) {
       batch.markRemoved(record)
       retired++
@@ -274,17 +349,16 @@ async function readClient(
       if (clientState.complete && record.last_phase) batch.setPhase(record, 'missing')
     }
   }
+  const untracked: string[] = []
   if (handedOff)
-    log(
-      'INFO',
+    untracked.push(
       `Stopped tracking ${handedOff} finished ${client.jobNoun}(s) that left ${client.label}; the client was not changed`,
     )
   if (retired)
-    log(
-      'INFO',
+    untracked.push(
       `Stopped tracking ${retired} ${client.jobNoun}(s) that were never seen in ${client.label}; the client was not changed`,
     )
-  return { downloads, live }
+  return { downloads, live, untracked }
 }
 
 async function readDownloadProgress(
@@ -306,7 +380,7 @@ async function readDownloadProgress(
     Object.assign(downloads, read.downloads)
     for (const [recordId, job] of read.live) live.set(recordId, job)
   }
-  batch.commit()
+  if (saveRead(() => batch.commit())) for (const message of reads.flatMap(read => read.untracked)) log('INFO', message)
   for (const view of Object.values(downloads)) withImport(config, view)
   return { progress: { ok: true, downloads }, live }
 }
@@ -456,21 +530,25 @@ export async function controlRecord(
 ): Promise<DownloadControlResult> {
   const record = findDownloadRecord(recordId)
   if (!record || record.removed_at) throw new OwnershipError('Download record not found.', 404)
-  if (action !== 'pause' && action !== 'resume' && action !== 'remove')
+  if (action !== 'pause' && action !== 'resume' && action !== 'remove' && action !== 'stop_tracking')
     throw new OwnershipError('Unknown download action', 400)
   const client = clients[record.protocol]
-  if (record.state === 'acceptance_unknown' && action === 'remove') {
+  const bound = Boolean(record.endpoint) && record.endpoint === client.endpointId
+  if (record.state === 'acceptance_unknown' && sending.has(record.id))
+    throw new OwnershipError(`${sendingText(record, client)} Try again in a moment.`)
+  if (action === 'stop_tracking') {
+    if (bound && record.state !== 'acceptance_unknown')
+      throw new OwnershipError(`This download can be controlled in ${client.label} again, so it is still tracked.`)
     markDownloadRemoved(record.id)
     invalidateProgressSnapshot()
     client.forgotten?.(record.id)
     log(
       'INFO',
-      `Stopped tracking unconfirmed ${record.client} submission for ${record.source_hash.slice(0, 12)}; the client was not changed`,
+      `Stopped tracking ${bound ? 'an unconfirmed send' : 'a download sent to another address'} (${client.label}, ${record.source_hash.slice(0, 12)}); the client was not changed`,
     )
     return { ok: true, download: null }
   }
-  if (!record.endpoint || record.endpoint !== client.endpointId)
-    throw new OwnershipError('This download was added through a different client URL; controls are disabled.')
+  if (!bound) throw new OwnershipError('This download was added through a different client URL; controls are disabled.')
   if (record.state === 'acceptance_unknown')
     throw new OwnershipError('Submission status is unknown; check the download client before controlling this record.')
   const { progress, live } = await readDownloadProgress(config, [record], clients, { queueOnly: action !== 'remove' })
@@ -484,6 +562,8 @@ export async function controlRecord(
     return { ok: true, download: null }
   }
   if (!job?.active) throw new OwnershipError(view.error || client.notControllable)
+  if (record.selecting)
+    throw new OwnershipError('The files of this torrent are still being chosen; try again in a moment.')
   let confirmed: LiveJob | void
   try {
     confirmed = await client.control(record.native_id, action)
@@ -491,7 +571,8 @@ export async function controlRecord(
     invalidateProgressSnapshot()
   }
   if (confirmed) {
-    setDownloadPhase(record.id, confirmed.phase)
+    const { phase } = confirmed
+    saveRead(() => setDownloadPhase(record.id, phase))
     return { ok: true, download: withImport(config, liveView(findDownloadRecord(record.id) || record, confirmed)) }
   }
   const after = await readDownloadProgress(config, [record], clients, { queueOnly: true })

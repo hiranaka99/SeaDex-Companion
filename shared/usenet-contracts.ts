@@ -75,6 +75,14 @@ export interface UsenetHashAvailability {
   refresh_error?: string
 }
 
+/** What Prowlarr answered without finding anything is no longer fresh, so a check searches again. */
+export const searchExpired = (copy: UsenetHashAvailability): boolean =>
+  copy.provider === 'prowlarr' &&
+  (copy.state === 'no_match' || copy.state === 'lookup_failed') &&
+  copy.stale === true &&
+  !copy.candidate_count &&
+  !copy.refresh_error
+
 export interface UsenetAvailabilityResult {
   key: string
   release: number
@@ -90,7 +98,8 @@ export interface UsenetAvailabilityResult {
 }
 
 export interface UsenetAvailabilityRequest {
-  selections: { key: string; release: number; identity?: string }[]
+  /** May be left out of a request that only names `cancel_verify` rows. */
+  selections?: { key: string; release: number; identity?: string }[]
   refresh?: boolean
   search?: { key: string; release: number }[]
   verify?: { key: string; release: number }[]

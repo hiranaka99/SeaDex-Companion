@@ -672,6 +672,27 @@ function chainEntry(parts: ChainPart[], season = 1): ChainEntry {
   }
 }
 
+function prequelIds(data: JsonObject): number[] {
+  return (data.relations?.edges || [])
+    .filter((edge: JsonObject) => edge.relationType === 'PREQUEL')
+    .map((edge: JsonObject) => edge.node?.id)
+}
+
+/**
+ * AniList can link a series to a later season directly and to the one between only through an OVA (.hack//SIGN). A
+ * prequel it dates after its sequel stays, as Gundam Build Fighters' web series does.
+ */
+function prequelsFirst(groups: number[][], nodes: ReadonlyMap<number, JsonObject>): number[][] {
+  const ordered = [...groups]
+  const year = ([first]: number[]) => nodes.get(first)?.seasonYear
+  for (let index = 1; index + 1 < ordered.length; index++) {
+    const [group, next] = ordered.slice(index, index + 2)
+    const prequels = prequelIds(nodes.get(group[0])!)
+    if (year(next) < year(group) && next.some(id => prequels.includes(id))) ordered.splice(index, 2, next, group)
+  }
+  return ordered
+}
+
 const CHAIN_NODE_LIMIT = 50
 
 interface SequelWalk {
@@ -755,7 +776,11 @@ function cachedSequelIds(baseId: number, cache: JsonObject): number[] {
 
 function freshCache(entry: unknown, now: number, cutoff = now, lifetime = ANILIST_CACHE_TTL): boolean {
   if (!isRecord(entry)) return false
-  return typeof entry.fetched_at === 'number' && entry.fetched_at <= now && cutoff - entry.fetched_at < lifetime
+  return (
+    typeof entry.fetched_at === 'number' &&
+    entry.fetched_at <= Math.max(now, cutoff) &&
+    cutoff - entry.fetched_at < lifetime
+  )
 }
 
 function metadataFetchedAt(ids: number[], cache: JsonObject, now: number): number {
@@ -959,10 +984,10 @@ export function createAniList(options: AniListOptions = {}): AniList {
       const data = nodes.get(id)!
       let group: number[] | undefined
       if ((courPartNumber(data) || 0) >= 2) {
-        const prequels = (data.relations?.edges || [])
-          .filter((edge: JsonObject) => edge.relationType === 'PREQUEL')
-          .map((edge: JsonObject) => edge.node?.id)
-        group = prequels.map((prequel: number) => groupById.get(prequel)).find(Boolean) || groups.at(-1)
+        group =
+          prequelIds(data)
+            .map(prequel => groupById.get(prequel))
+            .find(Boolean) || groups.at(-1)
       }
       if (!group) {
         group = []
@@ -971,7 +996,7 @@ export function createAniList(options: AniListOptions = {}): AniList {
       group.push(id)
       groupById.set(id, group)
     }
-    const chain = groups.map((ids, index) => {
+    const chain = prequelsFirst(groups, nodes).map((ids, index) => {
       const parts = ids.map(id => mediaPart(id, nodes.get(id)!))
       return chainEntry(parts, index + 1)
     })

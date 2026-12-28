@@ -26,6 +26,7 @@ import { libraryItemKey, setExclusion } from '../server/user-rules.js'
 import { arrScopeOptions, testIntegration } from '../server/integration-tests.js'
 import { assessmentSignature, createScanService, librarySignature, resultSettingsChanged } from '../server/scan.js'
 import { currentResults, loadResultSettings } from '../server/current-results.js'
+import { arrWebhookEvent } from '../server/arr-webhook-events.js'
 import { scanCoordinator } from '../server/scan-coordinator.js'
 import { stubAniList } from './support/anilist.js'
 import { withFetch } from './support/fetch.js'
@@ -493,8 +494,14 @@ describe('a scan of several instances or of named titles', () => {
     assert.deepEqual(
       results.map(result => [result.key, result.library_key, result.instance, result.instance_name, result.arr_url]),
       [
-        ['Sonarr:42:1:Best', 'Sonarr:item10', undefined, undefined, 'http://sonarr/series/shared-anime'],
-        ['Sonarr@uhd4k:42:1:Best', 'Sonarr@uhd4k:item10', 'uhd4k', 'Sonarr 4K', 'http://sonarr4k/series/shared-anime'],
+        ['Sonarr:42@10:1:Best', 'Sonarr:item10', undefined, undefined, 'http://sonarr/series/shared-anime'],
+        [
+          'Sonarr@uhd4k:42@10:1:Best',
+          'Sonarr@uhd4k:item10',
+          'uhd4k',
+          'Sonarr 4K',
+          'http://sonarr4k/series/shared-anime',
+        ],
       ],
     )
     assert.deepEqual(results.map(cardKey), ['42', 'uhd4k:42'])
@@ -870,6 +877,12 @@ test('saved results are stale once scope, instances, or release preferences chan
   assert.equal(resultSettingsChanged(reachable, { count: 3 }), true)
   assert.equal(resultSettingsChanged(reachable, savedReachable), false)
   assert.equal(resultSettingsChanged(config, savedReachable), true)
+  const otherCoverage = { other_assessments: [assessmentSignature(reachable, ['ab', 'btn'])] }
+  assert.equal(
+    resultSettingsChanged(reachable, { count: 3, settings: { ...savedReachable.settings, ...otherCoverage } }),
+    false,
+    'Another coverage alone is no changed setting',
+  )
   assert.equal(
     resultSettingsChanged({ ...reachable, verify_release_files: false }, savedReachable),
     true,
@@ -970,6 +983,47 @@ describe('settings changed before a scan that cannot reach one instance', () => 
     assert.equal(outdated(smallest), false)
     await library.scan(smallest)
     assert.equal(library.additional().baseline, false)
+  })
+
+  test('results judged under a setting that was then put back stay outdated until a whole scan', async () => {
+    for (const [down, scope] of [
+      ['', { sonarr: [10] }],
+      ['sonarr4k', {}],
+    ] as const) {
+      const library = twoSonarrs()
+      await library.scan(config)
+      await library.scan(smallest, down, scope as ScanScope)
+      assert.equal(library.primary().current.best_group, 'Encode')
+      assert.equal(outdated(config), true)
+      await library.scan(config, '', { sonarr: [10] })
+      assert.equal(outdated(config), true, 'A scan of one title does not judge the others')
+      await library.scan(config)
+      assert.equal(library.primary().baseline, true)
+      assert.equal(outdated(config), false)
+    }
+  })
+
+  test('a queued title of the instance that was down stays queued, and the others do not', async () => {
+    const library = twoSonarrs()
+    const added = arrWebhookEvent('sonarr', 'SeriesAdd')
+    scanCoordinator().queueWebhook(added, 10)
+    scanCoordinator().queueWebhook(added, 10, undefined, { instanceId: 'uhd4k' })
+    const scanned = Promise.withResolvers<void>()
+    const start = (settings: Config) => {
+      const scan = library.scan(settings, 'sonarr4k')
+      void scan.then(scanned.resolve, scanned.reject)
+      return scan
+    }
+    assert.equal(scanCoordinator().startManual(config, {}, start), true)
+    await scanned.promise
+    const scopes: ScanScope[] = []
+    const later = Date.now() / 1000 + 301
+    await scanCoordinator().runDue(
+      () => config,
+      async (_config, _trigger, scope) => void scopes.push(scope),
+      later,
+    )
+    assert.deepEqual(scopes, [{ uhd4k: [10] }])
   })
 
   test('an instance without results leaves nothing outdated', async () => {

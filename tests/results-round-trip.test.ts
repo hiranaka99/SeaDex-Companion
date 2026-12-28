@@ -43,6 +43,7 @@ const RESULT_FIELDS: Record<OptionalKeys<ResultItem>, 'scan' | 'read'> = {
   search_titles: 'scan',
   mapping_override: 'scan',
   season_mapping_override: 'scan',
+  manual_match: 'scan',
 }
 const RELEASE_FIELDS: Record<OptionalKeys<Release>, 'scan'> = {
   part: 'scan',
@@ -127,6 +128,7 @@ function instanceTitle(): ResultItem[] {
       ],
     ]),
     libraryKey: 'Sonarr-sonarr-4k:item7',
+    mappingId: 100,
     arrUrl: null,
   })
 }

@@ -80,7 +80,7 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
   client_unreachable:
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
   other_address:
-    'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest.',
+    'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest, or stop tracking it if that address is gone.',
   other_instance:
     'qBittorrent holds a torrent once, under one category, so only one Sonarr or Radarr instance imports it.',
   torrent_failed: 'This torrent failed in qBittorrent. Recheck it there, or remove it and send this release again.',
@@ -100,7 +100,8 @@ const USENET_BESIDE: Partial<Record<PreflightBlocked['code'], true>> = {
   untracked_partial: true,
 }
 const USENET_INSTEAD = 'You can also download this release over Usenet.'
-const ADDRESS_FIRST = 'It was added through another qBittorrent address, so set that address again first.'
+const ADDRESS_FIRST =
+  'It was added through another qBittorrent address, so set that address again first, or stop tracking it if that address is gone.'
 
 class BlockedRows implements RowBlocks {
   readonly entries: PreflightBlocked[] = []
@@ -394,7 +395,7 @@ function blockContestedSources(
   units: readonly SubmissionUnit[],
   rows: readonly ResolvedRow[],
   blocks: BlockedRows,
-): void {
+): boolean {
   const resultOf = new Map(rows.map(row => [rowKey(row), row.result]))
   const resultsOf = (unit: SubmissionUnit) => unit.selections.flatMap(row => resultOf.get(rowKey(row)) ?? [])
   const bySource = new Map<string, SubmissionUnit[]>()
@@ -415,6 +416,7 @@ function blockContestedSources(
     for (const selection of unit.selections)
       blocks.add(selection, 'conflict', `(${unit.source_hash.slice(0, 12)}… via ${unit.protocol})`)
   }
+  return contested.length > 0
 }
 
 async function collectDiskChecks(clients: DownloadClients, newUnits: SubmissionUnit[]): Promise<DiskSpaceCheck[]> {
@@ -461,14 +463,15 @@ export async function planDownloads(
         blocks.add(row, 'category_missing', `(category: ${row.category})`)
   })
 
-  const clientUnits = await everyClient(adapters, (client, index) =>
-    planned[index].units({
-      presence: downloads.presence(client.protocol),
-      check: (source, row) => downloads.check(client.protocol, source, row.result),
-    }),
-  )
-  const units = clientUnits.flat()
-  blockContestedSources(config, units, rows, blocks)
+  const unitsOf = (protocol: DownloadProtocol) =>
+    plans.get(protocol)!.units({
+      presence: downloads.presence(protocol),
+      check: (source, row) => downloads.check(protocol, source, row.result),
+    })
+  let units = (await everyClient(adapters, client => unitsOf(client.protocol))).flat()
+  // A torrent shared with a blocked row still asks for that row's files.
+  if (blockContestedSources(config, units, rows, blocks))
+    units = [...(await unitsOf('torrent')), ...units.filter(unit => unit.protocol !== 'torrent')]
   const all = mergeUnits(
     units.flatMap(unit => {
       const selections = unit.selections.filter(selection => !blocks.has(selection))

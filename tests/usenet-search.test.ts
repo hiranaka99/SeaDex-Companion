@@ -700,6 +700,17 @@ test('no candidates and a failed indexer is a failed lookup; every indexer answe
   }
 })
 
+test('Search again on an absence leaves the wait for the next background search as long as it was', async t => {
+  let now = AT
+  setup(t, { indexers: [GEEK, SLUG] }, {}, { now: () => now })
+  for (let press = 0; press < 4; press++) await searchSource(config(), SOURCE, TERMS, { refresh: true })
+  assert.equal(record()?.negative_streak, 1)
+  now += DAY
+  await searchSource(config(), SOURCE, TERMS, { background: true })
+  await searchSource(config(), SOURCE, TERMS, { refresh: true })
+  assert.equal(record()?.negative_streak, 2)
+})
+
 test('a Prowlarr 429 with Retry-After: 3600 is not retried within the hour', async t => {
   let now = AT
   t.mock.method(Date, 'now', () => now)
@@ -790,6 +801,25 @@ test('an indexer Prowlarr disabled is not searched, and its channel is paused un
   assert.deepEqual(usenetSearchPauses(), [])
   assert.equal(searches(fake, 2).length, 2)
   assert.equal(again.availability.state, 'no_match')
+})
+
+test('a pause Prowlarr shortens ends with the new time, and one that own failures extended does not', async t => {
+  let now = AT
+  const until = (ms: number) => ({ ...GEEK, status: { disabledTill: new Date(AT + ms).toISOString() } })
+  const fake = setup(t, { indexers: [until(9 * HOUR)] }, {}, { now: () => now })
+  const { scheduler } = usenetParts().search
+  const reread = async (indexer: unknown) => {
+    fake.indexers = [indexer]
+    await relist()
+    prowlarrIndexerUsage(config())
+    return (scheduler.pausedUntil('prowlarr:2') - AT) / MINUTE
+  }
+  assert.equal(await reread(until(9 * HOUR)), 9 * 60)
+  assert.equal(await reread(until(5 * MINUTE)), 5)
+  scheduler.recordOutcome('prowlarr:2', { kind: 'failed', code: 'rate_limited', retry_after_ms: HOUR })
+  assert.equal(await reread(until(10 * MINUTE)), 60)
+  now += 20 * MINUTE
+  assert.equal(await reread(GEEK), 60)
 })
 
 test('a newly added indexer makes a record stale, and only that indexer is asked', async t => {
@@ -910,6 +940,51 @@ test('a refused Prowlarr key fails the whole lookup, stores nothing, and is not 
   now += 1
   fake.search = indexerId => feed(indexerId)
   assert.equal((await resolveSource(config(), SOURCE, TERMS, { limit: 3 })).availability.state, 'no_match')
+})
+
+test('an unreachable Prowlarr fails the whole lookup and stores nothing, also while its indexer list is known', async t => {
+  let now = AT
+  const down = () => Promise.reject(new TypeError('fetch failed'))
+  const fake = setup(t, { indexers: [GEEK, SLUG] }, {}, { now: () => now })
+  await relist()
+  fake.search = down
+  const failed = await searchSource(config(), SOURCE, TERMS)
+  assert.equal(failed.availability.state, 'lookup_failed')
+  assert.match(failed.availability.error ?? '', /^Could not reach Prowlarr/)
+  assert.equal(record(), undefined)
+  assert.deepEqual(usenetSearchPauses(), [])
+
+  fake.indexers = 'starting' as unknown as unknown[]
+  fake.calls.length = 0
+  await searchSource(config(), release('Second'), terms('Second'))
+  assert.equal(searches(fake).length, 0, 'the indexer list is read again before anything is searched')
+  now += HOUR
+  assert.equal(searchSnapshot(config(), SOURCE.id).availability.state, 'not_checked')
+})
+
+test('one dropped connection is the failure of its indexer when another one answered', async t => {
+  const fake = setup(t, {
+    indexers: [GEEK, SLUG],
+    search: indexerId =>
+      indexerId === 2
+        ? feed(2, [{ title: '[Vault] Show', link: 'post', size: 1.08 }])
+        : Promise.reject(new TypeError('fetch failed')),
+  })
+  const found = await searchSource(config(), SOURCE, TERMS)
+  assert.deepEqual([found.availability.state, found.availability.candidate_count], ['unverified', 1])
+  assert.deepEqual(
+    record()?.indexers.map(indexer => [indexer.name, indexer.answered]),
+    [
+      ['Geek', true],
+      ['Slug', false],
+    ],
+  )
+  for (const tag of ['Second', 'Third']) await searchSource(config(), release(tag), terms(tag))
+  assert.deepEqual(
+    usenetSearchPauses().map(pause => pause.label),
+    ['Slug'],
+  )
+  assert.equal(searches(fake, 5).length, 3)
 })
 
 test('a hash lookup still gets a slot while every indexer search hangs', async t => {

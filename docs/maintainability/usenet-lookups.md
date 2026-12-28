@@ -50,13 +50,15 @@ Foreground requests, those someone waits on, go before queued background work. B
 
 A foreground request may start soon after the last request on its channel, a background one only after a longer interval. The short foreground interval holds only while the channel is healthy: a rate limit widens the interval for both, and answers in a row narrow it again. The widened interval lives in memory only, so a restart starts every channel at its minimums.
 
-Rate limiting, or several transient failures in a row, pauses the channel for all requests, for longer when `Retry-After` asks. During a pause, foreground lookups fail fast with the reason while other channels keep answering, and background lookups wait and retry.
+Rate limiting, or several transient failures in a row, pauses the channel for all requests, for longer when `Retry-After` asks. During a pause, foreground lookups fail fast with the reason while other channels keep answering, and background lookups wait and retry. A background search through Prowlarr waits only when it has no other indexer to ask (see [Background search sweep](usenet-finder.md#background-search-sweep)).
 
-A Prowlarr indexer whose `status.disabledTill` lies in the future pauses its channel until then. The pause ends early once Prowlarr stops reporting it, unless failures of Companion's own requests extended it.
+Fetching an NZB from AnimeTosho or AmeNZB for a send is a foreground request on the same channel. An indexer that limits downloads is therefore paused, and a send during any pause is refused before anything is asked, with the time to try again.
+
+A Prowlarr indexer whose `status.disabledTill` lies in the future pauses its channel until then. The pause ends early once Prowlarr stops reporting it, and moves with the time Prowlarr reports, unless failures of Companion's own requests extended it.
 
 When the system clock is set back, spacing and pauses keep the time they had left when the scheduler last read the clock (`followClock`), so a lookup never waits for the clock to catch up. A pause until `disabledTill` keeps its end, which is Prowlarr's.
 
-A hash indexer's pause belongs to its connection. When its address or key changes, or it is switched off, its channel alone goes back to its first state, so the next lookup asks at once. Other settings, and those of the other indexer, leave it alone.
+A hash indexer's pause belongs to its connection. When its address or key changes, or it is switched off, its channel alone goes back to its first state, so the next lookup asks at once, also for a release whose lookup failed before. Other settings, and those of the other indexer, leave it alone.
 
 ## The background sweep
 
@@ -84,7 +86,9 @@ Neither a subject nor the segment lists of a document are read by one regular ex
 
 ## Freshness
 
-Freshness intervals are 7 days for a usable source and 10 minutes for processing. For no match, which an entry the indexer deleted counts as, they grow with consecutive absences: 1 hour, 6 hours, 1 day, then 7 days. A match resets that count. Lookup failures retry after one minute, or after the provider pause if that is longer; a failure dated later than now, from before the system clock was set back, may be retried at once. The finder's stored failures follow the same rule ([usenet-finder.md](usenet-finder.md#freshness)).
+Freshness intervals are 7 days for a usable source and 10 minutes for processing. For no match, which an entry the indexer deleted counts as, they grow with consecutive absences: 1 hour, 6 hours, 1 day, then 7 days. A match resets that count, and a refresh a person asks for (**Re-check**, **Refresh review**) starts the current interval again without lengthening it. Lookup failures retry after one minute, or after the provider pause if that is longer; a failure dated later than now, from before the system clock was set back, may be retried at once. The finder's stored failures follow the same rule ([usenet-finder.md](usenet-finder.md#freshness)).
+
+When a send finds that the indexer no longer has the NZB (HTTP 404 or 410, Newznab code 300), its match becomes an absence. The indexer may go on listing the entry, so that entry counts as absent for a day, also in a refresh, and the next indexer is asked instead. This is kept in memory only.
 
 An AnimeTosho entry without an NZB counts as processing only while its status is `processing` or it is under 48 hours old (or has no timestamp). Older entries are reported as no match, because AnimeTosho marks never-mirrored releases with status `unknown` indefinitely. AnimeTosho lookups use a 16 MiB response cap, because their per-file hashes and media info reach about 45 KB per file. AmeNZB lookups and capability probes keep the 512 KiB cap.
 

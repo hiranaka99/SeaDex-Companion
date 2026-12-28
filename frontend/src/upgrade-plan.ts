@@ -1,6 +1,6 @@
 import { leadsSelection, targetKey, wantedParts } from '../../shared/download-plan.js'
 import type { DownloadProtocol } from '../../shared/download-contracts.js'
-import { lastingKey } from '../../shared/ids.js'
+import { entryKey, lastingKey } from '../../shared/ids.js'
 import { addToList } from '../../shared/maps.js'
 import { cutsListed } from '../../shared/episode-cuts.js'
 import { episodeNumbersLabel } from '../../shared/releases.js'
@@ -174,16 +174,25 @@ function rowNow(rows: readonly PlanRow[], pick: PlanPick): { row: PlanRow; optio
 
 export function currentPicks(picks: PlanPicks, library: readonly ResultItem[]): PlanPicks {
   if (!picks.size || !library.length) return picks
+  const seasons = new Set(library.map(result => lastingKey(result.key)))
   const bySeason = new Map<string, [string, PlanPick][]>()
-  for (const saved of picks) addToList(bySeason, seasonOfRow(saved[0]), saved)
+  for (const saved of picks) {
+    const season = seasonOfRow(saved[0])
+    addToList(bySeason, seasons.has(season) ? season : entryKey(season), saved)
+  }
   const moved = new Map<string, [string, PlanPick]>()
   for (const result of library) {
-    const planned = bySeason.get(lastingKey(result.key))
-    if (!planned) continue
+    const season = lastingKey(result.key)
+    const planned = [...new Set([season, entryKey(season)])].flatMap(key => bySeason.get(key) ?? [])
+    if (!planned.length) continue
     const rows = planRows(result)
     const offers = (row: PlanRow, pick: PlanPick | undefined) => pick !== undefined && matchesPick(row.options, pick)
     for (const [id, pick] of planned) {
-      if (rows.some(row => row.id === id && offers(row, pick))) continue
+      const own = season + id.slice(seasonOfRow(id).length)
+      if (rows.some(row => row.id === own && offers(row, pick))) {
+        if (own !== id && !picks.has(own)) moved.set(id, [own, pick])
+        continue
+      }
       const now = rowNow(rows, pick)
       if (!now || offers(now.row, picks.get(now.row.id))) continue
       const renamed = identityOf(now.option.release) !== pick.identity

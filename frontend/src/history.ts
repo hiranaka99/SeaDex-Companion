@@ -56,6 +56,14 @@ export function pluralize(count: number, singular: string): string {
   return `${count.toLocaleString()} ${singular}${count === 1 ? '' : 's'}`
 }
 
+export const changedTitleCount = (changes: ScanHistoryChange[]): number =>
+  new Set(changes.map(({ library_key, arr, title }) => library_key ?? `${arr}\u0000${title}`)).size
+
+export function updatedTitles(scan: ScanHistoryEntry): string {
+  const updated = `${pluralize(changedTitleCount(scan.changes), 'title')} updated`
+  return scanChangeTotal(scan) > scan.changes.length ? `At least ${updated}` : updated
+}
+
 export type HistoryRow =
   | { kind: 'change'; change: ScanHistoryChange }
   | { kind: 'group'; type: 'new' | 'removed'; changes: ScanHistoryChange[] }

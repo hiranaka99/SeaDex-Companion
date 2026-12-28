@@ -48,7 +48,14 @@ export function libraryRelease(release: Release): LibraryRelease {
 }
 
 export function libraryResult(result: ResultItem): LibraryResult {
-  const { search_titles: _searchTitles, held_episodes: _held, releases, parts, ...rest } = result
+  const {
+    search_titles: _searchTitles,
+    held_episodes: _held,
+    manual_match: _manualMatch,
+    releases,
+    parts,
+    ...rest
+  } = result
   return {
     ...rest,
     releases: releases.map(libraryRelease),

@@ -41,6 +41,7 @@ test('format validation accepts token patterns and rejects prose', () => {
 
 test('stored timestamps parse in both server-local and ISO forms', () => {
   assert.equal(parseTimestamp('2026-11-21 18:40:29')?.getTime(), sample.getTime())
+  assert.equal(parseTimestamp(sample.toISOString())?.getTime(), sample.getTime())
   assert.equal(parseTimestamp('just now'), null)
   assert.equal(parseTimestamp(null), null)
 })

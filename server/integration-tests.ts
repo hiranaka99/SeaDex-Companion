@@ -52,6 +52,9 @@ async function testArrInstance(instance: ArrInstance): Promise<string> {
     return { asked, answer: await apiFollowed(asked, instance.key) }
   })
   const status = answer.data as { appName?: unknown; instanceName?: unknown; version?: unknown } | null
+  const other = instance.kind === 'sonarr' ? ARR_NAMES.radarr : ARR_NAMES.sonarr
+  if (status?.appName === other)
+    throw new Error(`This is ${other}'s address. Enter the Server URL and API key of ${ARR_NAMES[instance.kind]}.`)
   const name = String(status?.appName || status?.instanceName || ARR_NAMES[instance.kind])
   const connected = `Connected to ${name}${status?.version ? ` ${String(status.version)}` : ''}`
   if (answer.url === asked) return connected

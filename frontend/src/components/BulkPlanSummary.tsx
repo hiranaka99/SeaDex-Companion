@@ -12,10 +12,11 @@ type Props = BulkReviewView['plan'] & {
   onDiskSpace: (acknowledged: boolean) => void
 }
 
-type Verdict = 'checking' | 'low' | 'unverified' | 'ok' | 'idle'
+type Verdict = 'checking' | 'failed' | 'low' | 'unverified' | 'ok' | 'idle'
 
 const VERDICT_BOX: Record<Verdict, string> = {
   checking: 'border-accent/35 bg-accent/6',
+  failed: 'border-warn/40 bg-warn/6',
   low: 'border-bad/45 bg-bad/6',
   unverified: 'border-warn/40 bg-warn/6',
   ok: 'border-good/35 bg-good/6',
@@ -23,6 +24,7 @@ const VERDICT_BOX: Record<Verdict, string> = {
 }
 const VERDICT_TEXT: Record<Verdict, string> = {
   checking: 'text-accent-bright',
+  failed: 'text-warn',
   low: 'text-bad',
   unverified: 'text-warn',
   ok: 'text-good',
@@ -30,6 +32,7 @@ const VERDICT_TEXT: Record<Verdict, string> = {
 }
 const VERDICT_LABEL: Record<Verdict, string> = {
   checking: 'Checking…',
+  failed: 'Check failed',
   low: 'Low space',
   unverified: 'Needs acknowledgement',
   ok: 'Space available',
@@ -50,16 +53,18 @@ export default function BulkPlanSummary({
 }: Props) {
   const newUnits = (preflight?.new_torrents || 0) + (preflight?.new_nzbs || 0)
   const lowSpace = preflight?.disk_space.some(check => check.sufficient === false)
-  const unverifiedSpace = Boolean(error || preflight?.requires_space_ack)
+  const unverifiedSpace = preflight?.requires_space_ack === true
   const verdict: Verdict = checking
     ? 'checking'
-    : lowSpace
-      ? 'low'
-      : unverifiedSpace
-        ? 'unverified'
-        : newUnits > 0
-          ? 'ok'
-          : 'idle'
+    : error
+      ? 'failed'
+      : lowSpace
+        ? 'low'
+        : unverifiedSpace
+          ? 'unverified'
+          : newUnits > 0
+            ? 'ok'
+            : 'idle'
   const needsWhole = preflight?.requires_whole_ack === true
   const needsSpace = preflight?.requires_space_ack === true
   const nearExact = nearExactNote(preflight)
@@ -126,7 +131,7 @@ export default function BulkPlanSummary({
               {checking ? (
                 <Spinner size="xs" />
               ) : (
-                <Icon name={lowSpace || unverifiedSpace ? 'alert' : 'check'} size={13} />
+                <Icon name={error || lowSpace || unverifiedSpace ? 'alert' : 'check'} size={13} />
               )}
               {VERDICT_LABEL[verdict]}
             </span>

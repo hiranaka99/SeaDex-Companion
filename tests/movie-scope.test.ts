@@ -4,6 +4,7 @@ import type { LocalSeason, ReleaseCandidate, ResultItem } from '../server/types.
 import type { Release } from '../shared/contracts.js'
 import { assessTitle, assessedSeason, DEFAULT_ASSESSMENT } from './support/assessment.js'
 import { seadexEntry } from './support/seadex-entry.js'
+import { resultFinder } from '../shared/ids.js'
 
 const GB = 1024 ** 3
 
@@ -25,13 +26,18 @@ function release(group: string, names: string[], length = GB): ReleaseCandidate 
   }
 }
 
-function assessMovie(titles: string[], releases: ReleaseCandidate[], local: Partial<LocalSeason> = {}): ResultItem {
+function assessMovie(
+  titles: string[],
+  releases: ReleaseCandidate[],
+  local: Partial<LocalSeason> = {},
+  id = 1,
+): ResultItem {
   return assessedSeason(
     assessTitle({
-      item: { arr: 'Radarr', id: 1, title: titles[0], seasons: { 0: { groups: [], size: 0, ...local } } },
+      item: { arr: 'Radarr', id, title: titles[0], seasons: { 0: { groups: [], size: 0, ...local } } },
       chain: [{ season: 1, id: 100, ids: [100], parts: [{ id: 100, episodeCount: 1, titles }] }],
       catalog: new Map([[100, seadexEntry(releases)]]),
-      libraryKey: 'Radarr:item1',
+      libraryKey: `Radarr:item${id}`,
       arrUrl: null,
       settings: DEFAULT_ASSESSMENT,
     }),
@@ -45,6 +51,16 @@ const takenOf = (titles: string[], names: string[]) => takes(assessMovie(titles,
 
 const episodes = (series: string, count: number) =>
   Array.from({ length: count }, (_, index) => `${series} - ${String(index + 1).padStart(2, '0')}.mkv`)
+
+test('two movies matched to one AniList entry are found apart by their saved keys', () => {
+  const releases = [release('Group', ['Date A Bullet.mkv'])]
+  const [first, second] = [1, 2].map(id => assessMovie(['Date A Bullet'], releases, {}, id))
+  const finder = resultFinder([first, second])
+  assert.equal(finder(first.key), first)
+  assert.equal(finder(second.key.replace('Group', 'Earlier')), second, 'After a scan changed the best group')
+  assert.equal(resultFinder([first])('Radarr:100:0:Group'), first, 'A key saved by 3.8.0 names no movie')
+  assert.equal(resultFinder([first])(second.key), first, 'A movie added to Radarr again gets another item')
+})
 
 test("a movie without a number takes the only file its series' batch does not number", () => {
   const series = episodes('Anime', 12)
@@ -184,4 +200,12 @@ test('a release whose files cannot be told apart is taken whole and owned by any
   assert.equal(takes(held.releases[0]), 'whole torrent')
   assert.equal(held.releases[0].size, 2 * GB + 1)
   assert.equal(held.status, 'best')
+})
+
+test('a movie takes only the video of a release with one, not the files beside it', () => {
+  const names = ['Anime the Movie.mkv', 'Anime the Movie.ass', 'Fonts/Anime.ttf', 'Commentary.mka']
+  const result = assessMovie(['Anime the Movie'], [release('Group', names)])
+  assert.deepEqual(takes(result.releases[0]), ['Anime the Movie.mkv'])
+  assert.equal(result.releases[0].size, GB)
+  assert.equal(takenOf(['Anime the Movie'], ['Anime the Movie.mkv']), 'whole torrent')
 })

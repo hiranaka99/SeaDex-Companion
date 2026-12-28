@@ -1,14 +1,20 @@
 import { NOTIFIED_FILE } from './paths.js'
 import { loadStringSet, writeJsonAtomic } from './persistence.js'
-import type { ScanComparison, SeasonComparison } from './scan-comparison.js'
-import { fetchWithTimeout, httpStatus, sleep, scanRequests } from './http.js'
+import { resultIdentity, type ScanComparison, type SeasonComparison } from './scan-comparison.js'
+import { fetchWithTimeout, httpStatus, sleep, scanRequests, tooManyRequests } from './http.js'
 import { log } from './logging.js'
-import { offeredUpgrades, stillOffered, wantedUpgrades } from './notified-upgrades.js'
+import {
+  offeredUpgrades,
+  stillOffered,
+  unsentRegression,
+  unsentRegressions,
+  wantedUpgrades,
+} from './notified-upgrades.js'
 import { errorMessage } from '../shared/errors.js'
 import { hasUnignoredUnavailablePart, releaseIgnored, wantedParts } from '../shared/download-plan.js'
 import { episodeNumbersLabel } from '../shared/releases.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
-import { seasonStatus, type StatusKind } from '../shared/season-status.js'
+import { seasonStatus, seasonStatusWithoutIgnores, type StatusKind } from '../shared/season-status.js'
 import { seasonTag } from '../shared/ids.js'
 import { groupKey, samePart, seasonPart } from '../shared/season-parts.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
@@ -135,15 +141,46 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
   return { content: truncateText(content, 1900), embeds: [embed] }
 }
 
+const RATE_LIMIT_FALLBACK_MS = 5_000
+const RATE_LIMIT_ATTEMPTS = 5
+/** The next scan's messages and an update from the app wait for the whole batch. */
+const RATE_LIMIT_BATCH_MS = 10 * 60_000
+
+class DiscordRateLimit extends Error {
+  constructor(
+    message: string,
+    readonly wait: number,
+  ) {
+    super(message)
+  }
+}
+
+function rateLimitWait(response: Response, body: string): number {
+  let asked: unknown
+  try {
+    asked = (JSON.parse(body) as { retry_after?: unknown } | null)?.retry_after
+  } catch {
+    /* Cloudflare, in front of Discord, answers with a page and the header alone. */
+  }
+  const seconds = Number(asked ?? response.headers.get('Retry-After') ?? NaN)
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds * 1000) : RATE_LIMIT_FALLBACK_MS
+}
+
 export async function postToDiscord(webhook: string, body: JsonObject): Promise<void> {
   const response = await fetchWithTimeout(
     webhook,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, allowed_mentions: { parse: [] } }),
+    },
     30_000,
   )
   if (response.ok) return
-  const detail = (await response.text()).slice(0, 160)
-  throw new Error(`${httpStatus(response)}${detail ? `: ${detail}` : ''}`)
+  const text = await response.text()
+  const detail = text.slice(0, 160)
+  const message = `${httpStatus(response)}${detail ? `: ${detail}` : ''}`
+  throw tooManyRequests(response) ? new DiscordRateLimit(message, rateLimitWait(response, text)) : new Error(message)
 }
 
 export async function sendToDiscord(
@@ -155,14 +192,31 @@ export async function sendToDiscord(
   const started = Date.now()
   log('INFO', `Discord notification batch started: ${results.length} upgrade${results.length === 1 ? '' : 's'}`)
   let sent = 0
+  let waited = 0
+  const post = async (body: JsonObject) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await postToDiscord(webhook, body)
+      } catch (error) {
+        if (!(error instanceof DiscordRateLimit) || attempt === RATE_LIMIT_ATTEMPTS) throw error
+        waited += error.wait
+        if (waited > RATE_LIMIT_BATCH_MS) throw error
+        await pause(error.wait)
+      }
+    }
+  }
   for (const [index, result] of results.entries()) {
     try {
       if (index > 0) await pause(500)
-      await postToDiscord(webhook, discordMessageBody(result))
+      await post(discordMessageBody(result))
       sent += 1
       onSent?.(result)
     } catch (error) {
       scanRequests.getStore()?.throwIfAborted()
+      if (error instanceof DiscordRateLimit) {
+        log('WARNING', `Discord accepts no more messages now; ${results.length - index} are left for the next scan`)
+        break
+      }
       log('ERROR', `Discord webhook failed for ${result.title || 'Unknown title'}: ${errorMessage(error)}`)
     }
   }
@@ -214,17 +268,35 @@ export async function sendImportProblem(config: Config, problem: ImportProblem):
 const sameEntries = (left: ReadonlySet<string>, right: ReadonlySet<string>): boolean =>
   left.size === right.size && [...left].every(entry => right.has(entry))
 
-export function forgetEndedIgnores(comparison: ScanComparison): void {
-  const ended = comparison.seasons.filter(season => season.endedIgnores.length)
-  if (!ended.length) return
+const newsworthy = (result: ResultItem): boolean =>
+  seasonStatusWithoutIgnores(result).kind !== 'best' &&
+  (wantedParts(result).length > 0 || hasUnignoredUnavailablePart(result))
+
+function notifiedAfter(
+  saved: ReadonlySet<string>,
+  results: readonly ResultItem[],
+  comparison: ScanComparison,
+): Set<string> {
+  const notified = stillOffered(saved, results)
+  const bySeason = new Map(results.map(result => [resultIdentity(result), result]))
+  for (const { entry, season } of unsentRegressions(notified)) {
+    const result = bySeason.get(season)
+    if (!result || !newsworthy(result) || comparison.seasonOf(result)?.regression) notified.delete(entry)
+  }
+  for (const result of results) {
+    const compared = comparison.seasonOf(result)
+    if (compared?.regression && newsworthy(result))
+      notified.add(unsentRegression(resultIdentity(result), compared.regression.description).entry)
+    if (!compared?.endedIgnores.length) continue
+    for (const { key, part } of offeredUpgrades(result))
+      if (compared.endedIgnores.some(ignore => !ignore.part || samePart(ignore.part, part))) notified.delete(key)
+  }
+  return notified
+}
+
+export function updateNotified(results: readonly ResultItem[], comparison: ScanComparison): void {
   const saved = loadNotified()
-  const notified = stillOffered(
-    saved,
-    comparison.seasons.map(({ current }) => current),
-  )
-  for (const { current, endedIgnores } of ended)
-    for (const { key, part } of offeredUpgrades(current))
-      if (endedIgnores.some(ignore => !ignore.part || samePart(ignore.part, part))) notified.delete(key)
+  const notified = notifiedAfter(saved, results, comparison)
   if (!sameEntries(saved, notified)) saveNotified(notified)
 }
 
@@ -235,23 +307,36 @@ export async function autoNotifyNew(
   send = sendToDiscord,
 ): Promise<number> {
   const saved = loadNotified()
-  const notified = stillOffered(saved, results)
-  const notificationStateChanged = !sameEntries(saved, notified)
-  const skip = (level: 'INFO' | 'WARNING', reason: string): number => {
-    if (notificationStateChanged) saveNotified(notified)
+  const notified = notifiedAfter(saved, results, comparison)
+  const save = () => {
+    if (!sameEntries(saved, notified)) saveNotified(notified)
+  }
+  const switchedOff = (level: 'INFO' | 'WARNING', reason: string): number => {
+    for (const { entry } of unsentRegressions(notified)) notified.delete(entry)
+    save()
     log(level, reason)
     return 0
   }
-  if (!config.notify_enabled) return skip('INFO', 'Discord notifications skipped: disabled in configuration')
-  if (!config.webhook) return skip('WARNING', 'Discord notifications skipped: no webhook is configured')
-  const announces = (result: ResultItem) =>
-    wantedUpgrades(result).some(({ key }) => !notified.has(key)) ||
-    Boolean(comparison.seasonOf(result)?.regression && hasUnignoredUnavailablePart(result))
-  const fresh = results.filter(result => result.key && announces(result))
-  if (!fresh.length) return skip('INFO', 'Discord notifications: no new upgrades to send')
+  if (!config.notify_enabled) return switchedOff('INFO', 'Discord notifications skipped: disabled in configuration')
+  if (!config.webhook) return switchedOff('WARNING', 'Discord notifications skipped: no webhook is configured')
+  // The person who corrected a match has just seen what it offers.
+  for (const { current, rematchedByHand, endedIgnores } of comparison.seasons)
+    if (rematchedByHand && !endedIgnores.length) for (const { key } of wantedUpgrades(current)) notified.add(key)
+  const regressions = new Map(unsentRegressions(notified).map(regression => [regression.season, regression]))
+  const fresh = results.filter(
+    result =>
+      result.key &&
+      (regressions.has(resultIdentity(result)) || wantedUpgrades(result).some(({ key }) => !notified.has(key))),
+  )
+  if (!fresh.length) {
+    save()
+    log('INFO', 'Discord notifications: no new upgrades to send')
+    return 0
+  }
   const payload: NotifiedResult[] = fresh.map(result => {
+    const regression = regressions.get(resultIdentity(result))
+    if (regression) return { ...result, regression: regression.description }
     const season = comparison.seasonOf(result)
-    if (season?.regression) return { ...result, regression: season.regression.description }
     if (comparison.firstScan || !season) return result
     const details = changeLines(season)
     return {
@@ -260,11 +345,15 @@ export async function autoNotifyNew(
       ...(season.newBest.length ? { new_best: season.newBest } : {}),
     }
   })
-  const delivered: NotifiedResult[] = []
   try {
-    return await send(config.webhook, payload, result => delivered.push(result))
+    return await send(config.webhook, payload, result => {
+      for (const { key } of wantedUpgrades(result)) notified.add(key)
+      const regression = regressions.get(resultIdentity(result))
+      if (regression) notified.delete(regression.entry)
+      // Saved after each message, as a restart during a long batch would send the delivered ones again.
+      saveNotified(notified)
+    })
   } finally {
-    for (const { key } of delivered.flatMap(wantedUpgrades)) notified.add(key)
-    if (notificationStateChanged || delivered.length) saveNotified(notified)
+    save()
   }
 }

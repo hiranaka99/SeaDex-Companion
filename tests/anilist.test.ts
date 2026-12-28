@@ -274,6 +274,29 @@ test('a late title uses the same freshness cutoff as the first, then the next sc
   ])
 })
 
+test('a system clock set back after warming starts no refresh while titles are resolved', async () => {
+  const clock = clockFixture(ANILIST_CACHE_TTL)
+  let requests = 0
+  const runtime = createAniList({
+    now: clock.now,
+    sleep: clock.sleep,
+    fetch: async (_url, init) => {
+      requests++
+      return Response.json({ data: metadataPages(parseGraphQL(init).pages, media) })
+    },
+  })
+  const titles: AniListTitleRequest[] = [1, 2, 3].map(mappingId => ({
+    title: `Anime ${mappingId}`,
+    kind: 'series',
+    mappingId,
+    requiredSeasons: [1],
+  }))
+  await runtime.warm(titles)
+  clock.advance(-10 * 60_000)
+  for (const title of titles) assert.equal((await runtime.resolveTitle(title)).chain.length, 1)
+  assert.equal(requests, 1)
+})
+
 test('metadata batches deduplicate, chunk into 50s, preserve manual order, and share cached metadata across chains and seasons', async () => {
   const batches: number[][] = []
   const nodes = new Map<number, JsonObject>([

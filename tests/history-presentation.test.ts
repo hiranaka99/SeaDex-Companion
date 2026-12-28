@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  changedTitleCount,
   currentResultLookup,
   groupChanges,
   historyQueryMatcher,
@@ -17,6 +18,7 @@ import {
   scanChangeTotal,
   summarizeChanges,
   summarizeScan,
+  updatedTitles,
 } from '../frontend/src/history.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { compareScans, withEndedIgnores, type ScanComparison } from '../server/scan-comparison.js'
@@ -149,6 +151,32 @@ test('titles a scan adds fold into one group, but for one whose ignore ended', (
   assert.deepEqual(rows(compared), ['new:6', 'Other'])
   assert.deepEqual(rows(comparison), ['Show 5', 'new:5', 'Other'])
   assert.equal(rows(compareScans([resultItem({ title: 'Other' })], added.slice(0, 4))).length, 5)
+})
+
+test('seasons of one title count as one title', () => {
+  const seasons = (count: number, overrides: Partial<ScanHistoryChange>) =>
+    Array.from({ length: count }, (_, index) => change({ key: 's' + index, season: index + 1, ...overrides }))
+  assert.equal(changedTitleCount(seasons(6, { type: 'new', library_key: 'Sonarr:item9' })), 1)
+  assert.equal(
+    changedTitleCount([
+      ...seasons(2, { library_key: 'Sonarr:item9' }),
+      ...seasons(2, { library_key: 'Sonarr:item10' }),
+    ]),
+    2,
+    'Two titles of the same name stay two',
+  )
+  assert.equal(
+    changedTitleCount([...seasons(3, {}), ...seasons(1, { arr: 'Radarr' })]),
+    2,
+    'An older entry without library keys is told apart by source and title',
+  )
+  const scan: ScanHistoryEntry = { id: 'quiet', run_at: '2026-11-22 10:00:00', counts: {}, changes: seasons(4, {}) }
+  assert.equal(updatedTitles(scan), '1 title updated')
+  assert.equal(
+    updatedTitles({ ...scan, change_counts: { changed: 300 } }),
+    'At least 1 title updated',
+    'A scan that lists only some of its changes does not know them all',
+  )
 })
 
 test('scan summaries lead with actionable change types and pluralize counts', () => {

@@ -17,6 +17,7 @@ import {
   type UsenetAvailabilityResult,
   SubmissionError,
 } from '../frontend/src/api.js'
+import { downloadSeason, toDownloadEntry } from '../frontend/src/download-entry.js'
 import type { ResultItem, Status } from '../frontend/src/types.js'
 import { keepUnchangedStatus } from '../frontend/src/status-store.js'
 import { downloadJob, downloadProgress } from './support/download-rows.js'
@@ -401,13 +402,13 @@ test('a download stays on its release after a scan changes the season’s best g
   const other = release('Cour 1', '01.mkv', 'b'.repeat(40))
   const seasonNamed = (key: string, releases: unknown[]) => ({ key, releases }) as ResultItem
   const cours = [release('Cour 1', '01.mkv'), release('Cour 2', '13.mkv')]
-  const attached = (scope: string[], refs: number[], seasons: ResultItem[]) =>
+  const attached = (scope: string[], refs: number[], seasons: ResultItem[], key = 'Sonarr:42:1:Old') =>
     currentDownloadAssociations(
       {
         protocol: 'torrent',
         source_hash,
         scope,
-        associations: refs.map(index => ({ key: 'Sonarr:42:1:Old', release: index })),
+        associations: refs.map(index => ({ key, release: index })),
       } as unknown as DownloadProgress,
       seasons,
     )
@@ -425,6 +426,13 @@ test('a download stays on its release after a scan changes the season’s best g
   ])
   assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:1:New', [other])]), [], 'The torrent was replaced')
   assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:2:Old', cours)]), [], 'Another season')
+  const titles = [1, 2].map(item => seasonNamed(`Sonarr:42@${item}:1:New`, cours))
+  assert.deepEqual(attached(['01.mkv'], [0], [titles[0]]), [{ key: titles[0].key, release: 0 }], 'Sent by 3.8.0')
+  assert.deepEqual(
+    attached(['01.mkv'], [0], titles, 'Sonarr:42@1:1:Old'),
+    [{ key: titles[0].key, release: 0 }],
+    'The other title of the same AniList entry was not sent',
+  )
 })
 
 const availabilitySelection = (key: string): SelectionInput => ({ key, release: 0, identity: `identity:${key}` })
@@ -878,6 +886,23 @@ test('a status poll that reports any change replaces the status shown', () => {
   }
 })
 
+test('a movie’s download is labelled as a movie on its card and in Cancel downloads', () => {
+  const labels = (season: number | null, part = '') => {
+    const download = downloadProgress('one', { season, part })
+    return [toDownloadEntry(download).season, downloadSeason(download)]
+  }
+  assert.deepEqual(labels(0), ['Movie', 'Movie'])
+  assert.deepEqual(labels(1), ['S1', 'S01'])
+  assert.deepEqual(labels(1, 'Cour 2'), ['S1 · Cour 2', 'S01 · Cour 2'])
+  assert.deepEqual(
+    [labels(null), labels(null, 'Cour 2')],
+    [
+      ['Release', 'Release'],
+      ['Cour 2', 'Cour 2'],
+    ],
+  )
+})
+
 test('the bulk-cancel list opens with the live store’s cancelable downloads, named and ordered as the server names them', async () => {
   let rows: DownloadProgress[] = []
   const { store } = downloadTab(async () => progressOf(rows))
@@ -896,7 +921,7 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
     downloadProgress('done', { title: 'Beta', phase: 'complete', progress: 1 }),
     downloadProgress('moved', {
       title: 'Omega',
-      associations: ['Old', 'New'].map(group => ({ key: `Sonarr:42:2:${group}`, release: 0 })),
+      associations: ['Old', 'New'].flatMap(group => [0, 1].map(release => ({ key: `Sonarr:42:2:${group}`, release }))),
     }),
     downloadProgress('renamed', {
       title: 'Sigma',

@@ -4,23 +4,11 @@ import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
 import { useMemo } from 'react'
 import { type ScanSchedule } from '../../types'
 import Icon from '../Icons'
-import { formatLocaleDateTime, isValidTimeZone } from '../../../../shared/datetime-format'
+import { formatLocaleDateTime } from '../../../../shared/datetime-format'
 import { buttonBase, control, cx } from '../../styles'
 
 import { nextScanLine, WEEKDAYS } from '../../schedule-text'
 import { ToggleRow, subheading } from './parts'
-
-export function scheduleErrors(schedule: ScanSchedule): string[] {
-  const errors: string[] = []
-  if (!schedule.enabled) return errors
-  if (schedule.mode === 'interval' && schedule.interval_minutes < 5) errors.push('Interval must be at least 5 minutes')
-  if (schedule.mode !== 'interval' && schedule.times.length === 0) errors.push('Add at least one time')
-  if (schedule.mode !== 'interval' && new Set(schedule.times).size !== schedule.times.length)
-    errors.push('Scheduled times must be unique')
-  if (schedule.mode === 'weekly' && schedule.weekdays.length === 0) errors.push('Select at least one weekday')
-  if (schedule.mode !== 'interval' && !isValidTimeZone(schedule.timezone)) errors.push('Enter a valid IANA timezone')
-  return errors
-}
 
 export function ScheduleEditor({
   schedule,

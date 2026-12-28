@@ -65,7 +65,7 @@ export function scanNotice(status: Status, scanCompleted: string | null): Operat
       percent,
     }
   }
-  if (queued)
+  if (queued && !status.error)
     return sources.length
       ? {
           ...base,
@@ -93,7 +93,9 @@ export function scanNotice(status: Status, scanCompleted: string | null): Operat
     return {
       ...base,
       title: 'Scan failed',
-      detail: 'Review the error details or check your integrations.',
+      detail: queued
+        ? 'Queued titles are tried again within a few minutes.'
+        : 'Review the error details or check your integrations.',
       tone: 'bad',
       icon: 'alert',
     }

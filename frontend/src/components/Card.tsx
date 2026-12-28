@@ -19,6 +19,7 @@ import { POSTER_HEIGHT, POSTER_WIDTH, TitleChanges, TitleLinks } from './TitleDe
 import { watchOverflow } from '../overflow-watch'
 import { useTitleDetails } from '../useTitleDetails'
 import { missingEpisodesText } from '../title-summary'
+import { resultFinder } from '../../../shared/ids'
 
 interface CardProps {
   active: boolean
@@ -26,13 +27,26 @@ interface CardProps {
   comparing?: boolean
   requestedSeason?: string | null
   onOpened?: () => void
+  onDetailsOpen?: (card: string | null) => void
+  /** Kept mounted only for its open Details, as the title is no longer on the page behind them. */
+  offPage?: boolean
   group: GroupedCard
   config: Config | null
 }
 
 const CARD_BASE =
   'group/card relative flex flex-col overflow-hidden rounded-card border border-line bg-panel transition-opacity duration-200'
-function Card({ active, openRequested, onOpened, group, config, comparing, requestedSeason }: CardProps) {
+function Card({
+  active,
+  openRequested,
+  onOpened,
+  onDetailsOpen,
+  offPage,
+  group,
+  config,
+  comparing,
+  requestedSeason,
+}: CardProps) {
   const comparisonRef = useRef<HTMLDivElement>(null)
   const [seasonKey, setSeasonKey] = useState(requestedSeason)
   const selectSeason = useCallback((season: ResultItem) => {
@@ -44,6 +58,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
     dispatch,
     titleId,
     unseenChanges,
+    detailsOpen,
     open: openDetails,
     preload: preloadDetails,
     dialogs,
@@ -83,6 +98,12 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
     }
   }, [active, openRequested, requestedSeason, comparing])
 
+  useEffect(() => {
+    if (!detailsOpen) return
+    onDetailsOpen?.(group.key)
+    return () => onDetailsOpen?.(null)
+  }, [detailsOpen, group.key, onDetailsOpen])
+
   const seasonCount = group.seasons.length
   const changeIds = unseenChanges.map(({ change }) => change.id)
   const { upgradableSeasons, sizeDelta: delta, missingEpisodes } = view.title
@@ -92,7 +113,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
     [group.seasons, openDetails],
   )
   const selected =
-    group.seasons.find(season => season.key === seasonKey) ?? group.seasons[view.title.walk?.targets[0] ?? 0]
+    (seasonKey && resultFinder(group.seasons)(seasonKey)) || group.seasons[view.title.walk?.targets[0] ?? 0]
   const seasonView = view.details?.seasons[selected.key]
   const downloads =
     comparing && seasonView
@@ -123,6 +144,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
   return (
     <>
       <article
+        hidden={offPage}
         data-library-key={group.key}
         data-library-status={titleKind}
         data-needs-action={titleKind === 'review' || upgradableSeasons > 0 ? 'true' : 'false'}

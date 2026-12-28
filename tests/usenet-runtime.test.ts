@@ -163,6 +163,8 @@ test("switching a paused indexer off ends its pause and its failure count, and k
   assert.deepEqual(pausedLabels(), ['AmeNZB'])
 
   usenet.configChanged(off, bothIndexers())
+  assert.equal((await resolveUsenetHash(bothIndexers(), hashOf(1))).state, 'available')
+  assert.deepEqual(state.asked, [ANIMETOSHO], 'a release that failed before the switch is asked for at once')
   state.failing = true
   for (const index of [4, 5]) await resolveUsenetHash(bothIndexers(), hashOf(index))
   assert.deepEqual(pausedLabels(), ['AmeNZB'], 'two failures after switching it on again are too few for a pause')

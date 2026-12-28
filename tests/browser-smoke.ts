@@ -23,7 +23,7 @@ import type {
   Status,
   TitleFiles,
 } from '../shared/contracts.js'
-import type { UpdateStatus } from '../shared/update-contracts.js'
+import type { UpdateInfo, UpdateStatus } from '../shared/update-contracts.js'
 import type {
   AllDownloadProgress,
   CancelableDownload,
@@ -225,6 +225,7 @@ let statusRequests = 0
 const apiRequests: { path: string; query: URLSearchParams; answered: boolean }[] = []
 let statusHeld: Promise<void> | null = null
 let resultsHeld: Promise<void> | null = null
+let resultsFailures = 0
 const prowlarrCoverageRequests: string[][] = []
 const PROWLARR_KEY = 'fixture-prowlarr-key'
 let prowlarrKey = PROWLARR_KEY
@@ -376,7 +377,8 @@ const bulkRequests: (DownloadSubmission & { action: 'start'; selections: Downloa
 const optionRequests: { service: string; config: ConfigUpdate }[] = []
 const scanRequests: unknown[] = []
 let scanRefusal: string | null = null
-let updateServer: { status: UpdateStatus; latest: string } | null = null
+let updateServer: { status: UpdateStatus; latest: string; install?: UpdateInfo['install'] } | null = null
+let clearDataHeld: Promise<void> | null = null
 const controlRequests: ControlRequest[] = []
 const capabilities = { pause: true, resume: true, remove: true, remove_files: true }
 const findItem = (selection: DownloadSelectionRef) =>
@@ -696,7 +698,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         authenticated: authMode === 'authenticated',
         username: authMode === 'authenticated' ? 'Tester' : null,
       }
-    else if (path === '/api/auth/logout') {
+    else if (path === '/api/auth/login') {
+      res.statusCode = 401
+      response = { error: 'Invalid username or password' }
+    } else if (path === '/api/auth/logout') {
       authMode = 'login'
       response = { ok: true }
     } else if (path === '/api/auth/artwork') {
@@ -756,11 +761,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       resultRequests++
       await resultsHeld
       loadOrder.push('results')
-      response = {
-        results: libraryResults(servedResults()),
-        last_run: '2026-10-02 12:00:00',
-        results_revision: String(revision),
-      } satisfies ResultsResponse
+      if (resultsFailures > 0) {
+        resultsFailures--
+        res.statusCode = 503
+        response = { error: 'Fixture results unavailable' }
+      } else
+        response = {
+          results: libraryResults(servedResults()),
+          last_run: '2026-10-02 12:00:00',
+          results_revision: String(revision),
+        } satisfies ResultsResponse
     } else if (/^\/api\/titles\/[^/]+\/files$/.test(path)) {
       const libraryKey = decodeURIComponent(path.split('/')[3])
       titleFilesRequests.push(libraryKey)
@@ -866,7 +876,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/usenet/availability') {
       const request = body as UsenetAvailabilityRequest
       availabilityRequests.push(request)
-      if (request.selections.some(isStale)) {
+      const selections = request.selections ?? []
+      if (selections.some(isStale)) {
         res.statusCode = 409
         response = { ok: false, error: 'A selected release changed. Re-open the review.' }
       } else {
@@ -877,7 +888,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = {
           ok: true,
           config_generation: 1,
-          results: request.selections.map((selection, index): UsenetAvailabilityResult => {
+          results: selections.map((selection, index): UsenetAvailabilityResult => {
             if (availabilityOverride) return availabilityOverride(selection)
             const item = itemFor(selection)
             const release = item.releases[selection.release]
@@ -1064,18 +1075,18 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       if (controlGate) await controlGate
       if (control.action === 'pause') progressMode = 'paused'
       if (control.action === 'resume') progressMode = 'downloading'
-      if (control.action === 'remove') {
+      const forgets = control.action === 'remove' || control.action === 'stop_tracking'
+      if (forgets) {
         if (progressOverrides) delete progressOverrides[control.record_id]
         else progressMode = 'absent'
       }
-      const download =
-        control.action === 'remove'
-          ? undefined
-          : progressOverrides
-            ? progressOverrides[control.record_id]
-            : progressMode === 'absent'
-              ? undefined
-              : progressFor()
+      const download = forgets
+        ? undefined
+        : progressOverrides
+          ? progressOverrides[control.record_id]
+          : progressMode === 'absent'
+            ? undefined
+            : progressFor()
       response = { ok: true, download: download ?? null } satisfies DownloadControlResult
     } else if (path === '/api/config/test') response = { ok: true, message: 'Fixture connection successful' }
     else if (path === '/api/prowlarr/coverage') {
@@ -1097,7 +1108,12 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       } else response = { ok: true }
     } else if (path === '/api/update-check')
       response = updateServer
-        ? { ...updateServer.status, latest: updateServer.latest, url: null, install: { mode: 'in_app', reasons: [] } }
+        ? {
+            ...updateServer.status,
+            latest: updateServer.latest,
+            url: null,
+            install: updateServer.install ?? { mode: 'in_app', reasons: [] },
+          }
         : { current: '1.7.0', latest: null, url: null }
     else if (path === '/api/update/install' && updateServer) {
       const attempt = new URL(req.url!, base).searchParams.get('attempt')!
@@ -1106,7 +1122,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       return
     } else if (path === '/api/update/status' && updateServer) response = updateServer.status
     else if (path === '/api/download-space') response = { ok: true, locations: [] }
-    else if (path === '/api/scanned-data')
+    else if (path === '/api/scanned-data' && req.method === 'DELETE') {
+      await clearDataHeld
+      response = { ok: true, cleared: { cacheEntries: 1, results: 2 } }
+    } else if (path === '/api/scanned-data')
       response = { results: 2, cache_entries: 1, last_run: null, cache_valid: true, results_valid: true }
     else if (path === '/api/history') {
       await historyHeld
@@ -1615,7 +1634,7 @@ const chooseViewOption = async (selector: string, value: string) => {
   await evaluate(`${trigger}.click()`)
   await wait(`!document.querySelector(${JSON.stringify(selector)})`)
 }
-const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
+const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, End: 35, ArrowLeft: 37, ArrowRight: 39 }
 const key = async (key: string) => {
   const keyCode = keyCodes[key] ?? 27
   await send('Input.dispatchKeyEvent', {
@@ -2057,6 +2076,10 @@ try {
       `document.body.textContent.includes('could not be loaded. Reload to get the current version') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Reload page')`,
     )
     missingScript = ''
+    await click('Try again')
+    await wait(
+      `[...document.querySelectorAll('h1')].some(heading => heading.getClientRects().length && heading.textContent === 'Server log')`,
+    )
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: idleControl })
     await evaluate(`history.replaceState(null, '', '/')`)
     await reload()
@@ -2486,6 +2509,19 @@ try {
     await fill('input[type=search]', '')
     await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
     console.log('PASS typing a library search echoes at once, filters the cards and reaches the address after a pause')
+    await evaluate(`location.hash = 'anime?q=Quiet&episodes=1'`)
+    await wait(`${shownTitles} === 'Quiet anime' && ${episodesFilter}.getAttribute('aria-pressed') === 'true'`)
+    await evaluate(`location.hash = 'log'`)
+    await wait(`!document.querySelector('.library-grid').getClientRects().length`)
+    await evaluate(`location.hash = 'anime?q=Recent'`)
+    await wait(`${shownTitles} === 'Recent anime' && ${episodesFilter}.getAttribute('aria-pressed') === 'false'`)
+    await evaluate(`location.hash = 'log'`)
+    await wait(`!document.querySelector('.library-grid').getClientRects().length`)
+    await evaluate(`location.hash = 'anime'`)
+    await wait(`location.hash === '#anime?q=Recent' && ${shownTitles} === 'Recent anime'`)
+    await fill('input[type=search]', '')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
+    console.log('PASS an address with filters sets them in an open tab, and a bare one keeps them')
     await evaluate(`document.querySelector('[aria-label="Unseen changes (2 titles)"]').click()`)
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
     assert.equal(
@@ -2575,7 +2611,10 @@ try {
       2,
       'Failed review leaves unseen changes in place',
     )
-    assert.equal(askedSince(requestsBefore, '/api/results'), 0, 'A failed review is taken back without a reload')
+    await until(
+      () => apiRequests.slice(requestsBefore).some(request => request.path === '/api/results' && request.answered),
+      'A failed review reads the results again, as a scan may have ended meanwhile',
+    )
     failChangeReview = false
     await dismissNotifications()
 
@@ -2617,6 +2656,27 @@ try {
       [1, 0, 0],
       'One undo request, and no results or free-space read, across the next status poll',
     )
+    await dismissNotifications()
+
+    const crossedRead = Promise.withResolvers<void>()
+    const crossingReview = Promise.withResolvers<void>()
+    resultsHeld = crossedRead.promise
+    changeReviewHeld = crossingReview.promise
+    requestsBefore = apiRequests.length
+    revision++
+    await pollStatusNow()
+    await until(() => askedSince(requestsBefore, '/api/results'), 'The new revision is being read')
+    await evaluate(markRecentReviewed)
+    await wait(`document.querySelectorAll('.library-grid article').length === 1`)
+    crossedRead.resolve()
+    resultsHeld = null
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    crossingReview.resolve()
+    changeReviewHeld = null
+    await wait(`document.querySelectorAll('.library-grid article').length === 1`)
+    await click('Undo')
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await wait(`document.body.textContent.includes('Changes are unseen again')`)
     await dismissNotifications()
 
     statusOverrides = { running: true, message: 'Scanning library' }
@@ -2843,6 +2903,15 @@ try {
         await wait(`document.querySelector('button[aria-label="Import check queued"]')`)
         await evaluate(`document.querySelector('[aria-label="Expand sidebar"]').click()`)
       }
+      statusOverrides = { error: 'SeaDex unavailable', webhook_scan: { queued: true, sources: ['sonarr'] } }
+      await pollStatusNow()
+      await wait(`document.querySelector('${notices}')?.textContent.includes('Scan failed')`)
+      assert.ok(
+        await evaluate(
+          `document.querySelector('${notices}').textContent.includes('Queued titles are tried again within a few minutes.')`,
+        ),
+        `A failed scan is shown while its titles wait for another try in ${notices}`,
+      )
     }
     statusOverrides = {}
     await viewport(600, 900, true)
@@ -3525,7 +3594,7 @@ try {
     const courToggle = `${courControl}.querySelector('button[aria-expanded]')`
     const courChoices = `[...(${courControl}.querySelector('[role="group"]')?.querySelectorAll('button') ?? [])]`
     const courReads = (text: string) =>
-      `${courToggle}.textContent === ${JSON.stringify(text)} && !${courToggle}.disabled`
+      `${courToggle}.textContent === ${JSON.stringify(text)} && !${courToggle}.disabled && !${courToggle}.ariaDisabled`
     const chooseForCour = async (text: string) => {
       await evaluate(`${courToggle}.click()`)
       await wait(`${courChoices}.some(choice => choice.textContent === ${JSON.stringify(text)} && !choice.disabled)`)
@@ -3570,7 +3639,6 @@ try {
     )
     await evaluate(`${cour2Control}.querySelector('button[aria-expanded]').click()`)
     await wait(`!${cour2Control}.querySelector(':scope [role="group"]')`)
-    if (!seasonWasOpen) await evaluate(`${thirdSeason}.querySelector('summary').click()`)
 
     const ruleAnswer = Promise.withResolvers<void>()
     exclusionHeld = ruleAnswer.promise
@@ -3600,6 +3668,14 @@ try {
       'One ignore request, and no results or free-space read, across the next status poll',
     )
     assert.ok(await evaluate(courReads('Cour 1 ignored until SeaDex changes')), 'The cour stays ignored after the poll')
+    assert.deepEqual(
+      await evaluate(
+        `({ open: ${thirdSeason}.querySelector('.details-cour').open, focused: document.activeElement === ${courToggle} })`,
+      ),
+      { open: true, focused: true },
+      'Ignoring a cour neither folds it nor takes keyboard focus off its control',
+    )
+    if (!seasonWasOpen) await evaluate(`${thirdSeason}.querySelector('summary').click()`)
     assert.ok(
       await evaluate(
         `${thirdSeason}.querySelector('.details-cour > summary').textContent.includes('Ignored until SeaDex changes')`,
@@ -3869,7 +3945,7 @@ try {
       'An old response cannot attach availability to a replacement at the same release index',
     )
     assert.equal(
-      last(availabilityRequests).selections[0].identity,
+      last(availabilityRequests).selections?.[0].identity,
       canonicalIdentity(fixtureResults[0].releases[0]),
       'Expanded details request the replacement identity',
     )
@@ -4094,6 +4170,11 @@ try {
       undefined,
       'A manual refresh is consumed and does not force normal reopens',
     )
+    resultsFailures = 1
+    await reload()
+    await until(() => resultsFailures === 0, 'The first read of the results fails')
+    await wait(`document.querySelector('.upgrade-plan [data-review-row]')`)
+    console.log('PASS an open Upgrade plan comes back once results that failed to load are read again')
     await clearPlan()
     fixtureResults = Array.from({ length: 201 }, (_, index) => {
       const title = `Large review ${String(index).padStart(3, '0')}`
@@ -4130,17 +4211,28 @@ try {
       `document.querySelector('.upgrade-plan [data-review-row="Sonarr:bulk:${title}::all"]')`
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('.upgrade-plan [data-review-row]')].every(row => getComputedStyle(row).contentVisibility === 'auto')`,
+        `[...document.querySelectorAll('.upgrade-plan [data-review-row]')].every((row, index, rows) => getComputedStyle(row).contentVisibility === (index < rows.length - 12 ? 'auto' : 'visible'))`,
       ),
-      'Every review row skips its layout while off screen',
+      'Every review row but the last 12 skips its layout while off screen',
     )
     assert.equal(
       await evaluate(
-        `${reviewRow('Large review 200')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
+        `${reviewRow('Large review 100')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
       ),
       false,
-      'The last row is not laid out while it is far off screen',
+      'A row far off screen is not laid out',
     )
+    await evaluate(`document.activeElement.blur()`)
+    await key('End')
+    await evaluate(nextFrames)
+    assert.ok(
+      await evaluate(
+        `(() => { const box = ${reviewRow('Large review 200')}.getBoundingClientRect(); return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight })()`,
+      ),
+      'One press of End shows the last row',
+    )
+    await evaluate(`${reviewRow('Large review 000')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await evaluate(nextFrames)
     const rendered = await recordRenders(async () => {
       await evaluate(`${reviewRow('Large review 005')}.querySelector('input[type=checkbox]').click()`)
       await evaluate(nextFrames)
@@ -4312,7 +4404,14 @@ try {
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('free space unknown')`)
     preflightMode = 'failure'
     await click('Refresh review')
-    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Check unavailable')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Check failed')`)
+    assert.deepEqual(
+      await evaluate(
+        `({ waived: document.querySelector('.upgrade-plan').textContent.includes('Needs acknowledgement'), start: [...document.querySelectorAll('.upgrade-plan button')].some(button => button.disabled && button.title === 'Refresh the review first') })`,
+      ),
+      { waived: false, start: true },
+      'A failed review asks for a refresh, not for an acknowledgement',
+    )
     preflightMode = 'enough'
     await click('Refresh review')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('1000 B free')`)
@@ -4948,6 +5047,11 @@ try {
     const tagField = 'input[name=arr_tag_best]'
     await openSavedConfig({ arr_tags_enabled: true, arr_tag_best: 'top-release' })
     await openSettingsTab('Automation')
+    const oldTagStays = `document.body.textContent.includes('Titles already tagged top-release keep that tag')`
+    assert.equal(await evaluate(oldTagStays), false)
+    await fill(tagField, 'renamed')
+    await wait(oldTagStays)
+    await capture('config-tag-renamed')
     await fill(tagField, 'Bad Tag')
     await fill('input[name=sonarr_category]', 'series')
     const savesBeforeTags = saved.length
@@ -4978,6 +5082,54 @@ try {
     await wait(`document.querySelector('input[name=sonarr_url]')`)
     console.log(
       'PASS a save shows the saved configuration, cleared keys go, Undo asks for a lost key, and hidden tag names never block it',
+    )
+
+    await openSavedConfig()
+    saveFixtureConfig({ sonarr_url: 'http://moved.local', arr_instances: [storedInstance] })
+    await fill('input[name=sonarr_category]', 'series')
+    await wait(unsaved)
+    await evaluate(`document.querySelector('input[name=sonarr_category]').focus()`)
+    await key('Enter')
+    await wait(configSaved)
+    assert.deepEqual(
+      [storedConfig.sonarr_category, storedConfig.sonarr_url, storedConfig.arr_instances.map(({ key }) => key)],
+      ['series', 'http://moved.local', ['stored key']],
+      'Saving on a page opened earlier keeps what was saved elsewhere since',
+    )
+    assert.equal((await shown('input[name=sonarr_url]')).value, 'http://moved.local')
+    assert.equal(await evaluate(`document.activeElement.name`), 'sonarr_category', 'Saving with Enter keeps the focus')
+
+    const clearing = Promise.withResolvers<void>()
+    clearDataHeld = clearing.promise
+    await openSettingsTab('Maintenance')
+    await click('Clear scanned data')
+    await wait(`document.querySelector('dialog:modal')`)
+    await evaluate(
+      `[...document.querySelectorAll('dialog button')].find(button => button.textContent.trim() === 'Clear scanned data').focus()`,
+    )
+    await key('Enter')
+    await wait(`document.querySelector('dialog').getAttribute('aria-busy') === 'true'`)
+    for (let press = 0; press < 3; press++) await key('Escape')
+    await evaluate(nextFrames)
+    assert.ok(
+      await evaluate(`document.querySelector('dialog').matches(':modal')`),
+      'A busy dialog keeps blocking the page however often Escape is pressed',
+    )
+    clearing.resolve()
+    clearDataHeld = null
+    await wait(`!document.querySelector('dialog')`)
+
+    const focusedLabel = `document.activeElement.getAttribute('aria-label')`
+    await evaluate(`document.querySelector('[aria-label="Collapse sidebar"]').focus()`)
+    await key('Enter')
+    await wait(`${focusedLabel} === 'Expand sidebar'`)
+    await key('Enter')
+    await wait(`${focusedLabel} === 'Collapse sidebar'`)
+    config = configBeforeSaves
+    await reload(`location.hash='config'`)
+    await wait(`document.querySelector('input[name=sonarr_url]')`)
+    console.log(
+      'PASS a save sends only what changed, a busy dialog stays modal, and the focus stays after saving and folding the sidebar',
     )
 
     fixtureHistory = readableHistory()
@@ -5599,6 +5751,26 @@ try {
       'Obsolete downloads retain control of the original record',
     )
     assert.equal(last(controlRequests).delete_files, false, 'Original-record cleanup keeps its files by default')
+    const elsewhere = {
+      ...obsoleteRecord,
+      record_id: 'record-elsewhere',
+      phase: 'unavailable' as const,
+      state: 'unbound',
+      capabilities: { pause: false, resume: false, remove: false, remove_files: false, stop_tracking: true as const },
+    }
+    progressOverrides = { [elsewhere.record_id]: elsewhere }
+    await reload()
+    const stopTracking = `document.querySelector('[aria-label="Active downloads"] button[aria-label^="Stop tracking"]:not([disabled])')`
+    await wait(stopTracking)
+    await evaluate(`${stopTracking}.click()`)
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('sent to another qBittorrent address')`)
+    await click('Stop tracking')
+    await wait(`!document.querySelector('dialog[open]')`)
+    assert.deepEqual(
+      last(controlRequests),
+      { record_id: elsewhere.record_id, action: 'stop_tracking', delete_files: false },
+      'A download at an address that is gone can be forgotten',
+    )
     progressOverrides = null
     ;({ fixtureResults, progressMode } = beforeSharedProgress)
     await reload()
@@ -5635,8 +5807,11 @@ try {
       'Send anyway carries the low-space acknowledgement',
     )
     await dismissNotifications()
-    singleSendMode = 'ok'
     preflightMode = 'enough'
+    await sendFirstRelease()
+    await wait(`document.activeElement?.textContent.trim() === 'Try again'`)
+    await dismissNotifications()
+    singleSendMode = 'ok'
     await sendFirstRelease()
     await wait(`document.body.textContent.includes('Sent S01 · Example to qBittorrent · 1000 B free')`)
     await dismissNotifications()
@@ -5680,6 +5855,13 @@ try {
 
     configFailure = true
     const configuration = await countReads('/api/config')
+    const scanLibrary = `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Scan library')`
+    await reload()
+    await wait(`${configuration.sent} === 1 && ${configuration.allAnswered} && ${scanLibrary}?.disabled`)
+    configFailure = false
+    await advanceClock(5_000)
+    await wait(`${scanLibrary}?.disabled === false`)
+    configFailure = true
     await reload()
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     await click('Config')
@@ -6584,6 +6766,72 @@ try {
       'History fallback lookup opens an off-page title',
     )
     await click('Browse')
+    const detailsTitle = `document.querySelector('dialog[open] h2')?.textContent`
+    for (const address of ['anime?sort=title', 'anime?q=0999']) {
+      await evaluate(`location.hash = ${JSON.stringify(address)}`)
+      await wait(
+        `document.querySelector('.library-grid h3')?.textContent === 'Collection title ${address.endsWith('0999') ? '0999' : '0000'}'`,
+      )
+      await click('Scan history')
+      await click('Collection title 0999')
+      await wait(`${detailsTitle} === 'Collection title 0999' && location.hash === '#anime'`)
+      await evaluate(nextFrames)
+      assert.deepEqual(
+        await evaluate(`[${detailsTitle}, document.querySelector('[aria-label="Library page"]').value]`),
+        ['Collection title 0999', '16'],
+        `Scan history opens an off-page title from #${address}`,
+      )
+      await closeDetails()
+    }
+
+    const cardTitles = `[...document.querySelectorAll('.library-grid article')].filter(card => card.getClientRects().length).map(card => card.querySelector('h3').textContent)`
+    const collection = fixtureResults
+    await evaluate(`location.hash = 'anime?status=upgrade'`)
+    await wait(`${cardTitles}[0] === 'Collection title 0000'`)
+    await evaluate(`document.querySelector('[aria-label="Details for Collection title 0000"]').click()`)
+    await wait(`${detailsTitle} === 'Collection title 0000'`)
+    await click('Ignore Season 1')
+    await click('Ignore always')
+    await wait(`${cardTitles}[0] === 'Collection title 0001'`)
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Season 1 ignored')`)
+    assert.equal(
+      await evaluate(detailsTitle),
+      'Collection title 0000',
+      'Details stay open when a filter drops the title',
+    )
+    await closeDetails()
+    assert.ok(
+      await evaluate(
+        `!document.querySelector('[aria-label="Details for Collection title 0000"]') && document.activeElement.getAttribute('aria-label')?.startsWith('Unseen changes')`,
+      ),
+      'The dropped title goes with its Details, and focus stays in the library',
+    )
+    await dismissNotifications()
+    fixtureResults[1] = {
+      ...fixtureResults[1],
+      unseen_changes: [{ ...replacementChange, id: 'only-change', detected_at: '2026-11-04T12:00:00.000Z' }],
+    }
+    revision++
+    await pollStatusNow()
+    await evaluate(`location.hash = 'anime?unseen=1'`)
+    await wait(`${cardTitles}.join() === 'Collection title 0001'`)
+    await evaluate(`document.querySelector('[aria-label="Details for Collection title 0001"]').click()`)
+    await wait(`document.querySelector('dialog[open] .details-changes')`)
+    await evaluate(`document.querySelector('dialog[open] .details-changes').open = true`)
+    await evaluate(
+      `[...document.querySelectorAll('dialog[open] .details-changes button')].find(button => button.textContent.trim() === 'Mark reviewed').click()`,
+    )
+    await wait(`document.body.textContent.includes('No unseen changes') && !${cardTitles}.length`)
+    assert.equal(await evaluate(detailsTitle), 'Collection title 0001', 'Details stay open when no title is left')
+    await closeDetails()
+    await dismissNotifications()
+    fixtureResults = collection
+    revision++
+    await pollStatusNow()
+    await click('Clear filters')
+    await wait(`${cardTitles}[0] === 'Collection title 0000'`)
+    console.log('PASS Details open from Scan history under any filter and stay open when their title leaves the page')
+
     for (const query of ['  oLD group  ', 'eXample', 's01']) {
       await fill('input[type=search]', query)
       await wait(`document.querySelector('[aria-label="Library page"]')?.value === '0'`)
@@ -6633,6 +6881,39 @@ try {
     await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0061'`)
     await click('Browse')
     console.log('PASS bounded library pages, full-library search/bulk scope, and off-page history fallback navigation')
+
+    await viewport(1440, 1000)
+    const season = (number: number, group: string): FixtureItem => ({
+      ...example,
+      key: `Sonarr:700:${number}:${group}`,
+      season: number,
+      best_group: group,
+      releases: [release(group, String(number))],
+    })
+    fixtureResults = [season(1, 'First'), season(2, 'Second'), season(3, 'Third')]
+    statusOverrides = { next_check: Math.floor(Date.now() / 1000) + 30 * 60 }
+    revision++
+    await reload(`location.hash = 'anime'`)
+    const pageHeader = `document.querySelector('.app-page-header').textContent`
+    await wait(`${pageHeader}.includes('next in ~30 min')`)
+    await advanceClock(5 * 60_000)
+    await wait(`${pageHeader}.includes('next in ~25 min')`)
+    statusOverrides = {}
+    await click('Compare')
+    await wait(`document.querySelectorAll('.library-comparison .season-badge').length === 3`)
+    await evaluate(`document.querySelectorAll('.library-comparison .season-badge')[2].click()`)
+    await wait(`document.querySelector('.season-comparison h4')?.textContent === 'Season 3'`)
+    fixtureResults = [season(1, 'First'), season(2, 'Second'), season(3, 'Replacement')]
+    revision++
+    await pollStatusNow()
+    await wait(`document.querySelector('.season-comparison').textContent.includes('Replacement')`)
+    assert.equal(
+      await evaluate(`document.querySelector('.season-comparison h4').textContent`),
+      'Season 3',
+      'Compare stays on a season whose best group a scan changed',
+    )
+    await click('Browse')
+    console.log('PASS scan times count on while the library stays open, and Compare keeps its season across a scan')
     fixtureResults = null
     fixtureHistory = null
     fixtureLogs = Array.from({ length: 100 }, (_, index) => `2026-10-02 12:00:00 [INFO] Log entry ${index}`)
@@ -7028,6 +7309,44 @@ try {
       await evaluate(`document.documentElement.scrollWidth<=innerWidth`),
       'Configuration fits the enlarged-text viewport',
     )
+    await click('Add Sonarr instance')
+    await wait(`document.querySelector('[aria-label="Remove Sonarr 2"]')`)
+    const spilling = () =>
+      evaluate<string[]>(`(() => {
+        const range = document.createRange()
+        return [...document.querySelectorAll('.app-page-header button, [id^="instance-"] button')]
+          .filter(button => button.getClientRects().length)
+          .filter(button => {
+            range.selectNodeContents(button)
+            const [content, box] = [range.getBoundingClientRect(), button.getBoundingClientRect()]
+            return content.left < box.left || content.right > box.right
+          })
+          .map(button => button.textContent.trim())
+      })()`)
+    for (const [width, size] of [
+      [390, 32],
+      [430, 32],
+      [390, 24],
+      [320, 20],
+    ]) {
+      await viewport(width, 844, true)
+      await evaluate(`document.documentElement.style.fontSize='${size}px'`)
+      await evaluate(nextFrames)
+      assert.deepEqual(await spilling(), [], `Buttons hold their enlarged text at ${width}px with ${size}px text`)
+    }
+    await capture('follow-up-mobile-enlarged-instance')
+    await viewport(320, 844, true)
+    await evaluate(`document.documentElement.style.fontSize=''`)
+    await evaluate(nextFrames)
+    assert.equal(
+      await evaluate(
+        `new Set([...document.querySelector('[aria-label="Remove Sonarr 2"]').parentElement.children].map(button => button.getBoundingClientRect().top)).size`,
+      ),
+      1,
+      'At ordinary text size the buttons of an instance share a row',
+    )
+    await evaluate(`document.querySelector('[aria-label="Remove Sonarr 2"]').click()`)
+    await viewport(390, 844, true)
     await evaluate(`document.documentElement.style.fontSize=''`)
     statusOverrides = {
       error:
@@ -7498,6 +7817,24 @@ try {
       updateServer = null
       await reload()
       console.log('PASS an update goes on in its dialog after a proxy drops the install request')
+
+      updateServer = { status: running, latest: '1.8.0', install: { mode: 'image_required', reasons: [] } }
+      await send('Page.navigate', { url: `${plainHttpBase}/#config` })
+      await wait(details)
+      await evaluate(`${details}.click()`)
+      const commands = `document.querySelector('dialog[open] pre')?.textContent`
+      await wait(commands)
+      const shownCommands = await evaluate<string>(commands)
+      await press('dialog[open] button.ml-auto')
+      await wait(`document.body.textContent.includes('Commands copied')`)
+      assert.equal(await evaluate(`document.activeElement.textContent.trim()`), 'Copy', 'Copying keeps the focus')
+      await key('Escape')
+      await wait(`!document.querySelector('dialog')`)
+      assert.equal((await pastedText()).replace(/\s+/g, ' '), shownCommands.replace(/\s+/g, ' '))
+      updateServer = null
+      await send('Page.navigate', { url: `${base}/` })
+      await wait(`document.querySelector('.library-grid')`)
+      console.log('PASS the update commands are copied over plain HTTP')
     }
     bulkState = {
       ...bulkState,
@@ -7739,6 +8076,13 @@ try {
       'Fallback sign-in art is WebP',
     )
     console.log('PASS sign-in art: none on a phone, live art first on desktop, compact WebP fallback')
+    await fill('input[name=username]', 'administrator')
+    await fill('input[name=password]', 'a wrong password')
+    await evaluate(`document.querySelector('input[name=password]').focus()`)
+    await key('Enter')
+    await wait(`document.querySelector('.auth-error')?.textContent.includes('Invalid username or password')`)
+    await wait(`document.activeElement.name === 'password'`)
+    console.log('PASS a failed sign-in leaves the focus in the password field')
     await viewport(320, 700, true)
     authMode = 'setup'
     await reload()

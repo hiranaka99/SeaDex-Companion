@@ -2,6 +2,7 @@ import type { Config } from './types.js'
 import { credentialsProblem } from './config.js'
 import { HttpError } from './http-error.js'
 import { log } from './logging.js'
+import { formatDateTime } from '../shared/datetime-format.js'
 import { INFO_HASH_PATTERN } from '../shared/ids.js'
 import type {
   UsenetAvailabilityResult,
@@ -14,7 +15,13 @@ import type { SourceFile } from './source-files.js'
 import { retryDue } from './usenet-search-state.js'
 import { searchNzbBytes, usenetSearchPauses } from './usenet-search.js'
 import { LOOKUP_TIMEOUT_MS } from './indexer-http.js'
-import type { ProviderLookup, ProviderSettings } from './usenet-provider-types.js'
+import {
+  NZB_TIMEOUT_MS,
+  ProviderNzbError,
+  type ProviderLookup,
+  type ProviderSettings,
+  type UsenetMatch,
+} from './usenet-provider-types.js'
 import { PersistentUsenetCache, providerFingerprint, usenetCacheKey } from './usenet-cache.js'
 import { providerSettings, USENET_PROVIDER_IDS, USENET_PROVIDERS } from './usenet-providers.js'
 import { usenetParts } from './usenet-runtime.js'
@@ -35,7 +42,9 @@ const POSITIVE_TTL_MS = 7 * DAY
 const NEGATIVE_TTL_STEPS_MS = [HOUR, 6 * HOUR, DAY, 7 * DAY]
 const PROCESSING_TTL_MS = 10 * MINUTE
 const FAILURE_TTL_MS = MINUTE
+const REMOVED_NZB_MS = DAY
 const LOOKUP_GUARD_MS = LOOKUP_TIMEOUT_MS + 5_000
+const NZB_GUARD_MS = NZB_TIMEOUT_MS + 5_000
 export const FILE_NAME_LIMIT = 200
 const BACKGROUND_ATTEMPTS = 3
 
@@ -72,8 +81,10 @@ export class HashLookupParts {
       this.cache.retainCompatible(fingerprints)
     const before = previous && connectionFingerprints(previous)
     for (const provider of USENET_PROVIDER_IDS)
-      if (!USENET_PROVIDERS[provider].usable(config) || before?.[provider] !== fingerprints[provider])
+      if (!USENET_PROVIDERS[provider].usable(config) || before?.[provider] !== fingerprints[provider]) {
         this.scheduler.reset(provider)
+        this.cache.retryFailures(provider)
+      }
   }
 
   flush(): boolean {
@@ -196,10 +207,14 @@ async function sharedLookup(
       return { kind: 'settled', lookup: hit.lookup, checkedAt: hit.checkedAt }
   }
   return parts().lookups.start(key, { background }, flight =>
-    runLookup(flight, provider, { ...connection, signal: flight.signal }, hash).then((lookup): LookupResult => {
-      if (lookup.kind === 'cancelled' || !flight.current) return CANCELLED
+    runLookup(flight, provider, { ...connection, signal: flight.signal }, hash).then((answer): LookupResult => {
+      if (answer.kind === 'cancelled' || !flight.current) return CANCELLED
       const at = parts().now()
       const previous = parts().cache.get(key)
+      const gone = previous?.removed
+      const removed = gone && at >= gone.at && at - gone.at < REMOVED_NZB_MS ? gone : undefined
+      const stillListed = answer.kind === 'match' && answer.match.entry_id === removed?.entry_id
+      const lookup: ProviderLookup = stillListed ? { kind: 'no_match' } : answer
       if (lookup.kind === 'failed') {
         logProviderFailure(provider, lookup.message)
         const retryAt =
@@ -215,13 +230,15 @@ async function sharedLookup(
             ...(previous?.lookup ? { lookup: previous.lookup } : {}),
             failure: lookup,
             ...(previous?.negativeStreak ? { negativeStreak: previous.negativeStreak } : {}),
+            ...(removed ? { removed } : {}),
           },
           connection,
         )
         flight.abort()
         return { kind: 'settled', lookup, checkedAt: 0 }
       }
-      const negativeStreak = lookup.kind === 'no_match' ? (previous?.negativeStreak ?? 0) + 1 : 0
+      const absences = previous?.negativeStreak ?? 0
+      const negativeStreak = lookup.kind !== 'no_match' ? 0 : refresh ? Math.max(absences, 1) : absences + 1
       parts().cache.set(
         {
           provider,
@@ -232,6 +249,7 @@ async function sharedLookup(
           retryAt: 0,
           lookup,
           ...(negativeStreak ? { negativeStreak } : {}),
+          ...(removed && lookup.kind !== 'match' ? { removed } : {}),
         },
         connection,
       )
@@ -442,9 +460,10 @@ export function aggregateHashStates(states: UsenetUnitState[]): UsenetUnitState 
   const outranking: UsenetUnitState[] = ['not_configured', 'unsupported_hash', 'lookup_failed']
   const decisive = outranking.find(state => states.includes(state))
   if (decisive) return decisive
-  if (states.includes('available')) return 'incomplete'
-  if (states.includes('processing')) return 'processing'
+  // An NZB check spends a download, so it is not offered while another torrent of the release has no NZB yet.
+  if (states.includes('processing')) return states.includes('available') ? 'incomplete' : 'processing'
   if (states.includes('unverified')) return 'unverified'
+  if (states.includes('available')) return 'incomplete'
   if (states.includes('not_checked')) return 'not_checked'
   return 'no_match'
 }
@@ -452,6 +471,37 @@ export function aggregateHashStates(states: UsenetUnitState[]): UsenetUnitState 
 export class UsenetSelectionError extends HttpError {
   constructor(status: 400 | 409, message: string) {
     super(status, message, { ok: false })
+  }
+}
+
+function pausedSend(config: Config, provider: UsenetProvider, until: number): Error {
+  const { label } = USENET_PROVIDERS[provider]
+  const limited = parts().scheduler.pausedFailure(provider, until).code === 'rate_limited'
+  const cause = limited ? `${label} is rate limiting requests` : `Requests to ${label} are failing`
+  return new Error(`${cause}. Try again after ${formatDateTime(new Date(until), config.datetime_format)}.`)
+}
+
+async function fetchProviderCopy(
+  config: Config,
+  provider: UsenetProvider,
+  settings: ProviderSettings,
+  match: UsenetMatch,
+): Promise<Uint8Array> {
+  try {
+    return await parts().scheduler.schedule({
+      channel: provider,
+      signal: new AbortController().signal,
+      guardMs: NZB_GUARD_MS,
+      work: () => USENET_PROVIDERS[provider].fetchNzb(settings, match, parts().fetch),
+      outcome: settled => {
+        if (settled.ok) return { kind: 'answered' }
+        if (!(settled.error instanceof ProviderNzbError)) return undefined
+        const { code, retryAfterMs, gone } = settled.error.failure
+        return gone ? { kind: 'answered' } : { kind: 'failed', code, retry_after_ms: retryAfterMs }
+      },
+    }).result
+  } catch (error) {
+    throw error instanceof ProviderPausedError ? pausedSend(config, provider, error.until) : error
   }
 }
 
@@ -464,6 +514,7 @@ export async function fetchUsenetNzb(
   files?: SourceFile[],
 ): Promise<Uint8Array> {
   if (provider === 'prowlarr') return searchNzbBytes(config, sourceHash, entryId, files)
+  if (parts().scheduler.isPaused(provider)) throw pausedSend(config, provider, parts().scheduler.pausedUntil(provider))
   const result = await providerLookup(config, provider, sourceHash, false, false)
   const lookup = result.kind === 'settled' ? result.lookup : undefined
   if (lookup?.kind === 'failed' && lookup.code === 'rate_limited') throw new Error(lookup.message)
@@ -473,5 +524,28 @@ export async function fetchUsenetNzb(
     )
   const settings = providerSettings(config, provider)
   if (!settings) throw new Error('The Usenet provider used by this plan is no longer configured')
-  return USENET_PROVIDERS[provider].fetchNzb(settings, lookup.match, parts().fetch)
+  const { cache, now } = parts()
+  try {
+    return await fetchProviderCopy(config, provider, settings, lookup.match)
+  } catch (error) {
+    if (!(error instanceof ProviderNzbError && error.failure.gone)) throw error
+    const at = now()
+    const fingerprint = providerFingerprint(provider, settings)
+    cache.set(
+      {
+        provider,
+        fingerprint,
+        hash: sourceHash,
+        checkedAt: at,
+        lastAttemptAt: at,
+        retryAt: 0,
+        lookup: { kind: 'no_match' },
+        negativeStreak: 1,
+        removed: { entry_id: entryId, at },
+      },
+      settings,
+    )
+    const { label } = USENET_PROVIDERS[provider]
+    throw new Error(`${label} no longer has this NZB. Re-run the review to look for another copy.`, { cause: error })
+  }
 }
