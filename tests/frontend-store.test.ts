@@ -17,6 +17,7 @@ import {
   type UsenetAvailabilityResult,
   SubmissionError,
 } from '../frontend/src/api.js'
+import { downloadSeason, toDownloadEntry } from '../frontend/src/download-entry.js'
 import type { ResultItem, Status } from '../frontend/src/types.js'
 import { keepUnchangedStatus } from '../frontend/src/status-store.js'
 import { downloadJob, downloadProgress } from './support/download-rows.js'
@@ -876,6 +877,23 @@ test('a status poll that reports any change replaces the status shown', () => {
     const next = { ...polledStatus(), ...change }
     assert.equal(keepUnchangedStatus(shown, next), next, `${JSON.stringify(change)} must replace the status`)
   }
+})
+
+test('a movie’s download is labelled as a movie on its card and in Cancel downloads', () => {
+  const labels = (season: number | null, part = '') => {
+    const download = downloadProgress('one', { season, part })
+    return [toDownloadEntry(download).season, downloadSeason(download)]
+  }
+  assert.deepEqual(labels(0), ['Movie', 'Movie'])
+  assert.deepEqual(labels(1), ['S1', 'S01'])
+  assert.deepEqual(labels(1, 'Cour 2'), ['S1 · Cour 2', 'S01 · Cour 2'])
+  assert.deepEqual(
+    [labels(null), labels(null, 'Cour 2')],
+    [
+      ['Release', 'Release'],
+      ['Cour 2', 'Cour 2'],
+    ],
+  )
 })
 
 test('the bulk-cancel list opens with the live store’s cancelable downloads, named and ordered as the server names them', async () => {

@@ -4,6 +4,7 @@ import type {
   DownloadProgress,
   DownloadProtocol,
 } from '../../shared/download-contracts.js'
+import { seasonTag } from '../../shared/ids.js'
 
 export type DownloadEntry = Omit<DownloadProgress, 'season'> & {
   season: string
@@ -11,8 +12,14 @@ export type DownloadEntry = Omit<DownloadProgress, 'season'> & {
   unbound: boolean
 }
 
+/** The server gives a movie season 0. */
+export const downloadSeason = (
+  { season, part }: Pick<DownloadProgress, 'season' | 'part'>,
+  tag: (season: number) => string = seasonTag,
+): string => [season === 0 ? 'Movie' : season && tag(season), part].filter(Boolean).join(' · ') || 'Release'
+
 export function toDownloadEntry(p: DownloadProgress): DownloadEntry {
-  const season = p.season === null ? p.part || 'Release' : p.part ? `S${p.season} · ${p.part}` : `S${p.season}`
+  const season = downloadSeason(p, season => `S${season}`)
   return { ...p, season, releaseGroup: p.release_group || p.title, unbound: p.state === 'unbound' }
 }
 
