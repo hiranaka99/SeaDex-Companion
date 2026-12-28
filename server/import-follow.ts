@@ -15,6 +15,7 @@ import {
   type LibraryTarget,
   type OwnedDownloadRecord,
 } from './download-store.js'
+import { listedHashes } from '../shared/download-plan.js'
 import { releaseOwned, releaseOwnership, requestedEpisodesOwned } from '../shared/release-ownership.js'
 import { sameGroup, samePart, savedPart, seasonParts } from '../shared/season-parts.js'
 import { rejectSearchCandidate } from './usenet-search.js'
@@ -31,6 +32,8 @@ const WAITING_WINDOW_MS = 30 * 24 * 60 * 60_000
 const BLOCKED_NOTIFY_MS = 5 * 60_000
 const QUEUE_RETRY_MS = 5 * 60_000
 const NOTIFY_RETRY_MS = 5 * 60_000
+const RESCAN_RETRY_MS = 5 * 60_000
+const RESCAN_RETRY_MAX_MS = 60 * 60_000
 
 const elapsed = (now: number, since: string | undefined) => {
   const at = Date.parse(since || '')
@@ -67,10 +70,11 @@ function localSizeOf(result: ResultItem | undefined, target: LibraryTarget): num
     : undefined
 }
 
-function targetOwned(results: SeasonResults, target: LibraryTarget): boolean | null {
+function targetOwned(results: SeasonResults, target: LibraryTarget, record: OwnedDownloadRecord): boolean | null {
   const result = resultOf(results, target)
   if (!result) return null
-  const listed = groupListings(result, target)
+  const { listed, sent } = targetListings(result, target, record)
+  if (!sent && !filesChanged(results, target)) return false
   if (target.episodes?.length && (listed.length || result.held_episodes || result.precise_part_ownership))
     return requestedEpisodesOwned(listed, target.episodes, heldEpisodes(result, target.group))
   if (listed.length) return listed.some(({ release }) => releaseOwned(release))
@@ -80,10 +84,19 @@ function targetOwned(results: SeasonResults, target: LibraryTarget): boolean | n
   return result.have.some(group => sameGroup(group, target.group))
 }
 
-const groupListings = (result: ResultItem, target: LibraryTarget) =>
-  partsOf(result, target)
+const carriesSource = (release: Release, { source_hash, source_alias }: OwnedDownloadRecord): boolean =>
+  [...listedHashes(release), ...(release.private_sources || []).map(source => source.id)].some(
+    id => id === source_hash || id === source_alias,
+  )
+
+/** SeaDex can list two releases of one group, so the others of the group count only once it no longer lists the one sent. */
+function targetListings(result: ResultItem, target: LibraryTarget, record: OwnedDownloadRecord) {
+  const ofGroup = partsOf(result, target)
     .flatMap(part => part.releases.map(({ release }) => ({ release, partEpisodes: part.sonarrEpisodes })))
     .filter(({ release }) => sameGroup(release.releaseGroup, target.group))
+  const ofSource = ofGroup.filter(({ release }) => carriesSource(release, record))
+  return ofSource.length ? { listed: ofSource, sent: true } : { listed: ofGroup, sent: false }
+}
 
 const heldEpisodes = (result: ResultItem, wanted: string): ReadonlySet<number> =>
   new Set(
@@ -101,14 +114,14 @@ function newFilesDiffer(release: Release, target: LibraryTarget): boolean {
   )
 }
 
-function targetMismatched(results: SeasonResults, target: LibraryTarget): boolean {
+function targetMismatched(results: SeasonResults, target: LibraryTarget, record: OwnedDownloadRecord): boolean {
   const result = resultOf(results, target)
   const size = localSizeOf(result, target)
   if (!result || target.local_size === undefined || size === undefined || size === target.local_size) return false
-  const mismatched = groupListings(result, target).some(
+  const mismatched = targetListings(result, target, record).listed.some(
     ({ release }) => releaseOwnership(release) === 'mismatched' && newFilesDiffer(release, target),
   )
-  return mismatched && targetOwned(results, target) !== true
+  return mismatched && targetOwned(results, target, record) !== true
 }
 
 const sharesTarget = (left: LibraryTarget, right: LibraryTarget): boolean =>
@@ -174,13 +187,27 @@ const filesChanged = (results: SeasonResults, target: LibraryTarget): boolean =>
 const unprovenNzb = (record: OwnedDownloadRecord) =>
   record.provider === 'prowlarr' && record.proof !== undefined && record.proof !== 'exact'
 
-export interface SettleDependencies {
-  rejectCandidate: (sourceId: string, entryId: string) => boolean
+/** What the scan behind the results read, and from when on. */
+export interface ScanReading {
+  startedAt: number
+  readTitle: (libraryKey: string) => boolean
 }
 
-const settleDefaults: SettleDependencies = {
-  rejectCandidate: (sourceId, entryId) => rejectSearchCandidate(readOnlyConfig(), sourceId, entryId),
+export interface SettleOptions {
+  rejectCandidate?: (sourceId: string, entryId: string) => boolean
+  scan?: ScanReading
 }
+
+const rejectSaved = (sourceId: string, entryId: string) => rejectSearchCandidate(readOnlyConfig(), sourceId, entryId)
+
+const rescanRead = ({ rescan_at, read_at }: ImportTracking): boolean =>
+  Date.parse(read_at || '') >= Date.parse(rescan_at || '')
+
+/** Only a scan that started after the rescan was asked for and read the title answers it; one can fail or miss an instance. */
+const answersRescan = ({ library, tracking }: ImportTrack, { startedAt, readTitle }: ScanReading): boolean =>
+  startedAt >= Date.parse(tracking.rescan_at || '') &&
+  !rescanRead(tracking) &&
+  library.every(target => readTitle(target.key))
 
 /**
  * Counts as imported by an instance only once its library holds the release for every season it was sent for: the queue of Sonarr or
@@ -189,7 +216,7 @@ const settleDefaults: SettleDependencies = {
 export function settleImports(
   results: ResultItem[],
   now = Date.now(),
-  dependencies: SettleDependencies = settleDefaults,
+  { rejectCandidate = rejectSaved, scan }: SettleOptions = {},
 ): number {
   let settled = 0
   const bySeason = seasonResults(results)
@@ -199,14 +226,16 @@ export function settleImports(
     const { record, library, tracking } = track
     if (!library.length) continue
     if (tracking.state === 'imported' || tracking.state === 'mismatch') continue
+    if (scan && answersRescan(track, scan))
+      batch.updateImport(track, { read_at: new Date(scan.startedAt).toISOString() })
     // A download can finish, be imported and leave its client between two reads.
     const leftUnseen = tracking.state === 'waiting' && record.last_phase === 'missing'
     if (tracking.state === 'waiting' && !leftUnseen) continue
     if (leftUnseen && !library.some(target => filesChanged(bySeason, target))) continue
     if (ageOf(track) > RECHECK_WINDOW_MS) continue
-    if (!leftUnseen && unprovenNzb(record) && library.some(target => targetMismatched(bySeason, target))) {
+    if (!leftUnseen && unprovenNzb(record) && library.some(target => targetMismatched(bySeason, target, record))) {
       try {
-        if (record.entry_id && !dependencies.rejectCandidate(record.source_hash, record.entry_id))
+        if (record.entry_id && !rejectCandidate(record.source_hash, record.entry_id))
           log('INFO', 'The search result of a mismatched download is no longer known; nothing to reject')
       } catch (error) {
         log('WARNING', `Could not reject the search result of a mismatched download: ${errorMessage(error)}`)
@@ -218,6 +247,7 @@ export function settleImports(
         notified: undefined,
         rescans: undefined,
         rescan_at: undefined,
+        read_at: undefined,
       })
       log(
         'WARNING',
@@ -226,7 +256,7 @@ export function settleImports(
       continue
     }
     const known = library
-      .map(target => targetOwned(bySeason, target))
+      .map(target => targetOwned(bySeason, target, record))
       .filter((owned): owned is boolean => owned !== null)
     if (!known.length || !known.every(Boolean)) continue
     batch.updateImport(track, { state: 'imported', message: undefined })
@@ -322,8 +352,14 @@ export interface FollowDependencies {
 
 const queueRetryAt = new Map<string, number>()
 let notifyRetryAt = 0
+/** When unanswered rescans are asked for again, together, and the wait that set it. */
+let rescanRetry = { at: 0, wait: 0 }
+/** Problems Discord took, for when the ledger cannot save it. */
+const reported = new Set<string>()
 export function resetImportFollowRuntime(): void {
   queueRetryAt.clear()
+  rescanRetry = { at: 0, wait: 0 }
+  reported.clear()
   stoppedSince = new Map()
   notifyRetryAt = 0
 }
@@ -341,6 +377,9 @@ function instanceOfTrack(instances: ArrInstance[], { library }: ImportTrack): Ar
   const target = parseLibraryKey(library[0]?.key || '')
   return target ? instances.find(instance => instance.id === target.instanceId) : undefined
 }
+
+const problemKey = ({ record, instanceId, tracking }: ImportTrack): string =>
+  JSON.stringify([record.id, instanceId, tracking.state, tracking.since])
 
 type ProblemTracking = ImportTracking & { state: ImportProblem['state'] }
 
@@ -382,9 +421,10 @@ export async function followImports(config: Config, dependencies: FollowDependen
   }
 
   const instances = configuredArrInstances(config)
-  const open = downloadRecords()
+  const tracks = downloadRecords()
     .flatMap(importTracks)
-    .filter(({ library, tracking }) => library.length && (tracking.state === 'pending' || tracking.state === 'blocked'))
+    .filter(({ library }) => library.length)
+  const open = tracks.filter(({ tracking }) => tracking.state === 'pending' || tracking.state === 'blocked')
   const batch = beginLedgerBatch()
   const ageOf = releaseAges(now)
   const requestRescan = (instance: ArrInstance, { library }: ImportTrack) => {
@@ -396,8 +436,30 @@ export async function followImports(config: Config, dependencies: FollowDependen
     batch.updateImport(track, { ...rescanned, rescans: (track.tracking.rescans || 0) + 1 }, () =>
       requestRescan(instance, track),
     )
-  const rescanDone = (tracking: ImportTracking) =>
+  const rescanOver = (tracking: ImportTracking) =>
     elapsed(now, tracking.rescan_at) > RESCAN_SETTLE_MS && !dependencies.scanRunning()
+  const rescanDone = (tracking: ImportTracking) => rescanOver(tracking) && rescanRead(tracking)
+  const retryDue = waitOver(now, rescanRetry.at, rescanRetry.wait)
+  let unanswered = false
+  let repeated = false
+  const repeatUnanswered = (instance: ArrInstance, track: ImportTrack) => {
+    if (rescanRead(track.tracking)) return
+    unanswered = true
+    if (!retryDue || !rescanOver(track.tracking)) return
+    batch.updateImport(track, rescanned, () => {
+      repeated = true
+      requestRescan(instance, track)
+    })
+  }
+  for (const track of tracks) {
+    const { record, tracking } = track
+    if (tracking.state !== 'waiting' || record.last_phase !== 'missing') continue
+    if (elapsed(now, tracking.since) >= WAITING_WINDOW_MS) continue
+    const instance = instanceOfTrack(instances, track)
+    if (!instance || now - (stoppedSince.get(record.id) ?? now) < GRACE_MS) continue
+    if (tracking.rescans) repeatUnanswered(instance, track)
+    else rescan(instance, track)
+  }
   const byInstance = new Map<ArrInstance, ImportTrack[]>()
   for (const track of open) {
     const instance = instanceOfTrack(instances, track)
@@ -418,6 +480,7 @@ export async function followImports(config: Config, dependencies: FollowDependen
             state: 'not_imported',
             message: `${instance.name} did not import this download within a day.`,
           })
+        else repeatUnanswered(instance, track)
       }
     }
     if (watched.length && waitOver(now, queueRetryAt.get(instance.id) || 0, QUEUE_RETRY_MS))
@@ -457,7 +520,9 @@ export async function followImports(config: Config, dependencies: FollowDependen
                 `${instance.name} is not importing ${record.card?.title || record.source_hash.slice(0, 12)}: ${problem}`,
               )
           })
-        } else if (!problem && !newlyBlocked) {
+        } else if (problem) {
+          repeatUnanswered(instance, track)
+        } else if (!newlyBlocked) {
           batch.updateImport(track, { state: 'pending', message: undefined })
         }
         continue
@@ -473,11 +538,16 @@ export async function followImports(config: Config, dependencies: FollowDependen
             `Download finished but was not imported: ${record.card?.title || record.source_hash.slice(0, 12)} (${instance.name})`,
           ),
         )
-      }
+      } else repeatUnanswered(instance, track)
     }
   }
 
   batch.commit()
+  if (!unanswered) rescanRetry = { at: 0, wait: 0 }
+  else if (repeated) {
+    const wait = Math.min(Math.max(rescanRetry.wait * 2, RESCAN_RETRY_MS), RESCAN_RETRY_MAX_MS)
+    rescanRetry = { at: now + wait, wait }
+  }
 
   if (!reportsProblems(config, now)) return
   for (const track of downloadRecords().flatMap(importTracks)) {
@@ -486,15 +556,23 @@ export async function followImports(config: Config, dependencies: FollowDependen
     if (tracking.state === 'blocked' && (elapsed(now, tracking.since) < BLOCKED_NOTIFY_MS || !rescanDone(tracking)))
       continue
     const instance = instanceOfTrack(instances, track)
-    const sent = await dependencies.notify(config, {
-      title: record.card?.title || record.labels[0] || record.source_hash,
-      season: record.card?.season ?? null,
-      releaseGroup: record.card?.release_group || '',
-      app: instance?.name || 'Sonarr or Radarr',
-      state: tracking.state,
-      message: tracking.message || '',
-    })
-    if (sent) updateDownloadImport(record.id, { notified: true }, track)
-    else notifyRetryAt = now + NOTIFY_RETRY_MS
+    const problem = problemKey(track)
+    const sent =
+      reported.has(problem) ||
+      (await dependencies.notify(config, {
+        title: record.card?.title || record.labels[0] || record.source_hash,
+        season: record.card?.season ?? null,
+        releaseGroup: record.card?.release_group || '',
+        app: instance?.name || 'Sonarr or Radarr',
+        state: tracking.state,
+        message: tracking.message || '',
+      }))
+    if (!sent) {
+      notifyRetryAt = now + NOTIFY_RETRY_MS
+      continue
+    }
+    reported.add(problem)
+    updateDownloadImport(record.id, { notified: true }, track)
+    reported.delete(problem)
   }
 }
