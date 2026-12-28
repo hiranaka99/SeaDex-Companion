@@ -345,6 +345,8 @@ Enable these events on the connection:
 - **On File Import** and **On File Upgrade** (**On Import** and **On Upgrade** in older versions), to rescan a title as soon as its files change. Imports of titles that are not in your SeaDex Companion library are ignored.
 - **On Manual Interaction Required**, optionally, to check a stuck import right away.
 
+If SeaDex, Sonarr or Radarr can't be reached when such a scan runs, SeaDex Companion tries those titles again every few minutes until it has read them. Cancel that scan to drop them.
+
 Keep a scheduled scan enabled as well to check existing titles for changed SeaDex recommendations.
 
 ## Notifications and status tags

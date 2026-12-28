@@ -8,9 +8,11 @@ Two questions tell whether scans are in the way, and each caller asks the one it
 
 While an update installs the coordinator admits no scan (`updateInstalling()` in `server/lifecycle.ts`), and a manual one is refused with 409 and that reason. A scheduled run that comes due waits, as it does behind another scan, and so does the queue. They run on the first tick after an install that failed. The queue is in memory only: titles still queued when the server stops are read by the next full scan.
 
-The queue's precedence lives in it and is tested through it (`tests/scan-coordinator.test.ts`): a manual scan (`startManual`) is refused while a scan runs. A full manual scan otherwise empties the queue and moves a scheduled run already due to its next time, as it scans what they would. A manual scan of one title (`isScopedScan`) leaves both waiting, as it scans neither.
+The queue's precedence lives in it and is tested through it (`tests/scan-coordinator.test.ts`): a manual scan (`startManual`) is refused while a scan runs. A full manual scan otherwise takes the queued titles and moves a scheduled run already due to its next time, as it scans what they would. A manual scan of one title (`isScopedScan`) leaves both waiting, as it scans neither.
 
 Webhooks and import follow-through queue the titles they name (`queueWebhook`, `queueImport`) and run as one scan of those titles once the 10-second debounce elapses, and an import never postpones a scan already due; a scheduled run that comes due while a scan runs or one is queued waits, and runs once nothing runs and the debounce has elapsed, in the queue's place as one full scan.
+
+The titles a scan takes from the queue stay the coordinator's until that scan says it read them (`titlesRead`, after its results are saved). Those it did not read go back: all of them after a failure, and those of the instances that were down after a partial scan. They are tried again after a few minutes and for as long as it takes, since nothing else brings a new title in before the next full scan, which may be a day away or switched off. Cancelling a scan of queued titles drops them, as the person stopped that very scan; cancelling a full scan that had taken them does not. A retry that fails leaves no scan history entry, as the retries of one long outage would push out the 30 scans it keeps.
 
 The scheduler's tick asks `runDue`, which starts what the schedule has due and then what the queue has due, with the starter it is given; it reads the clock and the configuration (the `readConfig` it is given) again before the queue's step, so a webhook scan that came due during a scheduled scan starts as soon as that scan ends, with the settings as they are saved by then. While the saved credentials cannot be read ([saved-data.md](saved-data.md#settings-and-credentials)), a tick starts nothing and the queue waits, and a manual scan is refused with the reason.
 
@@ -44,7 +46,7 @@ A scan loads the SeaDex catalog, the library and, in reachable-tracker mode, Pro
 
 ## Scans of single titles and the recent catalog
 
-Import webhook events are accepted only for titles already present in the results; add events are always accepted.
+Import webhook events are accepted only for titles already present in the results or read by the scan that runs, which may have asked Sonarr before the import; add events are always accepted.
 
 A manual scan request (`POST /api/scan`) may name a `library_key`, as a card does after its AniList match is saved or restored: `libraryKeyScope` (`server/library.ts`) turns it into the scan scope of that one item, and the request is refused, with no scan started, when the key is malformed (400) or names no instance of its kind or no title in the saved results (404).
 

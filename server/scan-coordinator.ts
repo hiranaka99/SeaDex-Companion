@@ -17,6 +17,7 @@ import { runRevision } from './run-revision.js'
 import type { Config, ScanSchedule, ScanScope, ScanState, ScanTrigger } from './types.js'
 
 const WEBHOOK_DEBOUNCE_SECONDS = 10
+const RETRY_SECONDS = 5 * 60
 const SCHEDULE_STATE_FILE = resolve(DATA_DIR, 'scan_schedule_state.json')
 
 export function nextScheduledTime(schedule: ScanSchedule, after: number): number | null {
@@ -51,6 +52,10 @@ export interface AdmittedScan {
   readonly before: ScanProgress
   readonly report: (values: Partial<ScanProgress>) => void
   readonly previousPostScan: PostScanWork
+  /** Repeats a queued scan that failed before. */
+  readonly retry: boolean
+  /** Called once the results are saved. Queued titles of the instances that could not be read stay queued. */
+  titlesRead(unreadInstances: readonly string[]): void
   afterScan(work: PostScanWork): void
 }
 
@@ -61,14 +66,15 @@ export type ScanStatus = ScanState & Pick<Status, 'next_check' | 'scan_revision'
 /**
  * `scanning`: a scan holds the lock, so what it reads must not change. `idle`: no scan runs and no scan's Sonarr and
  * Radarr writes or notifications are in flight. A full manual scan empties the queue and takes the place of a scheduled
- * scan already due, a manual scan of one title leaves both; an import never postpones a scan already due.
+ * scan already due, a manual scan of one title leaves both; an import never postpones a scan already due. Titles a scan
+ * took from the queue go back to it unless that scan read them, or was theirs alone and was cancelled.
  */
 export interface ScanCoordinator {
   statusFields(): ScanStatus
   scanning(): boolean
   idle(): Promise<boolean>
   postScanSettled(): Promise<void>
-  admit(work: (scan: AdmittedScan) => Promise<void>): Promise<void> | null
+  admit(work: (scan: AdmittedScan) => Promise<void>, scope?: ScanScope): Promise<void> | null
   cancel(): boolean
   startManual(config: Config, scope: ScanScope, start: ScanStarter, now?: number): boolean
   queueWebhook(
@@ -95,18 +101,29 @@ const IDLE: ScanProgress = {
 
 const seconds = () => Date.now() / 1000
 
+interface QueuedTitles {
+  titles: Map<string, Set<number>>
+  sources: Map<string, ArrKind>
+  retry: boolean
+}
+
+interface TakenTitles extends QueuedTitles {
+  ownScan: boolean
+}
+
+const noTitles = (): QueuedTitles => ({ titles: new Map(), sources: new Map(), retry: false })
+
 function buildScanCoordinator(): ScanCoordinator {
   let progress: ScanProgress = { ...IDLE }
   let active: AbortController | null = null
+  let activeScope: ScanScope = {}
   const admissions = runRevision(() => liveChanged('status'))
   let postScan: PostScanWork = { arrWrites: Promise.resolve(), notifications: Promise.resolve() }
   let postScanController: AbortController | null = null
 
-  const queue: { dueAt: number | null; sources: Set<ArrKind>; titles: Map<string, Set<number>> } = {
-    dueAt: null,
-    sources: new Set(),
-    titles: new Map(),
-  }
+  let queue = noTitles()
+  let wait: { since: number; dueAt: number } | null = null
+  let taken: TakenTitles | null = null
   const schedule: { next: number | null; signature: string } = { next: null, signature: '' }
 
   const held = (): boolean => active !== null || updateInstalling()
@@ -116,20 +133,46 @@ function buildScanCoordinator(): ScanCoordinator {
     liveChanged('status')
   }
 
-  function emptyQueue(): void {
-    queue.dueAt = null
-    queue.sources.clear()
-    queue.titles.clear()
-    liveChanged('status')
+  function waitFor(delay: number, now: number): void {
+    wait = { since: now, dueAt: now + delay }
   }
+
+  /** A wait that began later than now is over: the system clock was set back since. */
+  const waiting = (now: number): boolean => wait !== null && now >= wait.since && now < wait.dueAt
+
+  /** The starter admits its scan before it returns, which is when that scan gets the titles. */
+  function startWithQueue(ownScan: boolean, start: () => Promise<void>): Promise<void> {
+    taken = queue.titles.size ? { ...queue, ownScan } : null
+    queue = noTitles()
+    wait = null
+    liveChanged('status')
+    try {
+      return start()
+    } finally {
+      taken = null
+    }
+  }
+
+  function queueAgain({ titles, sources }: TakenTitles): void {
+    if (!titles.size) return
+    for (const [instanceId, ids] of titles) for (const id of ids) queueItem(instanceId, id)
+    for (const [instanceId, source] of sources) queue.sources.set(instanceId, source)
+    if (wait) return
+    queue.retry = true
+    waitFor(RETRY_SECONDS, seconds())
+    log('INFO', `Queued titles this scan did not read are scanned again in ${RETRY_SECONDS / 60} minutes`)
+  }
+
+  const scanReads = (instanceId: string, id: number): boolean =>
+    active !== null && (!isScopedScan(activeScope) || Boolean(activeScope[instanceId]?.includes(id)))
 
   function queueItem(instanceId: string, id: number): void {
     getOrCreate(queue.titles, instanceId, () => new Set()).add(id)
   }
 
   function queueTrigger(): ScanTrigger {
-    if (queue.sources.size > 1) return 'sonarr+radarr'
-    return queue.sources.has('sonarr') ? 'sonarr' : queue.sources.has('radarr') ? 'radarr' : 'import'
+    const [source, other] = new Set(queue.sources.values())
+    return other ? 'sonarr+radarr' : (source ?? 'import')
   }
 
   /** A failed write never stops the scan it belongs to. */
@@ -170,21 +213,19 @@ function buildScanCoordinator(): ScanCoordinator {
 
   async function runScheduled(config: Config, now: number, start: ScanStarter): Promise<void> {
     refreshSchedule(config, now)
-    const debouncing = queue.dueAt !== null && now < queue.dueAt
+    const debouncing = waiting(now) && !queue.retry
     if (!scheduleDue(now) || held() || debouncing) return
-    emptyQueue()
     workOutNext(config, now)
     log('INFO', `Automatic scan triggered (${config.scan_schedule.mode} schedule)`)
-    await start(config, 'scheduled', {})
+    await startWithQueue(false, () => start(config, 'scheduled', {}))
   }
 
   async function runQueued(config: Config, now: number, start: ScanStarter): Promise<void> {
-    if (queue.dueAt === null || now < queue.dueAt || held()) return
+    if (!wait || waiting(now) || held()) return
     const trigger = queueTrigger()
     const scope: ScanScope = Object.fromEntries([...queue.titles].map(([id, ids]) => [id, [...ids]]))
-    emptyQueue()
-    log('INFO', `Webhook debounce elapsed; starting incremental ${trigger} scan`)
-    await start(config, trigger, scope)
+    log('INFO', `${queue.retry ? 'Retrying the' : 'Webhook debounce elapsed; starting'} incremental ${trigger} scan`)
+    await startWithQueue(true, () => start(config, trigger, scope))
   }
 
   return {
@@ -193,7 +234,7 @@ function buildScanCoordinator(): ScanCoordinator {
       ...progress,
       scan_revision: admissions.current(),
       next_check: schedule.next,
-      webhook_scan: { queued: queue.dueAt !== null, sources: [...queue.sources] },
+      webhook_scan: { queued: wait !== null, sources: [...new Set(queue.sources.values())] },
     }),
     scanning: () => active !== null,
     async idle() {
@@ -207,16 +248,27 @@ function buildScanCoordinator(): ScanCoordinator {
     async postScanSettled() {
       await Promise.all([postScan.arrWrites, postScan.notifications])
     },
-    admit(work) {
+    admit(work, scope = {}) {
       if (held()) return null
       const controller = new AbortController()
       active = controller
+      activeScope = scope
+      const queued = taken
       admissions.bump()
       const scan: AdmittedScan = {
         signal: controller.signal,
         before: { ...progress },
         report,
         previousPostScan: postScan,
+        retry: queued?.retry === true && queued.ownScan,
+        titlesRead(unreadInstances) {
+          if (!queued) return
+          for (const instanceId of [...queued.titles.keys()]) {
+            if (unreadInstances.includes(instanceId)) continue
+            queued.titles.delete(instanceId)
+            queued.sources.delete(instanceId)
+          }
+        },
         afterScan(work) {
           postScan = work
           postScanController = controller
@@ -230,6 +282,7 @@ function buildScanCoordinator(): ScanCoordinator {
           await work(scan)
         } finally {
           active = null
+          if (queued && !(queued.ownScan && controller.signal.aborted)) queueAgain(queued)
           liveChanged('status')
         }
       })()
@@ -242,33 +295,39 @@ function buildScanCoordinator(): ScanCoordinator {
     },
     startManual(config, scope, start, now = seconds()) {
       if (held()) return false
-      if (!isScopedScan(scope)) {
-        emptyQueue()
-        if (scheduleDue(now)) workOutNext(config, now)
+      if (isScopedScan(scope)) {
+        void start(config, 'manual', scope)
+        return true
       }
-      void start(config, 'manual', scope)
+      if (scheduleDue(now)) workOutNext(config, now)
+      void startWithQueue(false, () => start(config, 'manual', scope))
       return true
     },
     queueWebhook(event, targetId, now = seconds(), options = {}) {
       const { source } = event
       const id = Number(targetId)
-      const wanted = event.kind === 'add' || (event.kind === 'import' && options.known === true)
-      if (!wanted || !Number.isInteger(id) || id <= 0) return { accepted: false, dueAt: queue.dueAt }
-      queue.sources.add(source)
-      queueItem(options.instanceId || source, id)
-      queue.dueAt = now + WEBHOOK_DEBOUNCE_SECONDS
+      const instanceId = options.instanceId || source
+      const wanted =
+        event.kind === 'add' || (event.kind === 'import' && (options.known === true || scanReads(instanceId, id)))
+      if (!wanted || !Number.isInteger(id) || id <= 0) return { accepted: false, dueAt: wait?.dueAt ?? null }
+      queue.sources.set(instanceId, source)
+      queueItem(instanceId, id)
+      queue.retry = false
+      waitFor(WEBHOOK_DEBOUNCE_SECONDS, now)
+      const dueAt = now + WEBHOOK_DEBOUNCE_SECONDS
       liveChanged('status')
-      const dueTime = new Date(queue.dueAt * 1000).toISOString()
+      const dueTime = new Date(dueAt * 1000).toISOString()
       log(
         'INFO',
         `${source === 'sonarr' ? 'Sonarr' : 'Radarr'} ${event.name} webhook queued an automatic scan for ${dueTime}`,
       )
-      return { accepted: true, dueAt: queue.dueAt }
+      return { accepted: true, dueAt }
     },
     queueImport(instance, itemId, now = seconds()) {
       if (!Number.isInteger(itemId) || itemId <= 0) return
       queueItem(instance.id, itemId)
-      if (queue.dueAt === null) queue.dueAt = now + WEBHOOK_DEBOUNCE_SECONDS
+      if (!wait || queue.retry) waitFor(WEBHOOK_DEBOUNCE_SECONDS, now)
+      queue.retry = false
       liveChanged('status')
     },
     async runDue(readConfig, start, now) {

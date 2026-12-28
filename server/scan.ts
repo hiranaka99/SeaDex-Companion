@@ -261,10 +261,12 @@ export function createScanService(overrides: ScanDependencies = {}) {
   const loadCatalog = catalogLoader(dependencies.seadexBest, dependencies.now)
   return {
     run: async (config: Config, trigger: ScanTrigger = 'manual', scope: ScanScope = {}): Promise<void> => {
-      const admitted = scanCoordinator().admit(scan =>
-        scanRequests.run(scan.signal, () =>
-          performScan(config, { ...dependencies, loadCatalog }, trigger, scope, scan),
-        ),
+      const admitted = scanCoordinator().admit(
+        scan =>
+          scanRequests.run(scan.signal, () =>
+            performScan(config, { ...dependencies, loadCatalog }, trigger, scope, scan),
+          ),
+        scope,
       )
       if (!admitted) throw new Error('Scan already running')
       return admitted
@@ -430,6 +432,7 @@ async function performScan(
     const nextSettings = scoped ? scopedSettings : keepsEarlierResults ? savedSettings : signatures
     stage = 'saving scan results'
     await scanResults.commit(lastRun, nextSettings)
+    scan.titlesRead(instances.filter(({ name }) => sourceErrors[name]).map(({ id }) => id))
     // After the commit, as the next scan would find the changes of unsaved results again and record them twice.
     try {
       await dependencies.recordReleaseChanges(compared)
@@ -527,6 +530,8 @@ async function performScan(
       log('ERROR', `Scan failed while ${stage} after ${((Date.now() - started) / 1000).toFixed(1)}s: ${message}`)
       report({ ...scan.before, cancelled: false, error: message })
     }
+    // Retries of one long outage would push every other scan out of the history.
+    if (scan.retry && !cancelled) return
     try {
       const unchanged = committedResults().results
       await dependencies.recordScanHistory(compareScans(unchanged, unchanged), timestamp(), HISTORY_FILE, trigger, {
