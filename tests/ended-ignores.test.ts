@@ -7,7 +7,8 @@ import { RESULTS_FILE } from '../server/paths.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { loadUserRules, setExclusion } from '../server/user-rules.js'
 import { saveUserRules } from './support/user-rules.js'
-import { ignoreTargets } from '../shared/ignore-targets.js'
+import { filesSourceId } from '../server/source-files.js'
+import { ignoreHolds, ignoreTargets } from '../shared/ignore-targets.js'
 import { seasonIgnoreKind, seasonParts } from '../shared/season-parts.js'
 import { DEFAULT_RELEASE_PREFERENCES } from '../shared/settings.js'
 import type { ResultItem } from '../shared/contracts.js'
@@ -16,6 +17,7 @@ import type { Config, ReleaseCandidate } from '../server/types.js'
 import { withoutComparedFields } from './support/results.js'
 import { resetRuntimeForTests } from './support/runtime.js'
 import {
+  GB,
   heldTitle,
   isolateScans,
   scannedLibrary,
@@ -472,6 +474,69 @@ describe('an ignore until SeaDex changes', () => {
       assert.equal(show.ignored('Show'), null, `SeaDex ${change} a torrent`)
       assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its target changed'])
     }
+  })
+
+  describe('on a release SeaDex gives no hash for', () => {
+    const upload = (version: string, files = remux.source_files!): ReleaseCandidate => {
+      const listed = files.map(file => ({ ...file, name: file.name.replace('.mkv', `${version}.mkv`) }))
+      return {
+        ...remux,
+        tracker: 'AB',
+        info_hashes: [],
+        source_files: listed,
+        private_sources: [{ id: filesSourceId(listed), files: listed }],
+      }
+    }
+
+    test('ends when SeaDex replaces it by a v2', async () => {
+      const show = library([upload('')])
+      await show.scan()
+      await show.ignoreUntilChanged('Show')
+      await show.scan()
+      assert.equal(show.ignored('Show'), 'until_targets_change')
+      show.list('Show', [upload('v2')])
+      await show.scan()
+      assert.deepEqual(show.endedLines(), ['Show: S01 no longer ignored: its target changed'])
+    })
+
+    test('and saved by 3.8.0 holds at the first scan after the update, and ends at the v2 after that', async () => {
+      const show = library([upload('')])
+      await show.scan()
+      await setExclusion('Sonarr:item1', 1, '', true, [
+        { part: '', group: 'Remux', tracker: 'AB', info_hashes: [], listed: true },
+      ])
+      await show.scan()
+      assert.equal(show.ignored('Show'), 'until_targets_change')
+      show.list('Show', [upload('v2')])
+      await show.scan()
+      assert.equal(show.ignored('Show'), null)
+    })
+
+    test("of a movie holds when only another movie's upload in it is replaced", () => {
+      const files = (name: string) => [
+        { name, length: GB },
+        { name: `${name} extra.mkv`, length: 1 },
+      ]
+      const movie = (first: string, second: string) => ({
+        arr: 'Radarr',
+        releases: [
+          {
+            releaseGroup: 'Remux',
+            tracker: 'AB',
+            info_hashes: [],
+            target: true,
+            selected_files: ['Second.mkv'],
+            private_sources: [
+              { id: first, files: files('First.mkv') },
+              { id: second, files: files('Second.mkv') },
+            ],
+          },
+        ],
+      })
+      const stored = ignoreTargets(movie('files:a', 'files:b'), '')
+      assert.equal(ignoreHolds(stored, movie('files:c', 'files:b'), ''), true)
+      assert.equal(ignoreHolds(stored, movie('files:a', 'files:c'), ''), false)
+    })
   })
 
   describe('saved by 3.5.3, with only the torrents still wanted then', () => {
