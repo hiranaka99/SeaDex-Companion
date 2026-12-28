@@ -896,7 +896,7 @@ test('the bulk-cancel list opens with the live store’s cancelable downloads, n
     downloadProgress('done', { title: 'Beta', phase: 'complete', progress: 1 }),
     downloadProgress('moved', {
       title: 'Omega',
-      associations: ['Old', 'New'].map(group => ({ key: `Sonarr:42:2:${group}`, release: 0 })),
+      associations: ['Old', 'New'].flatMap(group => [0, 1].map(release => ({ key: `Sonarr:42:2:${group}`, release }))),
     }),
     downloadProgress('renamed', {
       title: 'Sigma',
