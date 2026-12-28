@@ -20,6 +20,8 @@ A connection also keeps its storage readings (`qbGetDownloadStorage`), one per s
 
 A category's folders are worked out as qBittorrent does (`downloadFolders`). Its own incomplete folder (`download_path`) replaces the usual one, `false` means it has none, and an empty value means the usual one even when that is switched off in general. A subcategory takes what it does not set from its parents, except where qBittorrent reports that subcategories are off: 5.2 and later always use them and no longer report the setting, and versions before 4.6 never reported it. A relative path is not resolved; the review then says it cannot check that category.
 
+qBittorrent does not say which disk a folder is on. Folders that report nearly the same free space are therefore taken to share one: when each has room for its own downloads but not for those of all of them, the review asks for confirmation (`withSharedDisks`). Two disks that happen to have the same space free only cost that question.
+
 Progress reads of up to 100 torrents ask qBittorrent for those hashes only.
 
 `fileSelection` reads which files of a torrent are switched on (a priority above 0) with one request. It never starts the torrent to obtain its metadata, and answers `null` when the list is empty or the request fails. Only the qBittorrent adapter has it, for [untracked torrents](downloads.md#untracked-torrents).

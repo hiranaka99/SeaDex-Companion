@@ -217,7 +217,7 @@ SeaDex Companion checks which files are switched on in a torrent you added to qB
 
 ### Disk space and size estimates
 
-Disk-space checks may be unavailable for some download paths or older client versions. Size estimates do not reserve space or include torrent overhead and library-import copies. An estimated size counts as fitting when free space is at least twice the estimate plus 5 GB; otherwise the review asks you to confirm.
+Disk-space checks may be unavailable for some download paths or older client versions. Size estimates do not reserve space or include torrent overhead and library-import copies. An estimated size counts as fitting when free space is at least twice the estimate plus 5 GB; otherwise the review asks you to confirm. When the folders of your TV and movie downloads report the same free space, they are probably on one disk, so the review also asks you to confirm if the downloads do not fit there together.
 
 ### Pause, resume, and cancel
 
