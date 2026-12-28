@@ -485,7 +485,7 @@ describe('a scan after a release was planned', () => {
     assert.deepEqual(outdatedPicks(picks, after), [])
     assert.deepEqual(
       [...moved].map(([id, { label, protocol }]) => [id, label, protocol]),
-      [['Sonarr:42:1::Cour 1', `Show · S01 · Cour 1 · ${group}`, 'torrent']],
+      [['Sonarr:42@1:1::Cour 1', `Show · S01 · Cour 1 · ${group}`, 'torrent']],
     )
     const w = world(after, { ...USENET, download_mode: 'torrent_only' }, { picks: moved, listed: moved })
     w.sync()

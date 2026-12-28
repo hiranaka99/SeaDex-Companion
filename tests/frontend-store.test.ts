@@ -401,13 +401,13 @@ test('a download stays on its release after a scan changes the season’s best g
   const other = release('Cour 1', '01.mkv', 'b'.repeat(40))
   const seasonNamed = (key: string, releases: unknown[]) => ({ key, releases }) as ResultItem
   const cours = [release('Cour 1', '01.mkv'), release('Cour 2', '13.mkv')]
-  const attached = (scope: string[], refs: number[], seasons: ResultItem[]) =>
+  const attached = (scope: string[], refs: number[], seasons: ResultItem[], key = 'Sonarr:42:1:Old') =>
     currentDownloadAssociations(
       {
         protocol: 'torrent',
         source_hash,
         scope,
-        associations: refs.map(index => ({ key: 'Sonarr:42:1:Old', release: index })),
+        associations: refs.map(index => ({ key, release: index })),
       } as unknown as DownloadProgress,
       seasons,
     )
@@ -425,6 +425,13 @@ test('a download stays on its release after a scan changes the season’s best g
   ])
   assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:1:New', [other])]), [], 'The torrent was replaced')
   assert.deepEqual(attached(both, [0], [seasonNamed('Sonarr:42:2:Old', cours)]), [], 'Another season')
+  const titles = [1, 2].map(item => seasonNamed(`Sonarr:42@${item}:1:New`, cours))
+  assert.deepEqual(attached(['01.mkv'], [0], [titles[0]]), [{ key: titles[0].key, release: 0 }], 'Sent by 3.8.0')
+  assert.deepEqual(
+    attached(['01.mkv'], [0], titles, 'Sonarr:42@1:1:Old'),
+    [{ key: titles[0].key, release: 0 }],
+    'The other title of the same AniList entry was not sent',
+  )
 })
 
 const availabilitySelection = (key: string): SelectionInput => ({ key, release: 0, identity: `identity:${key}` })

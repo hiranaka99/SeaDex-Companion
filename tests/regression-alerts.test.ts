@@ -358,6 +358,33 @@ test('the notification for a regression says what happened instead of announcing
   ])
 })
 
+test('upgrades of two titles on one AniList entry are announced apart, and none again when their keys change', async () => {
+  rmSync(NOTIFIED_FILE, { force: true })
+  const titled = (item: number, key = `Sonarr:42@${item}:1:Best`) =>
+    season({ key, title: `Show ${item}`, library_key: `Sonarr:item${item}`, status: 'upgrade', have: ['Weekly'] })
+  const announced = async (...results: ResultItem[]) => {
+    const titles: string[] = []
+    await autoNotifyNew(
+      { ...DEFAULT_CONFIG, webhook: 'https://discord.test/hook' },
+      results,
+      compareScans([], results),
+      async (_webhook, sent, onSent) => {
+        for (const result of sent) {
+          titles.push(result.title)
+          onSent?.(result)
+        }
+        return sent.length
+      },
+    )
+    return titles
+  }
+  assert.deepEqual(await announced(titled(1, 'Sonarr:42:1:Best')), ['Show 1'])
+  assert.deepEqual(await announced(titled(1)), [], 'Announced by 3.8.0')
+  assert.deepEqual(await announced(titled(1), titled(2)), ['Show 2'])
+  assert.deepEqual(await announced(titled(2), titled(1)), [])
+  assert.deepEqual(await announced(titled(3)), [], 'The title was added to Sonarr again')
+})
+
 describe('what a scan found that Discord has not been told', () => {
   const { quality, tags, size } = release('Best')
   const seadexListing = {

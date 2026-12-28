@@ -4,7 +4,14 @@ import { setImmediate as settle } from 'node:timers/promises'
 import type { DownloadCancelResult, DownloadJobStatus } from '../shared/download-contracts.js'
 import { createBulkJobStore } from '../frontend/src/bulk-job-store.js'
 import { createBulkOperation } from '../frontend/src/bulk-operation.js'
-import { browserPlanStorage, planPick, planRows, type PlanPicks } from '../frontend/src/upgrade-plan.js'
+import {
+  browserPlanStorage,
+  currentPicks,
+  plannedUpgrades,
+  planPick,
+  planRows,
+  type PlanPicks,
+} from '../frontend/src/upgrade-plan.js'
 import { createBulkSession, type BulkReviewSnapshot } from '../frontend/src/bulk-session.js'
 import type { ResultItem } from '../frontend/src/types.js'
 import { downloadJob as job, jobUnit as unit } from './support/download-rows.js'
@@ -275,6 +282,38 @@ test('a pick follows its release to the row that offers it, in the plan and out 
   await t.finish(job('job-1', { finished: true, added: [unit('a')] }))
   await started
   assert.deepEqual([pickIds(t.view().saved), pickIds(other.view().saved)], [[], []])
+})
+
+test('two titles on one AniList entry are planned apart, also from a plan saved before their keys told them apart', ctx => {
+  const titled = (item: number, episodes?: number[]) =>
+    librarySeason({
+      key: `Sonarr:42@${item}:1:Best`,
+      library_key: `Sonarr:item${item}`,
+      status: 'upgrade',
+      upgrade_available: true,
+      releases: [seasonRelease('Planned', episodes)],
+    } as SeasonFields)
+  const snapshot = (...all: ResultItem[]): BulkReviewSnapshot => ({
+    filtered: all,
+    all,
+    counts: { filtered: all.length, all: all.length },
+    description: '',
+  })
+  const [first, second] = [titled(1), titled(2)]
+  const pickOf = (item: ResultItem) => planPick(item, planRows(item)[0], planRows(item)[0].options[0])
+  const t = tab(ctx)
+  t.session.refresh(snapshot(first, second))
+  t.session.save(new Map([[planRows(first)[0].id, pickOf(first)]]))
+  assert.deepEqual(
+    [first, second].map(item => plannedUpgrades([item], t.view().saved)),
+    [1, 0],
+  )
+
+  const saved = new Map([[season, pickOf(first)]])
+  assert.deepEqual(pickIds(currentPicks(saved, [first])), [planRows(first)[0].id], 'The key of 3.8.0')
+  const picks = new Map([[planRows(first)[0].id, pickOf(first)]])
+  assert.deepEqual(pickIds(currentPicks(picks, [second])), [planRows(second)[0].id], 'The title was added again')
+  assert.equal(currentPicks(picks, [second, first]), picks)
 })
 
 test('an open plan shows results that arrived while a batch was refused, with the picks that name their rows', async ctx => {

@@ -24,7 +24,7 @@ import type {
 import { DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
 import { localBytes, seasonParts, type SeasonPart } from '../../shared/season-parts.js'
 import { errorMessage } from '../../shared/errors.js'
-import { lastingKey, rowKey } from '../../shared/ids.js'
+import { entryKey, rowKey } from '../../shared/ids.js'
 import type {
   DiskSpaceCheck,
   DownloadAction,
@@ -874,7 +874,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const index = ports.downloads.bySeason()
     if (grouped?.index === index && grouped.group === inputs.group) return grouped
     const seasons = inputs.group.seasons
-    const own = [...new Set(seasons.flatMap(season => index.get(lastingKey(season.key)) ?? []))]
+    const own = [...new Set(seasons.flatMap(season => index.get(entryKey(season.key)) ?? []))]
     if (
       grouped?.group === inputs.group &&
       grouped.own.length === own.length &&
@@ -894,7 +894,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const previous = grouped
     const sources: Record<string, readonly DownloadProgress[]> = {}
     for (const season of seasons) {
-      const rows = (sources[season.key] = index.get(lastingKey(season.key)) ?? [])
+      const rows = (sources[season.key] = index.get(entryKey(season.key)) ?? [])
       const kept = previous?.sources[season.key]
       const same = kept && previous.group.seasons.includes(season) && sameValues(kept, rows)
       bySeason[season.key] = same ? previous.bySeason[season.key] : (bySeason[season.key] ?? NO_DOWNLOADS)

@@ -109,6 +109,7 @@ function assessSeason(
     }
   }
   const alid = entry.id
+  const resultSeason = `${source}:${alid}@${item.id}:${season}`
   const { parts } = laid
   const { holdings, precise } = seasonHoldings(local, parts)
   const common: Omit<ResultItem, 'key' | 'status' | 'best_group' | 'best_size' | 'releases'> = {
@@ -182,7 +183,7 @@ function assessSeason(
     const status = unlistedStatus()
     return {
       ...common,
-      key: `${source}:${alid}:${season}:${status}`,
+      key: `${resultSeason}:${status}`,
       status,
       parts: partRecords,
       best_group: null,
@@ -196,7 +197,7 @@ function assessSeason(
     const status = unlistedStatus()
     return {
       ...common,
-      key: `${source}:${alid}:${season}:${status}`,
+      key: `${resultSeason}:${status}`,
       status,
       best_group: null,
       best_size: 0,
@@ -228,7 +229,7 @@ function assessSeason(
   const status = partiallyResolved ? 'partial' : ownsAllBest ? 'best' : 'upgrade'
   return {
     ...common,
-    key: `${source}:${alid}:${season}:${bestGroup}`,
+    key: `${resultSeason}:${bestGroup}`,
     status,
     upgrade_available: partiallyResolved && !ownsAllBest,
     best_group: bestGroup,
