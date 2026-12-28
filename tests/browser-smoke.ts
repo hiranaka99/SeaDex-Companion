@@ -3526,7 +3526,7 @@ try {
     const courToggle = `${courControl}.querySelector('button[aria-expanded]')`
     const courChoices = `[...(${courControl}.querySelector('[role="group"]')?.querySelectorAll('button') ?? [])]`
     const courReads = (text: string) =>
-      `${courToggle}.textContent === ${JSON.stringify(text)} && !${courToggle}.disabled`
+      `${courToggle}.textContent === ${JSON.stringify(text)} && !${courToggle}.disabled && !${courToggle}.ariaDisabled`
     const chooseForCour = async (text: string) => {
       await evaluate(`${courToggle}.click()`)
       await wait(`${courChoices}.some(choice => choice.textContent === ${JSON.stringify(text)} && !choice.disabled)`)
@@ -3571,7 +3571,6 @@ try {
     )
     await evaluate(`${cour2Control}.querySelector('button[aria-expanded]').click()`)
     await wait(`!${cour2Control}.querySelector(':scope [role="group"]')`)
-    if (!seasonWasOpen) await evaluate(`${thirdSeason}.querySelector('summary').click()`)
 
     const ruleAnswer = Promise.withResolvers<void>()
     exclusionHeld = ruleAnswer.promise
@@ -3601,6 +3600,14 @@ try {
       'One ignore request, and no results or free-space read, across the next status poll',
     )
     assert.ok(await evaluate(courReads('Cour 1 ignored until SeaDex changes')), 'The cour stays ignored after the poll')
+    assert.deepEqual(
+      await evaluate(
+        `({ open: ${thirdSeason}.querySelector('.details-cour').open, focused: document.activeElement === ${courToggle} })`,
+      ),
+      { open: true, focused: true },
+      'Ignoring a cour neither folds it nor takes keyboard focus off its control',
+    )
+    if (!seasonWasOpen) await evaluate(`${thirdSeason}.querySelector('summary').click()`)
     assert.ok(
       await evaluate(
         `${thirdSeason}.querySelector('.details-cour > summary').textContent.includes('Ignored until SeaDex changes')`,

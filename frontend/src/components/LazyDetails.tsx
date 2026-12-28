@@ -3,15 +3,17 @@ import { useLayoutEffect, useRef, useState, type DetailsHTMLAttributes, type Rea
 interface Props extends Omit<DetailsHTMLAttributes<HTMLDetailsElement>, 'children'> {
   summary: ReactNode
   children: ReactNode
+  /** Whether it starts open. Later changes are left to the reader, so a new reading never folds what they are in. */
+  open?: boolean
   reveal?: string
 }
 
 export default function LazyDetails({ summary, children, reveal, open, onToggle, onClickCapture, ...rest }: Props) {
   const ref = useRef<HTMLDetailsElement>(null)
-  const [opened, setOpened] = useState(Boolean(open))
+  const [startsOpen] = useState(Boolean(open))
   // Mounted before the browser paints the opened disclosure: a click on the summary, or Enter and Space on it, opens
-  // it after this listener runs, and the toggle event follows only later.
-  const mounted = opened || Boolean(open)
+  // it after the click listener runs, and the toggle event follows only later.
+  const [opened, setOpened] = useState(startsOpen)
 
   useLayoutEffect(() => {
     if (!reveal || !ref.current) return
@@ -22,7 +24,7 @@ export default function LazyDetails({ summary, children, reveal, open, onToggle,
   return (
     <details
       ref={ref}
-      open={open}
+      open={startsOpen || undefined}
       onClickCapture={event => {
         if (!opened) setOpened(true)
         onClickCapture?.(event)
@@ -34,7 +36,7 @@ export default function LazyDetails({ summary, children, reveal, open, onToggle,
       {...rest}
     >
       {summary}
-      {mounted && children}
+      {opened && children}
     </details>
   )
 }
