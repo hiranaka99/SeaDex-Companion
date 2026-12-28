@@ -666,6 +666,12 @@ test('an unavailable row says what rules its releases out, and calls only privat
   const whole = release({ whole_release: { seasons: [1, 2], held: [] } })
 
   assert.equal(await label(usenetOnly, [release()], none), 'No Usenet copy · Group A')
+  for (const [state, says] of [
+    ['not_checked', 'Usenet not checked'],
+    ['processing', 'Not on Usenet yet'],
+    ['lookup_failed', 'Usenet lookup failed'],
+  ] as const)
+    assert.equal(await label(usenetOnly, [release()], usenetRow(state)), `${says} · Group A`)
   assert.equal(await label(usenetOnly, [release()]), 'Usenet not checked · Group A')
   assert.equal(await label(usenetOnly, [whole], undefined, split), 'Torrent only · Group A')
   assert.equal(await label(usenetOnly, [narrowed()]), 'Torrent only · Group A')
@@ -835,7 +841,7 @@ test('a failed server review is shown and blocks the batch, and refresh reviews 
   assert.equal(first.refresh, false)
   assert.equal(w.view().plan.error, 'Download clients unreachable')
   assert.equal(w.view().plan.checking, false)
-  assert.equal(w.view().start.disabled, true)
+  assert.deepEqual([w.view().start.disabled, w.view().start.title], [true, 'Refresh the review first'])
   w.review.dispatch({ type: 'refresh' })
   assert.equal(w.view().plan.error, null)
   assert.equal(w.view().plan.checking, true)
@@ -977,13 +983,73 @@ test('a Usenet choice whose source went away stays chosen until the person resol
   w.review.dispatch({ type: 'pick', row: 'public::all', protocol: 'torrent' })
   assert.equal(w.view().footer?.unavailableChoices, 1)
   const blocked = w.view().blocked.find(entry => entry.id === 'private::all')
-  assert.deepEqual(blocked?.exclusion, { included: true, usenet: true })
+  assert.deepEqual(blocked?.exclusion, { included: true, usenet: true, awaited: false })
   w.review.dispatch({ type: 'include', row: 'private::all', included: false })
   assert.equal(w.view().footer?.unavailableChoices, 0)
   assert.deepEqual(w.view().blocked.find(entry => entry.id === 'private::all')?.exclusion, {
     included: false,
     usenet: true,
+    awaited: false,
   })
+})
+
+test('a Usenet choice the server blocks too is counted once, and not also as a row to be skipped', async () => {
+  const w = world([season('missing', [release()]), season('owned', [release()])], USENET)
+  w.answers.missing = usenetRow('no_match')
+  w.answers.owned = usenetRow('available')
+  w.sync()
+  w.review.dispatch({ type: 'pick', row: 'missing::all', protocol: 'usenet' })
+  await w.observe()
+  await w.preflight(selections =>
+    reviewOf(selections, {
+      blocked: [
+        { key: 'missing', release: 0, code: 'no_match', reason: 'Not found on Usenet indexers.' },
+        { key: 'owned', release: 0, code: 'owned', reason: 'Already in the library' },
+      ],
+    }),
+  )
+  assert.deepEqual(
+    w.view().skipped.map(row => row.title),
+    ['owned'],
+  )
+  assert.equal(w.view().counts.unavailable, 1)
+  assert.equal(w.row('missing::all').needsAttention, true)
+  assert.deepEqual(w.view().footer, { pendingChoices: 0, unavailableChoices: 1, skipped: 1 })
+})
+
+test('saved Usenet choices wait for their first answer before they are called unavailable', async () => {
+  const results = [season('public', [release()]), season('private', [privateRelease])]
+  const picks: PlanPicks = new Map(
+    [...everyUpgrade(results)].map(([id, pick]) => [id, { ...pick, protocol: 'usenet' as const }]),
+  )
+  const w = world(results, PROWLARR, { picks })
+  w.answers.public = usenetRow('no_match')
+  w.answers.private = usenetRow('available', { search: 'prowlarr' })
+  w.sync()
+  assert.equal(w.view().footer?.unavailableChoices, 0)
+  assert.deepEqual([w.row('public::all').needsAttention, w.row('public::all').notes], [false, []])
+  assert.deepEqual(w.view().blocked[0].exclusion, { included: true, usenet: true, awaited: true })
+  assert.deepEqual([w.view().start.disabled, w.view().start.title], [true, 'Waiting for the Usenet check to finish'])
+  await w.observe()
+  assert.equal(w.view().footer?.unavailableChoices, 1)
+  assert.equal(w.row('public::all').needsAttention, true)
+
+  const off = world([results[0]], { ...USENET, sabnzbd_url: '' }, { picks })
+  off.sync()
+  assert.equal(off.view().footer?.unavailableChoices, 1, 'Without SABnzbd no answer is coming')
+})
+
+test('All torrents leaves the releases only Usenet can fetch on Usenet', async () => {
+  const w = world([season('public', [release()]), season('private', [privateRelease])], PROWLARR)
+  w.answers.public = usenetRow('available')
+  w.answers.private = usenetRow('available', { search: 'prowlarr' })
+  w.sync()
+  await w.observe()
+  const chosen = () => (['public::all', 'private::all'] as const).map(id => w.row(id).method?.torrent.checked)
+  w.review.dispatch({ type: 'pick-all', protocol: 'usenet' })
+  assert.deepEqual(chosen(), [false, false])
+  w.review.dispatch({ type: 'pick-all', protocol: 'torrent' })
+  assert.deepEqual(chosen(), [true, false])
 })
 
 test('picks survive a configuration reload, new results and reopening the plan', async () => {
@@ -1105,6 +1171,45 @@ test('the running batch locks the picks and shows each row’s outcome', async (
   assert.equal(w.preflights.length, 1, 'A finished batch is not reviewed again')
 })
 
+test('settings saved after a batch leave what it sent, and apply once the plan starts over', async () => {
+  const results = [season('public', [release()]), season('private', [privateRelease])]
+  const w = world(results, PROWLARR)
+  for (const { key } of results) w.answers[key] = usenetRow('available', { search: 'prowlarr' })
+  w.sync()
+  await w.observe()
+  await w.preflight()
+  const job = downloadJob('job', { added: results.map(({ key }) => jobUnit(key)) })
+  w.submit({ job: { ...job, finished: true } })
+  const sent = () => ({
+    rows: w.view().ready.map(row => row.outcome.status),
+    count: w.view().plan.selectionCount,
+    bytes: w.view().plan.preflight?.total_new_bytes,
+  })
+  const before = sent()
+  assert.deepEqual(before, { rows: ['success', 'success'], count: 2, bytes: 100 })
+  w.bumpRevision()
+  w.sync({ open: false })
+  w.sync({ sendRoutes: browserSendRoutes({ ...PROWLARR, download_mode: 'torrent_only' }) })
+  assert.deepEqual(sent(), before)
+  assert.equal(w.view().methodChoice, true)
+
+  w.submit({ job: null })
+  assert.equal(w.view().methodChoice, false)
+  assert.deepEqual(ids(w.view().blocked), ['private::all'])
+})
+
+test('outdated picks stay listed while a batch runs', async () => {
+  const results = [season('one', [release()])]
+  const before = season('gone', [release({ releaseGroup: 'Gone' })])
+  const gone = planPick(before, planRows(before)[0], { index: 0, release: before.releases[0] })
+  const w = world(results, { ...USENET, download_mode: 'torrent_only' })
+  w.sync({ picks: new Map([...w.picks(), ['gone::all', gone]]) })
+  await w.preflight()
+  assert.deepEqual(ids(w.view().outdated), ['gone::all'])
+  w.submit({ busy: true, job: downloadJob('job', { pending: [jobUnit('one')] }) })
+  assert.deepEqual(ids(w.view().outdated), ['gone::all'])
+})
+
 test('only rows chosen for Usenet that still need a search or a check are verified', async () => {
   const keys = ['unsearched', 'proven', 'ruled-out', 'failed', 'torrent']
   const w = world(
@@ -1186,6 +1291,7 @@ test('an unavailable choice that was taken out stays out, and a row still being 
   assert.deepEqual(w.view().blocked.find(row => row.id === 'private::all')?.exclusion, {
     included: false,
     usenet: true,
+    awaited: false,
   })
   assert.equal(w.view().footer?.unavailableChoices, 0)
 

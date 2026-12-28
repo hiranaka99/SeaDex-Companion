@@ -4320,7 +4320,14 @@ try {
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('free space unknown')`)
     preflightMode = 'failure'
     await click('Refresh review')
-    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Check unavailable')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Check failed')`)
+    assert.deepEqual(
+      await evaluate(
+        `({ waived: document.querySelector('.upgrade-plan').textContent.includes('Needs acknowledgement'), start: [...document.querySelectorAll('.upgrade-plan button')].some(button => button.disabled && button.title === 'Refresh the review first') })`,
+      ),
+      { waived: false, start: true },
+      'A failed review asks for a refresh, not for an acknowledgement',
+    )
     preflightMode = 'enough'
     await click('Refresh review')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('1000 B free')`)

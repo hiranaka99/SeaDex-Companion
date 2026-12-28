@@ -356,9 +356,11 @@ const UnavailableRow = memo(function UnavailableRow({
           <span>
             {!row.exclusion.included
               ? 'Not in your plan'
-              : row.exclusion.usenet
-                ? 'Selected Usenet source unavailable. Select row to remove it from your plan.'
-                : 'In your plan, but cannot be downloaded right now. Select row to remove it.'}
+              : row.exclusion.awaited
+                ? 'In your plan. Usenet is still being checked for it.'
+                : row.exclusion.usenet
+                  ? 'Selected Usenet source unavailable. Select row to remove it from your plan.'
+                  : 'In your plan, but cannot be downloaded right now. Select row to remove it.'}
           </span>
         </span>
       )}
@@ -581,7 +583,8 @@ export default function UpgradePlan({
                   {outdated.length > 1 && (
                     <button
                       type="button"
-                      className="touch-target min-h-9 cursor-pointer text-xs font-bold text-accent-bright hover:text-ink"
+                      className="touch-target min-h-9 text-xs font-bold text-accent-bright enabled:cursor-pointer enabled:hover:text-ink disabled:opacity-55"
+                      disabled={locked}
                       onClick={() => dispatch({ type: 'forget', rows: outdated.map(row => row.id) })}
                     >
                       Remove all {outdated.length}
@@ -600,7 +603,8 @@ export default function UpgradePlan({
                       <span className="min-w-0 flex-1 font-semibold text-ink wrap-anywhere">{row.label}</span>
                       <button
                         type="button"
-                        className="touch-target inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-bold text-accent-bright hover:bg-accent/10"
+                        className="touch-target inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 font-bold text-accent-bright enabled:cursor-pointer enabled:hover:bg-accent/10 disabled:opacity-55"
+                        disabled={locked}
                         aria-label={`Remove ${row.label} from plan`}
                         onClick={() => dispatch({ type: 'forget', rows: [row.id] })}
                       >
@@ -669,7 +673,7 @@ export default function UpgradePlan({
             {view.plan.selectionCount} selected ·{' '}
             {view.plan.checking
               ? 'Checking…'
-              : view.plan.preflight?.unknown_bytes
+              : view.plan.error || view.plan.preflight?.unknown_bytes
                 ? 'Size unknown'
                 : formatBytes(view.plan.preflight?.total_new_bytes ?? 0) || '0 B'}
             <span className={cx('ml-2 underline', checkStorage && 'text-warn')}>
