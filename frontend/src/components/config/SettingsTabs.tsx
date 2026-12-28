@@ -122,7 +122,7 @@ export function SettingsTabs({
               tabIndex={selected ? 0 : -1}
               onClick={() => onSelect(tab.id)}
               className={cx(
-                'settings-tab flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-t-control px-3.5 text-sm font-semibold whitespace-nowrap transition-colors duration-150',
+                'settings-tab flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-t-control px-3.5 text-sm font-semibold whitespace-nowrap max-[600px]:px-2.5 max-[600px]:text-[13px] transition-colors duration-150',
                 selected ? 'text-ink' : 'text-muted hover:bg-panel/70 hover:text-ink',
               )}
             >
@@ -175,7 +175,7 @@ export function SettingsPanel({
       aria-labelledby={settingsTabId(base, tab)}
       data-settings-tab={tab}
       hidden={!active}
-      className="settings-panel space-y-6 pt-6 pb-3"
+      className="settings-panel space-y-6 pt-6 pb-3 max-[600px]:pt-4"
     >
       <h2 className="sr-only">{label}</h2>
       {children}

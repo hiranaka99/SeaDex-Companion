@@ -47,6 +47,11 @@
     height: 100%;
   }
 
+  html {
+    color-scheme: dark;
+    accent-color: var(--color-accent);
+  }
+
   body {
     background:
       radial-gradient(1200px 600px at 100% -10%, rgba(79, 140, 255, 0.1), transparent 60%),
@@ -86,6 +91,15 @@
   :focus-visible {
     outline: 2px solid var(--color-accent-bright);
     outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .app-page-header {
+    @apply mb-5 flex flex-wrap items-center justify-between gap-3 max-[600px]:mb-3 max-[600px]:gap-2;
+  }
+  .app-page-header h1 {
+    @apply text-3xl font-extrabold tracking-tight max-[600px]:text-2xl;
   }
 }
 
@@ -217,7 +231,7 @@ html.sidebar-resizing .app-shell {
   width: 100%;
   max-width: 380px;
   margin-block: auto;
-  padding-block: 56px;
+  padding-block: clamp(24px, 7dvh, 56px);
 }
 .auth-heading {
   margin-bottom: 32px;
@@ -255,9 +269,6 @@ html.sidebar-resizing .app-shell {
   min-width: 0;
   min-height: 48px;
   font-size: 1rem;
-}
-.auth-field input:disabled {
-  opacity: 0.65;
 }
 .auth-password {
   position: relative;
@@ -302,7 +313,7 @@ html.sidebar-resizing .app-shell {
 .auth-error {
   padding: 12px;
   border-radius: 10px;
-  background: rgb(248 113 113 / 0.1);
+  background: color-mix(in srgb, var(--color-bad) 10%, transparent);
   color: var(--color-bad);
   font-size: 0.875rem;
   overflow-wrap: anywhere;
@@ -316,6 +327,9 @@ html.sidebar-resizing .app-shell {
   width: fit-content;
   cursor: pointer;
   padding-block: 12px;
+}
+.auth-help summary:hover {
+  color: var(--color-ink);
 }
 .auth-help p {
   margin: 8px 0 0;
@@ -414,7 +428,7 @@ html.sidebar-resizing .app-shell {
     grid-template-columns: minmax(0, 1fr);
   }
   .auth-access {
-    padding: 24px;
+    padding: 24px clamp(16px, 6vw, 24px);
   }
   .auth-brand {
     max-width: 380px;
@@ -443,16 +457,6 @@ html.sidebar-resizing .app-shell {
   .anime-details-panel {
     max-width: min(1040px, 82vw);
     max-height: calc(100dvh - 64px);
-  }
-  .anime-details-header {
-    padding: 20px 24px;
-  }
-  .anime-details-cover {
-    width: 112px;
-    height: 168px;
-  }
-  .anime-details-content {
-    padding: 28px 32px 32px;
   }
 }
 @media (width >= 1600px) and (height >= 800px) {
@@ -492,6 +496,11 @@ html.sidebar-resizing .app-shell {
 }
 .anime-details-content {
   padding: 24px;
+}
+@media (width >= 1024px) and (height >= 640px) {
+  .anime-details-header {
+    padding: 20px 24px;
+  }
 }
 .details-verdict {
   display: grid;
@@ -831,12 +840,12 @@ details[open] > summary .disclosure-chevron {
     padding: 12px;
     gap: 4px 10px;
   }
+  .details-index button {
+    width: 100%;
+  }
   .details-index {
     grid-column: 1 / -1;
     margin-top: 6px;
-  }
-  .details-summary-title {
-    justify-content: flex-start;
   }
   .details-cour {
     --cour-inset: 0.75rem;
@@ -898,7 +907,10 @@ details[open] > summary .disclosure-chevron {
 }
 .library-toolbar-refined .toolbar-status-filter[aria-pressed='true'] {
   border-color: var(--color-accent-bright);
-  background: var(--color-panel);
+  background: color-mix(in srgb, var(--color-accent) 15%, var(--color-canvas-soft));
+}
+.library-toolbar-refined [aria-pressed='true'] .toolbar-status-count {
+  color: var(--color-accent-bright);
 }
 .library-toolbar-refined .toolbar-status-count {
   font-weight: 700;
@@ -952,6 +964,10 @@ details[open] > summary .disclosure-chevron {
   @container library-tools (max-width: 48rem) {
     .toolbar-controls > .toolbar-search {
       flex-basis: 100%;
+    }
+    .toolbar-status-filter {
+      padding-inline: 8px;
+      gap: 6px;
     }
   }
 }
@@ -1013,6 +1029,9 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius-lg);
 }
 .library-card-readable:not(.library-comparison) .library-card-info {
+  justify-content: center;
+}
+.library-card-readable:not(.library-comparison) .art-backdrop ~ .library-card-info {
   padding: 10px;
 }
 .library-comparison .art-backdrop {
@@ -1228,7 +1247,7 @@ details[open] > summary .disclosure-chevron {
   }
   .mobile-navigation button {
     min-width: max-content;
-    flex: 1 0 auto;
+    flex: 1 0 0;
   }
   .app-content {
     padding-top: calc(var(--mobile-header-height) + 1rem);
@@ -1300,23 +1319,6 @@ details[open] > summary .disclosure-chevron {
     overflow-wrap: normal;
     word-break: normal;
   }
-  .modal-shell > section > .bulk-dialog-header > span {
-    width: 44px;
-    height: 44px;
-  }
-  .modal-shell > section > .bulk-dialog-header > button {
-    order: 1;
-    margin-left: auto;
-    width: 44px;
-    height: 44px;
-  }
-  .modal-shell > section > .bulk-dialog-header > div {
-    order: 2;
-    flex-basis: 100%;
-  }
-  .modal-shell > section > .bulk-dialog-header > p {
-    order: 3;
-  }
 }
 
 @media (max-height: 600px) {
@@ -1352,9 +1354,6 @@ details[open] > summary .disclosure-chevron {
     flex-direction: row;
     align-items: center;
     gap: 0.5rem;
-  }
-  .log-view > header {
-    align-items: center;
   }
   .log-meta {
     display: none;
@@ -1636,12 +1635,13 @@ details[open] > summary .disclosure-chevron {
   background: var(--color-line);
 }
 @media (max-width: 600px) {
+  .library-summary-review {
+    flex-basis: 100%;
+  }
   .library-summary {
     margin-bottom: 10px;
     gap: 2px 12px;
-  }
-  .library-summary-count {
-    margin-left: 0;
+    font-size: 0.8125rem;
   }
 }
 .upgrade-plan {
@@ -1699,6 +1699,10 @@ details[open] > summary .disclosure-chevron {
   border-bottom: 2px solid transparent;
   color: var(--color-muted);
   cursor: pointer;
+}
+.plan-tab:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--radius-md);
 }
 .plan-tab[data-state='on'] {
   color: var(--color-ink);

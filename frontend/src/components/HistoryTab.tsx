@@ -554,7 +554,7 @@ const ScanCard = memo(function ScanCard({
             {meta}
           </p>
           {summary.length > 0 ? (
-            <p className="relative z-10 mt-1 flex w-fit flex-wrap items-center gap-x-5 text-[13px] max-[600px]:gap-x-3">
+            <p className="relative z-10 mt-1 flex w-fit flex-wrap items-center gap-x-5 text-[13px] max-[600px]:gap-x-3 max-[360px]:grid max-[360px]:grid-cols-2">
               {summary.map(item =>
                 expandable && listedTypes.has(item.type) ? (
                   <button
@@ -856,47 +856,49 @@ export default function HistoryTab({
 
   return (
     <section>
-      <header className="app-page-header mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Scan history</h1>
-          {totals.length > 0 && (
-            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
-              <span>As of the last completed scan:</span>
-              {totals.map((total, index) => (
-                <span key={total.kind} className="inline-flex items-center gap-x-1.5">
-                  {totalFilters[total.kind] ? (
-                    <button
-                      type="button"
-                      className="touch-target cursor-pointer text-ink underline decoration-line-strong underline-offset-2 hover:text-accent-bright hover:decoration-current"
-                      aria-label={`${total.count.toLocaleString()} ${total.label}, show in the library`}
-                      onClick={() => onOpenLibrary(totalFilters[total.kind])}
-                    >
-                      {total.count.toLocaleString()} {total.label}
-                    </button>
-                  ) : (
-                    <span>
-                      {total.count.toLocaleString()} {total.label}
-                    </span>
-                  )}
-                  {index < totals.length - 1 && <span aria-hidden="true">·</span>}
-                </span>
-              ))}
-            </p>
-          )}
-        </div>
+      <header className="app-page-header">
+        <h1>Scan history</h1>
         <Button onClick={() => void load()} disabled={loading}>
           <Icon name="refresh" size={16} />
           {loading ? 'Loading…' : 'Refresh'}
         </Button>
+        {totals.length > 0 && (
+          <div className="flex basis-full flex-wrap items-center gap-x-4 text-[13px] text-muted max-[600px]:grid max-[600px]:grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] max-[600px]:gap-x-2">
+            <span className="max-[600px]:col-span-full">As of the last completed scan:</span>
+            {totals.map(total => (
+              <span key={total.kind} className="tabular-nums">
+                {totalFilters[total.kind] ? (
+                  <button
+                    type="button"
+                    className="touch-target cursor-pointer rounded-sm text-left font-semibold text-ink underline decoration-muted-dim/60 underline-offset-4 hover:text-accent-bright hover:decoration-current"
+                    aria-label={`${total.count.toLocaleString()} ${total.label}, show in the library`}
+                    onClick={() => onOpenLibrary(totalFilters[total.kind])}
+                  >
+                    {total.count.toLocaleString()} {total.label}
+                  </button>
+                ) : (
+                  <span>
+                    {total.count.toLocaleString()} {total.label}
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
       </header>
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
       </p>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <label className="relative min-w-0 basis-48 flex-1">
+        <label className="relative min-w-0 flex-1 min-[601px]:basis-48">
           <span className="sr-only">Search history by title, release group or season</span>
+          <Icon
+            name="search"
+            size={17}
+            className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted-dim"
+          />
           <Input
-            className="w-full"
+            className="w-full pl-10"
             type="search"
             placeholder="Search titles, release groups or S02"
             value={query}
@@ -904,7 +906,7 @@ export default function HistoryTab({
           />
         </label>
         <Button
-          className="min-[601px]:hidden"
+          className="px-3 min-[601px]:hidden"
           aria-expanded={filtersOpen}
           aria-controls="history-filters"
           onClick={() => setFiltersOpen(open => !open)}
@@ -920,7 +922,7 @@ export default function HistoryTab({
         <div
           id="history-filters"
           className={cx(
-            'w-full flex-wrap items-center gap-3 [&>select]:min-w-0 [&>select]:flex-1 min-[601px]:flex min-[601px]:w-auto min-[601px]:[&>select]:flex-none',
+            'w-full flex-wrap items-center gap-3 [&>select]:min-w-0 max-[600px]:[&>select]:w-full min-[601px]:flex min-[601px]:w-auto',
             filtersOpen ? 'flex' : 'hidden',
           )}
         >

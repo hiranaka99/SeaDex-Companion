@@ -24,6 +24,7 @@ interface Props {
 }
 
 const LOG_LIMIT = 500
+const exportButton = 'text-xs max-[600px]:px-2.5 max-[360px]:gap-1 max-[360px]:px-1.5'
 const FILTERS: Array<[LogFilter, string]> = [
   ['all', 'All'],
   ['warn', 'Warnings & errors'],
@@ -189,19 +190,19 @@ export default function LogTab({ active }: Props) {
         action: clear('Clear search', () => setSearch('')),
       }
     return {
-      title: `No ${filter === 'error' ? 'errors' : 'warnings or errors'} in the latest ${lines.length} lines`,
+      title: `No ${filter === 'error' ? 'errors' : 'warnings or errors'} in the latest ${lines.length === 1 ? 'line' : `${lines.length} lines`}`,
       hint: null,
       action: clear('Show all entries', () => setFilter('all')),
     }
   }
 
   return (
-    <section className="log-view flex min-h-0 flex-1 flex-col">
-      <header className="app-page-header mb-6 flex shrink-0 flex-wrap items-end justify-between gap-4">
-        <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Server log</h1>
+    <section className="log-view app-scrollbar -m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1">
+      <header className="app-page-header shrink-0">
+        <h1 className="max-[360px]:text-xl">Server log</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            className="text-xs hover:border-accent"
+            className={exportButton}
             disabled={visible.length === 0}
             aria-label={`Copy ${shown}`}
             onClick={() => void onCopy()}
@@ -210,7 +211,7 @@ export default function LogTab({ active }: Props) {
             {copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy failed' : 'Copy'}
           </Button>
           <Button
-            className="text-xs hover:border-accent"
+            className={exportButton}
             disabled={visible.length === 0}
             aria-label={`Download ${shown}`}
             onClick={() => downloadText(visibleText())}
@@ -242,21 +243,21 @@ export default function LogTab({ active }: Props) {
           </button>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-canvas-soft">
-        <div className="log-toolbar flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-panel/60 px-4 py-3">
+      <div className="flex flex-[1_0_auto] flex-col overflow-clip rounded-2xl border border-line bg-canvas-soft">
+        <div className="log-toolbar flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-panel/60 px-4 py-3 max-[600px]:gap-2 max-[600px]:p-2">
           <ToggleGroup
             type="single"
             value={filter}
             onValueChange={setFilter}
             aria-label="Filter by level"
-            className="flex flex-wrap rounded-xl border border-line bg-panel p-1"
+            className="flex max-w-full flex-wrap rounded-xl border border-line bg-panel p-1 max-[600px]:w-full"
           >
             {FILTERS.map(([value, label]) => (
               <ToggleGroupItem
                 key={value}
                 value={value}
                 className={cx(
-                  'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors',
+                  'inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors focus-visible:-outline-offset-2 max-[600px]:flex-auto max-[600px]:gap-1 max-[600px]:px-1 max-[600px]:wrap-anywhere',
                   filter === value ? 'bg-accent/12 text-ink' : 'text-muted hover:text-ink',
                 )}
               >
@@ -276,7 +277,7 @@ export default function LogTab({ active }: Props) {
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <div className="relative min-w-[12rem] flex-1 sm:max-w-xs">
+          <div className="relative min-w-0 flex-1 basis-48 sm:max-w-xs">
             <Icon
               name="search"
               size={16}
@@ -312,7 +313,7 @@ export default function LogTab({ active }: Props) {
           </div>
         </div>
         <div
-          className="app-scrollbar min-h-0 flex-1 overflow-y-auto p-4"
+          className="app-scrollbar h-0 min-h-[min(9rem,22dvh)] flex-[1_0_auto] overflow-y-auto p-4 focus-visible:-outline-offset-2"
           ref={boxRef}
           tabIndex={0}
           role="region"
@@ -386,11 +387,12 @@ export default function LogTab({ active }: Props) {
               </span>
             )}
           </div>
-          <span className="log-meta inline-flex flex-wrap items-center gap-x-2 text-xs text-muted-dim">
-            {visible.length === entries.length
-              ? `${entries.length} entries`
-              : `${visible.length} of ${entries.length} entries`}
-            <span aria-hidden="true">·</span>Latest {LOG_LIMIT} lines,{' '}
+          <span className="log-meta text-xs text-muted-dim">
+            <span className="font-semibold tabular-nums text-muted">
+              {visible.length !== entries.length && `${visible.length} of `}
+              {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
+            </span>
+            <span aria-hidden="true"> · </span>Latest {LOG_LIMIT} lines,{' '}
             {streaming ? 'updated live' : 'refreshed every 3s'}
           </span>
         </div>

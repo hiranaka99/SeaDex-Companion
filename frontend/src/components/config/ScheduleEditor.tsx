@@ -162,7 +162,7 @@ export function ScheduleEditor({
                         value={String(day)}
                         className={cx(
                           buttonBase,
-                          'px-3 py-2',
+                          'px-3 py-2 hover:border-accent',
                           schedule.weekdays.includes(day)
                             ? 'border-accent bg-accent/15 text-accent-bright'
                             : 'border-line bg-panel text-ink',

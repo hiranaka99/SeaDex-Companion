@@ -295,18 +295,18 @@ export function IntegrationCard({
             ? ['bg-accent/10 text-ink border-accent/25', 'Configured']
             : ['bg-panel-raised text-ink border-line', 'Not configured']
   return (
-    <section className="flex flex-col rounded-2xl border border-line bg-panel p-5 shadow-[0_10px_28px_rgba(0,0,0,.12)]">
-      <header className="mb-5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 max-[600px]:grid-cols-[auto_minmax(0,1fr)]">
+    <section className="flex flex-col rounded-card border border-line bg-panel p-5 max-[600px]:p-4">
+      <header className="mb-5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 max-[600px]:grid-cols-[auto_minmax(0,1fr)] max-[600px]:gap-2">
         <span className="grid size-10 shrink-0 place-items-center text-accent-bright">
           <BrandLogo name={brand} size={22} tile />
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0">
           <h3 className={cx(subheading, 'wrap-anywhere')}>{title}</h3>
           <p className="mt-1 text-xs leading-relaxed text-muted">{description}</p>
         </div>
         <span
           className={cx(
-            'max-w-full rounded-full border whitespace-nowrap max-[600px]:col-start-2 max-[600px]:w-fit px-2.5 py-1 text-xs font-semibold',
+            'max-w-full rounded-full border max-[600px]:col-start-2 max-[600px]:w-fit px-2.5 py-1 text-xs font-semibold',
             badge[0],
           )}
         >
@@ -320,7 +320,7 @@ export function IntegrationCard({
             type="button"
             className={cx(
               buttonBase,
-              'min-w-0 flex-1 justify-center border-line bg-canvas-soft text-ink hover:border-line-strong hover:text-white',
+              'min-w-0 flex-1 border-line-strong bg-canvas-soft text-ink enabled:hover:border-accent enabled:hover:bg-panel-raised',
             )}
             onClick={onTest}
             disabled={connection.phase === 'testing'}

@@ -221,13 +221,13 @@ const UpgradeRow = memo(function UpgradeRow({
         </div>
       </div>
       {choice?.expanded && (
-        <div className="border-t border-line px-3 py-3">
-          <div className="grid gap-2 sm:grid-cols-2">
+        <div className="py-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-2">
             {choice.options.map(option => (
               <label
                 key={option.index}
                 className={cx(
-                  'flex items-start gap-2.5 rounded-lg border p-3 transition-colors',
+                  'flex items-start gap-2.5 rounded-lg border p-3 transition-colors focus-within:border-accent-bright',
                   locked ? 'cursor-default' : 'cursor-pointer',
                   option.checked ? 'border-accent bg-accent/10' : 'border-line bg-panel hover:border-line-strong',
                 )}
@@ -236,13 +236,13 @@ const UpgradeRow = memo(function UpgradeRow({
                   type="radio"
                   disabled={locked}
                   name={row.id}
-                  className="mt-0.5 accent-accent"
+                  className="mt-0.5 size-4 shrink-0 accent-accent"
                   checked={option.checked}
                   onChange={() => dispatch({ type: 'choose', row: row.id, option: option.index })}
                 />
-                <span className="min-w-0 flex-1">
+                <span className="flex min-w-0 flex-1 flex-col self-stretch">
                   <ReleaseSummary release={option.release} />
-                  <span className="mt-1 block text-xs font-bold text-ink">{option.size}</span>
+                  <span className="mt-auto pt-2 text-xs font-bold tabular-nums text-ink">{option.size}</span>
                   <Usenet line={option.usenet} />
                 </span>
               </label>

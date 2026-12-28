@@ -278,7 +278,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
           </div>
         )}
         {!comparing && (
-          <footer className="mt-auto flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-3.5 py-3 max-[600px]:px-3">
+          <footer className="mt-auto flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-3.5 py-2 max-[600px]:px-3">
             <div className="flex min-w-0 grow basis-24 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
               {delta === null ? (
                 <span className="text-xs text-muted-dim">Size change unknown</span>
@@ -340,7 +340,7 @@ function Card({ active, openRequested, onOpened, group, config, comparing, reque
               )}
               <TitlePlanMarker seasons={group.seasons} />
               <button
-                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright transition-colors hover:bg-accent/10"
+                className="touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-accent/8 px-3 py-2 text-xs font-semibold text-accent-bright transition-colors hover:bg-accent/16"
                 type="button"
                 aria-label={`Details for ${group.title}`}
                 onClick={handleOpenDetails}

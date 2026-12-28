@@ -55,7 +55,7 @@ export function PageErrorFallback({ error, reset, what }: { error: Error; reset:
       </p>
       <p className="mx-auto mb-5 max-w-md text-xs wrap-anywhere text-muted-dim">{error.message}</p>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button className="hover:bg-panel-raised" onClick={reset}>
+        <Button onClick={reset}>
           <Icon name="refresh" size={16} />
           Try again
         </Button>

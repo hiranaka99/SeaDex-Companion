@@ -104,31 +104,29 @@ export default function MappingDialog({
         className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line-strong bg-panel-raised shadow-[0_24px_70px_rgba(0,0,0,.55)]"
         aria-busy={saving}
       >
-        <header className="flex items-start gap-3 border-b border-line px-5 py-4">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent-bright">
+        <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 border-b border-line px-5 py-4 max-[600px]:grid-cols-[minmax(0,1fr)_auto] max-[600px]:py-3">
+          <span className="row-span-2 grid size-10 place-items-center rounded-xl bg-accent/12 text-accent-bright max-[600px]:hidden">
             <Icon name="search" size={19} />
           </span>
-          <div className="min-w-0 flex-1">
-            <h2 id="mapping-title" className="text-lg font-extrabold">
-              {season ? `Correct Season ${season} match` : 'Correct AniList match'}
-            </h2>
-            <p className="mt-1 text-sm text-muted">
-              {season ? (
-                <>
-                  Choose the AniList entry for Season {season} of <span className="font-bold text-ink">{title}</span>.
-                  For split cours, add entries in episode order.
-                </>
-              ) : (
-                <>
-                  Choose the anime that should anchor automatic season matching for{' '}
-                  <span className="font-bold text-ink">{title}</span>. Season-specific matches take priority.
-                </>
-              )}
-            </p>
-          </div>
+          <h2 id="mapping-title" className="self-center text-lg font-extrabold">
+            {season ? `Correct Season ${season} match` : 'Correct AniList match'}
+          </h2>
+          <p className="col-start-2 text-sm text-muted wrap-anywhere max-[600px]:col-span-full">
+            {season ? (
+              <>
+                Choose the AniList entry for Season {season} of <span className="font-bold text-ink">{title}</span>. For
+                split cours, add entries in episode order.
+              </>
+            ) : (
+              <>
+                Choose the anime that should anchor automatic season matching for{' '}
+                <span className="font-bold text-ink">{title}</span>. Season-specific matches take priority.
+              </>
+            )}
+          </p>
           <button
             type="button"
-            className="grid touch-target size-9 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel hover:text-ink"
+            className="col-start-3 row-start-1 grid touch-target size-9 max-[600px]:col-start-2 cursor-pointer place-items-center rounded-lg text-muted hover:bg-panel hover:text-ink"
             onClick={onClose}
             disabled={saving}
             aria-label="Close"
@@ -136,7 +134,7 @@ export default function MappingDialog({
             <Icon name="close" size={18} />
           </button>
         </header>
-        <div className="app-scrollbar min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="app-scrollbar min-h-0 flex-1 overflow-y-auto p-5 max-[600px]:p-4">
           <form
             className="flex flex-wrap items-end gap-2"
             onSubmit={event => {
@@ -160,7 +158,7 @@ export default function MappingDialog({
                 placeholder="Anime title"
               />
             </label>
-            <Button type="submit" disabled={searching || saving}>
+            <Button type="submit" className="max-[600px]:px-2.5" disabled={searching || saving}>
               {searching ? <Spinner tone="muted" /> : <Icon name="search" size={16} />}
               Search
             </Button>
@@ -245,7 +243,7 @@ export default function MappingDialog({
                   <span className="h-16 w-11 shrink-0 rounded-md bg-canvas-soft" />
                 )}
                 <span className="min-w-0">
-                  <span className="block text-sm font-bold text-ink">{result.title}</span>
+                  <span className="block text-sm font-bold text-ink wrap-anywhere">{result.title}</span>
                   {result.romaji && result.romaji !== result.title && (
                     <span className="mt-0.5 block text-xs wrap-anywhere text-muted">{result.romaji}</span>
                   )}
@@ -263,7 +261,7 @@ export default function MappingDialog({
             <p className="mt-5 text-center text-sm text-muted">No results found.</p>
           )}
         </div>
-        <footer className="grid gap-2 border-t border-line px-5 py-4 sm:flex sm:flex-wrap sm:items-center">
+        <footer className="grid gap-2 border-t border-line px-5 py-4 max-[600px]:p-4 sm:flex sm:flex-wrap sm:items-center">
           {hasOverride && (
             <Button variant="warning" onClick={() => void apply(null)} disabled={saving}>
               Use automatic match

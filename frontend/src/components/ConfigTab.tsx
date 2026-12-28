@@ -77,8 +77,8 @@ export default function ConfigTab({ config, loadError, onRetry, ...props }: Prop
   if (config) return <ConfigForm config={config} {...props} />
   return (
     <section>
-      <header className="app-page-header mb-6">
-        <h1 className="text-3xl font-extrabold tracking-tight">Configuration</h1>
+      <header className="app-page-header">
+        <h1>Configuration</h1>
       </header>
       {loadError ? (
         <div role="alert" className="rounded-xl border border-bad/30 bg-bad/8 p-4 text-sm text-bad">
@@ -379,7 +379,7 @@ function ConfigForm({
         <Icon name="hard-drive" size={15} className="mr-1.5 inline" />
         {dirty ? 'Unsaved changes' : 'Saved'}
       </p>
-      <Button type="submit" form={formId} variant="primary" className="justify-center" disabled={saving || !dirty}>
+      <Button type="submit" form={formId} variant="primary" disabled={saving || !dirty}>
         {saving ? <Spinner tone="current" /> : <Icon name="check" size={17} />}{' '}
         {saving ? 'Saving…' : 'Save configuration'}
       </Button>
@@ -388,9 +388,9 @@ function ConfigForm({
 
   return (
     <section>
-      <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-3">
-        <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Configuration</h1>
-        <div className="flex flex-wrap items-center gap-2">
+      <header className="app-page-header">
+        <h1>Configuration</h1>
+        <div className="flex flex-wrap items-stretch gap-2 max-[600px]:w-full max-[600px]:[&>button]:flex-1 max-[600px]:[&>button]:px-2 max-[600px]:[&>button]:text-xs">
           <Button
             variant="outline"
             onClick={() => void testAll()}
