@@ -100,7 +100,7 @@ When it is unknown whether a client accepted a send, its duplicate protection st
 
 ## The download ledger
 
-`owned_downloads.json` contains the versioned protocol-neutral record ledger and its release associations. Ownership, scope, native-ID bindings, and associations are committed before publishing in-memory state. Failed writes leave the prior ledger intact.
+`owned_downloads.json` contains the versioned protocol-neutral record ledger and its release associations. Ownership, scope, native-ID bindings, and associations are committed before publishing in-memory state. Failed writes leave the prior ledger intact. A progress read whose changes cannot be saved still answers, and the next one finds the same changes: the ledger can share a full disk with the downloads, and cancelling them, which reads their progress first, is what frees it.
 
 A torrent of which only some files are wanted is recorded as `selecting` before it is sent, because qBittorrent adds it with every file on. The mark goes once its files are chosen. A mark that a restart or a lost answer left behind makes the next progress read choose them (`finishSelection`), again after a minute when that fails. Until then the app offers neither pause nor resume, since a resumed torrent would download every file.
 

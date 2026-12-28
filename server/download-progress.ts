@@ -233,6 +233,21 @@ const whileSelecting = (job: LiveJob): LiveJob => ({
   capabilities: { ...job.capabilities, pause: false, resume: false },
 })
 
+let saveFailed = false
+
+/** A full disk must not stop a read: removing downloads is what frees it. The next read finds the same changes again. */
+function saveRead(save: () => unknown): boolean {
+  try {
+    save()
+    saveFailed = false
+  } catch (error) {
+    if (!saveFailed)
+      log('WARNING', `Could not save the state of the downloads, trying again at the next read: ${errorMessage(error)}`)
+    saveFailed = true
+  }
+  return !saveFailed
+}
+
 interface ProgressRead {
   progress: AllDownloadProgress
   live: Map<string, LiveJob>
@@ -241,6 +256,8 @@ interface ProgressRead {
 interface ClientRead {
   downloads: Record<string, DownloadProgress>
   live: Map<string, LiveJob>
+  /** What to log once the read is saved. */
+  untracked: string[]
 }
 
 async function readClient(
@@ -276,8 +293,11 @@ async function readClient(
   let handedOff = 0
   for (let record of bound) {
     const unconfirmed = record.state === 'acceptance_unknown'
-    if (unconfirmed && client.nativeIdIsSourceHash && clientState.jobs.has(record.source_hash))
-      record = setDownloadNative(record.id, record.source_hash) || record
+    if (unconfirmed && client.nativeIdIsSourceHash && clientState.jobs.has(record.source_hash)) {
+      const { id, source_hash } = record
+      saveRead(() => setDownloadNative(id, source_hash))
+      record = findDownloadRecord(id) || record
+    }
     if (record.state === 'acceptance_unknown') {
       downloads[record.id] = unconfirmedView(record, client)
       continue
@@ -307,17 +327,16 @@ async function readClient(
       if (clientState.complete && record.last_phase) batch.setPhase(record, 'missing')
     }
   }
+  const untracked: string[] = []
   if (handedOff)
-    log(
-      'INFO',
+    untracked.push(
       `Stopped tracking ${handedOff} finished ${client.jobNoun}(s) that left ${client.label}; the client was not changed`,
     )
   if (retired)
-    log(
-      'INFO',
+    untracked.push(
       `Stopped tracking ${retired} ${client.jobNoun}(s) that were never seen in ${client.label}; the client was not changed`,
     )
-  return { downloads, live }
+  return { downloads, live, untracked }
 }
 
 async function readDownloadProgress(
@@ -339,7 +358,7 @@ async function readDownloadProgress(
     Object.assign(downloads, read.downloads)
     for (const [recordId, job] of read.live) live.set(recordId, job)
   }
-  batch.commit()
+  if (saveRead(() => batch.commit())) for (const message of reads.flatMap(read => read.untracked)) log('INFO', message)
   for (const view of Object.values(downloads)) withImport(config, view)
   return { progress: { ok: true, downloads }, live }
 }
@@ -526,7 +545,8 @@ export async function controlRecord(
     invalidateProgressSnapshot()
   }
   if (confirmed) {
-    setDownloadPhase(record.id, confirmed.phase)
+    const { phase } = confirmed
+    saveRead(() => setDownloadPhase(record.id, phase))
     return { ok: true, download: withImport(config, liveView(findDownloadRecord(record.id) || record, confirmed)) }
   }
   const after = await readDownloadProgress(config, [record], clients, { queueOnly: true })
