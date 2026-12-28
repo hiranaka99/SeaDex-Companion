@@ -5636,8 +5636,11 @@ try {
       'Send anyway carries the low-space acknowledgement',
     )
     await dismissNotifications()
-    singleSendMode = 'ok'
     preflightMode = 'enough'
+    await sendFirstRelease()
+    await wait(`document.activeElement?.textContent.trim() === 'Try again'`)
+    await dismissNotifications()
+    singleSendMode = 'ok'
     await sendFirstRelease()
     await wait(`document.body.textContent.includes('Sent S01 · Example to qBittorrent · 1000 B free')`)
     await dismissNotifications()

@@ -14,7 +14,7 @@ import MethodPicker from './MethodPicker'
 import ProgressFill from './ProgressFill'
 import LazyDetails from './LazyDetails'
 import { DownloadActions, downloadHint, ImportStatusLine } from './DownloadsPanel'
-import { clientName, phaseLabel, protocolClientName, type DownloadEntry } from '../download-entry'
+import { clientName, phaseLabel, type DownloadEntry } from '../download-entry'
 import type { DownloadProtocol } from '../api'
 import { DiskLine } from './PlanReview'
 import type { Dispatch, RowView, SendPayload } from '../release-actions'
@@ -165,10 +165,11 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
   const retryRef = useRef<HTMLButtonElement>(null)
   const keepFocus = useRef(false)
   /**
-   * The browser can still report a button it just removed as focused until its next frame: that focus has not moved on
-   * anywhere, it is lost.
+   * The browser can still report a button that was just removed or disabled as focused until its next frame: that focus
+   * has not moved on anywhere, it is lost.
    */
-  const focusIsLost = (current: Element | null) => !current || current === document.body || !current.isConnected
+  const focusIsLost = (current: Element | null) =>
+    !current || current === document.body || !current.isConnected || current.matches(':disabled')
   const focusIsHere = () => {
     const current = document.activeElement
     return focusIsLost(current) || Boolean(rowRef.current?.contains(current))
@@ -434,9 +435,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               ) : (
                 <Icon name={whole.complete ? 'check' : 'download'} size={17} />
               )}
-              <span className="min-w-0 wrap-anywhere">
-                {sendingWhole ? `Sending to ${protocolClientName(whole.protocol)}…` : whole.label}
-              </span>
+              <span className="min-w-0 wrap-anywhere">{sendingWhole ? `Sending to ${destination}…` : whole.label}</span>
             </button>
             {prompt?.kind === 'whole' && (
               <RowAlert

@@ -785,6 +785,62 @@ test('a release of two uploads takes an NZB for each and never one for both', as
   )
 })
 
+test('changing the NZB or the cut takes back Send anyway for the one chosen before', async () => {
+  const short = () => preflight({ disk_space: [disk({ free_bytes: 100, sufficient: false })] })
+  const [first, second, third] = ['nzb-1', 'nzb-2', 'nzb-3'].map(entry => candidate(entry))
+  const nzbs = memoryWorld({
+    review: short,
+    availability: usenetCopies(unprovenUpload('b', first, second, third), unprovenUpload('c', first, second, third)),
+  })
+  const { card, row } = await openCard(config('usenet_only'), [season([twoUploads])], nzbs)
+  const pick = (digit: string, nzb: string) => card.dispatch({ type: 'nzb', ref: ref(0), source: uploadId(digit), nzb })
+  await pick('b', 'nzb-1')
+  await pick('c', 'nzb-2')
+  await card.dispatch({
+    type: 'send',
+    ref: ref(0),
+    payload: { kind: 'nzb', nzb: row().usenet!.candidates!.choice!.nzbs },
+  })
+  await card.dispatch({ type: 'confirm', prompt: row().prompt!.id })
+  const held = row().prompt!
+  assert.equal(held.kind, 'low_space')
+  await pick('b', 'nzb-3')
+  assert.equal(row().prompt, null)
+  assert.equal(await card.dispatch({ type: 'confirm', prompt: held.id }), false)
+  assert.equal(nzbs.calls.send.length, 0)
+
+  const cutFiles = ['Show - 01.mkv', 'Show - 01 (Extended).mkv']
+  const withCut: Release = {
+    ...publicRelease,
+    selected_files: [cutFiles[0]],
+    cuts: [{ episodes: [1], cuts: cutFiles.map((file, index) => ({ file, label: `Cut ${index}`, size: 1000 })) }],
+  }
+  const cut = await openCard(config('torrent_only'), [season([withCut])], memoryWorld({ review: short }))
+  await cut.card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.equal(cut.row().prompt?.kind, 'low_space')
+  await cut.card.dispatch({ type: 'cuts', ref: ref(0), files: [cutFiles[1]] })
+  assert.equal(cut.row().prompt, null)
+})
+
+test('the method cannot change while a send runs, and the running text names the client it goes to', async () => {
+  const world = memoryWorld({ availability: everyRelease(usenetRow('available')) })
+  const { card, row } = await openCard(config('choose'), [season([publicRelease])], world)
+  const torrent = card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'season' } })
+  assert.deepEqual([row().method?.torrent.disabled, row().method?.usenet?.disabled], [true, true])
+  assert.equal(await card.dispatch({ type: 'pick', ref: ref(0), protocol: 'usenet' }), false)
+  assert.deepEqual([row().sending, row().destination], ['season', 'qBittorrent'])
+  await torrent
+  assert.equal(row().method?.usenet?.disabled, false)
+
+  world.setAvailability(everyRelease(searched(candidate('nzb-7'))))
+  world.bumpRevision()
+  await Promise.resolve()
+  await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'nzb', nzb: 'nzb-7' } })
+  const nzb = card.dispatch({ type: 'confirm', prompt: row().prompt!.id })
+  assert.deepEqual([row().send.protocol, row().sending, row().destination], ['torrent', 'season', 'SABnzbd'])
+  await nzb
+})
+
 test('a release waits while one of its uploads has no NZB to choose', async () => {
   const world = memoryWorld({
     availability: usenetCopies(
@@ -1177,6 +1233,28 @@ test('a download goes on when its season or title is left during the check, and 
     assert.equal(world.notes.length, 1)
     assert.match(world.notes[0].message, /^Sent Show · S01 · Group A to qBittorrent/, 'The message names the title')
   }
+})
+
+test('a failure stays with its release when a scan changes the results, and is reported when its row is gone', async () => {
+  const key = (group: string) => `sonarr:1:1:${group}`
+  const before = season([publicRelease], { key: key('Group A') })
+  const moved = season([secondBest, publicRelease], { key: key('Group B') })
+  const replaced = season([secondBest], { key: key('Group A') })
+  const settings = config('torrent_only')
+  const failing = async (next: ResultItem, during: boolean) => {
+    const world = memoryWorld({ outcome: () => ({ kind: 'rejected', reason: 'qBittorrent refused it' }) })
+    const { card } = await openCard(settings, [before], world)
+    const scanned = () => card.dispatch({ type: 'sync', group: cardOf([next]), config: settings, detailsOpen: true })
+    const send = card.dispatch({ type: 'send', ref: { key: before.key, release: 0 }, payload: { kind: 'season' } })
+    if (during) await scanned()
+    await send
+    if (!during) await scanned()
+    const { rows } = card.getSnapshot().details!.seasons[next.key]
+    return { shown: rows.map(row => row.failure?.message ?? null), notes: world.notes.length }
+  }
+  assert.deepEqual(await failing(moved, false), { shown: [null, 'qBittorrent refused it'], notes: 0 })
+  assert.deepEqual(await failing(moved, true), { shown: [null, 'qBittorrent refused it'], notes: 1 })
+  assert.deepEqual(await failing(replaced, true), { shown: [null], notes: 1 })
 })
 
 test('a download left during its check asks to be sent again when it needs a confirmation', async () => {
