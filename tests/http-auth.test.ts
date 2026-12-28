@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { createRequire } from 'node:module'
 import { test, type TestContext } from 'node:test'
@@ -214,4 +214,21 @@ test('account setup that a full disk stopped can be repeated once space is freed
   assert.equal(status.setup_required, true)
   assert.equal((await setup()).status, 201)
   assert.equal((await setup()).status, 409, 'An existing account is never replaced')
+})
+
+test('a password change or sign-out whose session file cannot be written brings no session back', async t => {
+  const baseUrl = await serve(t)
+  const account = { username: 'administrator', password: PASSWORD }
+  const session = cookie(await post(`${baseUrl}/api/auth/setup`, account))
+  const storedAccount = readFileSync(AUTH_FILE, 'utf8')
+  const change = { ...account, current_password: PASSWORD, new_password: `new ${PASSWORD}` }
+  const changed = await onFullDisk(() => post(`${baseUrl}/api/auth/account`, change, { Cookie: session }))
+  assert.equal(changed.status, 500)
+  assert.equal(readFileSync(AUTH_FILE, 'utf8'), storedAccount, 'The password changed while old sessions were on disk')
+
+  const next = cookie(await post(`${baseUrl}/api/auth/login`, account))
+  const signOut = () => post(`${baseUrl}/api/auth/logout`, {}, { Cookie: next })
+  assert.equal((await onFullDisk(signOut)).status, 500)
+  assert.equal((await signOut()).status, 200)
+  assert.deepEqual(JSON.parse(readFileSync(AUTH_SESSIONS_FILE, 'utf8')), [])
 })

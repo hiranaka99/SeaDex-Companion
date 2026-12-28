@@ -1,6 +1,7 @@
 import { isRecord } from '../shared/guards.js'
 import { errorMessage } from '../shared/errors.js'
 import { forEachBounded, settleAll } from './concurrency.js'
+import { requireUsableAddress } from './http.js'
 import { readResponseCapped } from './indexer-http.js'
 import type { RemovalOutcome } from './download-client-types.js'
 // Every read and control targets explicit nzo_ids, never the broad forms (`value=all`, category purges, global pause).
@@ -176,6 +177,7 @@ async function requestJson(
   timeoutMs: number,
   fetchImpl: typeof fetch,
 ): Promise<JsonResult> {
+  requireUsableAddress(url)
   const response = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })
   if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel()

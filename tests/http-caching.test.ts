@@ -107,7 +107,10 @@ test('after a scan, a rule change or clearing data, the tag changes and the new 
   assert.equal(ignore.status, 200)
   assert.equal((await changed()).find(result => result.season === 2)?.excluded, true)
 
-  const clear = await fetch(`${server.baseUrl}/api/scanned-data`, { method: 'DELETE', headers: { Cookie: session } })
+  const clear = await fetch(`${server.baseUrl}/api/scanned-data`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', Cookie: session },
+  })
   assert.equal(clear.status, 200)
   assert.deepEqual(await changed(), [])
 })

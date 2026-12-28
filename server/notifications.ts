@@ -138,7 +138,11 @@ export function discordMessageBody(result: NotifiedResult): JsonObject {
 export async function postToDiscord(webhook: string, body: JsonObject): Promise<void> {
   const response = await fetchWithTimeout(
     webhook,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, allowed_mentions: { parse: [] } }),
+    },
     30_000,
   )
   if (response.ok) return

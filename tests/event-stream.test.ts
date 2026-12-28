@@ -363,7 +363,10 @@ test('signing out ends the stream at its next heartbeat', async t => {
   const stream = await openEventStream(`${baseUrl}/api/events`, { Cookie: session })
   t.after(() => stream.close())
   await nextStatus(stream)
-  const logout = await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST', headers: { Cookie: session } })
+  const logout = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: session },
+  })
   assert.equal(logout.status, 200)
   t.mock.timers.tick(LIVE_HEARTBEAT_MS)
   await stream.ended

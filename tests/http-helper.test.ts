@@ -81,3 +81,16 @@ test('callers that read an error body for their message still receive it', async
   assert.equal(message, 'Category does not exist')
   assert.equal(failed.cancelled(), false)
 })
+
+test('an address with a secret in it is refused without repeating the secret', async t => {
+  const logged: string[] = []
+  t.mock.method(console, 'error', (line: unknown) => {
+    logged.push(String(line))
+  })
+  for (const address of ['discord.com/api/webhooks/1/secret', 'http://owner:secret@sonarr.test/api'])
+    for (const request of [fetchWithTimeout, api])
+      await assert.rejects(request(address), (error: Error) => !error.message.includes('secret'))
+  assert.equal(logged.length, 2)
+  assert.doesNotMatch(logged.join(' '), /secret/)
+  assert.match(logged[1], /http:\/\/sonarr\.test\/api failed/)
+})

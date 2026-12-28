@@ -50,7 +50,10 @@ test('a scan retried again and again always ends on its error, never on "Startin
     page: page.page,
     read: async () => (await fetch(`${baseUrl}/api/status`)).json() as Promise<Status>,
     startScan: async () => {
-      const response = await fetch(`${baseUrl}/api/scan`, { method: 'POST' })
+      const response = await fetch(`${baseUrl}/api/scan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      })
       await answered
       return response.json() as Promise<{ ok: boolean; error?: string }>
     },

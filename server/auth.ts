@@ -344,8 +344,10 @@ export async function updateAccount(
     const requestedPassword = String(newPasswordValue ?? '')
     const { username, password } = validateCredentials(usernameValue, requestedPassword || currentPassword)
     const record = await createAuthRecord(username, password)
-    saveAuthRecord(record)
+    // Saved first: were only this write to fail, the next start would bring back the sessions of the old password.
     sessions.clear()
+    saveSessions()
+    saveAuthRecord(record)
     const token = createSession(username)
     return { token, username }
   })
@@ -353,7 +355,10 @@ export async function updateAccount(
 
 export function logout(request: IncomingMessage): void {
   const token = requestToken(request)
-  if (token && sessions.delete(token)) saveSessions()
+  if (!token) return
+  sessions.delete(token)
+  // Also when it is no longer in memory: an earlier sign-out may have failed to write the file.
+  saveSessions()
 }
 
 function requestIsSecure(request: IncomingMessage): boolean {

@@ -30,7 +30,16 @@ export class ApiStatusError extends Error {
   }
 }
 
+/** What `fetch` says of these addresses quotes them, and a webhook address or a password in one is a secret. */
+export function requireUsableAddress(url: string): void {
+  const address = URL.parse(url)
+  if (!address) throw new Error('The configured address is not a valid URL')
+  if (address.username || address.password)
+    throw new Error('The configured address contains a user name or password, which is not supported')
+}
+
 export async function fetchWithTimeout(url: string, init: RequestInit = {}, timeout = 60_000): Promise<Response> {
+  requireUsableAddress(url)
   const timeoutSignal = AbortSignal.timeout(timeout)
   const signals = [timeoutSignal, scanRequests.getStore(), init.signal].filter((signal): signal is AbortSignal =>
     Boolean(signal),
@@ -56,6 +65,14 @@ export async function apiResource(...request: ApiRequest): Promise<unknown> {
 
 export function apiFollowed(url: string, key: string): Promise<ApiAnswer> {
   return apiRequest([url, key, {}, true], false)
+}
+
+function addressForLog(value: string): string {
+  const url = URL.parse(value)
+  if (!url) return 'an address that is not a valid URL'
+  url.username = ''
+  url.password = ''
+  return url.href
 }
 
 async function apiRequest(
@@ -91,7 +108,7 @@ async function apiRequest(
     }
     return { data: await response.json(), url }
   } catch (error) {
-    log('ERROR', `API request to ${url} failed: ${errorMessage(error)}`)
+    log('ERROR', `API request to ${addressForLog(url)} failed: ${errorMessage(error)}`)
     throw error
   }
 }

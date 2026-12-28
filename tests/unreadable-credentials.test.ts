@@ -103,7 +103,7 @@ function failNextRead(t: TestContext, file: string): { stopFailing: () => void }
 }
 
 async function signUp(baseUrl: string): Promise<(path: string, body?: unknown) => Promise<Response>> {
-  const headers = { Cookie: await signIn(baseUrl) }
+  const headers = { 'Content-Type': 'application/json', Cookie: await signIn(baseUrl) }
   return (path, body) =>
     fetch(`${baseUrl}${path}`, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers })
 }

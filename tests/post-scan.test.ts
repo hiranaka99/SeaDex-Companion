@@ -321,6 +321,19 @@ test('Discord messages are spaced out, with no pause after the last one', async 
   assert.deepEqual(events, ['message', 'pause 500', 'message', 'pause 500', 'message'])
 })
 
+test('no text in a Discord message can mention anyone', async t => {
+  const bodies: { allowed_mentions?: unknown }[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)))
+    return new Response(null, { status: 204 })
+  })
+  await sendToDiscord('https://discord.example/webhook', [resultItem({ title: '@everyone' })])
+  assert.deepEqual(
+    bodies.map(body => body.allowed_mentions),
+    [{ parse: [] }],
+  )
+})
+
 test('cancelling after a scan unlocks stops its status tags and notifications', () =>
   withScanState(async () => {
     const untilCancelled = () =>

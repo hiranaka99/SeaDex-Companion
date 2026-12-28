@@ -66,7 +66,7 @@ A `config.json` written by hand, without encrypted credentials, is encrypted at 
 
 `server/auth.ts` owns `auth.json` and `auth_sessions.json`. Every check of a session or credentials first compares the auth file's version, so an auth file removed by hand (account recovery) ends sessions from the next request. An expired session is ended even when the session file cannot be written then: the failure is logged, and the next start drops expired sessions as it reads the file. Setup attempts are not limited: there is no secret to guess, and the first valid one closes setup.
 
-Setup, account changes, sign-ins and webhook Basic authentication run one at a time under one account lock. A burst of wrong passwords therefore stops at the per-address limit of failed attempts, which is checked before the password is hashed, and a password change always ends the sessions made with the old one.
+Setup, account changes, sign-ins and webhook Basic authentication run one at a time under one account lock. A burst of wrong passwords therefore stops at the per-address limit of failed attempts, which is checked before the password is hashed, and a password change always ends the sessions made with the old one. It writes the emptied session file before the new password, so a failed write never leaves old sessions to return at the next start.
 
 Radarr and Sonarr 4 send Basic credentials as ISO-8859-1, later Sonarr versions as UTF-8, so `authenticateBasic` reads bytes that are not valid UTF-8 as ISO-8859-1. The header puts a colon between username and password, and a username may hold one itself, so the credentials are split after the account's username where they start with it, otherwise at the first colon.
 
