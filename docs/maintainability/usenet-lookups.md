@@ -56,7 +56,7 @@ A Prowlarr indexer whose `status.disabledTill` lies in the future pauses its cha
 
 When the system clock is set back, spacing and pauses keep the time they had left when the scheduler last read the clock (`followClock`), so a lookup never waits for the clock to catch up. A pause until `disabledTill` keeps its end, which is Prowlarr's.
 
-A hash indexer's pause belongs to its connection. When its address or key changes, or it is switched off, its channel alone goes back to its first state, so the next lookup asks at once. Other settings, and those of the other indexer, leave it alone.
+A hash indexer's pause belongs to its connection. When its address or key changes, or it is switched off, its channel alone goes back to its first state, so the next lookup asks at once, also for a release whose lookup failed before. Other settings, and those of the other indexer, leave it alone.
 
 ## The background sweep
 

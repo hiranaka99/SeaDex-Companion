@@ -165,6 +165,12 @@ export class PersistentUsenetCache {
     this.prune(record => record.fingerprint === fingerprints[record.provider])
   }
 
+  retryFailures(provider: UsenetProvider): void {
+    this.load()
+    for (const [key, record] of this.records)
+      if (record.provider === provider && record.failure) this.records.set(key, { ...record, retryAt: 0 })
+  }
+
   retainHashes(hashes: ReadonlySet<string>): number {
     return this.prune(record => hashes.has(record.hash))
   }

@@ -72,8 +72,10 @@ export class HashLookupParts {
       this.cache.retainCompatible(fingerprints)
     const before = previous && connectionFingerprints(previous)
     for (const provider of USENET_PROVIDER_IDS)
-      if (!USENET_PROVIDERS[provider].usable(config) || before?.[provider] !== fingerprints[provider])
+      if (!USENET_PROVIDERS[provider].usable(config) || before?.[provider] !== fingerprints[provider]) {
         this.scheduler.reset(provider)
+        this.cache.retryFailures(provider)
+      }
   }
 
   flush(): boolean {
