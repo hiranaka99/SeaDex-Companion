@@ -4,7 +4,7 @@ import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { plural } from '../../../shared/plural'
 import { addToList } from '../../../shared/maps'
 import { formatBytes } from '../utils'
-import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useDeferredValue, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import type { BrowserSendRoutes } from '../send-routes'
 import { buttonBase, cx } from '../styles'
 import ArtBackdrop from './ArtBackdrop'
@@ -397,6 +397,34 @@ const readyWords = (row: ReadyRow) => [
   ...(row.choice?.options.map(option => option.release.releaseGroup) ?? []),
 ]
 
+const HANDLES_END =
+  'input:not([type="checkbox"], [type="radio"]), select, textarea, [contenteditable], [role="listbox"], dialog'
+
+/**
+ * The browser scrolls to where the end was when End was pressed, while the rows it passes on the way grow to their real
+ * height. Jumping there passes none.
+ */
+function useJumpToEnd(open: boolean, plan: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return
+    // After a click in the list the key goes to the page body, so only the window sees it.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'End' || event.defaultPrevented) return
+      if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return
+      const target = event.target instanceof Element ? event.target : null
+      const side = target?.closest('.plan-side')
+      const sideScrolls = side && side.scrollHeight > side.clientHeight && side.clientHeight > 0
+      if (target?.closest(HANDLES_END) || sideScrolls || document.querySelector('dialog[open]')) return
+      const pane = plan.current?.closest('.app-scroll-pane')
+      if (!pane) return
+      event.preventDefault()
+      pane.scrollTo({ top: pane.scrollHeight, behavior: 'instant' })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, plan])
+}
+
 export default function UpgradePlan({
   open,
   session,
@@ -410,7 +438,9 @@ export default function UpgradePlan({
   const bulk = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const busy = bulk.busy === 'start'
   const { view, dispatch, renew } = useBulkReview(open, routes, preferTarget, session, bulk)
+  const planRef = useRef<HTMLElement>(null)
   const summaryRef = useRef<HTMLElement>(null)
+  useJumpToEnd(open, planRef)
   const toast = useToast()
   const [searchText, setSearchText] = useState('')
   const query = useDeferredValue(searchText.trim().toLowerCase())
@@ -443,7 +473,7 @@ export default function UpgradePlan({
     (view.plan.preflight?.requires_space_ack && !view.plan.diskSpace) ||
     (view.plan.preflight?.requires_whole_ack && !view.plan.wholeSource)
   return (
-    <section className="upgrade-plan" aria-label="Upgrade plan" aria-busy={busy}>
+    <section ref={planRef} className="upgrade-plan" aria-label="Upgrade plan" aria-busy={busy}>
       <div className="plan-main">
         <BulkScopeSelector
           value={bulk.scope}
@@ -618,7 +648,7 @@ export default function UpgradePlan({
             {blocked.length + skipped.length > 0 && (
               <h3 className="my-3 text-sm font-bold text-warn">Not downloadable right now</h3>
             )}
-            <div className="space-y-1.5">
+            <div className="plan-unavailable space-y-1.5">
               {blocked.map(row => (
                 <UnavailableRow key={row.id} row={row} locked={locked} dispatch={dispatch} onOpenTitle={onOpenTitle} />
               ))}

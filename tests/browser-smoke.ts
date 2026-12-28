@@ -1622,7 +1622,7 @@ const chooseViewOption = async (selector: string, value: string) => {
   await evaluate(`${trigger}.click()`)
   await wait(`!document.querySelector(${JSON.stringify(selector)})`)
 }
-const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
+const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, End: 35, ArrowLeft: 37, ArrowRight: 39 }
 const key = async (key: string) => {
   const keyCode = keyCodes[key] ?? 27
   await send('Input.dispatchKeyEvent', {
@@ -4149,17 +4149,28 @@ try {
       `document.querySelector('.upgrade-plan [data-review-row="Sonarr:bulk:${title}::all"]')`
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('.upgrade-plan [data-review-row]')].every(row => getComputedStyle(row).contentVisibility === 'auto')`,
+        `[...document.querySelectorAll('.upgrade-plan [data-review-row]')].every((row, index, rows) => getComputedStyle(row).contentVisibility === (index < rows.length - 12 ? 'auto' : 'visible'))`,
       ),
-      'Every review row skips its layout while off screen',
+      'Every review row but the last 12 skips its layout while off screen',
     )
     assert.equal(
       await evaluate(
-        `${reviewRow('Large review 200')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
+        `${reviewRow('Large review 100')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
       ),
       false,
-      'The last row is not laid out while it is far off screen',
+      'A row far off screen is not laid out',
     )
+    await evaluate(`document.activeElement.blur()`)
+    await key('End')
+    await evaluate(nextFrames)
+    assert.ok(
+      await evaluate(
+        `(() => { const box = ${reviewRow('Large review 200')}.getBoundingClientRect(); return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight })()`,
+      ),
+      'One press of End shows the last row',
+    )
+    await evaluate(`${reviewRow('Large review 000')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await evaluate(nextFrames)
     const rendered = await recordRenders(async () => {
       await evaluate(`${reviewRow('Large review 005')}.querySelector('input[type=checkbox]').click()`)
       await evaluate(nextFrames)
