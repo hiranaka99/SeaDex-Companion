@@ -6597,6 +6597,72 @@ try {
       'History fallback lookup opens an off-page title',
     )
     await click('Browse')
+    const detailsTitle = `document.querySelector('dialog[open] h2')?.textContent`
+    for (const address of ['anime?sort=title', 'anime?q=0999']) {
+      await evaluate(`location.hash = ${JSON.stringify(address)}`)
+      await wait(
+        `document.querySelector('.library-grid h3')?.textContent === 'Collection title ${address.endsWith('0999') ? '0999' : '0000'}'`,
+      )
+      await click('Scan history')
+      await click('Collection title 0999')
+      await wait(`${detailsTitle} === 'Collection title 0999' && location.hash === '#anime'`)
+      await evaluate(nextFrames)
+      assert.deepEqual(
+        await evaluate(`[${detailsTitle}, document.querySelector('[aria-label="Library page"]').value]`),
+        ['Collection title 0999', '16'],
+        `Scan history opens an off-page title from #${address}`,
+      )
+      await closeDetails()
+    }
+
+    const cardTitles = `[...document.querySelectorAll('.library-grid article')].filter(card => card.getClientRects().length).map(card => card.querySelector('h3').textContent)`
+    const collection = fixtureResults
+    await evaluate(`location.hash = 'anime?status=upgrade'`)
+    await wait(`${cardTitles}[0] === 'Collection title 0000'`)
+    await evaluate(`document.querySelector('[aria-label="Details for Collection title 0000"]').click()`)
+    await wait(`${detailsTitle} === 'Collection title 0000'`)
+    await click('Ignore Season 1')
+    await click('Ignore always')
+    await wait(`${cardTitles}[0] === 'Collection title 0001'`)
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Season 1 ignored')`)
+    assert.equal(
+      await evaluate(detailsTitle),
+      'Collection title 0000',
+      'Details stay open when a filter drops the title',
+    )
+    await closeDetails()
+    assert.ok(
+      await evaluate(
+        `!document.querySelector('[aria-label="Details for Collection title 0000"]') && document.activeElement.getAttribute('aria-label')?.startsWith('Unseen changes')`,
+      ),
+      'The dropped title goes with its Details, and focus stays in the library',
+    )
+    await dismissNotifications()
+    fixtureResults[1] = {
+      ...fixtureResults[1],
+      unseen_changes: [{ ...replacementChange, id: 'only-change', detected_at: '2026-11-04T12:00:00.000Z' }],
+    }
+    revision++
+    await pollStatusNow()
+    await evaluate(`location.hash = 'anime?unseen=1'`)
+    await wait(`${cardTitles}.join() === 'Collection title 0001'`)
+    await evaluate(`document.querySelector('[aria-label="Details for Collection title 0001"]').click()`)
+    await wait(`document.querySelector('dialog[open] .details-changes')`)
+    await evaluate(`document.querySelector('dialog[open] .details-changes').open = true`)
+    await evaluate(
+      `[...document.querySelectorAll('dialog[open] .details-changes button')].find(button => button.textContent.trim() === 'Mark reviewed').click()`,
+    )
+    await wait(`document.body.textContent.includes('No unseen changes') && !${cardTitles}.length`)
+    assert.equal(await evaluate(detailsTitle), 'Collection title 0001', 'Details stay open when no title is left')
+    await closeDetails()
+    await dismissNotifications()
+    fixtureResults = collection
+    revision++
+    await pollStatusNow()
+    await click('Clear filters')
+    await wait(`${cardTitles}[0] === 'Collection title 0000'`)
+    console.log('PASS Details open from Scan history under any filter and stay open when their title leaves the page')
+
     for (const query of ['  oLD group  ', 'eXample', 's01']) {
       await fill('input[type=search]', query)
       await wait(`document.querySelector('[aria-label="Library page"]')?.value === '0'`)
