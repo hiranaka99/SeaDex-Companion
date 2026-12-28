@@ -305,7 +305,7 @@ Under **Configuration → Downloads → Private-tracker releases**, **Search Use
 
 Two limits apply to each indexer over any 24 hours:
 
-- **Daily searches per indexer** (default 100) counts background searches only; searches you start are not counted.
+- **Daily searches per indexer** (default 100) counts background searches only; searches you start are not counted. A release the other indexers do not have still counts as not searched while one indexer was left out for this limit, and **Upgrade plan** asks that indexer when you choose the release.
 - **Daily NZB checks per indexer** (default 20) counts every NZB SeaDex Companion fetches through Prowlarr, including checks you start.
 
 0 means no limit from SeaDex Companion. Prowlarr's own query and download limits still apply, and background searches never use more than half of a query limit you set on the indexer in Prowlarr. A changed limit applies to the next search or check.

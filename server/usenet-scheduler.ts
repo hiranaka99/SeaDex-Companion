@@ -8,6 +8,8 @@ export type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown }
 export interface LookupRequest<T> {
   channel: string
   background?: boolean
+  /** Whether a background request is refused during a pause, as a foreground one is, instead of waiting it out. */
+  skipsPause?: () => boolean
   signal: AbortSignal
   waitSignal?: AbortSignal
   guardMs: number
@@ -88,6 +90,7 @@ interface Channel extends ChannelState {
 interface Waiter {
   channel: string
   background: boolean
+  skipsPause?: () => boolean
   signal: AbortSignal
   run: () => void
   cancel: () => void
@@ -126,11 +129,7 @@ export class LookupScheduler {
   }
 
   schedule<T>(request: LookupRequest<T>): LookupHandle<T> {
-    const { slot, waiter } = this.enqueue(
-      request.channel,
-      request.background ?? false,
-      request.waitSignal ?? request.signal,
-    )
+    const { slot, waiter } = this.enqueue(request)
     return {
       result: slot.then(() => this.runHeld(request)),
       promote: () => {
@@ -238,11 +237,19 @@ export class LookupScheduler {
     )
   }
 
-  private enqueue(channel: string, background: boolean, signal: AbortSignal): { slot: Promise<void>; waiter: Waiter } {
+  private enqueue(request: Omit<LookupRequest<unknown>, 'work' | 'outcome'>): { slot: Promise<void>; waiter: Waiter } {
+    const {
+      channel,
+      background = false,
+      skipsPause,
+      signal: requestSignal,
+      waitSignal: signal = requestSignal,
+    } = request
     const { promise, resolve, reject } = Promise.withResolvers<void>()
     const waiter: Waiter = {
       channel,
       background,
+      skipsPause,
       signal,
       run: resolve,
       cancel: () => {
@@ -289,7 +296,8 @@ export class LookupScheduler {
     this.timer = undefined
     const startedAt = this.now()
     for (const waiter of [...this.waiting]) {
-      if (waiter.background || !this.isPaused(waiter.channel, startedAt)) continue
+      if (!this.isPaused(waiter.channel, startedAt)) continue
+      if (waiter.background && !waiter.skipsPause?.()) continue
       this.dequeue(waiter)
       waiter.paused(this.pausedUntil(waiter.channel))
     }

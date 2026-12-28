@@ -5,7 +5,12 @@ import { releaseIdentity } from '../shared/releases.js'
 import type { DownloadSelectionRef, NzbChoice } from '../shared/download-contracts.js'
 import { rowKey } from '../shared/ids.js'
 import type { PrivateSource, Release } from '../shared/contracts.js'
-import type { UsenetAvailabilityResult, UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
+import {
+  searchExpired,
+  type UsenetAvailabilityResult,
+  type UsenetHashAvailability,
+  type UsenetUnitState,
+} from '../shared/usenet-contracts.js'
 import { knownProwlarrIndexers, prowlarrSettings } from './prowlarr.js'
 import { sendReadiness, sendRoutes } from '../shared/send-routes.js'
 import { searchContext } from './private-sources.js'
@@ -211,8 +216,8 @@ async function prowlarrCopy(
       await resolveSource(config, source, searchContext(request.result, request.release), { limit: spend.fetches })
     ).availability
   if (spend.kind === 'start' && !call.started.has(source.id)) {
-    const { state } = searchSnapshot(config, source.id).availability
-    if (!spend.onlyUnsettled || state === 'not_checked' || state === 'unverified') {
+    const copy = storedCopy(config, source.id)
+    if (!spend.onlyUnsettled || copy.state === 'not_checked' || copy.state === 'unverified' || searchExpired(copy)) {
       call.started.add(source.id)
       const options = {
         limit: spend.fetches,

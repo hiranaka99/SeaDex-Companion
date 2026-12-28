@@ -75,7 +75,7 @@ A fetch counts as a grab on the indexer, so it runs only for a user action. The 
 | --- | --- | --- |
 | **Search Prowlarr** and **Search again** (availability `search` rows; `search`) | Always, every indexer | Up to 3, also when the source is `no_match` or `lookup_failed` |
 | A single review (`buildDownloadPlan` with `kind: 'single'`; `single_review`) | Only without a fresh record | Up to 3, only while the source is `unverified` |
-| **Check now** in release details and a bulk-review row (availability `verify` rows; `check`) | Only without a fresh record | 1, only while the source is `not_checked` or `unverified` |
+| **Check now** in release details and a bulk-review row (availability `verify` rows; `check`) | Only without a fresh record, and not when checked candidates proved nothing | 1, only while the source is `not_checked` or `unverified` |
 | Any other availability row (`look`) | Never | Never |
 | A bulk review, of any number of rows (`buildDownloadPlan` with `kind: 'bulk'`; `bulk_review`) | Never | Never |
 | Acceptance of any plan (`acceptance`) | Never | Never |
@@ -96,13 +96,14 @@ An `invalid_response`, whoever reported it, is the candidate's own fault: it is 
 | A candidate whose fetch failed and may not be retried yet, none proven | `lookup_failed`, naming the indexer | 7 days; the candidate counts as unchecked again at its retry time |
 | Candidates graded or rejected, none proven | `no_match`, with the candidates | 7 days |
 | Candidates, none checked | `unverified` | 7 days |
+| No candidate, an indexer was skipped for its daily limit | `not_checked`, so that Upgrade plan asks it | That indexer is due at once; the others as in the rows below |
 | No candidate, an indexer did not answer | `lookup_failed`, naming the indexer | That indexer until its own retry time, at least one minute; the others as in the next row |
 | No candidate, every indexer answered | `no_match` | Each indexer 1, 3, 7, then 30 days on its own consecutive absences |
 | No record | `not_checked` | |
 
 Freshness is judged per indexer. A refresh asks only the indexers that are due or missing from the record (`ask`) and merges their candidates, so a failing indexer never holds back the working ones. A failure or a skipped search leaves an indexer's run of absences as it was.
 
-Indexers whose waits are equally long are asked together, and an indexer added later takes over the run of the others, so indexers that all answer stay on one schedule. An indexer skipped for its daily limit keeps its earlier answer, marked `skipped`, and is due at once.
+Indexers whose waits are equally long are asked together, and an indexer added later takes over the run of the others, so indexers that all answer stay on one schedule. An indexer skipped for its daily limit keeps its earlier answer, marked `skipped`, and is due at once. One without an earlier answer is stored as not answered with the same mark, which 3.8.0 and earlier read as a failed search.
 
 A failure dated later than now, of an indexer, an NZB fetch or Prowlarr itself, was dated before the system clock was set back, so it may be tried again at once (`retryDue`). This does not shorten a time Prowlarr gave: an indexer whose `disabledTill` is still ahead is paused and not asked, while a `Retry-After` is held by the scheduler's pause, which keeps the time it had left. An indexer list read later than now is read again for the same reason.
 
@@ -121,6 +122,8 @@ Prowlarr's query limit is read from `baseSettings.queryLimit` and `limitsUnit` (
 `usenet-prefetch.ts` runs the search stage after the hash sweep, when `prowlarr_background_search` is on, SABnzbd is configured, the download mode is not **Torrents only**, Prowlarr is enabled, and its indexer list, read once per sweep, has a Usenet indexer. It needs no hash indexer. The list it read is noted (`usenetIndexers`) before freshness is judged, so an indexer added in Prowlarr is asked by the next sweep.
 
 The sweep walks the sources that qualify (`fileListSources`: private-tracker sources where the send routes' `lookupBlocked.file_list` allows them, and hashes the sweep found `no_match`) in the `prefetchPlan` order, skips fresh or running ones, and starts no further source once every indexer has spent its searches; the sources left unstarted count as deferred. Sources searched at once never overspend an indexer, because each search is counted with the indexer's slot in hand.
+
+An indexer whose channel is paused is recorded as not answered until the pause ends, as one Prowlarr disabled is, so the sweep goes on with the others. Only when no other indexer can be asked does the sweep wait for the pause.
 
 The sweep never fetches. Progress is `usenet_prefetch.search` in `/api/status`. A finished stage logs what it did (searched, with candidates, without, failed, deferred, queries per indexer); a superseded sweep logs nothing.
 

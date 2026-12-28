@@ -523,6 +523,14 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
     }))
   if (!runs.length) return NOTHING
 
+  const runOf = new Map(runs.map(run => [run.indexer.id, run]))
+  /** A pause of one indexer must not keep a sweep from the others. With no other to ask, a background search waits. */
+  const othersOpen = (run: IndexerRun) =>
+    indexers.some(
+      ({ id }) =>
+        id !== run.indexer.id && runOf.get(id)?.active !== false && !parts().scheduler.isPaused(channelOf(id)),
+    )
+
   const facts = sourceFacts(source.files, terms.releaseGroup)
   const found = new Map<string, StoredCandidate>()
   const stored = new Map(before?.candidates.map(candidate => [candidate.entry_id, candidate]))
@@ -547,6 +555,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
     const job = parts().scheduler.schedule({
       channel: run.channel,
       background: flight.background,
+      skipsPause: () => othersOpen(run),
       signal,
       guardMs: SEARCH_GUARD_MS,
       work: async (): Promise<ProwlarrSearchResult[] | typeof REFUSED> => {

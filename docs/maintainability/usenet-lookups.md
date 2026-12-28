@@ -50,7 +50,7 @@ Foreground requests, those someone waits on, go before queued background work. B
 
 A foreground request may start soon after the last request on its channel, a background one only after a longer interval. The short foreground interval holds only while the channel is healthy: a rate limit widens the interval for both, and answers in a row narrow it again. The widened interval lives in memory only, so a restart starts every channel at its minimums.
 
-Rate limiting, or several transient failures in a row, pauses the channel for all requests, for longer when `Retry-After` asks. During a pause, foreground lookups fail fast with the reason while other channels keep answering, and background lookups wait and retry.
+Rate limiting, or several transient failures in a row, pauses the channel for all requests, for longer when `Retry-After` asks. During a pause, foreground lookups fail fast with the reason while other channels keep answering, and background lookups wait and retry. A background search through Prowlarr waits only when it has no other indexer to ask (see [Background search sweep](usenet-finder.md#background-search-sweep)).
 
 A Prowlarr indexer whose `status.disabledTill` lies in the future pauses its channel until then. The pause ends early once Prowlarr stops reporting it, unless failures of Companion's own requests extended it.
 

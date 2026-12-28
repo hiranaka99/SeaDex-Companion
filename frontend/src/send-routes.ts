@@ -15,7 +15,9 @@ import {
 import {
   HASH_INDEXER_CONFIG_KEYS,
   PROWLARR_CONNECTION_KEYS,
+  searchExpired,
   type UsenetAvailabilityResult,
+  type UsenetHashAvailability,
 } from '../../shared/usenet-contracts.js'
 import type { Config, Release } from './types.js'
 
@@ -41,10 +43,13 @@ export const availabilityFingerprint = (config: Config | null | undefined): stri
   JSON.stringify(AVAILABILITY_SETTINGS.map(key => publicSetting(config, key)))
 
 export function awaitsCheck(row: UsenetAvailabilityResult | undefined): boolean {
-  if (!row) return false
-  if (row.aggregate === 'not_checked' || row.aggregate === 'unverified')
-    return row.search === 'prowlarr' || row.fallback === 'prowlarr'
-  return row.aggregate === 'no_match' && row.fallback === 'prowlarr'
+  if (row?.search !== 'prowlarr' && row?.fallback !== 'prowlarr') return false
+  if (row.aggregate === 'not_checked' || row.aggregate === 'unverified') return true
+  const unsearched = (copy: UsenetHashAvailability) => row.fallback === 'prowlarr' && copy.state === 'no_match'
+  return (
+    row.aggregate !== 'available' &&
+    row.hashes.every(copy => copy.state === 'available' || unsearched(copy) || searchExpired(copy))
+  )
 }
 
 function availabilityOf(row: UsenetAvailabilityResult | undefined): UsenetAvailability {
