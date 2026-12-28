@@ -351,13 +351,15 @@ Enable these events on the connection:
 - **On File Import** and **On File Upgrade** (**On Import** and **On Upgrade** in older versions), to rescan a title as soon as its files change. Imports of titles that are not in your SeaDex Companion library are ignored.
 - **On Manual Interaction Required**, optionally, to check a stuck import right away.
 
+If SeaDex, Sonarr or Radarr can't be reached when such a scan runs, SeaDex Companion tries those titles again every few minutes until it has read them. Cancel that scan to drop them.
+
 Keep a scheduled scan enabled as well to check existing titles for changed SeaDex recommendations.
 
 ## Notifications and status tags
 
 ### Discord
 
-Add a Discord webhook under **Configuration** to receive upgrade notifications. A message says **new best release** when SeaDex has newly marked the release you would upgrade to as best, unless you already hold other files of that group. Otherwise it says when your files of a listed group differ from the listed release, and **upgrade available** when they don't. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced, and SeaDex changing the release of a cour you ignored, or already hold the best release of, does not repeat the message about the season's other cours.
+Add a Discord webhook under **Configuration** to receive upgrade notifications. A message says **new best release** when SeaDex has newly marked the release you would upgrade to as best, unless you already hold other files of that group. Otherwise it says when your files of a listed group differ from the listed release, and **upgrade available** when they don't. When you change a title's AniList match from one anime to another yourself, its new releases are not announced. Discord notifications also report a season that loses its best release because its files changed, for example when Sonarr replaced them with another grab, even when no other release fits your settings. **Import problems** adds a message when a finished download is not imported; turn it off under **Configuration → Notifications** if you do not want those. Seasons and cours you [ignored](#ignore-an-upgrade) are not announced, and SeaDex changing the release of a cour you ignored, or already hold the best release of, does not repeat the message about the season's other cours.
 
 ### Status tags in Sonarr and Radarr
 

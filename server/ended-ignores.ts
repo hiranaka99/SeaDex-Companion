@@ -1,5 +1,5 @@
 import { errorMessage } from '../shared/errors.js'
-import { ignoreHolds, ignoreTargets, savedBeforeListing, type IgnoredTarget } from '../shared/ignore-targets.js'
+import { ignoreHolds, ignoreTargets, savedByEarlierVersion, type IgnoredTarget } from '../shared/ignore-targets.js'
 import { savedPart, seasonPart, unnamedPartName } from '../shared/season-parts.js'
 import { log } from './logging.js'
 import type { ScanComparison, SeasonComparison } from './scan-comparison.js'
@@ -72,7 +72,8 @@ export function reviewIgnores(
       }
       const season = compared.current
       if (ignoreHolds(ignore.targets, season, ignore.part)) {
-        if (savedBeforeListing(ignore.targets)) outdated.push({ ignore, current: ignoreTargets(season, ignore.part) })
+        const current = ignoreTargets(season, ignore.part)
+        if (savedByEarlierVersion(ignore.targets, current)) outdated.push({ ignore, current })
         return []
       }
       const covered = ignore.part ? savedPart(season, ignore.part) : seasonPart(season, '')

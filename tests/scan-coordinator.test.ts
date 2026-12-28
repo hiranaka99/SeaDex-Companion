@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { arrWebhookEvent } from '../server/arr-webhook-events.js'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { onLiveChange } from '../server/live-changes.js'
 import { endInstallHold, holdForInstall } from '../server/lifecycle.js'
 import { onLogLine } from '../server/logging.js'
 import { DATA_DIR } from '../server/paths.js'
-import { createScanCoordinator, type ScanCoordinator } from '../server/scan-coordinator.js'
+import { createScanCoordinator, type ScanCoordinator, type ScanStarter } from '../server/scan-coordinator.js'
 import type { Config, ScanScope, ScanTrigger } from '../server/types.js'
 
 const SCHEDULE_FILE = join(DATA_DIR, 'scan_schedule_state.json')
@@ -714,4 +714,126 @@ test('a restart without a connected library drops the saved next scan', async ()
     await coordinator.runDue(() => connected, neverScan, 6_000)
     assert.equal(coordinator.statusFields().next_check, 7_800, 'Connecting later starts the schedule from then')
   }
+})
+
+describe('titles taken from the queue by a scan that does not read them', () => {
+  const START = 1_000_000
+  const RETRY = 5 * 60
+
+  /** Scans that end as told: `read` names the instances that could not be read, and without it the scan fails. */
+  function scans(coordinator: ScanCoordinator) {
+    const calls: Array<{ trigger: ScanTrigger; scope: ScanScope; retry: boolean }> = []
+    const outcome: { read?: string[]; cancelled?: boolean; during?: () => void } = {}
+    const start: ScanStarter = (_config, trigger, scope) => {
+      const admitted = coordinator.admit(async scan => {
+        calls.push({ trigger, scope, retry: scan.retry })
+        outcome.during?.()
+        if (outcome.cancelled) coordinator.cancel()
+        else if (outcome.read) scan.titlesRead(outcome.read)
+      }, scope)
+      assert.ok(admitted)
+      return admitted
+    }
+    return { calls, outcome, start }
+  }
+
+  function queued(t: TestContext) {
+    t.mock.timers.enable({ apis: ['Date'], now: START * 1000 })
+    const coordinator = freshCoordinator()
+    coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10)
+    coordinator.queueWebhook(arrWebhookEvent('radarr', 'MovieAdded'), 20)
+    const { calls, outcome, start } = scans(coordinator)
+    const tick = async (at: number, config: Config = DEFAULT_CONFIG) => {
+      t.mock.timers.setTime((START + at) * 1000)
+      await coordinator.runDue(() => config, start)
+    }
+    return { coordinator, calls, outcome, start, tick }
+  }
+  const both = { sonarr: [10], radarr: [20] }
+
+  test('are tried again after five minutes, as often as it takes', async t => {
+    const { coordinator, calls, outcome, tick } = queued(t)
+    await tick(10)
+    assert.deepEqual(coordinator.statusFields().webhook_scan, { queued: true, sources: ['sonarr', 'radarr'] })
+    await tick(9 + RETRY)
+    assert.equal(calls.length, 1)
+    await tick(10 + RETRY)
+    outcome.read = []
+    await tick(10 + 2 * RETRY)
+    assert.deepEqual(calls, [
+      { trigger: 'sonarr+radarr', scope: both, retry: false },
+      { trigger: 'sonarr+radarr', scope: both, retry: true },
+      { trigger: 'sonarr+radarr', scope: both, retry: true },
+    ])
+    assert.equal(coordinator.statusFields().webhook_scan.queued, false)
+  })
+
+  test('are kept for the instances that were down only', async t => {
+    const { coordinator, calls, outcome, tick } = queued(t)
+    outcome.read = ['radarr']
+    await tick(10)
+    assert.deepEqual(coordinator.statusFields().webhook_scan, { queued: true, sources: ['radarr'] })
+    await tick(10 + RETRY)
+    assert.deepEqual(calls[1], { trigger: 'radarr', scope: { radarr: [20] }, retry: true })
+  })
+
+  test('are dropped when the person cancels their scan, and kept when a full scan is cancelled', async t => {
+    const { coordinator, calls, outcome, start, tick } = queued(t)
+    outcome.cancelled = true
+    assert.equal(coordinator.startManual(DEFAULT_CONFIG, {}, start), true)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(coordinator.statusFields().webhook_scan.queued, true)
+    await tick(RETRY)
+    assert.deepEqual(calls[1].scope, both)
+    assert.equal(coordinator.statusFields().webhook_scan.queued, false)
+  })
+
+  test('are read by a scheduled scan that comes due during their wait, and kept when that fails too', async t => {
+    const { coordinator, calls, tick } = queued(t)
+    const config = withSchedule({ interval_minutes: 5 })
+    coordinator.scheduleChanged(config, START - 285)
+    await tick(10, config)
+    await tick(15, config)
+    assert.deepEqual(
+      calls.map(({ trigger }) => trigger),
+      ['sonarr+radarr', 'scheduled'],
+    )
+    assert.equal(coordinator.statusFields().webhook_scan.queued, true)
+  })
+
+  test('go with a title queued meanwhile, after its shorter wait', async t => {
+    const { coordinator, calls, outcome, tick } = queued(t)
+    outcome.during = () => coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 11)
+    await tick(10)
+    outcome.during = undefined
+    await tick(20)
+    assert.deepEqual(calls[1], { trigger: 'sonarr+radarr', scope: { sonarr: [11, 10], radarr: [20] }, retry: false })
+  })
+})
+
+test('an import is queued while a scan that reads its title runs, before the results know it', async () => {
+  const coordinator = freshCoordinator()
+  const accepts = (id: number, instanceId?: string) =>
+    coordinator.queueWebhook(arrWebhookEvent('sonarr', 'Download'), id, 1_000, { instanceId }).accepted
+  for (const [scope, expected] of [
+    [{}, [true, true, true]],
+    [{ sonarr: [10] }, [true, false, false]],
+  ] as const) {
+    const gate = Promise.withResolvers<void>()
+    const finished = coordinator.admit(async () => gate.promise, scope as ScanScope)
+    assert.deepEqual([accepts(10), accepts(11), accepts(10, 'uhd4k')], expected)
+    gate.resolve()
+    await finished
+    assert.equal(accepts(10), false)
+  }
+})
+
+test('a clock set back ends the wait of a queued scan', async () => {
+  const coordinator = freshCoordinator()
+  coordinator.queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 10, 10_000)
+  const { calls, start } = recordStarts()
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 10_005)
+  assert.deepEqual(calls, [])
+  await coordinator.runDue(() => DEFAULT_CONFIG, start, 6_400)
+  assert.equal(calls.length, 1)
 })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
 import { DATA_DIR, NOTIFIED_FILE } from '../server/paths.js'
 import { buildScanHistoryEntry } from '../server/history.js'
 import { loadReleaseChanges, recordReleaseChanges } from '../server/release-changes.js'
@@ -10,8 +10,8 @@ import { DEFAULT_CONFIG } from '../server/config.js'
 import { compareScans } from '../server/scan-comparison.js'
 import { historyDetails, historyStatus, summarizeChanges } from '../frontend/src/history.js'
 import type { Release, ResultItem } from '../shared/contracts.js'
-import type { JsonObject } from '../server/types.js'
-import { seasonResult, type SeasonFields } from './support/results.js'
+import type { Config, JsonObject } from '../server/types.js'
+import { seasonResult, type PartFixture, type SeasonFields } from './support/results.js'
 
 const hash = (letter: string) => letter.repeat(40)
 const release = (group: string, changes: Partial<Release> = {}): Release => ({
@@ -356,4 +356,89 @@ test('the notification for a regression says what happened instead of announcing
     'Cour 2 · Best release changed: Best → Newer',
     ...[0, 1, 2, 3, 4].map(index => `Cour 1 · New alternative: Alt ${index} (Nyaa)`),
   ])
+})
+
+describe('what a scan found that Discord has not been told', () => {
+  const { quality, tags, size } = release('Best')
+  const seadexListing = {
+    releases: [{ group: 'Best', tracker: 'AB', best: true, quality, tags, dual_audio: false, size, torrents: [] }],
+  }
+  const best = () => season({ releases: [], parts: [{ settled: true, seadexListing }] })
+  const lost = (changes: Partial<PartFixture> = {}) =>
+    season({
+      status: 'uncovered',
+      have: ['Weekly'],
+      local_size: 700,
+      releases: [],
+      parts: [{ outcome: 'private_only', seadexListing, ...changes }],
+    })
+  const config: Config = { ...DEFAULT_CONFIG, notify_enabled: true, webhook: 'https://discord.test/hook' }
+
+  function discord() {
+    rmSync(NOTIFIED_FILE, { force: true })
+    let working = true
+    const sent: string[] = []
+    return {
+      sent,
+      down: () => (working = false),
+      up: () => (working = true),
+      scan: (previous: ResultItem, current: ResultItem, settings: Partial<Config> = {}) =>
+        autoNotifyNew(
+          { ...config, ...settings },
+          [current],
+          compareScans([previous], [current]),
+          async (_webhook, results, onSent) => {
+            if (!working) return 0
+            for (const result of results) {
+              sent.push(result.regression ?? 'upgrade')
+              onSent?.(result)
+            }
+            return results.length
+          },
+        ),
+    }
+  }
+  const NEWS = 'Your files changed: Best → Weekly'
+
+  test('is sent by the next scan that can, once', async () => {
+    const { sent, down, up, scan } = discord()
+    down()
+    await scan(best(), lost())
+    up()
+    await scan(lost(), lost())
+    await scan(lost(), lost())
+    assert.deepEqual(sent, [NEWS])
+  })
+
+  test('is dropped when the season is best again, is ignored, or notifications are off', async () => {
+    for (const [current, settings] of [
+      [best(), {}],
+      [lost({ ignored: true }), {}],
+      [lost(), { notify_enabled: false }],
+    ] as const) {
+      const { sent, down, up, scan } = discord()
+      down()
+      await scan(best(), lost())
+      up()
+      await scan(lost(), current, settings)
+      await scan(current, lost())
+      assert.deepEqual(sent, current.status === 'best' ? [NEWS] : [], 'Only a new loss is announced')
+    }
+  })
+
+  test('a match corrected by hand from one anime to another is not announced', async () => {
+    const { sent, scan } = discord()
+    const corrected = season({
+      key: 'Sonarr:77:1:Right',
+      status: 'upgrade',
+      anilist_id: 77,
+      parts: [{ anilistId: 77 }],
+      releases: [release('Right')],
+      season_mapping_override: true,
+      manual_match: [77],
+    })
+    await scan(season(), corrected)
+    await scan(corrected, corrected)
+    assert.deepEqual(sent, [])
+  })
 })

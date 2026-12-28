@@ -95,13 +95,12 @@ describe('in public-tracker mode, a private release listed because the library h
     assert.deepEqual(show.notices(), [])
   })
 
-  test('is a change like any other when the season loses its AniList match', async () => {
+  test('is no SeaDex change when the season loses its AniList match', async () => {
     const show = library({ releases: [priv], held: { Priv: EPISODES } })
     await show.scan()
     show.unmatch('Show')
     await show.scan()
-    assert.deepEqual(show.changes().slice(0, 1), ['Best release removed: Priv'])
-    assert.ok(!show.changes().includes('Now covered'))
+    assert.deepEqual(show.changes(), [])
   })
 
   test('is no SeaDex change when the tracker mode changes', async () => {

@@ -12,7 +12,7 @@ A notification is sent for a season with wanted parts, or for a regression that 
 
 Up to 3.6.3 `notified.json` held result keys, which end in the groups of all parts of a season. The first scan that finds the season reads such an entry as every upgrade still offered to one of those groups, or as all of them when the key is still the season's own, so an update repeats no message.
 
-A season or part whose ignore a scan ended is forgotten too (`forgetEndedIgnores`), so it is announced again when it is wanted. That is a step of its own, which also runs when the scan is partial or its notifications are cancelled, since no later scan finds the ignore ended. The announcement then comes with the next complete scan, without the change details, which only the comparison that ended the ignore has.
+A season or part whose ignore a scan ended is forgotten too (`updateNotified`), so it is announced again when it is wanted. That is a step of its own, which also runs when the scan is partial or its notifications are cancelled, since no later scan finds the ignore ended. The announcement then comes with the next complete scan, without the change details, which only the comparison that ended the ignore has.
 
 A part whose releases are all excluded and which the library does not already settle has the outcome `outside_preferences` (a season of such parts alone reports `uncovered`), while its releases stay listed for an explicit single download. The exception is a part where SeaDex's own pick is excluded for its episode order: that better release still exists, so the part keeps its upgrade and is simply not wanted, since nothing is offered.
 
@@ -76,7 +76,9 @@ Saved results record the signatures of the settings they were computed under. A 
 
 A full scan that keeps results of an instance it could not reach was not a judgement of all of them, so it keeps the saved signatures too, until a scan reaches every instance or the instance is removed.
 
-When the assessment signature differs from the saved one, the scan is a baseline: it records no unseen release changes and reports no regressions. While an instance stays down after a settings change, every scan is therefore a baseline, for the instances it reaches too. `/api/status` exposes `settings_changed` from these signatures, cached per version of the results file and configuration generation: ignore rules and reviewed release changes move neither, so they do not ask for it again.
+Either kind of scan can judge its titles under other settings than the saved ones. It then adds its own assessment signature to the saved settings (`other_assessments`), so putting a setting back does not make those titles look current. The next full scan of every instance clears them.
+
+When the assessment signature differs from a saved one, the scan is a baseline: it records no unseen release changes and reports no regressions. While an instance stays down after a settings change, every scan is therefore a baseline, for the instances it reaches too. `/api/status` exposes `settings_changed` from these signatures, cached per version of the results file and configuration generation: ignore rules and reviewed release changes move neither, so they do not ask for it again.
 
 The `private` signature is the preferences and file-check switch, and `public` appends `'public'`. `reachable` appends `'reachable'` and the sorted, lower-cased covered trackers, so a change of coverage makes the next full scan a baseline. Every signature ends with the season scope's version, `{"season_scope":<version>}` (`SEASON_SCOPE_VERSION` in `server/season-scope.ts`, which the tests read too), after the settings, so `signatureCoverage` still reads the mode and coverage by position.
 

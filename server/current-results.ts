@@ -13,7 +13,7 @@ import { readJson, writeJsonAtomic, writeJsonAtomicAsync } from './persistence.j
 import { runRevision } from './run-revision.js'
 import { loadReleaseChanges, unseenReleaseChanges, type ChangeStore } from './release-changes.js'
 import { applyUserRulesToResults, ignoredFlags, loadUserRules, type UserRules } from './user-rules.js'
-import { isRecord } from '../shared/guards.js'
+import { isRecord, strings } from '../shared/guards.js'
 import { resultGroupKey } from '../shared/ids.js'
 import { linkSplitSeasons } from '../shared/split-season.js'
 import { liveChanged } from './live-changes.js'
@@ -21,6 +21,8 @@ import type { IgnoreKind, ReleaseChange } from '../shared/contracts.js'
 
 export interface ResultSettings {
   assessment?: string
+  /** Signatures some results were judged under since the last scan that judged them all, other than `assessment`. */
+  other_assessments?: string[]
   library?: string
 }
 
@@ -187,9 +189,11 @@ function readSaved(): SavedResults | null {
 
 function settingsOf(settings: unknown): { settings?: ResultSettings } {
   if (!isRecord(settings)) return {}
+  const others = strings(settings.other_assessments)
   return {
     settings: {
       ...(typeof settings.assessment === 'string' ? { assessment: settings.assessment } : {}),
+      ...(others.length ? { other_assessments: others } : {}),
       ...(typeof settings.library === 'string' ? { library: settings.library } : {}),
     },
   }

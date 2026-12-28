@@ -2903,6 +2903,15 @@ try {
         await wait(`document.querySelector('button[aria-label="Import check queued"]')`)
         await evaluate(`document.querySelector('[aria-label="Expand sidebar"]').click()`)
       }
+      statusOverrides = { error: 'SeaDex unavailable', webhook_scan: { queued: true, sources: ['sonarr'] } }
+      await pollStatusNow()
+      await wait(`document.querySelector('${notices}')?.textContent.includes('Scan failed')`)
+      assert.ok(
+        await evaluate(
+          `document.querySelector('${notices}').textContent.includes('Queued titles are tried again within a few minutes.')`,
+        ),
+        `A failed scan is shown while its titles wait for another try in ${notices}`,
+      )
     }
     statusOverrides = {}
     await viewport(600, 900, true)
