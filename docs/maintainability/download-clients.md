@@ -46,7 +46,7 @@ SABnzbd does all the article fetching, repair and unpacking. The app sends it NZ
 
 ## Client addresses
 
-A record is bound to the address of the client it was sent to (`server/client-identity.ts`), without credentials. A changed key keeps its downloads, and a changed address never sends an old download's controls to another client.
+A record is bound to the address of the client it was sent to (`server/client-identity.ts`), without credentials. A changed key keeps its downloads, and a changed address never sends an old download's controls to another client. Such a download can only be forgotten (`stop_tracking`), since the old address may be gone for good. That is an action of its own and not a kind of removal: a page that is out of date could otherwise delete a download whose address was set again, and the server refuses it there.
 
 ## Reading progress
 

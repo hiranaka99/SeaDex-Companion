@@ -1064,18 +1064,18 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       if (controlGate) await controlGate
       if (control.action === 'pause') progressMode = 'paused'
       if (control.action === 'resume') progressMode = 'downloading'
-      if (control.action === 'remove') {
+      const forgets = control.action === 'remove' || control.action === 'stop_tracking'
+      if (forgets) {
         if (progressOverrides) delete progressOverrides[control.record_id]
         else progressMode = 'absent'
       }
-      const download =
-        control.action === 'remove'
-          ? undefined
-          : progressOverrides
-            ? progressOverrides[control.record_id]
-            : progressMode === 'absent'
-              ? undefined
-              : progressFor()
+      const download = forgets
+        ? undefined
+        : progressOverrides
+          ? progressOverrides[control.record_id]
+          : progressMode === 'absent'
+            ? undefined
+            : progressFor()
       response = { ok: true, download: download ?? null } satisfies DownloadControlResult
     } else if (path === '/api/config/test') response = { ok: true, message: 'Fixture connection successful' }
     else if (path === '/api/prowlarr/coverage') {
@@ -5599,6 +5599,26 @@ try {
       'Obsolete downloads retain control of the original record',
     )
     assert.equal(last(controlRequests).delete_files, false, 'Original-record cleanup keeps its files by default')
+    const elsewhere = {
+      ...obsoleteRecord,
+      record_id: 'record-elsewhere',
+      phase: 'unavailable' as const,
+      state: 'unbound',
+      capabilities: { pause: false, resume: false, remove: false, remove_files: false, stop_tracking: true as const },
+    }
+    progressOverrides = { [elsewhere.record_id]: elsewhere }
+    await reload()
+    const stopTracking = `document.querySelector('[aria-label="Active downloads"] button[aria-label^="Stop tracking"]:not([disabled])')`
+    await wait(stopTracking)
+    await evaluate(`${stopTracking}.click()`)
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('sent to another qBittorrent address')`)
+    await click('Stop tracking')
+    await wait(`!document.querySelector('dialog[open]')`)
+    assert.deepEqual(
+      last(controlRequests),
+      { record_id: elsewhere.record_id, action: 'stop_tracking', delete_files: false },
+      'A download at an address that is gone can be forgotten',
+    )
     progressOverrides = null
     ;({ fixtureResults, progressMode } = beforeSharedProgress)
     await reload()

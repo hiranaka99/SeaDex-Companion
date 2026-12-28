@@ -56,6 +56,8 @@ export interface DownloadCapabilities {
   resume: boolean
   remove: boolean
   remove_files: boolean
+  /** The app can only forget the download; its client is not asked anything. */
+  stop_tracking?: true
 }
 
 export interface PlannedUnit {

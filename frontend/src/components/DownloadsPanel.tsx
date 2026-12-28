@@ -86,7 +86,7 @@ interface DownloadActionsProps {
 }
 
 export function DownloadActions({ entry, busy, onPause, onResume, onRemove, name }: DownloadActionsProps) {
-  const busyRow = busy || entry.unbound
+  const forgets = entry.capabilities.stop_tracking
   const label = `${entry.season} · ${entry.releaseGroup}${name ? ` · ${name}` : ''}`
   return (
     <>
@@ -96,7 +96,7 @@ export function DownloadActions({ entry, busy, onPause, onResume, onRemove, name
             variant="icon"
             className="hover:border-accent/50 hover:text-accent-bright"
             aria-label={`Pause download · ${label}`}
-            disabled={busyRow}
+            disabled={busy}
             onClick={onPause}
           >
             <Icon name="pause" size={14} />
@@ -109,26 +109,20 @@ export function DownloadActions({ entry, busy, onPause, onResume, onRemove, name
             variant="icon"
             className="hover:border-accent/50 hover:text-accent-bright"
             aria-label={`Resume download · ${label}`}
-            disabled={busyRow}
+            disabled={busy}
             onClick={onResume}
           >
             <Icon name="play" size={14} />
           </Button>
         </Tooltip>
       )}
-      {entry.capabilities.remove && (
-        <Tooltip
-          label={
-            entry.phase === 'acceptance_unknown'
-              ? 'Stop tracking this unconfirmed download'
-              : `Remove from ${clientName(entry.client)}`
-          }
-        >
+      {(entry.capabilities.remove || forgets) && (
+        <Tooltip label={forgets ? 'Stop tracking this download' : `Remove from ${clientName(entry.client)}`}>
           <Button
             variant="icon"
             className="hover:border-bad/50 hover:text-bad"
-            aria-label={`${entry.phase === 'acceptance_unknown' ? 'Stop tracking' : 'Remove download'} · ${label}`}
-            disabled={busyRow}
+            aria-label={`${forgets ? 'Stop tracking' : 'Remove download'} · ${label}`}
+            disabled={busy}
             onClick={onRemove}
           >
             <Icon name="trash" size={14} />

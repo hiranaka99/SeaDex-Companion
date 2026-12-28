@@ -1261,6 +1261,14 @@ test('pause, resume and remove go to the download client, one at a time', async 
   await card.dispatch({ type: 'remove', entry, deleteFiles: true })
   assert.deepEqual(world.notes.at(-1), { message: 'Download and files removed from qBittorrent', tone: 'success' })
 
+  const forgotten = { ...entry, capabilities: { ...entry.capabilities, stop_tracking: true as const } }
+  await card.dispatch({ type: 'remove', entry: forgotten, deleteFiles: true })
+  assert.deepEqual(world.calls.controls.at(-1), ['r1', 'stop_tracking', false])
+  assert.deepEqual(world.notes.at(-1), {
+    message: 'Download no longer tracked; qBittorrent was not changed',
+    tone: 'success',
+  })
+
   world.failControls('Client offline')
   await assert.rejects(card.dispatch({ type: 'remove', entry, deleteFiles: false }), {
     message: 'Could not remove this download. Please retry or open qBittorrent to manage it.',

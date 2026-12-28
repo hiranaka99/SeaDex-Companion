@@ -44,7 +44,7 @@ import type { ReviewedChange } from './release-changes.js'
 import type { AuthState, Config, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
 import type { UpdateInfo, UpdateStatus } from '../../shared/update-contracts.js'
 
-export type DownloadAction = 'pause' | 'resume' | 'remove'
+export type DownloadAction = 'pause' | 'resume' | 'remove' | 'stop_tracking'
 
 export type DownloadAcknowledge = NonNullable<DownloadSubmission['acknowledge']>
 

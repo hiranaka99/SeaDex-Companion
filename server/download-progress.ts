@@ -105,22 +105,40 @@ function importView(config: Config, record: OwnedDownloadRecord): DownloadImport
   }
 }
 
+const sending = new Set<string>()
+
+/** Forgotten before its send ends, a download the client then accepts would be followed nowhere. */
+export async function whileSending(recordId: string, send: () => Promise<unknown>): Promise<void> {
+  sending.add(recordId)
+  try {
+    await send()
+  } finally {
+    sending.delete(recordId)
+  }
+}
+
+const sendingText = (record: OwnedDownloadRecord, client: DownloadClientAdapter): string =>
+  `The ${record.protocol === 'usenet' ? 'NZB' : 'torrent'} is being sent to ${client.label}.`
+
 function unconfirmedView(record: OwnedDownloadRecord, client: DownloadClientAdapter): DownloadProgress {
   const view = baseProgress(record)
+  if (sending.has(record.id)) return { ...view, phase: 'queued', state: 'sending', error: sendingText(record, client) }
   return {
     ...view,
     phase: 'acceptance_unknown',
     error: `Submission status unknown. Check ${client.label} before retrying.`,
-    capabilities: { ...view.capabilities, remove: true },
+    capabilities: { ...view.capabilities, stop_tracking: true },
   }
 }
 
 function unboundView(record: OwnedDownloadRecord, client: DownloadClientAdapter): DownloadProgress {
+  const view = baseProgress(record)
   return {
-    ...baseProgress(record),
+    ...view,
     phase: record.last_phase === 'error' ? 'error' : 'unavailable',
     state: 'unbound',
-    error: `Saved from a different ${client.label} URL; controls are disabled until it is restored.`,
+    error: `Sent to another ${client.label} address. Set that address again to control this download, or stop tracking it if the address is gone.`,
+    capabilities: { ...view.capabilities, stop_tracking: true },
   }
 }
 
@@ -512,21 +530,25 @@ export async function controlRecord(
 ): Promise<DownloadControlResult> {
   const record = findDownloadRecord(recordId)
   if (!record || record.removed_at) throw new OwnershipError('Download record not found.', 404)
-  if (action !== 'pause' && action !== 'resume' && action !== 'remove')
+  if (action !== 'pause' && action !== 'resume' && action !== 'remove' && action !== 'stop_tracking')
     throw new OwnershipError('Unknown download action', 400)
   const client = clients[record.protocol]
-  if (record.state === 'acceptance_unknown' && action === 'remove') {
+  const bound = Boolean(record.endpoint) && record.endpoint === client.endpointId
+  if (record.state === 'acceptance_unknown' && sending.has(record.id))
+    throw new OwnershipError(`${sendingText(record, client)} Try again in a moment.`)
+  if (action === 'stop_tracking') {
+    if (bound && record.state !== 'acceptance_unknown')
+      throw new OwnershipError(`This download can be controlled in ${client.label} again, so it is still tracked.`)
     markDownloadRemoved(record.id)
     invalidateProgressSnapshot()
     client.forgotten?.(record.id)
     log(
       'INFO',
-      `Stopped tracking unconfirmed ${record.client} submission for ${record.source_hash.slice(0, 12)}; the client was not changed`,
+      `Stopped tracking ${bound ? 'an unconfirmed send' : 'a download sent to another address'} (${client.label}, ${record.source_hash.slice(0, 12)}); the client was not changed`,
     )
     return { ok: true, download: null }
   }
-  if (!record.endpoint || record.endpoint !== client.endpointId)
-    throw new OwnershipError('This download was added through a different client URL; controls are disabled.')
+  if (!bound) throw new OwnershipError('This download was added through a different client URL; controls are disabled.')
   if (record.state === 'acceptance_unknown')
     throw new OwnershipError('Submission status is unknown; check the download client before controlling this record.')
   const { progress, live } = await readDownloadProgress(config, [record], clients, { queueOnly: action !== 'remove' })

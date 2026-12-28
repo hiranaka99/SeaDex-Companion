@@ -80,7 +80,7 @@ const BLOCK_COPY: Record<PreflightBlocked['code'], string> = {
   client_unreachable:
     'Could not reach the download client to check what was already sent. Try again once it is reachable.',
   other_address:
-    'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest.',
+    'This torrent was added through another qBittorrent address with only some of its files. Set that address again to add the rest, or stop tracking it if that address is gone.',
   other_instance:
     'qBittorrent holds a torrent once, under one category, so only one Sonarr or Radarr instance imports it.',
   torrent_failed: 'This torrent failed in qBittorrent. Recheck it there, or remove it and send this release again.',
@@ -100,7 +100,8 @@ const USENET_BESIDE: Partial<Record<PreflightBlocked['code'], true>> = {
   untracked_partial: true,
 }
 const USENET_INSTEAD = 'You can also download this release over Usenet.'
-const ADDRESS_FIRST = 'It was added through another qBittorrent address, so set that address again first.'
+const ADDRESS_FIRST =
+  'It was added through another qBittorrent address, so set that address again first, or stop tracking it if that address is gone.'
 
 class BlockedRows implements RowBlocks {
   readonly entries: PreflightBlocked[] = []
