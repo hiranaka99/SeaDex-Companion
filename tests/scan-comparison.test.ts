@@ -132,6 +132,8 @@ test('a season compares its releases with the previous season', () => {
   assert.deepEqual(added.seasons[0], {
     current: added.seasons[0].current,
     previous: null,
+    replaces: null,
+    rematchedByHand: false,
     releaseChanges: [],
     newBest: [],
     libraryChanges: ['Newly added to your library'],
@@ -355,4 +357,48 @@ test('scan history records a season with an unconfirmed match as needing review'
   const entry = buildScanHistoryEntry(compareScans([], [unmatched]), '2026-12-06 10:00:00')
   assert.equal(entry.changes[0]?.to, 'review')
   assert.deepEqual(entry.counts, { review: 1 })
+})
+
+test('gaining or losing the AniList match is no SeaDex change', () => {
+  const unmatched = season({
+    match_status: 'unmatched',
+    status: 'missing',
+    best_group: null,
+    releases: [],
+    notes: 'No AniList season match was found. Review the title mapping before downloading.',
+  })
+  for (const [previous, current] of [
+    [unmatched, season({ status: 'upgrade', have: ['Old'] })],
+    [season(), unmatched],
+  ]) {
+    const [compared] = compareScans([previous], [current]).seasons
+    assert.deepEqual([compared.releaseChanges, compared.newBest, compared.regression], [[], [], null])
+  }
+})
+
+test('a match corrected by hand from one anime to another is no SeaDex change and no regression', () => {
+  const matched = (id: number, group: string, changes: SeasonFields = {}) =>
+    season({ anilist_id: id, best_group: group, parts: [{ anilistId: id }], releases: [release(group)], ...changes })
+  const wrong = matched(42, 'Wrong')
+  const corrected = matched(77, 'Right', { status: 'upgrade', local_size: 2000 })
+  const compared = (previous: ResultItem, current: ResultItem) => {
+    const [found] = compareScans([previous], [current]).seasons
+    return [found.rematchedByHand, found.releaseChanges.length > 0, found.newBest, found.regression]
+  }
+  const silent = [true, false, [], null]
+  const title = { mapping_override: true }
+  const oneSeason = { season_mapping_override: true }
+  assert.deepEqual(compared(wrong, { ...corrected, ...title, manual_match: [77] }), silent)
+  assert.deepEqual(compared(wrong, { ...corrected, ...oneSeason, manual_match: [77] }), silent)
+  assert.deepEqual(compared({ ...wrong, ...title, manual_match: [42] }, corrected), silent, 'The match was restored')
+
+  const reported = [false, true, ['Right'], null]
+  assert.deepEqual(compared(wrong, corrected), reported, 'The app found another entry itself')
+  const chosen = { ...title, manual_match: [42] }
+  assert.deepEqual(compared({ ...wrong, ...chosen }, { ...corrected, ...chosen }), reported, 'The choice is the same')
+  assert.deepEqual(
+    compared({ ...wrong, ...title }, { ...corrected, ...title, manual_match: [77] }),
+    reported,
+    'Results of 3.8.0 do not say which entry was chosen',
+  )
 })

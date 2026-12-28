@@ -108,18 +108,21 @@ function seadexRelease(copies: readonly ReleaseCandidate[]): SeaDexRelease {
   }
 }
 
-/** `publicOnly` says that either scan ran in public-tracker mode. */
+/**
+ * `publicOnly` says that either scan ran in public-tracker mode. A season without an AniList match has no listing, so
+ * gaining or losing the match is no SeaDex change.
+ */
 export function listingChanges(
   previous: ResultItem,
   current: ResultItem,
   { publicOnly, settingsChanged }: { publicOnly: boolean; settingsChanged: boolean },
 ): ListingChanges {
-  const leaveOutPrivate = publicOnly && !isUnmatched(previous) && !isUnmatched(current)
+  if (isUnmatched(previous) || isUnmatched(current)) return { changes: [], newBest: [] }
   // Results saved by 3.6.3 or earlier have no saved listing, and one read from release rows compares only with another.
   const saved = [previous, current].every(hasSavedListing)
   const read = saved ? savedListing : rowListing
-  const before = listingOf(previous, read(previous), leaveOutPrivate)
-  const after = listingOf(current, read(current), leaveOutPrivate)
+  const before = listingOf(previous, read(previous), publicOnly)
+  const after = listingOf(current, read(current), publicOnly)
   return compareListings(before, settingsChanged && !saved ? withEarlierMarks(before, after) : after)
 }
 

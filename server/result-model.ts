@@ -303,6 +303,7 @@ function decodeResults(value: unknown[]): ResultItem[] {
         ...(isRecord(item.held_episodes) ? { held_episodes: dictionary(item.held_episodes, seasonList) } : {}),
         mapping_override: item.mapping_override === true,
         season_mapping_override: item.season_mapping_override === true,
+        ...(Array.isArray(item.manual_match) ? { manual_match: ids(item.manual_match) } : {}),
         ...(strings(item.search_titles).length
           ? { search_titles: strings(item.search_titles).filter(Boolean).slice(0, 10) }
           : {}),

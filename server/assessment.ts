@@ -71,6 +71,8 @@ function assessSeason(
   const searchTitles = sceneTitles.length ? { search_titles: sceneTitles } : {}
   const missingEpisodes =
     local.missing_episode_count === undefined ? {} : { missing_episode_count: local.missing_episode_count }
+  const chosen = match?.ids ?? (mappingId ? [mappingId] : null)
+  const manualMatch = chosen ? { manual_match: chosen } : {}
   const byGroup = heldEpisodes(local)
   const held = Object.keys(byGroup).length ? { held_episodes: byGroup } : {}
   if (!entry) {
@@ -85,6 +87,7 @@ function assessSeason(
       library_key: libraryKey,
       mapping_override: Boolean(mappingId),
       season_mapping_override: Boolean(match),
+      ...manualMatch,
       ...(match ? { season_mapping_ids: match.ids } : {}),
       status: 'missing',
       match_status: 'unmatched',
@@ -124,6 +127,7 @@ function assessSeason(
     library_key: libraryKey,
     mapping_override: Boolean(mappingId),
     season_mapping_override: Boolean(match),
+    ...manualMatch,
     precise_part_ownership: precise,
     ...held,
     local_size: local.size || 0,

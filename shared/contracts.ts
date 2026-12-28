@@ -216,6 +216,8 @@ export interface ResultItem {
   library_key: string
   mapping_override?: boolean
   season_mapping_override?: boolean
+  /** The AniList entries the user chose for the season or its title. Absent in results saved by 3.8.0 or earlier. */
+  manual_match?: number[]
   excluded?: boolean
   ignore_kind?: IgnoreKind
 }
@@ -361,7 +363,10 @@ export interface LibraryRelease extends Omit<Release, 'torrent_files' | 'private
   private_sources?: PrivateSourceSummary[]
 }
 
-export interface LibraryResult extends Omit<ResultItem, 'releases' | 'parts' | 'search_titles' | 'held_episodes'> {
+export interface LibraryResult extends Omit<
+  ResultItem,
+  'releases' | 'parts' | 'search_titles' | 'held_episodes' | 'manual_match'
+> {
   releases: LibraryRelease[]
   parts?: Omit<PartRecord, 'seadex_listing' | 'sonarr_episodes'>[]
 }
