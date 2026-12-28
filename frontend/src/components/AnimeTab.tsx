@@ -2,6 +2,7 @@ import { Input } from './ui/input'
 import { Button } from './ui/button'
 import { Spinner } from './ui/spinner'
 import { useMediaQuery } from '../useMediaQuery'
+import { useMinute } from '../useMinute'
 import { Popover, PopoverAnchor, PopoverTrigger, PopoverContent } from './ui/popover'
 import { libraryConnected } from '../../../shared/arr-instances.js'
 import {
@@ -102,6 +103,43 @@ function SkeletonCards() {
           </div>
         </div>
       ))}
+    </div>
+  )
+}
+
+function ScanTimes({
+  lastRun,
+  nextCheck,
+  schedule,
+  compact,
+}: {
+  lastRun: string | null
+  nextCheck: number | null
+  schedule?: Config['scan_schedule']
+  compact?: boolean
+}) {
+  useMinute()
+  const lastScan = lastRun ? `Last scan ${displayTimeAgo(lastRun)}` : 'No completed scan'
+  const untilNext = timeUntilCheck(nextCheck)
+  const finished = lastRun ? displayDateTime(lastRun) : undefined
+  if (compact)
+    return (
+      <span className="text-xs text-muted-dim min-[601px]:hidden" title={finished}>
+        {lastScan}
+        {untilNext !== null && ` · next in ~${untilNext}`}
+      </span>
+    )
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted max-[600px]:hidden">
+      <span className="inline-flex items-center gap-1.5" title={finished}>
+        <Icon name="clock" size={15} />
+        {lastScan}
+      </span>
+      {untilNext !== null && (
+        <span>
+          {describeSchedule(schedule)} · next in ~{untilNext}
+        </span>
+      )}
     </div>
   )
 }
@@ -318,9 +356,6 @@ function AnimeTab({
   const freeBytes = knownSpace.length ? Math.min(...knownSpace.map(location => location.free_bytes!)) : null
   const spaceShort = freeBytes !== null && downloadEstimate.bytes > freeBytes
   const connected = libraryConnected(config)
-  const autoCheckLabel = timeUntilCheck(scanStatus.next_check)
-  const scheduleDescription = describeSchedule(config?.scan_schedule)
-  const lastScanLabel = lastRun ? `Last scan ${displayTimeAgo(lastRun)}` : 'No completed scan'
   const statusFilters: { value: LibraryStatusFilter; label: string; icon: IconName; tone: string }[] = [
     { value: '', label: 'All', icon: 'library', tone: 'text-ink' },
     ...STATUS_ORDER.map(status => ({ value: status, label: STATUS_LABEL[status], ...STATUS_PRESENTATION[status] })),
@@ -427,17 +462,7 @@ function AnimeTab({
               }}
             />
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted max-[600px]:hidden">
-            <span className="inline-flex items-center gap-1.5" title={lastRun ? displayDateTime(lastRun) : undefined}>
-              <Icon name="clock" size={15} />
-              {lastScanLabel}
-            </span>
-            {autoCheckLabel !== null && (
-              <span>
-                {scheduleDescription} · next in ~{autoCheckLabel}
-              </span>
-            )}
-          </div>
+          <ScanTimes lastRun={lastRun} nextCheck={scanStatus.next_check} schedule={config?.scan_schedule} />
         </div>
         {!planning && (
           <div className="library-actions flex flex-wrap items-center gap-2">
@@ -811,13 +836,7 @@ function AnimeTab({
                   </span>
                 </p>
               )}
-              <span
-                className="text-xs text-muted-dim min-[601px]:hidden"
-                title={lastRun ? displayDateTime(lastRun) : undefined}
-              >
-                {lastScanLabel}
-                {autoCheckLabel !== null && ` · next in ~${autoCheckLabel}`}
-              </span>
+              <ScanTimes compact lastRun={lastRun} nextCheck={scanStatus.next_check} />
               <span className="library-summary-count">{groups.length} shown</span>
             </div>
           )}

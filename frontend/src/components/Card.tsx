@@ -19,6 +19,7 @@ import { POSTER_HEIGHT, POSTER_WIDTH, TitleChanges, TitleLinks } from './TitleDe
 import { watchOverflow } from '../overflow-watch'
 import { useTitleDetails } from '../useTitleDetails'
 import { missingEpisodesText } from '../title-summary'
+import { resultFinder } from '../../../shared/ids'
 
 interface CardProps {
   active: boolean
@@ -112,7 +113,7 @@ function Card({
     [group.seasons, openDetails],
   )
   const selected =
-    group.seasons.find(season => season.key === seasonKey) ?? group.seasons[view.title.walk?.targets[0] ?? 0]
+    (seasonKey && resultFinder(group.seasons)(seasonKey)) || group.seasons[view.title.walk?.targets[0] ?? 0]
   const seasonView = view.details?.seasons[selected.key]
   const downloads =
     comparing && seasonView

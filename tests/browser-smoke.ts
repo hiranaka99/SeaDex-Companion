@@ -6712,6 +6712,39 @@ try {
     await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0061'`)
     await click('Browse')
     console.log('PASS bounded library pages, full-library search/bulk scope, and off-page history fallback navigation')
+
+    await viewport(1440, 1000)
+    const season = (number: number, group: string): FixtureItem => ({
+      ...example,
+      key: `Sonarr:700:${number}:${group}`,
+      season: number,
+      best_group: group,
+      releases: [release(group, String(number))],
+    })
+    fixtureResults = [season(1, 'First'), season(2, 'Second'), season(3, 'Third')]
+    statusOverrides = { next_check: Math.floor(Date.now() / 1000) + 30 * 60 }
+    revision++
+    await reload(`location.hash = 'anime'`)
+    const pageHeader = `document.querySelector('.app-page-header').textContent`
+    await wait(`${pageHeader}.includes('next in ~30 min')`)
+    await advanceClock(5 * 60_000)
+    await wait(`${pageHeader}.includes('next in ~25 min')`)
+    statusOverrides = {}
+    await click('Compare')
+    await wait(`document.querySelectorAll('.library-comparison .season-badge').length === 3`)
+    await evaluate(`document.querySelectorAll('.library-comparison .season-badge')[2].click()`)
+    await wait(`document.querySelector('.season-comparison h4')?.textContent === 'Season 3'`)
+    fixtureResults = [season(1, 'First'), season(2, 'Second'), season(3, 'Replacement')]
+    revision++
+    await pollStatusNow()
+    await wait(`document.querySelector('.season-comparison').textContent.includes('Replacement')`)
+    assert.equal(
+      await evaluate(`document.querySelector('.season-comparison h4').textContent`),
+      'Season 3',
+      'Compare stays on a season whose best group a scan changed',
+    )
+    await click('Browse')
+    console.log('PASS scan times count on while the library stays open, and Compare keeps its season across a scan')
     fixtureResults = null
     fixtureHistory = null
     fixtureLogs = Array.from({ length: 100 }, (_, index) => `2026-10-02 12:00:00 [INFO] Log entry ${index}`)
