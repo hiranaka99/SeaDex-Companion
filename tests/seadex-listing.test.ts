@@ -467,6 +467,15 @@ test('a best mark that moves between two releases of one group is reported with 
   ])
 })
 
+test('a quality earlier versions could not read is no edit by SeaDex once it is read', () => {
+  const unread = (quality: string) => [{ ...batch, quality }]
+  assert.deepEqual(edits(unread('?'), unread('1080p')), [])
+  assert.deepEqual(edits(unread('? Blu-ray'), unread('1080p Blu-ray')), [])
+  assert.deepEqual(edits(unread('?'), [{ ...batch, quality: '1080p', tags: ['VFR'] }]), [
+    'Batch (Nyaa) · Tags: None → vfr',
+  ])
+})
+
 test('a private release SeaDex edits is reported outside public-tracker mode only', () => {
   const vault = privateCopy(batchFiles, { releaseGroup: 'Vault', is_best: false })
   for (const [before, after] of [

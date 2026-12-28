@@ -329,7 +329,8 @@ const describeRemoved = (release: ListedRelease): ReleaseChangeDetail => ({
 function describeEdits(old: ListedRelease, release: ListedRelease, markedName: string): ReleaseChangeDetail[] {
   const { part } = release
   const edits: string[] = []
-  if (normalized(old.quality) !== normalized(release.quality))
+  // 3.8.0 and earlier saved "?" for a name with 1920x1080. SeaDex cannot change it without a new torrent or size.
+  if (!old.quality.startsWith('?') && normalized(old.quality) !== normalized(release.quality))
     edits.push(`Quality: ${old.quality || 'Unknown'} → ${release.quality || 'Unknown'}`)
   if (values(old.torrents) !== values(release.torrents)) edits.push('Torrent changed')
   if (values(old.tags) !== values(release.tags))

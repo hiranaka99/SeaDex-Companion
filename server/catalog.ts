@@ -25,7 +25,8 @@ export function trackerPage(torrent: JsonObject): string | undefined {
 }
 
 export function guessQuality(filename: string): string {
-  const resolution = filename.match(/(2160p|1080p|720p)/i)?.[1] || '?'
+  const height = filename.match(/\d{3,4}x(2160|1080|720)(?!\d)/i)?.[1]
+  const resolution = filename.match(/(2160p|1080p|720p)/i)?.[1] || (height ? `${height}p` : '?')
   const source = filename.match(/(Blu-ray|Web-DL|WebRip|BD-Remux)/i)?.[1] || ''
   return `${resolution} ${source}`.trim()
 }
