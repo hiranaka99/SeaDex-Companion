@@ -225,6 +225,7 @@ let statusRequests = 0
 const apiRequests: { path: string; query: URLSearchParams; answered: boolean }[] = []
 let statusHeld: Promise<void> | null = null
 let resultsHeld: Promise<void> | null = null
+let resultsFailures = 0
 const prowlarrCoverageRequests: string[][] = []
 const PROWLARR_KEY = 'fixture-prowlarr-key'
 let prowlarrKey = PROWLARR_KEY
@@ -756,11 +757,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       resultRequests++
       await resultsHeld
       loadOrder.push('results')
-      response = {
-        results: libraryResults(servedResults()),
-        last_run: '2026-10-02 12:00:00',
-        results_revision: String(revision),
-      } satisfies ResultsResponse
+      if (resultsFailures > 0) {
+        resultsFailures--
+        res.statusCode = 503
+        response = { error: 'Fixture results unavailable' }
+      } else
+        response = {
+          results: libraryResults(servedResults()),
+          last_run: '2026-10-02 12:00:00',
+          results_revision: String(revision),
+        } satisfies ResultsResponse
     } else if (/^\/api\/titles\/[^/]+\/files$/.test(path)) {
       const libraryKey = decodeURIComponent(path.split('/')[3])
       titleFilesRequests.push(libraryKey)
@@ -4102,6 +4108,11 @@ try {
       undefined,
       'A manual refresh is consumed and does not force normal reopens',
     )
+    resultsFailures = 1
+    await reload()
+    await until(() => resultsFailures === 0, 'The first read of the results fails')
+    await wait(`document.querySelector('.upgrade-plan [data-review-row]')`)
+    console.log('PASS an open Upgrade plan comes back once results that failed to load are read again')
     await clearPlan()
     fixtureResults = Array.from({ length: 201 }, (_, index) => {
       const title = `Large review ${String(index).padStart(3, '0')}`
