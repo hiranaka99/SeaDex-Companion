@@ -10,6 +10,7 @@ import { sourceNameOf } from '../../../shared/arr-instances'
 import { STATUS_PRESENTATION } from '../status-presentation'
 import { savedHistoryStatus } from '../../../shared/season-status'
 import {
+  changedTitleCount,
   changeTypeLabel,
   currentResultLookup,
   groupChanges,
@@ -26,6 +27,7 @@ import {
   summarizeChanges,
   summarizeScan,
   summaryJumpLimit,
+  updatedTitles,
   type HistoryRow,
 } from '../history'
 import LazyDetails from './LazyDetails'
@@ -285,7 +287,8 @@ const ChangeGroupRow = memo(function ChangeGroupRow({
           <summary className="touch-target flex w-fit cursor-pointer list-none items-center gap-1.5 py-2 text-[13px] hover:underline [&::-webkit-details-marker]:hidden">
             <Icon name="chevron-right" size={14} className="shrink-0 text-muted group-open:rotate-90" />
             <strong className="font-bold text-ink">
-              {pluralize(row.changes.length, 'title')} {row.type === 'new' ? 'added to' : 'removed from'} your library
+              {pluralize(changedTitleCount(row.changes), 'title')} {row.type === 'new' ? 'added to' : 'removed from'}{' '}
+              your library
             </strong>
           </summary>
         }
@@ -643,7 +646,7 @@ const QuietScan = memo(function QuietScan({
   const expandable = changes.length > 0
   const rows = useMemo(() => (open && expandable ? groupChanges(changes) : []), [open, expandable, changes])
   const meta = [age, triggerLabel(scan), durationText(scan)].filter(Boolean).join(' · ')
-  const outcomeText = scan.changes.length ? `${pluralize(scanChangeTotal(scan), 'title')} updated` : 'No changes'
+  const outcomeText = scan.changes.length ? updatedTitles(scan) : 'No changes'
   const line = (
     <>
       <time className="font-bold tabular-nums text-ink" title={stamp} dateTime={scan.run_at.replace(' ', 'T')}>
