@@ -494,8 +494,14 @@ describe('a scan of several instances or of named titles', () => {
     assert.deepEqual(
       results.map(result => [result.key, result.library_key, result.instance, result.instance_name, result.arr_url]),
       [
-        ['Sonarr:42:1:Best', 'Sonarr:item10', undefined, undefined, 'http://sonarr/series/shared-anime'],
-        ['Sonarr@uhd4k:42:1:Best', 'Sonarr@uhd4k:item10', 'uhd4k', 'Sonarr 4K', 'http://sonarr4k/series/shared-anime'],
+        ['Sonarr:42@10:1:Best', 'Sonarr:item10', undefined, undefined, 'http://sonarr/series/shared-anime'],
+        [
+          'Sonarr@uhd4k:42@10:1:Best',
+          'Sonarr@uhd4k:item10',
+          'uhd4k',
+          'Sonarr 4K',
+          'http://sonarr4k/series/shared-anime',
+        ],
       ],
     )
     assert.deepEqual(results.map(cardKey), ['42', 'uhd4k:42'])
