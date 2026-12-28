@@ -4155,11 +4155,17 @@ try {
       ['review-row Sonarr:bulk:Large review 005::all'],
       'Leaving one row out re-renders that row alone',
     )
-    await evaluate(`${reviewRow('Large review 200')}.scrollIntoView()`)
-    await wait(`${reviewRow('Large review 200')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`)
-    await evaluate(`${reviewRow('Large review 200')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    // Rows grow from their placeholder height once they are on screen, which can push the last row back out of view.
     await wait(
-      `(() => { const box = ${reviewRow('Large review 200')}.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight && box.bottom > 0 })()`,
+      `(() => {
+        const last = ${reviewRow('Large review 200')}
+        last.scrollIntoView({ block: 'center', behavior: 'instant' })
+        const onScreen = [...document.querySelectorAll('.upgrade-plan [data-review-row]')].filter(row => {
+          const box = row.getBoundingClientRect()
+          return box.height > 0 && box.top < innerHeight && box.bottom > 0
+        })
+        return onScreen.includes(last) && onScreen.every(row => row.firstElementChild.checkVisibility({ contentVisibilityAuto: true }))
+      })()`,
     )
     await evaluate(`${reviewRow('Large review 100')}.querySelector('input[type=checkbox]').focus()`)
     for (let presses = 0; presses < 5; presses++) {
