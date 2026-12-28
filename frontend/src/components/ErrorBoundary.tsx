@@ -2,6 +2,7 @@ import { Button } from './ui/button'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import Icon from './Icons'
 import { buttonBase, cx } from '../styles'
+import { ChunkLoadError } from '../deferred'
 
 interface Props {
   children: ReactNode
@@ -28,6 +29,7 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('SeaDex Companion render error', error, info.componentStack)
+    if (error instanceof ChunkLoadError) error.allowRetry()
     this.props.onError?.(error)
   }
 

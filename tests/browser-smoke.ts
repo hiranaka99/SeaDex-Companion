@@ -2057,6 +2057,10 @@ try {
       `document.body.textContent.includes('could not be loaded. Reload to get the current version') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Reload page')`,
     )
     missingScript = ''
+    await click('Try again')
+    await wait(
+      `[...document.querySelectorAll('h1')].some(heading => heading.getClientRects().length && heading.textContent === 'Server log')`,
+    )
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: idleControl })
     await evaluate(`history.replaceState(null, '', '/')`)
     await reload()
