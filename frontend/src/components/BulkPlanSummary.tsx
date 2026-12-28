@@ -1,3 +1,4 @@
+import { Spinner } from './ui/spinner'
 import type { BulkReviewView } from '../bulk-review'
 import { protocolClientNames } from '../download-entry'
 import { cx } from '../styles'
@@ -123,7 +124,7 @@ export default function BulkPlanSummary({
             <h3 className="text-sm font-bold">Storage</h3>
             <span className={cx('inline-flex items-center gap-1.5 font-semibold', VERDICT_TEXT[verdict])}>
               {checking ? (
-                <span className="size-3 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
+                <Spinner size="xs" />
               ) : (
                 <Icon name={lowSpace || unverifiedSpace ? 'alert' : 'check'} size={13} />
               )}

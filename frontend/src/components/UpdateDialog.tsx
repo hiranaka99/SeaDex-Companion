@@ -1,7 +1,10 @@
+import { Button } from './ui/button'
+import { Spinner } from './ui/spinner'
+import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import * as api from '../api'
 import { copyText } from '../clipboard'
-import { buttonBase, buttonPrimary, cx } from '../styles'
+import { cx } from '../styles'
 import type { UpdateInfo } from '../../../shared/update-contracts.js'
 import Icon from './Icons'
 import Modal from './Modal'
@@ -60,23 +63,29 @@ function ImageCommands() {
   }
   return (
     <div className="mb-4">
-      <div className="mb-2 flex flex-wrap items-center gap-2" role="group" aria-label="How you run SeaDex Companion">
-        {(['compose', 'run'] as const).map(option => (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={method === option}
-            onClick={() => setMethod(option)}
-            className={cx(
-              'touch-target cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
-              method === option
-                ? 'border-accent/40 bg-accent/12 text-ink'
-                : 'border-line bg-panel text-muted hover:text-ink',
-            )}
-          >
-            {option === 'compose' ? 'Docker Compose' : 'docker run'}
-          </button>
-        ))}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <ToggleGroup
+          type="single"
+          aria-label="How you run SeaDex Companion"
+          value={method}
+          onValueChange={setMethod}
+          className="flex flex-wrap items-center gap-2"
+        >
+          {(['compose', 'run'] as const).map(option => (
+            <ToggleGroupItem
+              key={option}
+              value={option}
+              className={cx(
+                'rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors',
+                method === option
+                  ? 'border-accent/40 bg-accent/12 text-ink'
+                  : 'border-line bg-panel text-muted hover:text-ink',
+              )}
+            >
+              {option === 'compose' ? 'Docker Compose' : 'docker run'}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
         <button
           type="button"
           onClick={() => void copy()}
@@ -198,7 +207,7 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
             className="mb-4 flex items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-sm"
             role="status"
           >
-            <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-accent/30 border-t-accent-bright" />
+            <Spinner tone="bright" />
             <span>
               Update installed. SeaDex Companion is restarting; this page reloads when v{phase.version} is ready.
             </span>
@@ -258,28 +267,18 @@ export default function UpdateDialog({ open, info, onClose }: Props) {
         )}
 
         <div className="flex flex-wrap justify-end gap-2">
-          <button
-            ref={closeRef}
-            type="button"
-            className={`${buttonBase} border-line bg-panel text-ink hover:text-ink`}
-            onClick={onClose}
-            disabled={busy}
-          >
+          <Button ref={closeRef} onClick={onClose} disabled={busy}>
             {mode === 'in_app' && phase.step !== 'restarting' ? 'Not now' : 'Close'}
-          </button>
+          </Button>
           {mode === 'in_app' && phase.step !== 'restarting' && (
-            <button type="button" className={buttonPrimary} onClick={() => void install()} disabled={busy}>
-              {phase.step === 'installing' ? (
-                <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
-              ) : (
-                <Icon name="download" size={16} />
-              )}
+            <Button variant="primary" onClick={() => void install()} disabled={busy}>
+              {phase.step === 'installing' ? <Spinner tone="current" /> : <Icon name="download" size={16} />}
               {phase.step === 'installing'
                 ? 'Downloading and verifying…'
                 : phase.step === 'error' || failure
                   ? 'Try again'
                   : 'Install and restart'}
-            </button>
+            </Button>
           )}
         </div>
       </section>

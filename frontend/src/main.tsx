@@ -1,3 +1,4 @@
+import { TooltipProvider } from './components/ui/tooltip'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import { ToastProvider } from './components/Toast'
@@ -13,7 +14,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         </main>
       )}
     >
-      <App />
+      <TooltipProvider delayDuration={450}>
+        <App />
+      </TooltipProvider>
     </ErrorBoundary>
   </ToastProvider>,
 )

@@ -1,3 +1,4 @@
+import { Spinner } from './ui/spinner'
 import { ARR_NAMES } from '../../../shared/arr-instances.js'
 import type { UsenetPrefetchProgress } from '../../../shared/contracts.js'
 import { type Status } from '../types'
@@ -134,12 +135,7 @@ export function noticeIcon(notice: OperationNotice, compact?: boolean) {
       )}
     >
       {notice.running ? (
-        <span
-          className={cx(
-            'animate-spin rounded-full border-2 border-accent/30 border-t-accent',
-            compact ? 'size-3.5' : 'size-4',
-          )}
-        />
+        <Spinner size={compact ? 'sm' : 'default'} />
       ) : (
         <Icon name={notice.icon} size={compact ? 15 : 17} />
       )}
@@ -193,10 +189,7 @@ export function SweepRow({ usenet, className }: { usenet: UsenetPrefetchProgress
   return (
     <div className={className}>
       <div className="flex items-center gap-2">
-        <span
-          className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-sky/30 border-t-sky"
-          aria-hidden="true"
-        />
+        <Spinner tone="sky" size="sm" />
         <span className="min-w-0 flex-1 text-xs font-semibold text-muted">{sweep.label}</span>
         <span className="shrink-0 text-[0.6875rem] font-bold tabular-nums text-muted-dim">
           {sweep.checked}/{sweep.total}

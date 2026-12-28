@@ -1,6 +1,9 @@
+import { Input } from './ui/input'
+import { Button } from './ui/button'
+import { Spinner } from './ui/spinner'
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
-import { buttonBase, buttonPrimary, control, cx } from '../styles'
+import { cx } from '../styles'
 import Icon from './Icons'
 import Modal from './Modal'
 
@@ -143,9 +146,9 @@ export default function MappingDialog({
           >
             <label className="min-w-0 flex-1">
               <span className="mb-1.5 block text-xs font-bold text-ink">Search AniList</span>
-              <input
+              <Input
                 ref={inputRef}
-                className={cx(control, 'w-full')}
+                className="w-full"
                 value={query}
                 onChange={event => {
                   if (pendingSearch.current) {
@@ -157,18 +160,10 @@ export default function MappingDialog({
                 placeholder="Anime title"
               />
             </label>
-            <button
-              type="submit"
-              className={cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink')}
-              disabled={searching || saving}
-            >
-              {searching ? (
-                <span className="size-4 animate-spin rounded-full border-2 border-muted/30 border-t-accent" />
-              ) : (
-                <Icon name="search" size={16} />
-              )}
+            <Button type="submit" disabled={searching || saving}>
+              {searching ? <Spinner tone="muted" /> : <Icon name="search" size={16} />}
               Search
-            </button>
+            </Button>
           </form>
           {error && (
             <p className="mt-3 rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-xs text-bad" role="alert">
@@ -185,9 +180,8 @@ export default function MappingDialog({
                       {index + 1}. {selectedTitles[id] || `AniList #${id}`}
                     </span>
                     {index > 0 && (
-                      <button
-                        type="button"
-                        className={cx(buttonBase, 'shrink-0 border-line bg-panel px-2 text-xs text-ink')}
+                      <Button
+                        className="shrink-0 px-2 text-xs"
                         disabled={saving}
                         aria-label={`Move AniList ${id} earlier`}
                         onClick={() =>
@@ -199,7 +193,7 @@ export default function MappingDialog({
                         }
                       >
                         Move up
-                      </button>
+                      </Button>
                     )}
                     <button
                       type="button"
@@ -271,37 +265,18 @@ export default function MappingDialog({
         </div>
         <footer className="grid gap-2 border-t border-line px-5 py-4 sm:flex sm:flex-wrap sm:items-center">
           {hasOverride && (
-            <button
-              type="button"
-              className={cx(buttonBase, 'border-warn/35 bg-warn/10 text-warn')}
-              onClick={() => void apply(null)}
-              disabled={saving}
-            >
+            <Button variant="warning" onClick={() => void apply(null)} disabled={saving}>
               Use automatic match
-            </button>
+            </Button>
           )}
           <span className="hidden sm:block sm:flex-1" />
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink')}
-            onClick={onClose}
-            disabled={saving}
-          >
+          <Button onClick={onClose} disabled={saving}>
             Cancel
-          </button>
-          <button
-            type="button"
-            className={buttonPrimary}
-            onClick={() => void apply(selected)}
-            disabled={!selected.length || saving}
-          >
-            {saving ? (
-              <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
-            ) : (
-              <Icon name="check" size={16} />
-            )}
+          </Button>
+          <Button variant="primary" onClick={() => void apply(selected)} disabled={!selected.length || saving}>
+            {saving ? <Spinner tone="current" /> : <Icon name="check" size={16} />}
             Save and rescan
-          </button>
+          </Button>
         </footer>
       </section>
     </Modal>

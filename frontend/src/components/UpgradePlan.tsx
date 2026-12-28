@@ -1,9 +1,12 @@
+import { Input } from './ui/input'
+import { Spinner } from './ui/spinner'
+import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { plural } from '../../../shared/plural'
 import { addToList } from '../../../shared/maps'
 import { formatBytes } from '../utils'
 import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { BrowserSendRoutes } from '../send-routes'
-import { buttonBase, control, cx } from '../styles'
+import { buttonBase, cx } from '../styles'
 import ArtBackdrop from './ArtBackdrop'
 import { chooseCut } from '../episode-cuts'
 import EpisodeCuts from './EpisodeCuts'
@@ -71,8 +74,7 @@ const STATUS_ROW: Partial<Record<RowOutcome, string>> = {
 function StatusIcon({ status }: { status: RowOutcome | null }) {
   if (status === 'success') return <Icon name="check" size={13} className="text-good" />
   if (status === 'failure') return <Icon name="alert" size={13} className="text-bad" />
-  if (status === 'pending')
-    return <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
+  if (status === 'pending') return <Spinner size="xs" />
   if (status === 'partial') return <Icon name="alert" size={13} className="text-warn" />
   return null
 }
@@ -458,32 +460,28 @@ export default function UpgradePlan({
             size={17}
             className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted-dim"
           />
-          <input
+          <Input
             type="search"
-            className={cx(control, 'w-full pl-10')}
+            className="w-full pl-10"
             placeholder="Search titles and release groups"
             value={searchText}
             onChange={event => setSearchText(event.target.value)}
           />
         </label>
-        <div className="mt-4 flex flex-wrap items-center gap-x-4 border-b border-line-strong text-sm font-bold">
-          <button
-            type="button"
-            className="plan-tab"
-            onClick={() => dispatch({ type: 'view', view: 'ready' })}
-            aria-pressed={!onIssues}
-          >
+        <ToggleGroup
+          type="single"
+          aria-label="Upgrade plan view"
+          value={view.view}
+          onValueChange={view => dispatch({ type: 'view', view })}
+          className="mt-4 flex flex-wrap items-center gap-x-4 border-b border-line-strong text-sm font-bold"
+        >
+          <ToggleGroupItem className="plan-tab" value="ready">
             Upgrades <span>{view.counts.eligible}</span>
-          </button>
-          <button
-            type="button"
-            className="plan-tab"
-            onClick={() => dispatch({ type: 'view', view: 'unavailable' })}
-            aria-pressed={onIssues}
-          >
+          </ToggleGroupItem>
+          <ToggleGroupItem className="plan-tab" value="unavailable">
             Needs attention <span className={issues ? 'text-warn' : ''}>{issues}</span>
-          </button>
-        </div>
+          </ToggleGroupItem>
+        </ToggleGroup>
         <div className="plan-tools flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold">
           {!onIssues && view.counts.eligible > 0 && (
             <>
@@ -733,11 +731,7 @@ export default function UpgradePlan({
                 disabled={start.disabled || held !== null}
                 title={held ?? start.title}
               >
-                {busy ? (
-                  <span className="size-4 animate-spin rounded-full border-2 border-good/35 border-t-good" />
-                ) : (
-                  <Icon name="download" size={17} />
-                )}
+                {busy ? <Spinner tone="good" /> : <Icon name="download" size={17} />}
                 Download selected
               </button>
             )}

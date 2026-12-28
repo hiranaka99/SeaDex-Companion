@@ -1,3 +1,6 @@
+import { Input } from '../ui/input'
+import { Button } from '../ui/button'
+import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
 import { useMemo } from 'react'
 import { type ScanSchedule } from '../../types'
 import Icon from '../Icons'
@@ -41,12 +44,6 @@ export function ScheduleEditor({
     () => (valid ? nextScanLine(schedule, savedSchedule, nextCheck) : null),
     [schedule, savedSchedule, nextCheck, valid],
   )
-  const toggleWeekday = (day: number) => {
-    const weekdays = schedule.weekdays.includes(day)
-      ? schedule.weekdays.filter(value => value !== day)
-      : [...schedule.weekdays, day].sort((left, right) => left - right)
-    onChange({ weekdays })
-  }
   const updateTime = (index: number, value: string) =>
     onChange({ times: schedule.times.map((time, timeIndex) => (timeIndex === index ? value : time)) })
   const removeTime = (index: number) =>
@@ -55,14 +52,9 @@ export function ScheduleEditor({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className={subheading}>Scheduled scans</h3>
-        <button
-          type="button"
-          className={cx(buttonBase, 'border-accent/35 bg-accent/10 text-accent-bright')}
-          onClick={onRunNow}
-          disabled={disabled}
-        >
+        <Button variant="outline" onClick={onRunNow} disabled={disabled}>
           Run now
-        </button>
+        </Button>
       </div>
       <ToggleRow
         label="Automatic scans"
@@ -95,8 +87,8 @@ export function ScheduleEditor({
               <legend className="mb-2 p-0 text-xs font-semibold text-ink">Run every</legend>
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2">
-                  <input
-                    className={cx(control, 'no-spinner w-20 bg-canvas-soft')}
+                  <Input
+                    className="no-spinner w-20 bg-canvas-soft"
                     type="number"
                     min="0"
                     value={Math.floor(schedule.interval_minutes / 60)}
@@ -107,8 +99,8 @@ export function ScheduleEditor({
                   <span className="text-xs font-semibold text-ink">hours</span>
                 </label>
                 <label className="flex items-center gap-2">
-                  <input
-                    className={cx(control, 'no-spinner w-20 bg-canvas-soft')}
+                  <Input
+                    className="no-spinner w-20 bg-canvas-soft"
                     type="number"
                     min="0"
                     max="59"
@@ -132,9 +124,9 @@ export function ScheduleEditor({
                     // Keyed by position alone: a key holding the time would replace the input, and lose focus and
                     // the cursor, on every keystroke in it.
                     <div className="flex gap-2" key={index}>
-                      <input
+                      <Input
                         aria-label="Scan time"
-                        className={cx(control, 'flex-1 bg-canvas-soft')}
+                        className="flex-1 bg-canvas-soft"
                         type="time"
                         value={time}
                         onChange={event => updateTime(index, event.target.value)}
@@ -151,24 +143,23 @@ export function ScheduleEditor({
                       )}
                     </div>
                   ))}
-                  <button
-                    type="button"
-                    className={cx(buttonBase, 'border-line bg-panel text-ink')}
-                    onClick={() => onChange({ times: [...schedule.times, '12:00'] })}
-                  >
-                    Add time
-                  </button>
+                  <Button onClick={() => onChange({ times: [...schedule.times, '12:00'] })}>Add time</Button>
                 </div>
               </fieldset>
               {schedule.mode === 'weekly' && (
                 <fieldset className="min-w-0 border-0 p-0">
                   <legend className="mb-2 p-0 text-xs font-semibold text-ink">Weekdays</legend>
-                  <div className="flex flex-wrap gap-2">
+                  <ToggleGroup
+                    type="multiple"
+                    aria-label="Weekdays"
+                    value={schedule.weekdays.map(String)}
+                    onValueChange={days => onChange({ weekdays: days.map(Number).sort((a, b) => a - b) })}
+                    className="flex flex-wrap gap-2"
+                  >
                     {WEEKDAYS.map((label, day) => (
-                      <button
+                      <ToggleGroupItem
                         key={label}
-                        type="button"
-                        aria-pressed={schedule.weekdays.includes(day)}
+                        value={String(day)}
                         className={cx(
                           buttonBase,
                           'px-3 py-2',
@@ -176,18 +167,17 @@ export function ScheduleEditor({
                             ? 'border-accent bg-accent/15 text-accent-bright'
                             : 'border-line bg-panel text-ink',
                         )}
-                        onClick={() => toggleWeekday(day)}
                       >
                         {label}
-                      </button>
+                      </ToggleGroupItem>
                     ))}
-                  </div>
+                  </ToggleGroup>
                 </fieldset>
               )}
               <label className="flex flex-col gap-1.5">
                 <span className="text-xs font-semibold text-ink">Timezone</span>
-                <input
-                  className={cx(control, 'w-full bg-canvas-soft')}
+                <Input
+                  className="w-full bg-canvas-soft"
                   value={schedule.timezone}
                   onChange={event => onChange({ timezone: event.target.value })}
                   placeholder="America/New_York"

@@ -883,10 +883,12 @@ details[open] > summary .disclosure-chevron {
   background: var(--color-canvas-soft);
   border-color: var(--color-line-strong);
 }
+.library-popover select,
 .library-toolbar-refined .toolbar-controls input,
 .library-toolbar-refined .toolbar-controls select {
   border-color: color-mix(in srgb, var(--color-muted-dim) 35%, transparent);
 }
+.library-popover select:focus,
 .library-toolbar-refined .toolbar-controls input:focus,
 .library-toolbar-refined .toolbar-controls select:focus {
   border-color: var(--color-accent);
@@ -958,21 +960,6 @@ details[open] > summary .disclosure-chevron {
     0 18px 40px rgb(0 0 0 / 0.45),
     0 2px 6px rgb(0 0 0 / 0.3);
 }
-@media (max-width: 600px) {
-  .toolbar-controls > .toolbar-view {
-    position: static;
-  }
-  .toolbar-controls > .toolbar-view > button > svg:last-child {
-    display: none;
-  }
-  .toolbar-controls > .toolbar-view > .library-popover {
-    left: 10px;
-    right: 10px;
-    width: auto;
-    top: calc(100% - 4px);
-  }
-}
-
 .library-card-readable .anime-art-title {
   font-size: 1rem;
   font-weight: 750;
@@ -1713,7 +1700,7 @@ details[open] > summary .disclosure-chevron {
   color: var(--color-muted);
   cursor: pointer;
 }
-.plan-tab[aria-pressed='true'] {
+.plan-tab[data-state='on'] {
   color: var(--color-ink);
   border-color: var(--color-accent);
 }

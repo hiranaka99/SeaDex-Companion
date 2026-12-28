@@ -1,7 +1,8 @@
+import { Input } from './ui/input'
+import { Button } from './ui/button'
 import { type SubmitEvent, useId, useState } from 'react'
 import * as api from '../api'
 import type { AuthState } from '../types'
-import { buttonPrimary, control } from '../styles'
 import AuthGallery, { AUTH_GALLERY_MEDIA } from './AuthGallery'
 import Icon from './Icons'
 import { useMediaQuery } from '../useMediaQuery'
@@ -59,9 +60,8 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
           <form className="auth-form" onSubmit={event => void submit(event)} aria-busy={busy}>
             <div className="auth-field">
               <label htmlFor={`${id}-username`}>Username</label>
-              <input
+              <Input
                 id={`${id}-username`}
-                className={control}
                 name="username"
                 type="text"
                 autoComplete="username"
@@ -79,9 +79,8 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
             <div className="auth-field">
               <label htmlFor={`${id}-password`}>Password</label>
               <div className="auth-password">
-                <input
+                <Input
                   id={`${id}-password`}
-                  className={control}
                   name="password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={setupRequired ? 'new-password' : 'current-password'}
@@ -110,9 +109,8 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
             {setupRequired && (
               <div className="auth-field">
                 <label htmlFor={`${id}-confirmation`}>Confirm password</label>
-                <input
+                <Input
                   id={`${id}-confirmation`}
-                  className={control}
                   name="password_confirmation"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
@@ -131,7 +129,7 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
                 {error}
               </p>
             )}
-            <button className={`${buttonPrimary} auth-submit`} type="submit" disabled={busy}>
+            <Button variant="primary" className="auth-submit" type="submit" disabled={busy}>
               {busy
                 ? setupRequired
                   ? 'Creating account…'
@@ -140,7 +138,7 @@ export default function AuthPage({ setupRequired, onAuthenticated }: Props) {
                   ? 'Create account'
                   : 'Sign in'}
               {!busy && <Icon name="chevron-right" size={18} />}
-            </button>
+            </Button>
             <span className="sr-only" role="status">
               {busy ? (setupRequired ? 'Creating your account' : 'Signing in') : ''}
             </span>

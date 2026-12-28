@@ -1,3 +1,5 @@
+import { Input } from './ui/input'
+import { Button } from './ui/button'
 import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import * as api from '../api'
 import { type LibraryFilterRequest, type ResultItem, type ScanHistoryChange, type ScanHistoryEntry } from '../types'
@@ -882,15 +884,10 @@ export default function HistoryTab({
             </p>
           )}
         </div>
-        <button
-          type="button"
-          className={cx(buttonBase, 'border-line bg-panel text-ink')}
-          onClick={() => void load()}
-          disabled={loading}
-        >
+        <Button onClick={() => void load()} disabled={loading}>
           <Icon name="refresh" size={16} />
           {loading ? 'Loading…' : 'Refresh'}
-        </button>
+        </Button>
       </header>
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
@@ -898,17 +895,16 @@ export default function HistoryTab({
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <label className="relative min-w-0 basis-48 flex-1">
           <span className="sr-only">Search history by title, release group or season</span>
-          <input
-            className={cx(control, 'w-full')}
+          <Input
+            className="w-full"
             type="search"
             placeholder="Search titles, release groups or S02"
             value={query}
             onChange={event => updateFilters({ query: event.target.value })}
           />
         </label>
-        <button
-          type="button"
-          className={cx(buttonBase, 'border-line bg-panel text-ink min-[601px]:hidden')}
+        <Button
+          className="min-[601px]:hidden"
           aria-expanded={filtersOpen}
           aria-controls="history-filters"
           onClick={() => setFiltersOpen(open => !open)}
@@ -920,7 +916,7 @@ export default function HistoryTab({
               {activeFilterCount}
             </span>
           )}
-        </button>
+        </Button>
         <div
           id="history-filters"
           className={cx(
@@ -1029,15 +1025,10 @@ export default function HistoryTab({
           ) : (
             <div className="flex flex-col items-center gap-3">
               <p className="text-pretty">No scans yet. Each scan records what changed in your library and on SeaDex.</p>
-              <button
-                type="button"
-                className={cx(buttonBase, 'border-line bg-panel text-ink')}
-                onClick={onScan}
-                disabled={scanDisabled}
-              >
+              <Button onClick={onScan} disabled={scanDisabled}>
                 <Icon name="refresh" size={16} />
                 Scan now
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -1095,15 +1086,11 @@ export default function HistoryTab({
       </div>
       {remainingScans > 0 && (
         <div className="mt-5 flex justify-center">
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-line bg-panel text-ink')}
-            onClick={() => setScanLimit(limit => limit + SCAN_PAGE)}
-          >
+          <Button onClick={() => setScanLimit(limit => limit + SCAN_PAGE)}>
             {remainingScans <= SCAN_PAGE
               ? `Show ${pluralize(remainingScans, 'older scan')}`
               : `Show ${SCAN_PAGE} older scans · ${remainingScans.toLocaleString()} remaining`}
-          </button>
+          </Button>
         </div>
       )}
     </section>

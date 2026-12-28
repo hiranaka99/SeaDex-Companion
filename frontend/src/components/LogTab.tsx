@@ -1,7 +1,10 @@
+import { Input } from './ui/input'
+import { Button } from './ui/button'
+import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { Fragment, memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { copyText } from '../clipboard'
 import Icon from './Icons'
-import { buttonBase, control, cx } from '../styles'
+import { cx } from '../styles'
 import {
   countLevels,
   entriesSince,
@@ -197,26 +200,24 @@ export default function LogTab({ active }: Props) {
       <header className="app-page-header mb-6 flex shrink-0 flex-wrap items-end justify-between gap-4">
         <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Server log</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-line bg-panel text-xs text-ink hover:border-accent')}
+          <Button
+            className="text-xs hover:border-accent"
             disabled={visible.length === 0}
             aria-label={`Copy ${shown}`}
             onClick={() => void onCopy()}
           >
             <Icon name={copyState === 'copied' ? 'check' : 'copy'} size={15} />
             {copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy failed' : 'Copy'}
-          </button>
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-line bg-panel text-xs text-ink hover:border-accent')}
+          </Button>
+          <Button
+            className="text-xs hover:border-accent"
             disabled={visible.length === 0}
             aria-label={`Download ${shown}`}
             onClick={() => downloadText(visibleText())}
           >
             <Icon name="download" size={15} />
             Download
-          </button>
+          </Button>
           <span role="status" className="sr-only">
             {copyState === 'copied'
               ? `Copied ${shown}`
@@ -243,21 +244,21 @@ export default function LogTab({ active }: Props) {
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-canvas-soft">
         <div className="log-toolbar flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-panel/60 px-4 py-3">
-          <div
-            role="group"
+          <ToggleGroup
+            type="single"
+            value={filter}
+            onValueChange={setFilter}
             aria-label="Filter by level"
             className="flex flex-wrap rounded-xl border border-line bg-panel p-1"
           >
             {FILTERS.map(([value, label]) => (
-              <button
+              <ToggleGroupItem
                 key={value}
-                type="button"
-                aria-pressed={filter === value}
+                value={value}
                 className={cx(
-                  'touch-target inline-flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors',
+                  'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors',
                   filter === value ? 'bg-accent/12 text-ink' : 'text-muted hover:text-ink',
                 )}
-                onClick={() => setFilter(value)}
               >
                 {label}
                 <span
@@ -272,16 +273,16 @@ export default function LogTab({ active }: Props) {
                 >
                   {levelCount[value]}
                 </span>
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
           <div className="relative min-w-[12rem] flex-1 sm:max-w-xs">
             <Icon
               name="search"
               size={16}
               className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-dim"
             />
-            <input
+            <Input
               type="search"
               name="log-search"
               aria-label="Search log"
@@ -296,7 +297,7 @@ export default function LogTab({ active }: Props) {
                   setSearch('')
                 }
               }}
-              className={cx(control, 'log-search w-full py-2 pr-10 pl-9 text-sm')}
+              className="log-search w-full py-2 pr-10 pl-9 text-sm"
             />
             {searching && (
               <button

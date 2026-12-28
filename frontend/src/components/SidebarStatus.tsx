@@ -1,3 +1,5 @@
+import { Button } from './ui/button'
+import { Spinner } from './ui/spinner'
 import { type Status } from '../types'
 import { buttonBase, cx } from '../styles'
 import Icon from './Icons'
@@ -46,11 +48,7 @@ function RailNotice({
       aria-label={problem ? `${title} — expand sidebar for details` : title}
       className="relative grid size-11 cursor-pointer place-items-center rounded-xl bg-panel text-accent-bright transition-colors hover:bg-panel-raised"
     >
-      {notice.running ? (
-        <span className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
-      ) : (
-        <Icon name={notice.icon} size={18} className={NOTICE_TEXT[notice.tone]} />
-      )}
+      {notice.running ? <Spinner /> : <Icon name={notice.icon} size={18} className={NOTICE_TEXT[notice.tone]} />}
       {problem && (
         <span
           className={cx('absolute right-1 top-1 size-2 rounded-full', notice.tone === 'warn' ? 'bg-warn' : 'bg-bad')}
@@ -102,7 +100,7 @@ export default function SidebarStatus({
             title={`${sweep.label} · ${sweep.checked}/${sweep.total}`}
             aria-label={`${sweep.label} · ${sweep.checked} of ${sweep.total} releases`}
           >
-            <span className="size-4 animate-spin rounded-full border-2 border-sky/30 border-t-sky" />
+            <Spinner tone="sky" />
           </span>
         )}
       </div>
@@ -141,28 +139,17 @@ export default function SidebarStatus({
             </div>
           )}
           {status.running && (
-            <button
-              type="button"
-              className={cx(
-                buttonBase,
-                'mt-2.5 w-full justify-center border-bad/35 bg-bad/10 text-bad hover:bg-bad/18',
-              )}
-              onClick={onCancelScan}
-            >
+            <Button variant="destructive" className="mt-2.5 w-full justify-center" onClick={onCancelScan}>
               Cancel scan
-            </button>
+            </Button>
           )}
           {!status.running && status.error && (
             <>
               <div className="mt-2.5 flex flex-col gap-1.5">
-                <button
-                  type="button"
-                  className={cx(buttonBase, 'w-full justify-center border-bad/35 bg-bad/10 text-bad hover:bg-bad/18')}
-                  onClick={onRetryScan}
-                >
+                <Button variant="destructive" className="w-full justify-center" onClick={onRetryScan}>
                   <Icon name="refresh" size={14} />
                   Retry scan
-                </button>
+                </Button>
                 <button
                   type="button"
                   className={cx(
@@ -179,13 +166,9 @@ export default function SidebarStatus({
             </>
           )}
           {!status.running && Object.keys(status.source_errors).length > 0 && (
-            <button
-              type="button"
-              className={cx(buttonBase, 'mt-2.5 w-full justify-center border-warn/35 bg-warn/10 text-warn')}
-              onClick={onOpenConfig}
-            >
+            <Button variant="warning" className="mt-2.5 w-full justify-center" onClick={onOpenConfig}>
               Integration warning
-            </button>
+            </Button>
           )}
         </div>
       )}
