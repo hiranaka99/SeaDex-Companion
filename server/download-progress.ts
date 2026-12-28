@@ -318,7 +318,11 @@ async function readClient(
       if (nothingLeftToFollow(config, record)) {
         batch.markRemoved(record)
         handedOff++
-      } else downloads[record.id] = handedOffView(record)
+      } else {
+        downloads[record.id] = handedOffView(record)
+        // A part linked since the last read waits for a finish that no later read can see.
+        if (record.last_phase && donePhase(record.last_phase)) batch.setPhase(record, record.last_phase)
+      }
     } else if (clientState.complete && client.nativeIdIsSourceHash && isStaleUnobserved(record)) {
       batch.markRemoved(record)
       retired++

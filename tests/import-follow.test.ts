@@ -1880,6 +1880,21 @@ test('a download that finished, was imported and left qBittorrent between two re
   assert.equal(tracking(download.id).state, 'imported', 'A rescan found the release in the library')
 })
 
+test('a finished download that left its client right after another season was linked to it is confirmed', async t => {
+  const { download, torrents, minutes } = followedTorrent(t)
+  await minutes(1)
+  linkDownloadRecord(download.id, {
+    rows: [],
+    library: [{ key: 'Sonarr:item10', season: 2, part: '', group: 'Best' }],
+    labels: [],
+  })
+  assert.equal(tracking(download.id).state, 'waiting')
+  torrents.pop()
+  await minutes(1)
+  assert.equal(tracking(download.id).state, 'pending')
+  assert.equal(settleImports([holdingBest(), holdingBest({ season: 2 })]), 1)
+})
+
 test('a removed download of a release the library already held is not taken for an import', async t => {
   const { torrents, minutes } = followedTorrent(t)
   const again = record({
