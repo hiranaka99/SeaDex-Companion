@@ -254,7 +254,7 @@ To download over Usenet:
 
 Public-tracker releases come from AnimeTosho or AmeNZB. Prowlarr is searched for them only as a fallback, after the ones you enabled found no NZB, so with both switched off public-tracker releases have no Usenet copy. Private-tracker releases need only Prowlarr with a Usenet indexer, as described under [Usenet copies](#usenet-copies).
 
-Release details report the last-known Usenet source, its size, and when the provider checked it. Cached results survive restarts and remain visible while older or missing information is checked in the background. If a provider rate-limits requests, background checks pause and resume on their own; the sidebar shows when they continue. Changing the provider's address or API key, or switching it off, ends its pause at once.
+Release details report the last-known Usenet source, its size, and when the provider checked it. Cached results survive restarts and remain visible while older or missing information is checked in the background. If a provider rate-limits requests, background checks pause and resume on their own; the sidebar shows when they continue. Until then a download from that provider is not sent, and the message says when to try again. Changing the provider's address or API key, or switching it off, ends its pause at once.
 
 In **Choose per release** mode, pick **Torrent** or **Usenet** per release. Releases without a public magnet can become Usenet-only, and releases no source carries stay torrent-only.
 

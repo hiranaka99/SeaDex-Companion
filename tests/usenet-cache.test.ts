@@ -12,9 +12,10 @@ import {
   usenetCacheKey,
   type UsenetCacheRecord,
 } from '../server/usenet-cache.js'
-import { fetchUsenetNzb, resolveUsenetHash } from '../server/usenet.js'
+import { fetchUsenetNzb, resolveUsenetHash, usenetProviderPauses } from '../server/usenet.js'
 import { usenetAvailability } from '../server/usenet-copies.js'
 import type { Config, Release, ResultItem } from '../server/types.js'
+import { formatDateTime } from '../shared/datetime-format.js'
 import type { UsenetAvailabilityResult } from '../shared/usenet-contracts.js'
 import { DATA_DIR } from '../server/paths.js'
 import { resetOwnedRuntime } from '../server/download-store.js'
@@ -632,6 +633,60 @@ test('pressing Re-check on an absence leaves the refresh interval as long as it 
     assert.equal(await asksAgainAfter(HOUR + 1), false)
     assert.equal(await asksAgainAfter(5 * HOUR), true, 'the second one is still six hours')
   })
+})
+
+const isNzb = (url: URL) => url.pathname.startsWith('/nzb/')
+const sendMatch = () => fetchUsenetNzb(config(), 'animetosho', '123', HASH)
+
+test('an indexer that limits NZB downloads is paused, and a send during a pause asks nothing and says until when', async t => {
+  await fixture(t, async state => {
+    const limited = () => new Response('', { status: 429, headers: { 'retry-after': '600' } })
+    state.respond(url => (isNzb(url) ? limited() : match()))
+    await assert.rejects(sendMatch(), /AnimeTosho rate limited the request/)
+    assert.deepEqual(
+      usenetProviderPauses().map(pause => [pause.label, pause.until - Date.now()]),
+      [['AnimeTosho', 600_000]],
+    )
+    const asked = state.calls.length
+    const until = formatDateTime(new Date(Date.now() + 600_000), config().datetime_format)
+    await assert.rejects(sendMatch(), {
+      message: `AnimeTosho is rate limiting requests. Try again after ${until}.`,
+    })
+    assert.equal(state.calls.length, asked)
+    state.advance(600_000)
+    await assert.rejects(sendMatch(), /AnimeTosho rate limited the request/)
+    assert.equal(state.calls.length, asked + 1)
+  })
+})
+
+test('an NZB the indexer removed is absent for a day, also while the indexer still lists it', async t => {
+  for (const removed of [
+    () => new Response('', { status: 404 }),
+    () => new Response('', { status: 410 }),
+    () => new Response('<error code="300" description="No such item"/>'),
+  ])
+    await t.test(async part => {
+      await fixture(part, async state => {
+        state.respond(url => (isNzb(url) ? removed() : match()))
+        assert.equal((await state.snapshot([HASH], true)).refreshing, true)
+        await nextTurn()
+        assert.equal((await state.snapshot()).aggregate, 'available')
+        await assert.rejects(sendMatch(), /^Error: AnimeTosho no longer has this NZB\. Re-run the review/)
+        assert.equal((await resolveUsenetHash(config(), HASH)).state, 'no_match')
+        assert.equal((await resolveUsenetHash(config(), HASH, true)).state, 'no_match', 'Re-check finds the same entry')
+        assert.deepEqual(usenetProviderPauses(), [])
+        state.respond(() => match(HASH, 456))
+        assert.equal((await resolveUsenetHash(config(), HASH, true)).entry_id, '456', 'another entry is a match')
+        state.respond(url => (isNzb(url) ? removed() : match(HASH, 456)))
+        await assert.rejects(fetchUsenetNzb(config(), 'animetosho', '456', HASH), /no longer has this NZB/)
+        state.advance(DAY)
+        assert.equal(
+          (await resolveUsenetHash(config(), HASH, true)).state,
+          'available',
+          'it is tried again after a day',
+        )
+      })
+    })
 })
 
 test('AnimeTosho entries without an NZB are processing only while recent', async t => {

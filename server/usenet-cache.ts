@@ -27,6 +27,7 @@ export interface UsenetCacheRecord {
   lookup?: Observation
   failure?: Failure
   negativeStreak?: number
+  removed?: { entry_id: string; at: number }
 }
 
 export function providerFingerprint(provider: UsenetProvider, settings: ProviderSettings): string {
@@ -196,7 +197,10 @@ export class PersistentUsenetCache {
 
   private snapshot(): unknown {
     const observed = [...this.records.values()].filter(record => record.lookup)
-    return { version: 1, records: observed.map(record => ({ ...record, retryAt: 0, failure: undefined })) }
+    return {
+      version: 1,
+      records: observed.map(record => ({ ...record, retryAt: 0, failure: undefined, removed: undefined })),
+    }
   }
 
   flush(): boolean {
