@@ -919,13 +919,8 @@ test('when only the target counts, a release is not offered for episodes the lib
   local.groups_by_episode = { Holomux: episodes.slice(0, 6), UDF: episodes.slice(7) }
   assert.deepEqual(
     offers(assess([target, other], strict, local)),
-    [
-      [
-        ['Holomux', episodes.slice(6)],
-        ['UDF', episodes.slice(6)],
-      ],
-    ],
-    'A release holding only some of them can still fetch the rest',
+    [[['Holomux', episodes.slice(6)]]],
+    'Fetching the one it lacks would fetch the held ones again and settle nothing',
   )
 
   const onAB = { ...target, tracker: 'AB', info_hashes: ['<redacted>'] }

@@ -40,16 +40,16 @@ export function applyEpisodeTargets(
   for (const option of targets.keys()) {
     const needed = wanted.get(option)
     if (!needed) continue
-    const holdsAll = ({ candidate }: EpisodeOption) => {
+    const holdsAny = ({ candidate }: EpisodeOption) => {
       const held = owned.episodes?.held(candidate)
-      return held !== undefined && needed.every(episode => held.has(episode))
+      return held !== undefined && needed.some(episode => held.has(episode))
     }
     for (const other of options) {
       if (
         wanted.has(other) ||
         (other.publicOnly && !other.row.torrent_available) ||
         !releaseOffered({ ...other.row, target: false }) ||
-        holdsAll(other)
+        holdsAny(other)
       )
         continue
       if (needed.every(episode => other.covered.has(episode))) wanted.set(other, needed)
