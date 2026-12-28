@@ -5,8 +5,12 @@ import { setDateTimeFormat } from './datetime'
 import { titleFiles } from './title-files'
 import { resultsReadDue } from './results-read'
 import { keepUnchangedStatus, restartStatus, startScan as requestScan, subscribeStatus } from './status-store'
+import { whenShownAfter } from './page-environment'
 import type { Config, ResultItem, Status } from './types'
 import type { ResultsMutation } from '../../shared/contracts'
+
+const CONFIG_RETRY_MS = 5_000
+const SLOWEST_CONFIG_RETRY_MS = 5 * 60_000
 
 const INITIAL_STATUS: Status = {
   running: false,
@@ -30,6 +34,7 @@ export function useLibraryData() {
   const [resultsError, setResultsError] = useState('')
   const [config, setConfig] = useState<Config | null>(null)
   const [configError, setConfigError] = useState('')
+  const [configFailures, setConfigFailures] = useState(0)
   const [scanCompleted, setScanCompleted] = useState<string | null>(null)
   const [scanCancelledDismissed, setScanCancelledDismissed] = useState(false)
 
@@ -126,8 +131,15 @@ export function useLibraryData() {
     } catch (error) {
       console.error('Failed to load config:', error)
       setConfigError(error instanceof Error ? error.message : 'Could not load configuration')
+      setConfigFailures(failures => failures + 1)
     }
   }, [])
+
+  useEffect(() => {
+    if (config || !configFailures) return
+    const delay = Math.min(CONFIG_RETRY_MS * 2 ** (configFailures - 1), SLOWEST_CONFIG_RETRY_MS)
+    return whenShownAfter(delay, () => void loadConfig())
+  }, [config, configFailures, loadConfig])
 
   useEffect(() => {
     mounted.current = true
@@ -148,7 +160,8 @@ export function useLibraryData() {
 
   /**
    * Shown at once. If the server made the change to the very revision shown, the new revision is adopted without a
-   * read; otherwise the results are read again. A refused change is taken back.
+   * read; otherwise the results are read again. A refused change is taken back, and the results are read again too: a
+   * scan may have ended meanwhile, or only the answer of a change that was made been lost.
    */
   const changeResults = useCallback(
     async <T extends ResultsMutation>(
@@ -159,12 +172,14 @@ export function useLibraryData() {
       const patched = patch(previous)
       if (patched !== previous) showResults(patched)
       const request = resultsRequest.current
+      const readUnderWay = pendingResults.current !== null
       changesPending.current += 1
       try {
         const answer = await send()
         if (!mounted.current) return answer
         const inStep =
           !scanWasRunning.current &&
+          !readUnderWay &&
           request === resultsRequest.current &&
           pendingResults.current === null &&
           answer.previous_results_revision === lastLoadedRevision.current
@@ -174,7 +189,7 @@ export function useLibraryData() {
       } catch (error) {
         if (mounted.current) {
           if (shownResults.current === patched) showResults(previous)
-          else void loadResults()
+          void loadResults()
         }
         throw error
       } finally {

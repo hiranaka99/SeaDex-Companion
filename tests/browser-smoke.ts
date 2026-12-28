@@ -2588,7 +2588,10 @@ try {
       2,
       'Failed review leaves unseen changes in place',
     )
-    assert.equal(askedSince(requestsBefore, '/api/results'), 0, 'A failed review is taken back without a reload')
+    await until(
+      () => apiRequests.slice(requestsBefore).some(request => request.path === '/api/results' && request.answered),
+      'A failed review reads the results again, as a scan may have ended meanwhile',
+    )
     failChangeReview = false
     await dismissNotifications()
 
@@ -2630,6 +2633,27 @@ try {
       [1, 0, 0],
       'One undo request, and no results or free-space read, across the next status poll',
     )
+    await dismissNotifications()
+
+    const crossedRead = Promise.withResolvers<void>()
+    const crossingReview = Promise.withResolvers<void>()
+    resultsHeld = crossedRead.promise
+    changeReviewHeld = crossingReview.promise
+    requestsBefore = apiRequests.length
+    revision++
+    await pollStatusNow()
+    await until(() => askedSince(requestsBefore, '/api/results'), 'The new revision is being read')
+    await evaluate(markRecentReviewed)
+    await wait(`document.querySelectorAll('.library-grid article').length === 1`)
+    crossedRead.resolve()
+    resultsHeld = null
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    crossingReview.resolve()
+    changeReviewHeld = null
+    await wait(`document.querySelectorAll('.library-grid article').length === 1`)
+    await click('Undo')
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await wait(`document.body.textContent.includes('Changes are unseen again')`)
     await dismissNotifications()
 
     statusOverrides = { running: true, message: 'Scanning library' }
@@ -5693,6 +5717,13 @@ try {
 
     configFailure = true
     const configuration = await countReads('/api/config')
+    const scanLibrary = `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Scan library')`
+    await reload()
+    await wait(`${configuration.sent} === 1 && ${configuration.allAnswered} && ${scanLibrary}?.disabled`)
+    configFailure = false
+    await advanceClock(5_000)
+    await wait(`${scanLibrary}?.disabled === false`)
+    configFailure = true
     await reload()
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     await click('Config')
