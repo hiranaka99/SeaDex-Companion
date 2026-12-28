@@ -77,6 +77,8 @@ export interface ImportTracking {
   completed_at?: string
   rescans?: number
   rescan_at?: string
+  /** When the scan that answered the rescan started. */
+  read_at?: string
   message?: string
   notified?: boolean
 }
@@ -280,6 +282,7 @@ function decodeImport(value: unknown): ImportTracking | undefined {
     ...(typeof raw.completed_at === 'string' ? { completed_at: raw.completed_at } : {}),
     ...(Number.isInteger(raw.rescans) ? { rescans: raw.rescans as number } : {}),
     ...(typeof raw.rescan_at === 'string' ? { rescan_at: raw.rescan_at } : {}),
+    ...(typeof raw.read_at === 'string' ? { read_at: raw.read_at } : {}),
     ...(typeof raw.message === 'string' && raw.message ? { message: safeText(raw.message, 600) } : {}),
     ...(raw.notified === true ? { notified: true } : {}),
   }
@@ -434,7 +437,8 @@ const importChange =
     const next: ImportTracking = { ...previous, ...change }
     if (change.state && change.state !== previous.state) next.since = at
     for (const key of Object.keys(next) as (keyof ImportTracking)[]) if (next[key] === undefined) delete next[key]
-    return trackedImports(record, [{ instanceId, tracking: next }])
+    // `updated_at` tells since when a download is missing from its client, which following its import does not change.
+    return { ...trackedImports(record, [{ instanceId, tracking: next }]), updated_at: record.updated_at }
   }
 
 type SeenRecord = Pick<OwnedDownloadRecord, 'id' | 'added_at'>
@@ -469,7 +473,7 @@ export function beginLedgerBatch(): LedgerBatch {
         const record = changed.get(id) ?? byId.get(id)
         const fields = record?.added_at === added_at && change(record, at)
         if (!record || !fields) continue
-        changed.set(id, { ...record, ...fields, updated_at: at })
+        changed.set(id, { ...record, updated_at: at, ...fields })
         if (then) applied.push(then)
       }
       if (!changed.size) return []

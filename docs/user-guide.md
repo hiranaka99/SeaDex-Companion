@@ -26,7 +26,7 @@ This guide explains every feature of SeaDex Companion in detail. For installatio
 
 Use addresses reachable from the SeaDex Companion container. Inside a container, `localhost` refers to that container, so it usually cannot reach Sonarr or qBittorrent running elsewhere through `localhost`.
 
-Sonarr v3, v4, and v5 are supported. Enter each service's base URL, including any reverse-proxy path, such as `http://sonarr:8989/sonarr`. If you leave out Sonarr's or Radarr's URL base, **Test connection** names the full address to enter; until you enter it, Sonarr can be scanned but not tagged or unmonitored. If your proxy redirects to a different address or from HTTP to HTTPS, enter the final URL directly.
+Sonarr v3, v4, and v5 are supported. Enter each service's base URL, including any reverse-proxy path, such as `http://sonarr:8989/sonarr`. If you leave out Sonarr's or Radarr's URL base, **Test connection** names the full address to enter; until you enter it, Sonarr can be scanned but not tagged or unmonitored. The test also fails when you enter Radarr's address for Sonarr, or the reverse. If your proxy redirects to a different address or from HTTP to HTTPS, enter the final URL directly.
 
 ### Limit what is scanned
 
@@ -242,6 +242,8 @@ A finished download is only an upgrade once Sonarr or Radarr has imported it. Se
 - **Sonarr has not imported this download**, with Sonarr's own reason, when its queue reports a problem such as a file that is not an upgrade under your quality profile or a name it cannot parse.
 - **Not imported by Sonarr** when the download left the queue and the library files did not change. Check that the instance watches the download category and can reach the download folder. Each torrent of a release made of several is judged by the episodes it holds, so one that failed or was removed does not affect the others. Where those episodes are not known, the torrents are reported once the last of them has finished, or was removed, failed or did not finish within 30 days.
 - **Not the release SeaDex lists** when a Usenet download found through Prowlarr without an exact match brought files of the right group whose sizes differ from the listed release. See [Private-tracker releases through Prowlarr](#private-tracker-releases-through-prowlarr).
+
+When the rescan that checks your library fails, for example because SeaDex is down, it is repeated after a while. An import problem is reported to Discord, and a download called not imported, only once a rescan has read the title.
 
 SeaDex Companion only reads the queue; it never imports, retries, or removes anything in Sonarr or Radarr. Resolve the problem there, and the status updates on the next check. With several instances, the name shown is the instance the title belongs to; when two import the same download, it is the one that still has to import it or has a problem.
 

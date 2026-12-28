@@ -165,6 +165,25 @@ describe('an announced upgrade of one cour', () => {
   })
 })
 
+describe('what a scan tells the import follow-through', () => {
+  isolateScans({ beforeEach, afterEach })
+
+  test('is which titles it read, without those left out or of an instance that did not answer', async () => {
+    const library = scannedLibrary([
+      { title: 'Show', releases: [remux] },
+      { title: 'Other', releases: [remux] },
+      { title: 'Film', releases: [remux], movie: true },
+    ])
+    const keys = { sonarr_key: 'key', radarr_url: 'http://radarr', radarr_key: 'key' }
+    await library.scan(keys)
+    assert.deepEqual(library.titlesRead(), ['Sonarr:item1', 'Sonarr:item2', 'Radarr:item3'])
+    await library.scan(keys, { sonarr: [2] })
+    assert.deepEqual(library.titlesRead(), ['Sonarr:item2'])
+    await library.scanWithRadarrDown()
+    assert.deepEqual(library.titlesRead(), ['Sonarr:item1', 'Sonarr:item2'])
+  })
+})
+
 describe('the log line of a finished scan', () => {
   isolateScans({ beforeEach, afterEach })
 

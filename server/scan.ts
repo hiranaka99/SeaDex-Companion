@@ -27,7 +27,13 @@ import { syncArrTags } from './arr-tags.js'
 import { unmonitorBestOwned } from './arr-monitoring.js'
 import { runArrWriters } from './arr-writes.js'
 import { settleImports } from './import-follow.js'
-import { arrInstances, configuredArrInstances, instanceFinder, instanceSourceKey } from '../shared/arr-instances.js'
+import {
+  arrInstances,
+  configuredArrInstances,
+  instanceFinder,
+  instanceSourceKey,
+  keyInstance,
+} from '../shared/arr-instances.js'
 import { credentialMissing } from '../shared/lost-credentials.js'
 import { SEASON_SCOPE_VERSION } from './season-scope.js'
 import {
@@ -385,6 +391,10 @@ async function performScan(
     )
     // Found by instance, as a result keeps the name its instance had when it was scanned.
     const unreachable = (result: ResultItem) => Boolean(sourceErrors[findInstance(result)?.name ?? ''])
+    const readTitle = (libraryKey: string) => {
+      const instance = instances.find(({ id }) => id === keyInstance(libraryKey)?.instanceId)
+      return Boolean(instance && !sourceErrors[instance.name]) && (!scoped || scopedKeys.has(libraryKey))
+    }
     const scanResults = beginScanResults(result => {
       if (unreachable(result)) return true
       return scoped && !scopedKeys.has(result.library_key)
@@ -453,7 +463,7 @@ async function performScan(
       log('WARNING', `Usenet prefetch after scan could not start: ${errorMessage(error)}`)
     }
     try {
-      dependencies.settleImports(committed)
+      dependencies.settleImports(committed, Date.now(), { scan: { startedAt: started, readTitle } })
     } catch (error) {
       log('WARNING', `Could not update import tracking: ${errorMessage(error)}`)
     }
