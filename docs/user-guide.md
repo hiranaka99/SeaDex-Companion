@@ -123,7 +123,7 @@ The button then says which kind is set, such as **Season 1 ignored until SeaDex 
 Either kind of ignore:
 
 - leaves the season or cour out of **Upgrade plan**, Discord notifications and upgrade tags in Sonarr or Radarr, and it is never unmonitored in Sonarr or Radarr. A season with an ignored cour stays monitored as a whole;
-- stops the upgrade from counting as one in the library. The upgrades listed under **Scan history** and the card's **Review upgrade** leave it out. The **Details** headline counts it apart, for example **Best releases owned for 3 seasons** with **1 ignored**, or **Upgrade ignored** when it is the only season;
+- stops the upgrade from counting as one in the library, and the card's **Review upgrade** leaves it out. The number of upgrades at the top of **Scan history** still includes it, as it shows what the last completed scan found. The **Details** headline counts it apart, for example **Best releases owned for 3 seasons** with **1 ignored**, or **Upgrade ignored** when it is the only season;
 - keeps showing that a better release exists. In release details the season reads **Upgrade available · ignored**, and **Download** still sends any of its releases;
 - keeps recording what SeaDex changes for it under **Unseen changes**.
 
