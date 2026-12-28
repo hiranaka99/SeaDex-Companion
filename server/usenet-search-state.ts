@@ -157,20 +157,22 @@ export function recordOutcomes(
   current: PeekedRecord | undefined,
   outcomes: readonly IndexerOutcome[],
   at: number,
-  { found }: { found: boolean },
+  { found, manual = false }: { found: boolean; manual?: boolean },
 ): Omit<SearchRecord, 'source_id' | 'fingerprint' | 'candidates'> {
   const previous = new Map(current?.indexers.map(indexer => [indexer.id, indexer]))
   const runs = new Map<number, number>()
   const answers: number[] = []
+  const step = manual ? 0 : 1
   for (const { id, outcome } of outcomes) {
     const old = previous.get(id)
-    if (current && old) runs.set(id, absencesOf(current, old) + (outcome === 'answered' ? 1 : 0))
+    if (current && old)
+      runs.set(id, outcome === 'answered' ? Math.max(1, absencesOf(current, old) + step) : absencesOf(current, old))
     if (outcome === 'answered') answers.push(at)
     else if (outcome === 'not_asked' && current && old?.answered && !wasSkipped(current, old)) answers.push(old.at)
   }
   // An added indexer takes over the run of the others, so that they are asked together from then on.
   const streak = current?.candidates.length ? 0 : (current?.negative_streak ?? 0)
-  const joined = Math.max(1, Math.min(streak + 1, ...runs.values()))
+  const joined = Math.max(1, Math.min(streak + step, ...runs.values()))
 
   const indexers: SearchedIndexer[] = []
   for (const { id, name, outcome, retry_at } of outcomes) {

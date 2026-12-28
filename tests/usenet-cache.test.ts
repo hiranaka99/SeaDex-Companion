@@ -615,6 +615,25 @@ test('repeated absences lengthen the refresh interval and a match resets it', as
   })
 })
 
+test('pressing Re-check on an absence leaves the refresh interval as long as it was', async t => {
+  await fixture(t, async state => {
+    state.respond(() => new Response('gone', { status: 404 }))
+    const asksAgainAfter = async (ms: number) => {
+      state.advance(ms)
+      const before = state.calls.length
+      await state.snapshot()
+      await nextTurn()
+      return state.calls.length > before
+    }
+    for (let press = 0; press < 4; press++) await resolveUsenetHash(config(), HASH, true)
+    assert.equal(state.calls.length, 4)
+    assert.equal(await asksAgainAfter(HOUR + 1), true, 'the first interval is still an hour')
+    for (let press = 0; press < 4; press++) await resolveUsenetHash(config(), HASH, true)
+    assert.equal(await asksAgainAfter(HOUR + 1), false)
+    assert.equal(await asksAgainAfter(5 * HOUR), true, 'the second one is still six hours')
+  })
+})
+
 test('AnimeTosho entries without an NZB are processing only while recent', async t => {
   await fixture(t, async state => {
     const now = Date.now()

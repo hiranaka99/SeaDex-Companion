@@ -700,6 +700,17 @@ test('no candidates and a failed indexer is a failed lookup; every indexer answe
   }
 })
 
+test('Search again on an absence leaves the wait for the next background search as long as it was', async t => {
+  let now = AT
+  setup(t, { indexers: [GEEK, SLUG] }, {}, { now: () => now })
+  for (let press = 0; press < 4; press++) await searchSource(config(), SOURCE, TERMS, { refresh: true })
+  assert.equal(record()?.negative_streak, 1)
+  now += DAY
+  await searchSource(config(), SOURCE, TERMS, { background: true })
+  await searchSource(config(), SOURCE, TERMS, { refresh: true })
+  assert.equal(record()?.negative_streak, 2)
+})
+
 test('a Prowlarr 429 with Retry-After: 3600 is not retried within the hour', async t => {
   let now = AT
   t.mock.method(Date, 'now', () => now)

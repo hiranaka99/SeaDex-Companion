@@ -443,6 +443,7 @@ function storeSearch(
   indexers: ProwlarrIndexer[],
   runs: IndexerRun[],
   found: Map<string, StoredCandidate>,
+  manual: boolean,
 ): void {
   const at = parts().now()
   const current = parts().store.get(fingerprint, sourceId)
@@ -482,7 +483,7 @@ function storeSearch(
   parts().store.put({
     source_id: sourceId,
     fingerprint,
-    ...recordOutcomes(current, outcomes, at, { found: candidates.length > 0 }),
+    ...recordOutcomes(current, outcomes, at, { found: candidates.length > 0, manual }),
     candidates,
   })
 }
@@ -646,7 +647,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   for (const run of runs) if (run.answered) parts().indexerFailures.delete(indexerKey(fingerprint, run.indexer.id))
   const deferredIndexers = runs.filter(run => run.deferred).map(run => run.indexer.id)
   const deferred = deferredIndexers.length > 0
-  if (runs.some(run => !run.deferred)) storeSearch(fingerprint, source.id, facts, indexers, runs, found)
+  if (runs.some(run => !run.deferred)) storeSearch(fingerprint, source.id, facts, indexers, runs, found, refresh)
   parts().failures.delete(key)
   return {
     complete: runs.length === indexers.length && !deferred,

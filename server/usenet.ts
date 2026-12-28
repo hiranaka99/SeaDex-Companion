@@ -223,7 +223,8 @@ async function sharedLookup(
         flight.abort()
         return { kind: 'settled', lookup, checkedAt: 0 }
       }
-      const negativeStreak = lookup.kind === 'no_match' ? (previous?.negativeStreak ?? 0) + 1 : 0
+      const absences = previous?.negativeStreak ?? 0
+      const negativeStreak = lookup.kind !== 'no_match' ? 0 : refresh ? Math.max(absences, 1) : absences + 1
       parts().cache.set(
         {
           provider,

@@ -103,7 +103,7 @@ An `invalid_response`, whoever reported it, is the candidate's own fault: it is 
 | No candidate, every indexer answered | `no_match` | Each indexer 1, 3, 7, then 30 days on its own consecutive absences |
 | No record | `not_checked` | |
 
-Freshness is judged per indexer. A refresh asks only the indexers that are due or missing from the record (`ask`) and merges their candidates, so a failing indexer never holds back the working ones. A failure or a skipped search leaves an indexer's run of absences as it was.
+Freshness is judged per indexer. A refresh asks only the indexers that are due or missing from the record (`ask`) and merges their candidates, so a failing indexer never holds back the working ones. A failure or a skipped search leaves an indexer's run of absences as it was, and so does **Search again**: only searches the app decides on itself make the wait longer.
 
 Indexers whose waits are equally long are asked together, and an indexer added later takes over the run of the others, so indexers that all answer stay on one schedule. An indexer skipped for its daily limit keeps its earlier answer, marked `skipped`, and is due at once. One without an earlier answer is stored as not answered with the same mark, which 3.8.0 and earlier read as a failed search.
 
