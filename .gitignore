@@ -37,3 +37,6 @@ test-results/
 Thumbs.db
 .vscode/
 .idea/
+
+# Kept outside the repository, see evals/agent/README.md.
+/evals/agent/cases/

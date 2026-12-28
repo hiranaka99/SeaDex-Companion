@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { CACHE, HOME, REPO } from './sandbox.mjs'
 
@@ -46,6 +46,15 @@ function variantLayers(name) {
   if (!existsSync(dir)) throw new Error(`No variant "${name}" in evals/agent/variants`)
   const parent = existsSync(join(dir, 'extends')) ? readFileSync(join(dir, 'extends'), 'utf8').trim() : ''
   return parent ? [...variantLayers(parent), dir] : [dir]
+}
+
+/** The names of the case files, which are kept outside the repository. */
+export function caseFiles() {
+  const dir = join(ROOT, 'cases')
+  if (!existsSync(dir)) throw new Error('evals/agent/cases is missing. evals/agent/README.md says where it comes from.')
+  return readdirSync(dir)
+    .filter(name => name.endsWith('.mjs'))
+    .sort()
 }
 
 const seedTools = repo => ({

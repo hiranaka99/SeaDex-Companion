@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Runs the agent cases through the real Claude Code CLI on the signed-in subscription. See evals/agent/README.md.
-import { appendFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { buildHome, prepareBase } from './lib/checkout.mjs'
+import { buildHome, caseFiles, prepareBase } from './lib/checkout.mjs'
 import { gatherEvidence, guardChecks, handsBack } from './lib/evidence.mjs'
 import { CACHE, accessToken, sandboxed } from './lib/sandbox.mjs'
 
@@ -29,9 +29,7 @@ if (values.help) {
 const CASES = new URL('./cases/', import.meta.url)
 const wanted = values.case.split(',').filter(Boolean)
 const cases = []
-for (const file of readdirSync(CASES)
-  .filter(name => name.endsWith('.mjs'))
-  .sort()) {
+for (const file of caseFiles()) {
   const id = file.replace(/\.mjs$/, '')
   if (!wanted.length || wanted.includes(id)) cases.push({ id, ...(await import(new URL(file, CASES))).default })
 }

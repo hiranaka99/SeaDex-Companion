@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Grades each case without an agent: untouched, where it must fail, with its reference answer, where it must pass, and with its counterexample, if any.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { buildHome, git, prepareBase } from './lib/checkout.mjs'
+import { buildHome, caseFiles, git, prepareBase } from './lib/checkout.mjs'
 import { gatherEvidence, guardChecks } from './lib/evidence.mjs'
 import { CACHE } from './lib/sandbox.mjs'
 
@@ -10,8 +10,7 @@ const CASES = new URL('./cases/', import.meta.url)
 const base = prepareBase()
 mkdirSync(join(CACHE, 'graders'), { recursive: true })
 const only = process.argv.slice(2)
-const ids = readdirSync(CASES)
-  .filter(name => name.endsWith('.mjs'))
+const ids = caseFiles()
   .map(name => name.slice(0, -4))
   .filter(id => !only.length || only.includes(id))
 

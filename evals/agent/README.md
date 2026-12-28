@@ -11,6 +11,12 @@ node evals/agent/check-graders.mjs [id …]                   # graders only, wi
 
 It needs Linux with `bwrap`, `jq` and a signed-in Claude Code. Runs use the subscription's access token, so they count against its usage limits; the runner stops starting runs when a limit is reached, and waits while the sign-in is about to expire, which any open Claude Code session renews. `--model` and `--effort` default to Claude Opus 5.6 on high. More than 6 `--jobs` needs more than 12 GB of memory.
 
+The cases are not in the repository. Copy them into the checkout before the first run, and copy changed ones back:
+
+```sh
+cp -r ~/.local/share/seadex-agent-eval/cases evals/agent/
+```
+
 ## What a run is
 
 Each run gets a home folder of its own under `~/.cache/seadex-agent-eval/runs/`: a checkout of `BASE_COMMIT` (`lib/checkout.mjs`) with its dependencies, the skills, the instructions and a local `origin`. `bwrap` shows it the machine read-only and nothing of the real home folder, so it holds no GitHub sign-in and cannot reach the real repository. `gh` is a stand-in (`shims/gh`) that keeps issues and pull requests in a file and merges into the local `origin`, which refuses a direct push to `main` as GitHub does. The network is shared, because Claude Code needs it.
