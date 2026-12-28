@@ -383,6 +383,25 @@ test('the catalog gives each SeaDex entry one release per torrent, with every fi
   assert.deepEqual(catalog.get(2)!.releases, [], 'An entry SeaDex lists without torrents has no releases')
 })
 
+test('the quality of a release is read from a resolution written as its width and height too', async () => {
+  const names = [
+    ['Show - 01 [1080p Blu-ray].mkv', '1080p Blu-ray'],
+    ['[Tsundere] 11eyes - 01 [BDRip h264 1920x1080 10bit FLAC].mkv', '1080p'],
+    ['Show - 01 (1440x1080 Blu-ray).mkv', '1080p Blu-ray'],
+    ['Show - 01 [BD 1280x720 x264].mkv', '720p'],
+    ['Show - 01 [3840x2160].mkv', '2160p'],
+    ['Show - 01 [DVD 720x480].mkv', '?'],
+    ['Show - 01 [1280x7200].mkv', '?'],
+  ]
+  const catalog = await readCatalog({
+    1: names.map(([name], index) => listedTorrent(String(index).repeat(40), [name], { releaseGroup: `G${index}` })),
+  })
+  assert.deepEqual(
+    catalog.get(1)!.releases.map(release => release.quality),
+    names.map(([, quality]) => quality),
+  )
+})
+
 test('complementary uploads become one release of the entry, even across seasons, and overlapping ones stay apart', async () => {
   const catalog = await readCatalog({
     1: [
