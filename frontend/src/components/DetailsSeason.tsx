@@ -98,8 +98,10 @@ function IgnoreControl({
         aria-expanded={open}
         aria-controls={choicesId}
         aria-describedby={describedBy}
-        disabled={Boolean(rule.blocked) || busy}
-        onClick={() => setOpen(!open)}
+        disabled={Boolean(rule.blocked)}
+        // Disabling the button that was just used would drop keyboard focus to the page.
+        aria-disabled={busy || undefined}
+        onClick={() => !busy && setOpen(!open)}
       >
         <Icon name="ban" size={15} />
         {rule.ignored ? `${name} ${IGNORE_KIND_LABELS[ignoreKindOf(rule.kind)].ignored}` : `Ignore ${name}`}
@@ -273,7 +275,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
             id={`${sectionId}-cour-${partIndex}`}
             key={part.key}
             className="details-cour"
-            open={(initiallyOpen && needsAction) || undefined}
+            open={initiallyOpen && needsAction}
             reveal={part.releases.some(({ index }) => active.has(index)) ? activeReleases : ''}
             aria-label={`${seasonName} · ${part.name}`}
             data-needs-action={needsAction || undefined}
@@ -353,7 +355,7 @@ export default memo(function DetailsSeason({ sectionId, r, view, dispatch, defau
       ) : (
         <LazyDetails
           className="details-season-disclosure"
-          open={initiallyOpen || undefined}
+          open={initiallyOpen}
           reveal={activeReleases}
           onToggle={event => {
             if (event.target !== event.currentTarget) return

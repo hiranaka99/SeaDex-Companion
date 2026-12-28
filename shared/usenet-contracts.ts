@@ -90,7 +90,8 @@ export interface UsenetAvailabilityResult {
 }
 
 export interface UsenetAvailabilityRequest {
-  selections: { key: string; release: number; identity?: string }[]
+  /** May be left out of a request that only names `cancel_verify` rows. */
+  selections?: { key: string; release: number; identity?: string }[]
   refresh?: boolean
   search?: { key: string; release: number }[]
   verify?: { key: string; release: number }[]

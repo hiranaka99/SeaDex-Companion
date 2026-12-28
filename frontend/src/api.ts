@@ -44,7 +44,7 @@ import type { ReviewedChange } from './release-changes.js'
 import type { AuthState, Config, ScanHistoryEntry, ScannedDataInfo, Status } from './types.js'
 import type { UpdateInfo, UpdateStatus } from '../../shared/update-contracts.js'
 
-export type DownloadAction = 'pause' | 'resume' | 'remove'
+export type DownloadAction = 'pause' | 'resume' | 'remove' | 'stop_tracking'
 
 export type DownloadAcknowledge = NonNullable<DownloadSubmission['acknowledge']>
 
@@ -83,7 +83,7 @@ const change = (method: 'POST' | 'DELETE'): RequestInit => ({
   headers: { 'Content-Type': 'application/json' },
 })
 
-const post = (body: unknown): RequestInit => ({ ...change('POST'), body: JSON.stringify(body) })
+const post = (body: unknown): RequestInit & { body: string } => ({ ...change('POST'), body: JSON.stringify(body) })
 
 export const reviewExpired = (error: unknown): boolean => error instanceof SubmissionError && error.status === 410
 
@@ -278,12 +278,10 @@ export const usenetAvailability = (
   refresh = false,
   signal?: AbortSignal,
   work: UsenetAvailabilityWork = {},
-  init: Pick<RequestInit, 'keepalive'> = {},
 ) =>
   api<UsenetAvailabilityResponse>(
     '/api/usenet/availability',
     {
-      ...init,
       ...post({
         selections,
         refresh: refresh || undefined,
@@ -296,13 +294,15 @@ export const usenetAvailability = (
     null,
   )
 
+const KEEPALIVE_BYTES = 60_000
+
 export const cancelUsenetChecks = (rows: SelectionInput[]): void => {
   if (!rows.length) return
-  const selections = rows.map(({ key, release, identity }) => ({ key, release, identity }))
-  // `keepalive` lets the request outlive a page that is being closed.
-  void usenetAvailability(selections, false, undefined, { cancel_verify: selections }, { keepalive: true }).catch(
-    () => {},
-  )
+  const request = post({ cancel_verify: rowRefs(rows) })
+  // `keepalive` lets the request outlive a page that is being closed, but browsers refuse one once the bodies of all
+  // such requests under way pass 64 KiB. The rows' identities list every file name, so they are left out.
+  const keepalive = new TextEncoder().encode(request.body).length < KEEPALIVE_BYTES
+  void api('/api/usenet/availability', { ...request, keepalive }, null).catch(() => {})
 }
 
 let usenetAvailabilityRevision = 0

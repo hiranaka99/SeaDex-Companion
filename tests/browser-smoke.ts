@@ -225,6 +225,7 @@ let statusRequests = 0
 const apiRequests: { path: string; query: URLSearchParams; answered: boolean }[] = []
 let statusHeld: Promise<void> | null = null
 let resultsHeld: Promise<void> | null = null
+let resultsFailures = 0
 const prowlarrCoverageRequests: string[][] = []
 const PROWLARR_KEY = 'fixture-prowlarr-key'
 let prowlarrKey = PROWLARR_KEY
@@ -756,11 +757,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       resultRequests++
       await resultsHeld
       loadOrder.push('results')
-      response = {
-        results: libraryResults(servedResults()),
-        last_run: '2026-10-02 12:00:00',
-        results_revision: String(revision),
-      } satisfies ResultsResponse
+      if (resultsFailures > 0) {
+        resultsFailures--
+        res.statusCode = 503
+        response = { error: 'Fixture results unavailable' }
+      } else
+        response = {
+          results: libraryResults(servedResults()),
+          last_run: '2026-10-02 12:00:00',
+          results_revision: String(revision),
+        } satisfies ResultsResponse
     } else if (/^\/api\/titles\/[^/]+\/files$/.test(path)) {
       const libraryKey = decodeURIComponent(path.split('/')[3])
       titleFilesRequests.push(libraryKey)
@@ -866,7 +872,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     } else if (path === '/api/usenet/availability') {
       const request = body as UsenetAvailabilityRequest
       availabilityRequests.push(request)
-      if (request.selections.some(isStale)) {
+      const selections = request.selections ?? []
+      if (selections.some(isStale)) {
         res.statusCode = 409
         response = { ok: false, error: 'A selected release changed. Re-open the review.' }
       } else {
@@ -877,7 +884,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         response = {
           ok: true,
           config_generation: 1,
-          results: request.selections.map((selection, index): UsenetAvailabilityResult => {
+          results: selections.map((selection, index): UsenetAvailabilityResult => {
             if (availabilityOverride) return availabilityOverride(selection)
             const item = itemFor(selection)
             const release = item.releases[selection.release]
@@ -1615,7 +1622,7 @@ const chooseViewOption = async (selector: string, value: string) => {
   await evaluate(`${trigger}.click()`)
   await wait(`!document.querySelector(${JSON.stringify(selector)})`)
 }
-const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
+const keyCodes: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, End: 35, ArrowLeft: 37, ArrowRight: 39 }
 const key = async (key: string) => {
   const keyCode = keyCodes[key] ?? 27
   await send('Input.dispatchKeyEvent', {
@@ -3525,7 +3532,7 @@ try {
     const courToggle = `${courControl}.querySelector('button[aria-expanded]')`
     const courChoices = `[...(${courControl}.querySelector('[role="group"]')?.querySelectorAll('button') ?? [])]`
     const courReads = (text: string) =>
-      `${courToggle}.textContent === ${JSON.stringify(text)} && !${courToggle}.disabled`
+      `${courToggle}.textContent === ${JSON.stringify(text)} && !${courToggle}.disabled && !${courToggle}.ariaDisabled`
     const chooseForCour = async (text: string) => {
       await evaluate(`${courToggle}.click()`)
       await wait(`${courChoices}.some(choice => choice.textContent === ${JSON.stringify(text)} && !choice.disabled)`)
@@ -3570,7 +3577,6 @@ try {
     )
     await evaluate(`${cour2Control}.querySelector('button[aria-expanded]').click()`)
     await wait(`!${cour2Control}.querySelector(':scope [role="group"]')`)
-    if (!seasonWasOpen) await evaluate(`${thirdSeason}.querySelector('summary').click()`)
 
     const ruleAnswer = Promise.withResolvers<void>()
     exclusionHeld = ruleAnswer.promise
@@ -3600,6 +3606,14 @@ try {
       'One ignore request, and no results or free-space read, across the next status poll',
     )
     assert.ok(await evaluate(courReads('Cour 1 ignored until SeaDex changes')), 'The cour stays ignored after the poll')
+    assert.deepEqual(
+      await evaluate(
+        `({ open: ${thirdSeason}.querySelector('.details-cour').open, focused: document.activeElement === ${courToggle} })`,
+      ),
+      { open: true, focused: true },
+      'Ignoring a cour neither folds it nor takes keyboard focus off its control',
+    )
+    if (!seasonWasOpen) await evaluate(`${thirdSeason}.querySelector('summary').click()`)
     assert.ok(
       await evaluate(
         `${thirdSeason}.querySelector('.details-cour > summary').textContent.includes('Ignored until SeaDex changes')`,
@@ -3869,7 +3883,7 @@ try {
       'An old response cannot attach availability to a replacement at the same release index',
     )
     assert.equal(
-      last(availabilityRequests).selections[0].identity,
+      last(availabilityRequests).selections?.[0].identity,
       canonicalIdentity(fixtureResults[0].releases[0]),
       'Expanded details request the replacement identity',
     )
@@ -4094,6 +4108,11 @@ try {
       undefined,
       'A manual refresh is consumed and does not force normal reopens',
     )
+    resultsFailures = 1
+    await reload()
+    await until(() => resultsFailures === 0, 'The first read of the results fails')
+    await wait(`document.querySelector('.upgrade-plan [data-review-row]')`)
+    console.log('PASS an open Upgrade plan comes back once results that failed to load are read again')
     await clearPlan()
     fixtureResults = Array.from({ length: 201 }, (_, index) => {
       const title = `Large review ${String(index).padStart(3, '0')}`
@@ -4130,17 +4149,28 @@ try {
       `document.querySelector('.upgrade-plan [data-review-row="Sonarr:bulk:${title}::all"]')`
     assert.ok(
       await evaluate(
-        `[...document.querySelectorAll('.upgrade-plan [data-review-row]')].every(row => getComputedStyle(row).contentVisibility === 'auto')`,
+        `[...document.querySelectorAll('.upgrade-plan [data-review-row]')].every((row, index, rows) => getComputedStyle(row).contentVisibility === (index < rows.length - 12 ? 'auto' : 'visible'))`,
       ),
-      'Every review row skips its layout while off screen',
+      'Every review row but the last 12 skips its layout while off screen',
     )
     assert.equal(
       await evaluate(
-        `${reviewRow('Large review 200')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
+        `${reviewRow('Large review 100')}.firstElementChild.checkVisibility({ contentVisibilityAuto: true })`,
       ),
       false,
-      'The last row is not laid out while it is far off screen',
+      'A row far off screen is not laid out',
     )
+    await evaluate(`document.activeElement.blur()`)
+    await key('End')
+    await evaluate(nextFrames)
+    assert.ok(
+      await evaluate(
+        `(() => { const box = ${reviewRow('Large review 200')}.getBoundingClientRect(); return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight })()`,
+      ),
+      'One press of End shows the last row',
+    )
+    await evaluate(`${reviewRow('Large review 000')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await evaluate(nextFrames)
     const rendered = await recordRenders(async () => {
       await evaluate(`${reviewRow('Large review 005')}.querySelector('input[type=checkbox]').click()`)
       await evaluate(nextFrames)
@@ -4312,7 +4342,14 @@ try {
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('free space unknown')`)
     preflightMode = 'failure'
     await click('Refresh review')
-    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Check unavailable')`)
+    await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('Check failed')`)
+    assert.deepEqual(
+      await evaluate(
+        `({ waived: document.querySelector('.upgrade-plan').textContent.includes('Needs acknowledgement'), start: [...document.querySelectorAll('.upgrade-plan button')].some(button => button.disabled && button.title === 'Refresh the review first') })`,
+      ),
+      { waived: false, start: true },
+      'A failed review asks for a refresh, not for an acknowledgement',
+    )
     preflightMode = 'enough'
     await click('Refresh review')
     await wait(`document.querySelector('.upgrade-plan')?.textContent.includes('1000 B free')`)
@@ -5635,8 +5672,11 @@ try {
       'Send anyway carries the low-space acknowledgement',
     )
     await dismissNotifications()
-    singleSendMode = 'ok'
     preflightMode = 'enough'
+    await sendFirstRelease()
+    await wait(`document.activeElement?.textContent.trim() === 'Try again'`)
+    await dismissNotifications()
+    singleSendMode = 'ok'
     await sendFirstRelease()
     await wait(`document.body.textContent.includes('Sent S01 · Example to qBittorrent · 1000 B free')`)
     await dismissNotifications()

@@ -671,7 +671,8 @@ test('cancelling a review drops the checks that wait, and the one under way fini
   for (let turn = 0; turn < 500 && downloads(fake).length < 1; turn++) await nextTurn()
   assert.deepEqual(downloads(fake), ['Alpha'])
 
-  const [fetching] = await usenetAvailability(config(), rows, results, { cancelVerify: rows })
+  assert.deepEqual(await usenetAvailability(config(), [], results, { cancelVerify: rows }), [])
+  const [fetching] = await usenetAvailability(config(), rows, results)
   assert.equal(fetching.refreshing, true, 'the fetch that was already sent goes on')
   hang.open()
   const settled = await observe(config(), rows, results)
@@ -1027,6 +1028,9 @@ test('the availability response and the review carry no download reference, no k
     ],
   )
   assert.equal((await availability({ search: [], cancel_verify: rows, verify: [row('Alpha')] })).results.length, 2)
+  const cancelled = await post('/api/usenet/availability', { cancel_verify: rows })
+  assert.deepEqual([cancelled.status, (JSON.parse(cancelled.text) as UsenetAvailabilityResponse).results], [200, []])
+  await assert.rejects(post('/api/usenet/availability', { cancel_verify: [] }), /No download selections/)
   await assert.rejects(
     post('/api/usenet/availability', { selections: rows, verify: [{ key: 'alpha' }] }),
     /Release must be/,
@@ -1517,6 +1521,48 @@ test('a release of two uploads waits until each of them has an NZB, then sends t
       [uploads[1], entryOf('packed-1')],
     ],
   )
+})
+
+test('a release that covers more than its season is looked up and sent with every upload it has', async t => {
+  const fake = setup(t)
+  const [first, second] = [show('Show S1'), show('Show S2')]
+  const hashes = ['1', '2'].map(digit => digit.repeat(40))
+  fake.posts.Show = ['packed-1', 'packed-2'].map((link, index) => ({
+    title: `[Vault] Show S${index + 1}`,
+    link,
+    size: 1.08,
+  }))
+  for (const { link } of fake.posts.Show) fake.bodies[link] = SIZE_ONLY_NZB
+  const inSplitSeason = { season: 1, split_seasons: [1, 2] }
+  const scope = { selected_files: first.files.map(file => file.name), whole_release: { seasons: [1, 2], held: [] } }
+  const privateUploads = privateRow('Show', { ...scope, private_sources: [first, second] })
+  const publicUploads = publicRow('Show', hashes[0])
+  Object.assign(publicUploads.releases[0], {
+    ...scope,
+    torrent_files: hashes.map((hash, index) => ({ hash, files: [first, second][index].files })),
+  })
+  await Promise.all(hashes.map(hash => resolveUsenetHash(config(), hash)))
+  for (const { result, sources } of [
+    { result: privateUploads, sources: [first.id, second.id] },
+    { result: publicUploads, sources: hashes },
+  ]) {
+    const results = [{ ...result, ...inSplitSeason }]
+    const settings = config()
+    const [found] = await observe(settings, [row('Show')], results, { search: [row('Show')] })
+    assert.deepEqual(
+      found.hashes.map(copy => copy.hash),
+      sources,
+    )
+    const nzb = { [sources[0]]: entryOf('packed-1'), [sources[1]]: entryOf('packed-2') }
+    const { review } = await reviewOf(settings, results, [
+      { ...row('Show'), protocol: 'usenet', nzb, whole_release: true },
+    ])
+    assert.deepEqual(review.blocked, [])
+    assert.deepEqual(
+      review.units.map(unit => unit.source_hash),
+      sources,
+    )
+  }
 })
 
 test('the proven copy of one upload is not sent again as the choice for the other', async t => {

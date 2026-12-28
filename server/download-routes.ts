@@ -97,13 +97,15 @@ export const downloadRoutes: Route[] = [
   }),
   route('POST', '/api/usenet/availability', async ({ request, response }) => {
     const body = await readJson(request)
-    const selections = parseSelections(body.selections)
+    const cancelVerify = rowList(body.cancel_verify)
+    // A plan being closed only names the checks it no longer waits for.
+    const selections = body.selections === undefined && cancelVerify.length ? [] : parseSelections(body.selections)
     const config = readOnlyConfig()
     const results = await usenetAvailability(config, selections, currentResults().results, {
       refresh: body.refresh === true,
       search: rowList(body.search),
       verify: rowList(body.verify),
-      cancelVerify: rowList(body.cancel_verify),
+      cancelVerify,
     })
     sendJson(response, 200, {
       ok: true,

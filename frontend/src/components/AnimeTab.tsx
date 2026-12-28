@@ -333,10 +333,10 @@ function AnimeTab({
   )
   useEffect(() => bulkSession.refresh(snapshot), [bulkSession, snapshot])
   useEffect(() => {
-    if (!resumingPlan || loading || !active) return
+    if (!resumingPlan || loading || loadError || !active) return
     setResumingPlan(false)
     if (results.length && !openResultKey) bulkSession.open('start', snapshot, plannedCount)
-  }, [resumingPlan, loading, active])
+  }, [resumingPlan, loading, loadError, active])
   useEffect(() => {
     if (!resumingPlan) rememberPlanOpen(planOpen)
   }, [resumingPlan, planOpen])
@@ -477,7 +477,7 @@ function AnimeTab({
         </div>
       )}
 
-      {resumingPlan && <SkeletonCards />}
+      {resumingPlan && !loadError && <SkeletonCards />}
       {!planning && (
         <>
           <div

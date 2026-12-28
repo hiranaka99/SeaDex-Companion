@@ -23,7 +23,7 @@ import {
 import { withCuts } from '../../shared/episode-cuts.js'
 import { cardKey, rowKey } from '../../shared/ids.js'
 import { localBytes, seasonPart } from '../../shared/season-parts.js'
-import type { UsenetAvailabilityResult, UsenetProof } from '../../shared/usenet-contracts.js'
+import type { UsenetAvailabilityResult, UsenetProof, UsenetUnitState } from '../../shared/usenet-contracts.js'
 import { jobProgress } from './bulk-operation.js'
 import { cutsView, type CutsView } from './episode-cuts.js'
 import {
@@ -152,7 +152,7 @@ export interface BlockedRow {
   title: string
   season: string
   part: string
-  exclusion: { included: boolean; usenet: boolean } | null
+  exclusion: { included: boolean; usenet: boolean; awaited: boolean } | null
   sources: { label: string; title: string }
   usenet: UsenetLine[]
 }
@@ -404,13 +404,27 @@ const USENET_ONLY_BLOCKS: Record<UsenetReason, string> = {
   torrent_only_mode: 'Unavailable',
 }
 
-function blockOf({ torrent, usenet }: ReleaseSendRoute): string {
-  if (torrentPrivate(torrent)) return 'Private'
-  return torrent.reason === 'usenet_only_mode' && usenet.reason ? USENET_ONLY_BLOCKS[usenet.reason] : 'Unavailable'
+/** The send route has no copy to offer in these states either, but no indexer said there is none. */
+const NO_ANSWER: Partial<Record<UsenetUnitState, string>> = {
+  not_checked: 'Usenet not checked',
+  processing: 'Not on Usenet yet',
+  lookup_failed: 'Usenet lookup failed',
 }
 
-function blockedLabel(routes: ReleaseSendRoute[], groups: string): string {
-  const [block, ...others] = new Set(routes.map(blockOf))
+interface BlockedOption {
+  route: ReleaseSendRoute
+  row: UsenetAvailabilityResult | undefined
+}
+
+function blockOf({ route: { torrent, usenet }, row }: BlockedOption): string {
+  if (torrentPrivate(torrent)) return 'Private'
+  if (torrent.reason !== 'usenet_only_mode' || !usenet.reason) return 'Unavailable'
+  const noAnswer = usenet.reason === 'no_usenet_copy' && row && NO_ANSWER[row.aggregate]
+  return noAnswer || USENET_ONLY_BLOCKS[usenet.reason]
+}
+
+function blockedLabel(options: BlockedOption[], groups: string): string {
+  const [block, ...others] = new Set(options.map(blockOf))
   if (others.length) return `Unavailable · ${groups}`
   return block === 'Private' ? `Private: ${groups}` : `${block} · ${groups}`
 }
@@ -447,6 +461,7 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   let inputs = initial
   let open = false
   let revision = ports.usenet.revision()
+  let latestRoutes = initial.sendRoutes
 
   let selected: Record<string, number> = {}
   let enabled: Record<string, boolean> = {}
@@ -519,14 +534,23 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
   const picked = (group: ReviewGroup) => pickedOption(group, selected)
   const selectionsOf = memoized(batchSelections)
   const selections = () => selectionsOf(sorted(), selected, enabled, protocols, cuts, rows(), inputs.sendRoutes)
-  const unavailableChoices = (test: ReturnType<typeof usenetEligibility>) =>
-    candidates().ready.filter(
+  const awaitsAnswer = (group: ReviewGroup): boolean => {
+    const option = picked(group)
+    if (!inputs.sendRoutes.usenetReady || !mayUseUsenet(inputs.sendRoutes, group.result, option.release)) return false
+    const shown = availability()
+    return !shown || (shown.loading && !shown.rows[rowId(optionRef(group.result, option))])
+  }
+  /** The rows chosen for Usenet that cannot go over it, apart from those Usenet has not answered for yet. */
+  const usenetChoices = (test: ReturnType<typeof usenetEligibility>) => {
+    const closed = candidates().ready.filter(
       group =>
         included(group) &&
         selected[group.id] !== undefined &&
         protocols[group.id] === 'usenet' &&
         !test(group.result, picked(group)),
     )
+    return { unavailable: closed.filter(group => !awaitsAnswer(group)), awaited: closed.filter(awaitsAnswer) }
+  }
   const submitted = () => ports.submission.get()
   const locked = () => submitted().busy || Boolean(submitted().job)
   const checksActive = () => open && inputs.sendRoutes.usenetReady && !submitted().job
@@ -753,21 +777,32 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     for (const listener of [...listeners]) listener()
   }
 
-  const stopRevision = ports.usenet.subscribe(() => {
+  /** A batch keeps the settings it was sent with, as another send route would rewrite what it says it sent. */
+  const takeSettings = () => {
+    if (submitted().job) return
     revision = ports.usenet.revision()
+    const { mode } = inputs.sendRoutes
+    if (latestRoutes === inputs.sendRoutes) return
+    inputs = { ...inputs, sendRoutes: latestRoutes }
+    if (latestRoutes.mode !== mode) adopted = null
+    // Protocol picks belong to the mode that lets the person choose; another mode decides every row's protocol.
+    if (latestRoutes.mode !== 'choose') protocols = NO_PROTOCOLS
+  }
+  const settingsOrBatchChanged = () => {
+    takeSettings()
     update()
-  })
-  const stopSubmission = ports.submission.subscribe(update)
+  }
+  const stopRevision = ports.usenet.subscribe(settingsOrBatchChanged)
+  const stopSubmission = ports.submission.subscribe(settingsOrBatchChanged)
 
   const sync = (next: Extract<BulkReviewCommand, { type: 'sync' }>) => {
     const wasOpen = open
     const scopeChanged = Boolean(next.listed) !== Boolean(inputs.listed)
-    if (next.sendRoutes.mode !== inputs.sendRoutes.mode) adopted = null
     const { type: _sync, open: nextOpen, ...nextInputs } = next
-    inputs = nextInputs
+    latestRoutes = next.sendRoutes
+    inputs = { ...nextInputs, sendRoutes: inputs.sendRoutes }
     open = nextOpen
-    // Protocol picks belong to the mode that lets the person choose; another mode decides every row's protocol.
-    if (inputs.sendRoutes.mode !== 'choose') protocols = NO_PROTOCOLS
+    takeSettings()
     if (wasOpen && !open) {
       ports.usenet.cancelChecks(openChecks(ledger, rows(), unsent))
       unsent = EMPTY_PLAN
@@ -837,10 +872,12 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         if (inputs.sendRoutes.mode !== 'choose') return
         const test = eligible()
         protocols = Object.fromEntries(
-          sorted().ready.map(group => [
-            group.id,
-            command.protocol === 'usenet' && test(group.result, picked(group)) ? 'usenet' : 'torrent',
-          ]),
+          sorted().ready.map(group => {
+            const { release } = picked(group)
+            const wanted =
+              command.protocol === 'usenet' || !inputs.sendRoutes.release(group.result, release, undefined).torrent.open
+            return [group.id, wanted && test(group.result, picked(group)) ? 'usenet' : 'torrent']
+          }),
         )
         break
       }
@@ -874,7 +911,12 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
     const pre = currentPreflight()
     const error = currentError()
     const chosen = selections()
-    const unavailable = new Set(unavailableChoices(test).map(group => group.id))
+    const choices = usenetChoices(test)
+    const unavailable = new Set(choices.unavailable.map(group => group.id))
+    const unavailableRefs = new Set(
+      choices.unavailable.map(group => rowKey({ key: group.result.key, release: picked(group).index })),
+    )
+    const awaited = choices.awaited.length > 0
     const checkCount = checks().count
     const usenetChecking =
       usenetShown &&
@@ -921,7 +963,9 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
                 checked: protocol === 'usenet',
                 disabled: isLocked || !usenetOk,
                 title: !usenetOk
-                  ? 'The selected Usenet source is unavailable. Choose Torrent or exclude this release.'
+                  ? awaitsAnswer(group)
+                    ? 'Checking whether Usenet has this release'
+                    : 'The selected Usenet source is unavailable. Choose Torrent or exclude this release.'
                   : awaitsCheck(known[rowId(optionRef(group.result, option))])
                     ? 'Search and check Usenet for this release, and send it to SABnzbd when a copy is found'
                     : 'Send to SABnzbd (whole Usenet source)',
@@ -1008,13 +1052,14 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         part: group.label,
         exclusion:
           (protocols[group.id] === 'usenet' && selected[group.id] !== undefined) || included(group)
-            ? { included: included(group), usenet: protocols[group.id] === 'usenet' }
+            ? { included: included(group), usenet: protocols[group.id] === 'usenet', awaited: awaitsAnswer(group) }
             : null,
         sources: {
           label: blockedLabel(
-            group.options.map(option =>
-              routes.release(group.result, option.release, known[rowId(optionRef(group.result, option))]),
-            ),
+            group.options.map(option => {
+              const row = known[rowId(optionRef(group.result, option))]
+              return { route: routes.release(group.result, option.release, row), row }
+            }),
             groups,
           ),
           title: groups,
@@ -1025,11 +1070,12 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
 
     const skippedRows = (): SkippedRow[] => {
       const byKey = resultsOf(inputs.results)
-      const ruledOut = new Set(
-        current.blocked.flatMap(({ result, options }) =>
+      const ruledOut = new Set([
+        ...unavailableRefs,
+        ...current.blocked.flatMap(({ result, options }) =>
           options.map(({ index }) => rowKey({ key: result.key, release: index })),
         ),
-      )
+      ])
       return serverBlocked.flatMap(row => {
         const id = rowKey(row)
         const item = byKey.get(row.key)
@@ -1059,11 +1105,12 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
       units === 0 ||
       pendingChoices > 0 ||
       unavailable.size > 0 ||
+      awaited ||
       (pre.requires_whole_ack === true && !wholeSource) ||
       (pre.requires_space_ack === true && !diskSpace)
 
     return {
-      outdated: isLocked ? [] : outdatedOf(inputs.picks, inputs.library),
+      outdated: outdatedOf(inputs.picks, inputs.library),
       locked: isLocked,
       stage: job && !job.finished ? 'sending' : finished ? 'finished' : 'review',
       progress: job && !job.finished ? jobProgress(job) : null,
@@ -1101,18 +1148,28 @@ export function createBulkReview(ports: BulkReviewPorts, initial: ReviewInputs):
         wholeSource,
         diskSpace,
       },
-      footer: job ? null : { pendingChoices, unavailableChoices: unavailable.size, skipped: serverBlocked.length },
+      footer: job
+        ? null
+        : {
+            pendingChoices,
+            unavailableChoices: unavailable.size,
+            skipped: serverBlocked.filter(row => !unavailableRefs.has(rowKey(row))).length,
+          },
       start: {
         disabled: startDisabled,
         title: unavailable.size
           ? 'Choose another method or exclude unavailable Usenet choices'
-          : !chosen.length
-            ? 'Select at least one upgrade first'
-            : !pre
-              ? 'Waiting for the review to finish'
-              : units === 0
-                ? 'Nothing new to send'
-                : 'Start the download batch',
+          : awaited
+            ? 'Waiting for the Usenet check to finish'
+            : !chosen.length
+              ? 'Select at least one upgrade first'
+              : !pre
+                ? error
+                  ? 'Refresh the review first'
+                  : 'Waiting for the review to finish'
+                : units === 0
+                  ? 'Nothing new to send'
+                  : 'Start the download batch',
       },
       confirmation:
         pre && !startDisabled

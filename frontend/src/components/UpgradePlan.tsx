@@ -4,7 +4,7 @@ import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { plural } from '../../../shared/plural'
 import { addToList } from '../../../shared/maps'
 import { formatBytes } from '../utils'
-import { memo, useDeferredValue, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useDeferredValue, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import type { BrowserSendRoutes } from '../send-routes'
 import { buttonBase, cx } from '../styles'
 import ArtBackdrop from './ArtBackdrop'
@@ -356,9 +356,11 @@ const UnavailableRow = memo(function UnavailableRow({
           <span>
             {!row.exclusion.included
               ? 'Not in your plan'
-              : row.exclusion.usenet
-                ? 'Selected Usenet source unavailable. Select row to remove it from your plan.'
-                : 'In your plan, but cannot be downloaded right now. Select row to remove it.'}
+              : row.exclusion.awaited
+                ? 'In your plan. Usenet is still being checked for it.'
+                : row.exclusion.usenet
+                  ? 'Selected Usenet source unavailable. Select row to remove it from your plan.'
+                  : 'In your plan, but cannot be downloaded right now. Select row to remove it.'}
           </span>
         </span>
       )}
@@ -395,6 +397,34 @@ const readyWords = (row: ReadyRow) => [
   ...(row.choice?.options.map(option => option.release.releaseGroup) ?? []),
 ]
 
+const HANDLES_END =
+  'input:not([type="checkbox"], [type="radio"]), select, textarea, [contenteditable], [role="listbox"], dialog'
+
+/**
+ * The browser scrolls to where the end was when End was pressed, while the rows it passes on the way grow to their real
+ * height. Jumping there passes none.
+ */
+function useJumpToEnd(open: boolean, plan: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return
+    // After a click in the list the key goes to the page body, so only the window sees it.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'End' || event.defaultPrevented) return
+      if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return
+      const target = event.target instanceof Element ? event.target : null
+      const side = target?.closest('.plan-side')
+      const sideScrolls = side && side.scrollHeight > side.clientHeight && side.clientHeight > 0
+      if (target?.closest(HANDLES_END) || sideScrolls || document.querySelector('dialog[open]')) return
+      const pane = plan.current?.closest('.app-scroll-pane')
+      if (!pane) return
+      event.preventDefault()
+      pane.scrollTo({ top: pane.scrollHeight, behavior: 'instant' })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, plan])
+}
+
 export default function UpgradePlan({
   open,
   session,
@@ -408,7 +438,9 @@ export default function UpgradePlan({
   const bulk = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const busy = bulk.busy === 'start'
   const { view, dispatch, renew } = useBulkReview(open, routes, preferTarget, session, bulk)
+  const planRef = useRef<HTMLElement>(null)
   const summaryRef = useRef<HTMLElement>(null)
+  useJumpToEnd(open, planRef)
   const toast = useToast()
   const [searchText, setSearchText] = useState('')
   const query = useDeferredValue(searchText.trim().toLowerCase())
@@ -441,7 +473,7 @@ export default function UpgradePlan({
     (view.plan.preflight?.requires_space_ack && !view.plan.diskSpace) ||
     (view.plan.preflight?.requires_whole_ack && !view.plan.wholeSource)
   return (
-    <section className="upgrade-plan" aria-label="Upgrade plan" aria-busy={busy}>
+    <section ref={planRef} className="upgrade-plan" aria-label="Upgrade plan" aria-busy={busy}>
       <div className="plan-main">
         <BulkScopeSelector
           value={bulk.scope}
@@ -581,7 +613,8 @@ export default function UpgradePlan({
                   {outdated.length > 1 && (
                     <button
                       type="button"
-                      className="touch-target min-h-9 cursor-pointer text-xs font-bold text-accent-bright hover:text-ink"
+                      className="touch-target min-h-9 text-xs font-bold text-accent-bright enabled:cursor-pointer enabled:hover:text-ink disabled:opacity-55"
+                      disabled={locked}
                       onClick={() => dispatch({ type: 'forget', rows: outdated.map(row => row.id) })}
                     >
                       Remove all {outdated.length}
@@ -600,7 +633,8 @@ export default function UpgradePlan({
                       <span className="min-w-0 flex-1 font-semibold text-ink wrap-anywhere">{row.label}</span>
                       <button
                         type="button"
-                        className="touch-target inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-bold text-accent-bright hover:bg-accent/10"
+                        className="touch-target inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 font-bold text-accent-bright enabled:cursor-pointer enabled:hover:bg-accent/10 disabled:opacity-55"
+                        disabled={locked}
                         aria-label={`Remove ${row.label} from plan`}
                         onClick={() => dispatch({ type: 'forget', rows: [row.id] })}
                       >
@@ -614,7 +648,7 @@ export default function UpgradePlan({
             {blocked.length + skipped.length > 0 && (
               <h3 className="my-3 text-sm font-bold text-warn">Not downloadable right now</h3>
             )}
-            <div className="space-y-1.5">
+            <div className="plan-unavailable space-y-1.5">
               {blocked.map(row => (
                 <UnavailableRow key={row.id} row={row} locked={locked} dispatch={dispatch} onOpenTitle={onOpenTitle} />
               ))}
@@ -669,7 +703,7 @@ export default function UpgradePlan({
             {view.plan.selectionCount} selected ·{' '}
             {view.plan.checking
               ? 'Checking…'
-              : view.plan.preflight?.unknown_bytes
+              : view.plan.error || view.plan.preflight?.unknown_bytes
                 ? 'Size unknown'
                 : formatBytes(view.plan.preflight?.total_new_bytes ?? 0) || '0 B'}
             <span className={cx('ml-2 underline', checkStorage && 'text-warn')}>

@@ -159,9 +159,19 @@ test('availability requests name the rows to search, verify and cancel, and noth
   cancelUsenetChecks([{ ...selections[1], protocol: 'usenet' }])
   assert.deepEqual(requests[1], {
     path: '/api/usenet/availability',
-    body: { selections: [selections[1]], cancel_verify: [{ key: 'two', release: 1 }] },
+    body: { cancel_verify: [{ key: 'two', release: 1 }] },
     keepalive: true,
   })
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      key: `sonarr:${index}:1:Group`,
+      release: 0,
+      identity: 'x'.repeat(900),
+    }))
+  cancelUsenetChecks(many(1000))
+  assert.equal(requests[2].keepalive, true, 'What a large plan names stays under the 64 KiB browsers allow')
+  cancelUsenetChecks(many(3000))
+  assert.equal(requests[3].keepalive, false, 'A browser would refuse to send this one if it had to outlive the page')
   fetched.mock.mockImplementation(async () => {
     throw new Error('Fixture connection lost')
   })
