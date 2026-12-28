@@ -11,7 +11,7 @@ import { resetQbRuntime } from '../server/qbittorrent.js'
 import { routeTable } from '../server/router.js'
 import type { Config } from '../server/types.js'
 import { baseConfig, purgeTestDataDir, QB, SAB } from './support/download-fixtures.js'
-import { countLedgerWrites, withFailingLedgerWrites } from './support/ledger.js'
+import { countLedgerWrites, LEDGER_WRITE, onWritesOf, withFailingLedgerWrites } from './support/ledger.js'
 
 interface FakeClients {
   torrents: Map<string, { hash: string; state: string; progress: number; size: number }>
@@ -307,6 +307,28 @@ test('a cancellation whose ledger write fails reports every removal as failed an
     assert.equal(findDownloadRecord(record.id)?.removed_at, undefined)
   }
   assert.equal(fake.torrents.size, 0, 'The client removals went ahead')
+})
+
+test('a full disk that keeps a changed state from being saved does not stop the removal that frees it', async () => {
+  const fake = installClients()
+  const config = baseConfig({ sabnzbd_url: '', sabnzbd_key: '' })
+  const [failing, wanted] = [addTorrent(config, fake, 1), addTorrent(config, fake, 2)]
+  await collectDownloadProgress(config, downloadClients(config))
+  fake.torrents.get(failing.native_id)!.state = 'error'
+
+  const diskFull = () => {
+    if (fake.torrents.size === 2) throw new Error('ledger disk full')
+  }
+  const result = await onWritesOf(LEDGER_WRITE, diskFull, async () => {
+    const { downloads } = await collectDownloadProgress(config, downloadClients(config))
+    assert.equal(downloads[failing.id].phase, 'error', 'Progress is still shown')
+    return cancelRecords(config, [wanted.id], true, downloadClients(config))
+  })
+
+  assert.deepEqual(result.failures, [])
+  assert.deepEqual([...fake.torrents.keys()], [failing.native_id])
+  await collectDownloadProgress(config, downloadClients(config))
+  assert.equal(findDownloadRecord(failing.id)?.last_phase, 'error', 'The next read saves the change')
 })
 
 test('a single Remove whose ledger write fails rejects and keeps the record tracked', async () => {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, test, type TestContext } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
+import { qbittorrentAdapter } from '../server/qbittorrent-adapter.js'
+import type { TorrentUnit } from '../server/download-client-types.js'
 import { invalidateQbSnapshots, qbGetDownloadStorage, resetQbRuntime } from '../server/qbittorrent.js'
 
 const config = {
@@ -15,6 +17,7 @@ interface FakeQb {
   peak: Map<string, number>
   events: string[]
   freeSpaceStatus: number
+  free: Record<string, number>
   busy: Set<string>
   preferences: Record<string, unknown>
   categories: Record<string, unknown>
@@ -26,6 +29,7 @@ function fakeQb(t: TestContext): FakeQb {
     peak: new Map(),
     events: [],
     freeSpaceStatus: 200,
+    free: {},
     busy: new Set(),
     preferences: {
       auto_tmm_enabled: true,
@@ -52,7 +56,8 @@ function fakeQb(t: TestContext): FakeQb {
     if (kind === 'categories') return Response.json(fake.categories)
     if (kind === 'getFreeSpaceAtPath') {
       if (fake.freeSpaceStatus !== 200) return new Response('Not Found', { status: fake.freeSpaceStatus })
-      return new Response(String(url.searchParams.get('path')!.length * 1_000))
+      const path = url.searchParams.get('path')!
+      return new Response(String(fake.free[path] ?? path.length * 1_000))
     }
     if (kind === 'maindata') return Response.json({ server_state: { free_space_on_disk: 42_000 } })
     throw new Error(`unexpected request: ${url}`)
@@ -108,6 +113,33 @@ describe('qBittorrent storage reads', () => {
     fake.preferences.temp_path_enabled = false
     const off = await shown()
     assert.deepEqual([off.usual, off.switched], [['/media/anime'], ['/media/anime', '/incomplete']])
+  })
+
+  test('asks for confirmation when folders with the same free space cannot take their downloads together', async t => {
+    const GB = 1_000_000_000
+    const fake = fakeQb(t)
+    fake.preferences.temp_path_enabled = false
+    const sized = (category: string, size: number) =>
+      ({ category, size_bytes: size * GB, approximate: false }) as TorrentUnit
+    const verdicts = async (free: [anime: number, movies: number], needs: [anime: number, movies: number]) => {
+      invalidateQbSnapshots()
+      fake.free = { '/media/anime': free[0] * GB, '/media/movies': free[1] * GB }
+      const units = [sized('anime', needs[0]), sized('movies', needs[1])]
+      return (await qbittorrentAdapter(config).diskChecks(units)).map(check => check.sufficient)
+    }
+    assert.deepEqual(await verdicts([60, 60.1], [40, 40]), [null, null])
+    assert.deepEqual(await verdicts([60, 60], [20, 20]), [true, true])
+    assert.deepEqual(await verdicts([60, 90], [40, 40]), [true, true], 'Two disks')
+    assert.deepEqual(await verdicts([60, 60], [70, 10]), [false, null])
+    fake.preferences.temp_path_enabled = true
+    fake.free['/incomplete'] = 60 * GB
+    invalidateQbSnapshots()
+    const alone = await qbittorrentAdapter(config).diskChecks([sized('anime', 40)])
+    assert.deepEqual(
+      alone.map(check => check.sufficient),
+      [true, true],
+      'The incomplete folder of a download is not counted beside its save folder',
+    )
   })
 
   test('checks a subcategory without folders of its own against those of its parents', async t => {

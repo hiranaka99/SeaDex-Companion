@@ -312,6 +312,40 @@ test('a release whose title holds a slash keeps its whole name in SABnzbd', asyn
   }
 })
 
+test('a download cannot be forgotten while its NZB is still being sent', async () => {
+  const config = baseConfig()
+  const clients = downloadClients(config)
+  const asked = Promise.withResolvers<void>()
+  const answer = Promise.withResolvers<Response>()
+  const cleanup = installRouter({
+    calls: [],
+    animetosho: animetoshoMatch,
+    sabAddResult: () => {
+      asked.resolve()
+      return answer.promise
+    },
+  })
+  try {
+    const sent = sendUsenet(config)
+    await asked.promise
+    const [{ id }] = downloadRecords()
+    const { phase, error, capabilities } = (await collectDownloadProgress(config, clients)).downloads[id]
+    assert.deepEqual(
+      [phase, error, capabilities.stop_tracking],
+      ['queued', 'The NZB is being sent to SABnzbd.', undefined],
+    )
+    await assert.rejects(controlRecord(config, id, 'stop_tracking', false, clients), /being sent to SABnzbd/)
+    answer.resolve(Response.json({ status: true, nzo_ids: ['nzo1'] }))
+    await sent
+    assert.deepEqual(
+      downloadRecords().map(record => record.native_id),
+      ['nzo1'],
+    )
+  } finally {
+    cleanup()
+  }
+})
+
 test('an unconfirmed send is picked up once SABnzbd lists the job under the name it gave it', async () => {
   const cleanup = sabTitled(
     '[LostYears] NieR:Automata Ver1.1a - S01E20 (WEB 1080p HEVC E-AC-3) [Dual-Audio]',
@@ -468,7 +502,13 @@ test('progress maps both clients to labeled phases and refuses endpoint-mismatch
     assert.equal(progress.downloads[historyRecord.id].capabilities.remove_files, false)
     assert.equal(progress.downloads[foreignRecord.id].phase, 'unavailable')
     assert.equal(progress.downloads[foreignRecord.id].state, 'unbound')
-    assert.equal(progress.downloads[foreignRecord.id].capabilities.remove, false)
+    assert.deepEqual(progress.downloads[foreignRecord.id].capabilities, {
+      pause: false,
+      resume: false,
+      remove: false,
+      remove_files: false,
+      stop_tracking: true,
+    })
     assert.equal(progress.downloads[unknownRecord.id].phase, 'acceptance_unknown')
 
     setDownloadPhase(foreignRecord.id, 'error')

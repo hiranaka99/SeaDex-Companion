@@ -1629,10 +1629,11 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           deleteFiles ? `Download and files removed from ${where}` : `Download removed from ${where}; files were kept`,
           'success',
         )
-      }
+      } else if (action === 'stop_tracking')
+        ports.host.notify(`Download no longer tracked; ${clientName(entry.client)} was not changed`, 'success')
       return true
     } catch (error) {
-      ports.host.notify(`Could not ${action} the download: ${errorMessage(error)}`, 'error')
+      ports.host.notify(`Could not ${action.replace('_', ' ')} the download: ${errorMessage(error)}`, 'error')
       return false
     } finally {
       busy = null
@@ -1765,6 +1766,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
         ports.host.confirmRemove(command.entry)
         return true
       case 'remove':
+        if (command.entry.capabilities.stop_tracking) {
+          if (await control(command.entry, 'stop_tracking')) return true
+          throw new Error('Could not stop tracking this download. Please retry.')
+        }
         if (!(await control(command.entry, 'remove', command.deleteFiles)))
           throw new Error(
             `Could not remove this download. Please retry or open ${clientName(command.entry.client)} to manage it.`,

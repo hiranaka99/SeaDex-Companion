@@ -221,7 +221,7 @@ export function createDownloadStore({
   }
 
   function expectedAfter(view: DownloadProgress, action: api.DownloadAction): DownloadProgress | undefined {
-    if (action === 'remove') return undefined
+    if (action === 'remove' || action === 'stop_tracking') return undefined
     const pause = action === 'pause'
     return {
       ...view,

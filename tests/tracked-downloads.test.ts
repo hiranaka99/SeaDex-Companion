@@ -583,7 +583,7 @@ test('the block on a torrent already in qBittorrent suggests Usenet only when th
   }
   assert.match(
     await reason({}, elsewhere),
-    /send this release again\. It was added through another qBittorrent address, so set that address again first\. You can also .* over Usenet\.$/,
+    /send this release again\. It was added through another qBittorrent address, so set that address again first, or stop tracking it if that address is gone\. You can also .* over Usenet\.$/,
   )
   assert.match(
     await reason({}),
@@ -1072,7 +1072,7 @@ test('a torrent sent for an instance no longer in the settings is blocked with w
       'other_instance',
       removedInstance.replace(
         OVER_USENET,
-        `It was added through another qBittorrent address, so set that address again first. ${OVER_USENET}`,
+        `It was added through another qBittorrent address, so set that address again first, or stop tracking it if that address is gone. ${OVER_USENET}`,
       ),
     ],
   ])

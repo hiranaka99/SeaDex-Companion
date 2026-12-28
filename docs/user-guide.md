@@ -46,7 +46,7 @@ The same anime in two instances appears as two cards, and the card of an additio
 
 Within one instance, or between your first Sonarr and your first Radarr, titles matched to the same AniList entry share a card: for example an anime you have both as a series and as a movie. The **source** filter shows such a card under each of its sources, and its details list every title with its own match control.
 
-qBittorrent holds a torrent once, under one category. A torrent therefore goes to the first instance you download it for, and only that instance imports it. Instances that watch the same category share the torrent, and its import is followed in each of them. Downloading it for an instance with another category is blocked, and the review says which instance has it. If you have removed that instance from the settings, remove the torrent from qBittorrent before you download it for another one; if you have also changed the qBittorrent address since, set the old one again first. Over Usenet each instance gets its own copy, together or later, and also when the other instance has the release as a torrent.
+qBittorrent holds a torrent once, under one category. A torrent therefore goes to the first instance you download it for, and only that instance imports it. Instances that watch the same category share the torrent, and its import is followed in each of them. Downloading it for an instance with another category is blocked, and the review says which instance has it. If you have removed that instance from the settings, remove the torrent from qBittorrent before you download it for another one; if you have also changed the qBittorrent address since, set the old one again first, or use **Stop tracking** on the download if that address is gone. Over Usenet each instance gets its own copy, together or later, and also when the other instance has the release as a torrent.
 
 ## Review your library
 
@@ -217,7 +217,7 @@ SeaDex Companion checks which files are switched on in a torrent you added to qB
 
 ### Disk space and size estimates
 
-Disk-space checks may be unavailable for some download paths or older client versions. Size estimates do not reserve space or include torrent overhead and library-import copies. An estimated size counts as fitting when free space is at least twice the estimate plus 5 GB; otherwise the review asks you to confirm.
+Disk-space checks may be unavailable for some download paths or older client versions. Size estimates do not reserve space or include torrent overhead and library-import copies. An estimated size counts as fitting when free space is at least twice the estimate plus 5 GB; otherwise the review asks you to confirm. When the folders of your TV and movie downloads report the same free space, they are probably on one disk, so the review also asks you to confirm if the downloads do not fit there together.
 
 ### Pause, resume, and cancel
 
@@ -226,6 +226,8 @@ Disk-space checks may be unavailable for some download paths or older client ver
 Use the download controls to pause, resume, cancel, or remove downloads. Controls are labeled per client. Torrents show their speed and time left; SABnzbd downloads show their progress only, because SABnzbd reports one speed for its whole queue. **Cancel downloads** next to **Scan library** reviews every unfinished download SeaDex Companion started and lets you remove several at once. File deletion is optional; downloaded files are preserved by default. If some can't be removed, the review stays open with only those that are left, so you can try them again.
 
 If the connection to SABnzbd or qBittorrent drops before it confirms a download, SeaDex Companion never re-submits it automatically. The entry is listed as **Awaiting confirmation** and is picked up automatically once the download appears in the client. If it never appears, use **Stop tracking** on the entry: SeaDex Companion forgets it without changing anything in the client, and you can send the release again.
+
+After you change the address of SABnzbd or qBittorrent, downloads sent to the old address can no longer be controlled. Set that address again to control them. If it is gone for good, use **Stop tracking** on the entry, which also changes nothing in any client.
 
 ### Whole releases of split seasons
 

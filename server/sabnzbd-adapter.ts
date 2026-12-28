@@ -262,7 +262,7 @@ export function sabnzbdAdapter(config: Config): DownloadClientAdapter<UsenetUnit
         if (error instanceof SabnzbdAmbiguousError)
           log(
             'WARNING',
-            `SABnzbd submission status unknown for ${unit.source_hash.slice(0, 12)}; record kept for manual reconciliation`,
+            `SABnzbd submission status unknown for ${unit.source_hash.slice(0, 12)}; record kept for manual reconciliation: ${errorMessage(error)}`,
           )
         throw error
       }

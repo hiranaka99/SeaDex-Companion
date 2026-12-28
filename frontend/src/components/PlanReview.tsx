@@ -21,7 +21,10 @@ function DiskStatus({ check }: { check: DiskSpaceCheck }) {
     )
   if (free === null) return <span className="font-semibold text-warn">free space unknown</span>
   return (
-    <span className="font-semibold text-warn" title="The download size is an estimate, so a fit cannot be confirmed">
+    <span
+      className="font-semibold text-warn"
+      title={check.unknown_units ? 'The download size is an estimate, so a fit cannot be confirmed' : undefined}
+    >
       {free} free · not confirmed
     </span>
   )
@@ -39,7 +42,7 @@ export function DiskLine({ check, showRemaining = false }: { check: DiskSpaceChe
           <DiskStatus check={check} />
         </span>
       </span>
-      {showRemaining && check.free_bytes !== null && !check.unknown_units && (
+      {showRemaining && check.free_bytes !== null && check.sufficient !== null && !check.unknown_units && (
         <span className="text-xs font-semibold tabular-nums text-ink">
           {formatBytes(Math.abs(check.free_bytes - check.required_bytes)) || '0 B'}
           {check.free_bytes >= check.required_bytes ? ' free after download' : ' short'}
@@ -54,6 +57,8 @@ export function spaceAckDetail(preflight: DownloadPreflight | null | undefined):
   const checks = preflight?.disk_space || []
   if (checks.some(check => check.sufficient === false))
     return 'At least one folder has less free space than this needs. Downloads stall until space is freed.'
-  const estimated = checks.every(check => check.free_bytes !== null)
+  const estimated =
+    checks.every(check => check.free_bytes !== null) &&
+    checks.some(check => check.sufficient === null && check.unknown_units > 0)
   return `${estimated ? 'The download size is an estimate, so the' : 'The'} fit cannot be confirmed. Downloads stall if the disk fills up.`
 }
