@@ -2064,6 +2064,10 @@ try {
       `document.body.textContent.includes('could not be loaded. Reload to get the current version') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Reload page')`,
     )
     missingScript = ''
+    await click('Try again')
+    await wait(
+      `[...document.querySelectorAll('h1')].some(heading => heading.getClientRects().length && heading.textContent === 'Server log')`,
+    )
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: idleControl })
     await evaluate(`history.replaceState(null, '', '/')`)
     await reload()
@@ -2493,6 +2497,19 @@ try {
     await fill('input[type=search]', '')
     await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
     console.log('PASS typing a library search echoes at once, filters the cards and reaches the address after a pause')
+    await evaluate(`location.hash = 'anime?q=Quiet&episodes=1'`)
+    await wait(`${shownTitles} === 'Quiet anime' && ${episodesFilter}.getAttribute('aria-pressed') === 'true'`)
+    await evaluate(`location.hash = 'log'`)
+    await wait(`!document.querySelector('.library-grid').getClientRects().length`)
+    await evaluate(`location.hash = 'anime?q=Recent'`)
+    await wait(`${shownTitles} === 'Recent anime' && ${episodesFilter}.getAttribute('aria-pressed') === 'false'`)
+    await evaluate(`location.hash = 'log'`)
+    await wait(`!document.querySelector('.library-grid').getClientRects().length`)
+    await evaluate(`location.hash = 'anime'`)
+    await wait(`location.hash === '#anime?q=Recent' && ${shownTitles} === 'Recent anime'`)
+    await fill('input[type=search]', '')
+    await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
+    console.log('PASS an address with filters sets them in an open tab, and a bare one keeps them')
     await evaluate(`document.querySelector('[aria-label="Unseen changes (2 titles)"]').click()`)
     await wait(`document.querySelectorAll('.library-grid article').length === 2`)
     assert.equal(
@@ -2582,7 +2599,10 @@ try {
       2,
       'Failed review leaves unseen changes in place',
     )
-    assert.equal(askedSince(requestsBefore, '/api/results'), 0, 'A failed review is taken back without a reload')
+    await until(
+      () => apiRequests.slice(requestsBefore).some(request => request.path === '/api/results' && request.answered),
+      'A failed review reads the results again, as a scan may have ended meanwhile',
+    )
     failChangeReview = false
     await dismissNotifications()
 
@@ -2624,6 +2644,27 @@ try {
       [1, 0, 0],
       'One undo request, and no results or free-space read, across the next status poll',
     )
+    await dismissNotifications()
+
+    const crossedRead = Promise.withResolvers<void>()
+    const crossingReview = Promise.withResolvers<void>()
+    resultsHeld = crossedRead.promise
+    changeReviewHeld = crossingReview.promise
+    requestsBefore = apiRequests.length
+    revision++
+    await pollStatusNow()
+    await until(() => askedSince(requestsBefore, '/api/results'), 'The new revision is being read')
+    await evaluate(markRecentReviewed)
+    await wait(`document.querySelectorAll('.library-grid article').length === 1`)
+    crossedRead.resolve()
+    resultsHeld = null
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    crossingReview.resolve()
+    changeReviewHeld = null
+    await wait(`document.querySelectorAll('.library-grid article').length === 1`)
+    await click('Undo')
+    await wait(`document.querySelectorAll('.library-grid article').length === 2`)
+    await wait(`document.body.textContent.includes('Changes are unseen again')`)
     await dismissNotifications()
 
     statusOverrides = { running: true, message: 'Scanning library' }
@@ -5720,6 +5761,13 @@ try {
 
     configFailure = true
     const configuration = await countReads('/api/config')
+    const scanLibrary = `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Scan library')`
+    await reload()
+    await wait(`${configuration.sent} === 1 && ${configuration.allAnswered} && ${scanLibrary}?.disabled`)
+    configFailure = false
+    await advanceClock(5_000)
+    await wait(`${scanLibrary}?.disabled === false`)
+    configFailure = true
     await reload()
     await wait(`document.querySelector('h1')?.textContent === 'Anime library'`)
     await click('Config')
@@ -6624,6 +6672,72 @@ try {
       'History fallback lookup opens an off-page title',
     )
     await click('Browse')
+    const detailsTitle = `document.querySelector('dialog[open] h2')?.textContent`
+    for (const address of ['anime?sort=title', 'anime?q=0999']) {
+      await evaluate(`location.hash = ${JSON.stringify(address)}`)
+      await wait(
+        `document.querySelector('.library-grid h3')?.textContent === 'Collection title ${address.endsWith('0999') ? '0999' : '0000'}'`,
+      )
+      await click('Scan history')
+      await click('Collection title 0999')
+      await wait(`${detailsTitle} === 'Collection title 0999' && location.hash === '#anime'`)
+      await evaluate(nextFrames)
+      assert.deepEqual(
+        await evaluate(`[${detailsTitle}, document.querySelector('[aria-label="Library page"]').value]`),
+        ['Collection title 0999', '16'],
+        `Scan history opens an off-page title from #${address}`,
+      )
+      await closeDetails()
+    }
+
+    const cardTitles = `[...document.querySelectorAll('.library-grid article')].filter(card => card.getClientRects().length).map(card => card.querySelector('h3').textContent)`
+    const collection = fixtureResults
+    await evaluate(`location.hash = 'anime?status=upgrade'`)
+    await wait(`${cardTitles}[0] === 'Collection title 0000'`)
+    await evaluate(`document.querySelector('[aria-label="Details for Collection title 0000"]').click()`)
+    await wait(`${detailsTitle} === 'Collection title 0000'`)
+    await click('Ignore Season 1')
+    await click('Ignore always')
+    await wait(`${cardTitles}[0] === 'Collection title 0001'`)
+    await wait(`document.querySelector('dialog[open]')?.textContent.includes('Season 1 ignored')`)
+    assert.equal(
+      await evaluate(detailsTitle),
+      'Collection title 0000',
+      'Details stay open when a filter drops the title',
+    )
+    await closeDetails()
+    assert.ok(
+      await evaluate(
+        `!document.querySelector('[aria-label="Details for Collection title 0000"]') && document.activeElement.getAttribute('aria-label')?.startsWith('Unseen changes')`,
+      ),
+      'The dropped title goes with its Details, and focus stays in the library',
+    )
+    await dismissNotifications()
+    fixtureResults[1] = {
+      ...fixtureResults[1],
+      unseen_changes: [{ ...replacementChange, id: 'only-change', detected_at: '2026-11-04T12:00:00.000Z' }],
+    }
+    revision++
+    await pollStatusNow()
+    await evaluate(`location.hash = 'anime?unseen=1'`)
+    await wait(`${cardTitles}.join() === 'Collection title 0001'`)
+    await evaluate(`document.querySelector('[aria-label="Details for Collection title 0001"]').click()`)
+    await wait(`document.querySelector('dialog[open] .details-changes')`)
+    await evaluate(`document.querySelector('dialog[open] .details-changes').open = true`)
+    await evaluate(
+      `[...document.querySelectorAll('dialog[open] .details-changes button')].find(button => button.textContent.trim() === 'Mark reviewed').click()`,
+    )
+    await wait(`document.body.textContent.includes('No unseen changes') && !${cardTitles}.length`)
+    assert.equal(await evaluate(detailsTitle), 'Collection title 0001', 'Details stay open when no title is left')
+    await closeDetails()
+    await dismissNotifications()
+    fixtureResults = collection
+    revision++
+    await pollStatusNow()
+    await click('Clear filters')
+    await wait(`${cardTitles}[0] === 'Collection title 0000'`)
+    console.log('PASS Details open from Scan history under any filter and stay open when their title leaves the page')
+
     for (const query of ['  oLD group  ', 'eXample', 's01']) {
       await fill('input[type=search]', query)
       await wait(`document.querySelector('[aria-label="Library page"]')?.value === '0'`)
@@ -6673,6 +6787,39 @@ try {
     await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Collection title 0061'`)
     await click('Browse')
     console.log('PASS bounded library pages, full-library search/bulk scope, and off-page history fallback navigation')
+
+    await viewport(1440, 1000)
+    const season = (number: number, group: string): FixtureItem => ({
+      ...example,
+      key: `Sonarr:700:${number}:${group}`,
+      season: number,
+      best_group: group,
+      releases: [release(group, String(number))],
+    })
+    fixtureResults = [season(1, 'First'), season(2, 'Second'), season(3, 'Third')]
+    statusOverrides = { next_check: Math.floor(Date.now() / 1000) + 30 * 60 }
+    revision++
+    await reload(`location.hash = 'anime'`)
+    const pageHeader = `document.querySelector('.app-page-header').textContent`
+    await wait(`${pageHeader}.includes('next in ~30 min')`)
+    await advanceClock(5 * 60_000)
+    await wait(`${pageHeader}.includes('next in ~25 min')`)
+    statusOverrides = {}
+    await click('Compare')
+    await wait(`document.querySelectorAll('.library-comparison .season-badge').length === 3`)
+    await evaluate(`document.querySelectorAll('.library-comparison .season-badge')[2].click()`)
+    await wait(`document.querySelector('.season-comparison h4')?.textContent === 'Season 3'`)
+    fixtureResults = [season(1, 'First'), season(2, 'Second'), season(3, 'Replacement')]
+    revision++
+    await pollStatusNow()
+    await wait(`document.querySelector('.season-comparison').textContent.includes('Replacement')`)
+    assert.equal(
+      await evaluate(`document.querySelector('.season-comparison h4').textContent`),
+      'Season 3',
+      'Compare stays on a season whose best group a scan changed',
+    )
+    await click('Browse')
+    console.log('PASS scan times count on while the library stays open, and Compare keeps its season across a scan')
     fixtureResults = null
     fixtureHistory = null
     fixtureLogs = Array.from({ length: 100 }, (_, index) => `2026-10-02 12:00:00 [INFO] Log entry ${index}`)

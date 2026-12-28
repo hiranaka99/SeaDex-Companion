@@ -200,5 +200,5 @@ export function useTitleDetails(group: GroupedCard, config: Config | null, { act
       )}
     </>
   )
-  return { view, dispatch, titleId, unseenChanges, open: openDetails, preload: preloadDetails, dialogs }
+  return { view, dispatch, titleId, unseenChanges, detailsOpen, open: openDetails, preload: preloadDetails, dialogs }
 }

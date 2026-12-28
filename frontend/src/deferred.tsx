@@ -1,7 +1,14 @@
 import { lazy, memo, useEffect, useState, type ComponentType } from 'react'
 import { useToast } from './components/Toast'
 
-export class ChunkLoadError extends Error {}
+export class ChunkLoadError extends Error {
+  constructor(
+    message: string,
+    readonly allowRetry: () => void,
+  ) {
+    super(message)
+  }
+}
 
 const RELOAD = { label: 'Reload', onClick: () => window.location.reload() }
 
@@ -18,10 +25,17 @@ export function deferred<Props extends object>(load: Loader<Props>, label = 'Thi
       },
       () => {
         request = undefined
-        throw new ChunkLoadError(`${label} could not be loaded. Reload to get the current version of SeaDex Companion.`)
+        throw new ChunkLoadError(
+          `${label} could not be loaded. Reload to get the current version of SeaDex Companion.`,
+          () => {
+            Deferred = lazy(fetchCode)
+          },
+        )
       },
     ))
-  const Deferred = lazy(fetchCode)
+  // A lazy component keeps its failure for good. It is replaced only once an error boundary shows that failure: a part
+  // still suspended starts over with each render, so replacing it earlier would fetch again without end.
+  let Deferred = lazy(fetchCode)
   const Part = memo(function Part(props: Props) {
     // Chosen once per mount: changing the component later would discard what it holds, such as a draft.
     const [Component] = useState<ComponentType<Props>>(() => Loaded ?? Deferred)
