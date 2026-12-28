@@ -14,7 +14,7 @@ SeaDex withholds the info hash of a torrent on a private tracker, but lists its 
 - **Torrent.** The `.torrent` must hold exactly the files SeaDex lists, no more and no fewer. qBittorrent receives that file itself, and the download is tracked under its real info hash.
 - **NZB.** It is graded against the same list (see [Proof levels](#proof-levels)).
 - **Tracker mode.** With only public trackers allowed, Prowlarr is never searched for a private-tracker release. A public release the hash indexers lack can still be searched by its file list.
-- **Kept answers.** A found torrent is kept for 1 hour, no match for 30 minutes, a missing indexer for 5 minutes and a failure for 1 minute, in memory only.
+- **Kept answers.** A found torrent is kept for 1 hour, no match for 30 minutes, a missing indexer for 5 minutes and a failure for 1 minute, in memory only. One kept later than now, from before the system clock was set back, is asked again.
 - **Search titles** are cleaned as Sonarr cleans them for its own anime searches (`cleanSearchTitle`), since indexers are searched that way.
 - **Links.** A candidate's link to its indexer page is left out when it leads to Prowlarr, to a download, or carries anything like a key (`infoUrl`). Tracker credentials stay in Prowlarr.
 
