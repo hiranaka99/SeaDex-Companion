@@ -24,7 +24,7 @@ Two readings of that kind are refused. `S02E01`–`S02E24` for a season of 12 is
 
 A split season's share is never counted from its own start, which would read the start of a whole-series encode as its episodes. Nor is it counted from the entry's start when every label of the release names an episode Sonarr has in one of the split seasons, which would read an upload of Season 2 alone as the first episodes of Season 1. While AniList gives an entry no count, nothing says it is split (One Piece), so a release labelled as a later season Sonarr has is not counted from the start of this one either.
 
-A release can cut a season where Sonarr does not (`seasonRuns`): Baki's one season of 26 is `S01E01`–`S01E13` and `S02E01`–`S02E13`, and Jormungand's two parts carry two series names. Such stretches are laid end to end only when together they hold exactly the season's episodes, as OVAs and other series count from 1 too.
+A release can cut a season where Sonarr does not (`seasonRuns`): Baki's one season of 26 is `S01E01`–`S01E13` and `S02E01`–`S02E13`, and Jormungand's two parts carry two series names. Series named like another season that lists the release are left out first, as a batch can hold every season of the title. Such stretches are laid end to end only when together they hold exactly the season's episodes, as OVAs and other series count from 1 too.
 
 An unlabelled count can go on from the season before: Commie numbers SAC_2045's second season 13–24, and Sonarr files it as Season 4 of a longer series. Where the season before does not list the release, the count must fill the part's episodes exactly.
 
@@ -101,7 +101,9 @@ Some names can be read two ways:
 - A lettered number is a piece of an episode ("09a") or a bit depth ("x264_10b", `BIT_DEPTH`), while Arpeggio's "10b - The Ultimate Price" is episode 10. All four letters count as a bit depth beside a codec, resolution or source: "Show.10b.1080p" cannot be told from one, so "Show.10a.1080p" is not read either. Episode 10 then counts as missing, where taking the first half alone would pass for the whole episode.
 - "Part 1" right after the number makes the file a piece. Behind a dash or a title it is the episode's title ("11 - Operation Stone Forest, Part 1").
 - An episode's title can start with a digit ("S01E07.2.Scott.2.Pilgrim"), so after a dot, dash or underscore only a half counts as a fractional episode ("S01E11.5.1080p").
-- A series title can carry a number of its own ("Mob Psycho 100 - 05"), so a number a dash sets apart is preferred. "Infinite Stratos 2 - OVA" has no other number and still reads as episode 2; [the choice between files](#which-file-an-episode-takes) sets it aside.
+- A series title can carry a number of its own ("Mob Psycho 100 - 05"), so a number a dash sets apart is preferred, first of all one between two dashes: "Insight - 04 - 262" is episode 4. A loose number directly before a bracketed one is the title's too ("WHITE ALBUM 2 [05]"). "Infinite Stratos 2 - OVA" has no other number and still reads as episode 2; [the choice between files](#which-file-an-episode-takes) sets it aside.
+- "Gundam 00 - 01" and "Dragon Ball Super - 109 - 110" are written alike. The first is one episode, because other files of the release are of a series "Gundam 00" (`withoutTitleNumbers`).
+- "Super Extra - 01" is bonus material, except to the season whose title ends in that word (`numberedBonus`).
 
 A scan reads the same names over and over, so each name's reading is computed once and remembered.
 
@@ -109,7 +111,7 @@ A scan reads the same names over and over, so each name's reading is computed on
 
 When a number repeats in a **multi-series release** (see `GLOSSARY.md`), only the files of the series named most like the part count. The series title is the text ahead of the number (`episodeTitle`). It is compared by shared words with the part's AniList titles, English and romaji as file names carry either, and with Sonarr's titles for that season.
 
-An ordinal, a Roman numeral or a number word counts as its number: AniList's "Darkness 2" matches "Darkness 2nd", and "Bakuman II" and "Maken-ki! Two" are read alike. The number can stand anywhere, as a subtitle can follow it in one name only (DanMachi's "IV: Shin Shou Meikyuu-hen", whose files are named "IV"). A single letter is no numeral, as it can be a word of the title. The same words run together or spaced apart are one title ("To Heart" is AniList's "ToHeart"). Of series equally alike, the one written exactly as a title counts, which tells "New Game!" from "New Game!!".
+An ordinal, also as a word, a Roman numeral or a number word counts as its number: AniList's "Darkness 2" matches "Darkness 2nd" and "Darkness Second", and "Bakuman II" and "Maken-ki! Two" are read alike. The number can stand anywhere, as a subtitle can follow it in one name only (DanMachi's "IV: Shin Shou Meikyuu-hen", whose files are named "IV"). A single letter is no numeral, as it can be a word of the title. The same words run together or spaced apart are one title ("To Heart" is AniList's "ToHeart"). Of series equally alike, the one written exactly as a title counts, which tells "New Game!" from "New Game!!".
 
 A series named as another season that lists the release is that season's (the titles in `alsoListedFor`), however many words it shares with this season's titles. So the second season of Saekano, "♭" to AniList, takes "Saekano Flat" and not the first season's plain name, which shares more words with it.
 
