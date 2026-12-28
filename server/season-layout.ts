@@ -125,8 +125,9 @@ function alignSeasons(
     const keepsGroup = (after: number) => (steps[after]?.continues ? 0 : 1)
     const current = steps[step]
     if (current) {
-      const fit = closeness(count, current.count)
       const maySkip = filedAsSpecials(season, current)
+      const airedWithSeason = airedTogether(season + 1, current.part)
+      const fit = maySkip && !airedWithSeason ? 0 : closeness(count, current.count)
       const continuous =
         fit === FAR &&
         current.count !== null &&
@@ -140,7 +141,7 @@ function alignSeasons(
       )
       let total = current.count
       let grouped = true
-      let aired = airedTogether(season + 1, current.part)
+      let aired = airedWithSeason
       for (let length = 2; step + length <= steps.length; length++) {
         const added = steps[step + length - 1]
         grouped &&= added.continues
@@ -173,7 +174,7 @@ function alignSeasons(
           )
       }
       const nearlyFills = current.count !== null && current.count - count <= NEAR_EPISODES
-      if (current.count !== null && !(nearlyFills && step + 1 < steps.length)) {
+      if (current.count !== null && airedWithSeason && !(nearlyFills && step + 1 < steps.length)) {
         let total = count
         for (let length = 2; count > 0 && season + length <= counts.length; length++) {
           const further = counts[season + length - 1]
