@@ -24,7 +24,7 @@ import type {
 import { DEFAULT_TRACKER_MODE } from '../../shared/settings.js'
 import { localBytes, seasonParts, type SeasonPart } from '../../shared/season-parts.js'
 import { errorMessage } from '../../shared/errors.js'
-import { entryKey, rowKey } from '../../shared/ids.js'
+import { entryKey, lastingKey, rowKey } from '../../shared/ids.js'
 import type {
   DiskSpaceCheck,
   DownloadAction,
