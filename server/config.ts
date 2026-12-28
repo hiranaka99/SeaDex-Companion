@@ -235,7 +235,13 @@ function readConfig(): Omit<LoadedConfig, 'version'> {
       payload: stored?._secrets,
     }
   }
-  return { config: configFrom(stored ?? {}, secrets, problem), problem }
+  try {
+    return { config: configFrom(stored ?? {}, secrets, problem), problem }
+  } catch (error) {
+    const reason = `The settings file ${CONFIG_FILE} holds a value the app cannot use: ${errorMessage(error)}. Settings can only be saved once it is corrected or the file is moved away.`
+    problem = { reason, settingsUnread: true, readFailed: false, payload: undefined }
+    return { config: configFrom({}, {}, problem), problem }
+  }
 }
 
 const credentialValue = (config: Config, id: CredentialId): string | undefined =>
