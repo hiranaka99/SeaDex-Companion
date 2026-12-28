@@ -1,15 +1,18 @@
+import { Input } from './ui/input'
+import { Button } from './ui/button'
+import { Spinner } from './ui/spinner'
+import { useMediaQuery } from '../useMediaQuery'
+import { Popover, PopoverAnchor, PopoverTrigger, PopoverContent } from './ui/popover'
 import { libraryConnected } from '../../../shared/arr-instances.js'
 import {
   memo,
   useDeferredValue,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
-  type ReactNode,
   Fragment,
 } from 'react'
 import { type ResultItem, type Config, type Status, type LibraryFilterRequest } from '../types'
@@ -27,7 +30,7 @@ import ErrorBoundary from './ErrorBoundary'
 import Icon, { type IconName } from './Icons'
 import { useToast } from './Toast'
 import type * as api from '../api'
-import { buttonBase, buttonPrimary, control, cx } from '../styles'
+import { buttonBase, control, cx } from '../styles'
 import { useLibraryMotion } from '../useLibraryMotion'
 import { useBulkSession } from '../useBulkSession'
 import { PlanContext } from '../PlanContext'
@@ -103,96 +106,6 @@ function SkeletonCards() {
   )
 }
 
-function Popover({
-  label,
-  icon,
-  badge,
-  className,
-  panelClassName,
-  triggerClassName,
-  chevron = true,
-  children,
-}: {
-  label: ReactNode
-  icon: IconName
-  badge?: number
-  className?: string
-  panelClassName?: string
-  triggerClassName?: string
-  chevron?: boolean
-  children: ReactNode
-}) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const panelId = useId()
-
-  useEffect(() => {
-    if (!open) return
-    const closeOutside = (event: Event) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    document.addEventListener('focusin', closeOutside)
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside)
-      document.removeEventListener('focusin', closeOutside)
-    }
-  }, [open])
-
-  return (
-    <div
-      ref={root}
-      className={cx('relative', className)}
-      onKeyDown={event => {
-        if (event.key === 'Escape' && open) {
-          event.stopPropagation()
-          setOpen(false)
-          trigger.current?.focus()
-        }
-      }}
-    >
-      <button
-        ref={trigger}
-        type="button"
-        className={cx(
-          'touch-target inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-control border px-3.5 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors',
-          open ? 'border-accent-bright bg-panel text-ink' : 'border-line bg-panel text-ink hover:bg-panel-raised',
-          triggerClassName,
-        )}
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen(value => !value)}
-      >
-        <Icon name={icon} size={16} className="shrink-0 text-muted" />
-        {label}
-        {badge ? (
-          <span className="grid min-w-5 place-items-center rounded-full bg-accent/20 px-1.5 text-xs font-bold tabular-nums text-ink">
-            {badge}
-          </span>
-        ) : null}
-        {chevron && (
-          <Icon
-            name="chevron-down"
-            size={14}
-            className={cx('shrink-0 text-muted transition-transform', open && 'rotate-180')}
-          />
-        )}
-      </button>
-      <div
-        id={panelId}
-        hidden={!open}
-        className={cx(
-          'library-popover absolute top-full right-0 z-40 mt-2 w-[min(22rem,calc(100vw-2rem))] rounded-control border border-line-strong bg-panel-raised p-3 shadow-card',
-          panelClassName,
-        )}
-      >
-        {open && children}
-      </div>
-    </div>
-  )
-}
-
 function StatusGuideList() {
   const rows: { key: string; icon: IconName; tone: string; label: string; meaning: string }[] = [
     ...STATUS_ORDER.map(status => ({
@@ -254,6 +167,8 @@ function AnimeTab({
   const gridRef = useRef<HTMLDivElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
   const toolbarRef = useRef<HTMLDivElement>(null)
+  const controlsRef = useRef<HTMLDivElement>(null)
+  const narrowToolbar = useMediaQuery('(max-width: 600px)')
   const comparisonRef = useRef<HTMLDivElement>(null)
   const { session: bulkSession, view: bulk } = useBulkSession(active, username)
   const [resumingPlan, setResumingPlan] = useState(planWasOpen)
@@ -523,7 +438,7 @@ function AnimeTab({
               disabled={!connected || bulkLocked}
             >
               {scanStatus.running ? (
-                <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
+                <Spinner tone="current" />
               ) : (
                 <Icon name="play" size={17} className="max-[380px]:hidden" />
               )}
@@ -553,21 +468,11 @@ function AnimeTab({
         >
           <Icon name="alert" size={18} className="shrink-0" />
           <span className="min-w-0 flex-1">Could not load scanned results: {loadError}</span>
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-bad/35 bg-bad/10 text-bad hover:bg-bad/18')}
-            onClick={onReloadResults}
-          >
+          <Button variant="destructive" onClick={onReloadResults}>
             <Icon name="refresh" size={15} />
             Retry
-          </button>
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink')}
-            onClick={onOpenConfig}
-          >
-            Open Config
-          </button>
+          </Button>
+          <Button onClick={onOpenConfig}>Open Config</Button>
         </div>
       )}
 
@@ -581,7 +486,7 @@ function AnimeTab({
               toolbarSticky ? 'sticky top-0' : 'relative',
             )}
           >
-            <div className="toolbar-controls flex flex-wrap items-center gap-2.5">
+            <div ref={controlsRef} className="toolbar-controls flex flex-wrap items-center gap-2.5">
               <label className="toolbar-search relative min-w-0 flex-1 max-[600px]:basis-full">
                 <span className="sr-only">Search anime</span>
                 <Icon
@@ -589,9 +494,9 @@ function AnimeTab({
                   size={17}
                   className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted-dim"
                 />
-                <input
+                <Input
                   type="search"
-                  className={cx(control, 'w-full pl-10')}
+                  className="w-full pl-10"
                   placeholder="Search titles and release groups"
                   value={search}
                   onChange={event => update('search', event.target.value)}
@@ -628,69 +533,90 @@ function AnimeTab({
                   {loadingCount(unseenTitles.length)}
                 </span>
               </button>
-              <Popover
-                label={<span className="max-[600px]:sr-only">Source &amp; sort</span>}
-                icon="filter"
-                badge={activeOptions.length}
-                className="toolbar-view shrink-0"
-                triggerClassName="max-[600px]:min-h-11 max-[600px]:min-w-11 max-[600px]:gap-1 max-[600px]:px-2.5"
-              >
-                <div className="grid gap-3">
-                  <label className="grid gap-1.5 text-xs font-semibold text-muted">
-                    Source
-                    <select
-                      aria-label="Source"
-                      className={cx(control, 'w-full cursor-pointer')}
-                      value={arr}
-                      onChange={event => update('source', event.target.value)}
-                    >
-                      <option value="">All sources</option>
-                      {sources.map(source => (
-                        <option key={source} value={source}>
-                          {source}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="grid gap-1.5 text-xs font-semibold text-muted">
-                    Sort by
-                    <select
-                      aria-label="Sort library"
-                      className={cx(control, 'w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-60')}
-                      value={showUnseen ? 'changed' : sort}
-                      disabled={showUnseen}
-                      onChange={event => update('sort', event.target.value as LibrarySort)}
-                    >
-                      {(Object.keys(SORT_LABEL) as LibrarySort[]).map(value => (
-                        <option key={value} value={value}>
-                          {SORT_LABEL[value]}
-                        </option>
-                      ))}
-                    </select>
-                    {showUnseen && (
-                      <span className="font-normal text-muted-dim">Latest change first while Unseen changes is on</span>
+              <div className="toolbar-view shrink-0">
+                <Popover>
+                  {narrowToolbar && <PopoverAnchor virtualRef={controlsRef} />}
+                  <PopoverTrigger className="group touch-target inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-control border border-line bg-panel px-3.5 py-2.5 text-sm font-semibold whitespace-nowrap text-ink transition-colors hover:bg-panel-raised data-[state=open]:border-accent-bright max-[600px]:min-h-11 max-[600px]:min-w-11 max-[600px]:gap-1 max-[600px]:px-2.5">
+                    <Icon name="filter" size={16} className="shrink-0 text-muted" />
+                    <span className="max-[600px]:sr-only">Source &amp; sort</span>
+                    {activeOptions.length > 0 && (
+                      <span className="grid min-w-5 place-items-center rounded-full bg-accent/20 px-1.5 text-xs font-bold tabular-nums text-ink">
+                        {activeOptions.length}
+                      </span>
                     )}
-                  </label>
-                  <label className="touch-target flex cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1.5 text-sm text-ink min-[601px]:hidden">
-                    <input
-                      type="checkbox"
-                      className="size-4 cursor-pointer accent-accent"
-                      checked={showEpisodes}
-                      onChange={event => update('episodes', event.target.checked)}
+                    <Icon
+                      name="chevron-down"
+                      size={14}
+                      className="shrink-0 text-muted transition-transform group-data-[state=open]:rotate-180 max-[600px]:hidden"
                     />
-                    <span className="flex-1">Only titles with missing episodes</span>
-                    <span className="text-xs tabular-nums text-muted">{loadingCount(episodeCount)}</span>
-                  </label>
-                  <details className="border-t border-line pt-2 min-[601px]:hidden">
-                    <summary className="touch-target cursor-pointer py-1 text-xs font-semibold text-accent-bright">
-                      What the statuses mean
-                    </summary>
-                    <div className="pt-2">
-                      <StatusGuideList />
+                  </PopoverTrigger>
+                  <PopoverContent
+                    aria-label="Source & sort"
+                    className="library-popover w-[min(22rem,calc(100vw-2rem))] p-3 max-[600px]:w-[var(--radix-popover-trigger-width)]"
+                  >
+                    <div className="grid gap-3">
+                      <label className="grid gap-1.5 text-xs font-semibold text-muted">
+                        Source
+                        <select
+                          aria-label="Source"
+                          className={cx(control, 'w-full cursor-pointer')}
+                          value={arr}
+                          onChange={event => update('source', event.target.value)}
+                        >
+                          <option value="">All sources</option>
+                          {sources.map(source => (
+                            <option key={source} value={source}>
+                              {source}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="grid gap-1.5 text-xs font-semibold text-muted">
+                        Sort by
+                        <select
+                          aria-label="Sort library"
+                          className={cx(
+                            control,
+                            'w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-60',
+                          )}
+                          value={showUnseen ? 'changed' : sort}
+                          disabled={showUnseen}
+                          onChange={event => update('sort', event.target.value as LibrarySort)}
+                        >
+                          {(Object.keys(SORT_LABEL) as LibrarySort[]).map(value => (
+                            <option key={value} value={value}>
+                              {SORT_LABEL[value]}
+                            </option>
+                          ))}
+                        </select>
+                        {showUnseen && (
+                          <span className="font-normal text-muted-dim">
+                            Latest change first while Unseen changes is on
+                          </span>
+                        )}
+                      </label>
+                      <label className="touch-target flex cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1.5 text-sm text-ink min-[601px]:hidden">
+                        <input
+                          type="checkbox"
+                          className="size-4 cursor-pointer accent-accent"
+                          checked={showEpisodes}
+                          onChange={event => update('episodes', event.target.checked)}
+                        />
+                        <span className="flex-1">Only titles with missing episodes</span>
+                        <span className="text-xs tabular-nums text-muted">{loadingCount(episodeCount)}</span>
+                      </label>
+                      <details className="border-t border-line pt-2 min-[601px]:hidden">
+                        <summary className="touch-target cursor-pointer py-1 text-xs font-semibold text-accent-bright">
+                          What the statuses mean
+                        </summary>
+                        <div className="pt-2">
+                          <StatusGuideList />
+                        </div>
+                      </details>
                     </div>
-                  </details>
-                </div>
-              </Popover>
+                  </PopoverContent>
+                </Popover>
+              </div>
               <div
                 className="toolbar-status-row hidden basis-full flex-wrap items-center gap-1 min-[601px]:flex"
                 role="group"
@@ -721,15 +647,20 @@ function AnimeTab({
                       Clear filters
                     </button>
                   )}
-                  <Popover
-                    label={<span className="sr-only">What the statuses mean</span>}
-                    icon="info"
-                    triggerClassName="border-transparent bg-transparent px-2.5 py-2 text-xs text-muted hover:bg-panel"
-                    chevron={false}
-                    panelClassName="w-[min(24rem,calc(100vw-2rem))] p-4"
-                  >
-                    <h2 className="mb-3 text-sm font-bold text-ink">What the statuses mean</h2>
-                    <StatusGuideList />
+                  <Popover>
+                    <PopoverTrigger
+                      aria-label="What the statuses mean"
+                      className="touch-target inline-flex cursor-pointer items-center justify-center rounded-control border border-transparent bg-transparent px-3.5 py-2.5 text-xs text-muted transition-colors hover:bg-panel data-[state=open]:border-accent-bright"
+                    >
+                      <Icon name="info" size={16} />
+                    </PopoverTrigger>
+                    <PopoverContent
+                      aria-label="What the statuses mean"
+                      className="library-popover w-[min(24rem,calc(100vw-2rem))] p-4"
+                    >
+                      <h2 className="mb-3 text-sm font-bold text-ink">What the statuses mean</h2>
+                      <StatusGuideList />
+                    </PopoverContent>
                   </Popover>
                 </div>
               </div>
@@ -885,15 +816,14 @@ function AnimeTab({
                     {groups.length.toLocaleString()} titles
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      className={cx(buttonBase, 'touch-target border-line bg-panel text-xs text-ink')}
+                    <Button
+                      className="text-xs"
                       disabled={currentPage === 0}
                       onClick={() => changePage(currentPage - 1)}
                     >
                       <Icon name="chevron-left" size={15} />
                       <span className="max-[600px]:sr-only">Previous</span>
-                    </button>
+                    </Button>
                     <select
                       className={cx(control, 'text-xs')}
                       aria-label="Library page"
@@ -906,15 +836,14 @@ function AnimeTab({
                         </option>
                       ))}
                     </select>
-                    <button
-                      type="button"
-                      className={cx(buttonBase, 'touch-target border-line bg-panel text-xs text-ink')}
+                    <Button
+                      className="text-xs"
                       disabled={currentPage >= pageCount - 1}
                       onClick={() => changePage(currentPage + 1)}
                     >
                       <span className="max-[600px]:sr-only">Next</span>
                       <Icon name="chevron-right" size={15} />
-                    </button>
+                    </Button>
                   </div>
                 </nav>
               )}
@@ -985,23 +914,14 @@ function AnimeTab({
                   : 'Configure Sonarr or Radarr before running your first scan.'}
               </p>
               <div className="flex flex-wrap justify-center gap-2">
-                <button
-                  type="button"
-                  className={connected ? buttonPrimary : cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink')}
-                  onClick={onScan}
-                  disabled={!connected}
-                >
+                <Button variant={connected ? 'primary' : 'secondary'} onClick={onScan} disabled={!connected}>
                   <Icon name="play" size={17} />
                   Scan library
-                </button>
-                <button
-                  type="button"
-                  className={connected ? cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink') : buttonPrimary}
-                  onClick={onOpenConfig}
-                >
+                </Button>
+                <Button variant={connected ? 'secondary' : 'primary'} onClick={onOpenConfig}>
                   <Icon name="settings" size={17} />
                   Open Config
-                </button>
+                </Button>
               </div>
             </div>
           )}

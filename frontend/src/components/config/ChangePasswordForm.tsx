@@ -1,6 +1,8 @@
+import { Button } from '../ui/button'
+import { Spinner } from '../ui/spinner'
+import { Field } from '../ui/field'
 import { useState } from 'react'
 import * as api from '../../api'
-import { buttonBase, control, cx } from '../../styles'
 import Icon from '../Icons'
 import { useToast } from '../Toast'
 import { subheading } from './parts'
@@ -54,52 +56,38 @@ export default function ChangePasswordForm({ username }: { username: string }) {
           void saveAccount()
         }}
       >
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-ink">Current password</span>
-          <input
-            className={cx(control, 'w-full bg-canvas-soft')}
-            type="password"
-            value={account.currentPassword}
-            autoComplete="current-password"
-            onChange={event => setAccount(current => ({ ...current, currentPassword: event.target.value }))}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-ink">New password</span>
-          <input
-            className={cx(control, 'w-full bg-canvas-soft')}
-            type="password"
-            value={account.newPassword}
-            autoComplete="new-password"
-            placeholder="At least 10 characters"
-            onChange={event => setAccount(current => ({ ...current, newPassword: event.target.value }))}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-ink">Confirm new password</span>
-          <input
-            className={cx(control, 'w-full bg-canvas-soft')}
-            type="password"
-            value={account.confirmPassword}
-            autoComplete="new-password"
-            onChange={event => setAccount(current => ({ ...current, confirmPassword: event.target.value }))}
-          />
-        </label>
+        <Field
+          label="Current password"
+          type="password"
+          value={account.currentPassword}
+          autoComplete="current-password"
+          onChange={event => setAccount(current => ({ ...current, currentPassword: event.target.value }))}
+        />
+        <Field
+          label="New password"
+          type="password"
+          value={account.newPassword}
+          autoComplete="new-password"
+          placeholder="At least 10 characters"
+          onChange={event => setAccount(current => ({ ...current, newPassword: event.target.value }))}
+        />
+        <Field
+          label="Confirm new password"
+          type="password"
+          value={account.confirmPassword}
+          autoComplete="new-password"
+          onChange={event => setAccount(current => ({ ...current, confirmPassword: event.target.value }))}
+        />
       </div>
       <div className="mt-4 flex justify-end">
-        <button
-          type="button"
-          className={cx(buttonBase, 'border-accent/35 bg-accent/10 text-accent-bright hover:bg-accent/18')}
+        <Button
+          variant="outline"
           onClick={() => void saveAccount()}
           disabled={savingAccount || !account.currentPassword || !account.newPassword || !account.confirmPassword}
         >
-          {savingAccount ? (
-            <span className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
-          ) : (
-            <Icon name="check" size={16} />
-          )}{' '}
+          {savingAccount ? <Spinner /> : <Icon name="check" size={16} />}{' '}
           {savingAccount ? 'Changing password…' : 'Change password'}
-        </button>
+        </Button>
       </div>
     </div>
   )

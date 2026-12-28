@@ -1707,7 +1707,7 @@ try {
     assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Library results"] article').length`), 2)
     assert.ok(
       await evaluate(
-        `document.querySelector('[aria-label="Library view"] [aria-pressed=true]').textContent === 'Browse'`,
+        `document.querySelector('[aria-label="Library view"] [aria-checked=true]').textContent === 'Browse'`,
       ),
       'Library opens in Browse mode',
     )
@@ -1753,7 +1753,10 @@ try {
     )
     console.log('PASS compact favicon, one preloaded WOFF2 font, content-hashed brand icons, and the app CSP')
 
-    await click('Compare')
+    await evaluate(`document.querySelector('[aria-label="Library view"] [aria-checked=true]').focus()`)
+    await key('ArrowRight')
+    await wait(`document.activeElement?.getAttribute('aria-label') === 'Compare'`)
+    await key('Enter')
     await wait(`document.querySelector('.library-comparison h3')?.textContent === 'Unmatched anime'`)
     await wait(`document.querySelector('.season-comparison .details-review-prompt button')`)
     assert.ok(await evaluate(`!document.querySelector('.library-comparison dl')`), 'No estimate for an uncertain match')
@@ -2137,6 +2140,11 @@ try {
       await evaluate(`!document.querySelector('[aria-label="Sort library"], select[aria-label="Source"]')`),
       'A closed popover leaves out its options',
     )
+    await evaluate(`document.querySelector('.toolbar-view > button').focus()`)
+    await key('Enter')
+    await wait(`document.activeElement?.matches('select[aria-label="Source"]')`)
+    await key('Escape')
+    await wait(`document.activeElement?.matches('.toolbar-view > button[aria-expanded=false]')`)
     await chooseViewOption('[aria-label="Sort library"]', 'title')
     await wait(`document.querySelector('.library-grid article h3')?.textContent === 'Example anime'`)
     assert.ok(
@@ -2333,6 +2341,11 @@ try {
       'Card positions are refreshed once the sidebar settles',
     )
     assert.equal(await evaluate(`document.querySelectorAll('.library-grid article').length`), 2, 'Cards stay on screen')
+    await evaluate(`document.querySelector('[aria-label="Primary navigation"] [aria-label="Library"]').focus()`)
+    await wait(`document.querySelector('[role=tooltip]')?.textContent === 'Library'`)
+    await capture('library-sidebar-tooltip')
+    await key('Escape')
+    await wait(`!document.querySelector('[role=tooltip]')`)
     await evaluate(
       `(() => { window.libraryGeometryReads = 0; document.querySelector('[aria-label="Expand sidebar"]').click() })()`,
     )
@@ -3042,6 +3055,12 @@ try {
       await evaluate(`[...document.querySelectorAll('dialog[open] button[aria-label^="Pause download"]')].length`),
       1,
       'Only the release with a live transfer offers client controls',
+    )
+    await evaluate(`document.querySelector('dialog[open] button[aria-label^="Pause download"]').focus()`)
+    await wait(`document.querySelector('dialog[open] [role=tooltip]')?.textContent === 'Pause in qBittorrent'`)
+    await key('Escape')
+    await wait(
+      `!document.querySelector('[role=tooltip]') && document.activeElement?.matches('dialog[open] button[aria-label^="Pause download"]')`,
     )
     await viewport(390, 844, true)
     assert.deepEqual(
@@ -4308,7 +4327,7 @@ try {
     await evaluate(`document.querySelector('.library-view-toggle button').focus()`)
     assert.ok(
       await evaluate(
-        `document.activeElement.textContent === 'Browse' && document.querySelector('.library-view-toggle [aria-pressed=true]').getAttribute('aria-label') === 'Upgrade plan' && !document.querySelector('dialog[open],.library-toolbar')`,
+        `document.activeElement.textContent === 'Browse' && document.querySelector('.library-view-toggle [aria-checked=true]').getAttribute('aria-label') === 'Upgrade plan' && !document.querySelector('dialog[open],.library-toolbar')`,
       ),
       'Upgrade plan replaces the results and keeps the library view switcher accessible',
     )
@@ -4362,8 +4381,10 @@ try {
 
     await openSettingsTab('Automation')
     const scheduleSwitch = `[...document.querySelectorAll('[role=switch]')].find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Automatic scans')`
-    await evaluate(`${scheduleSwitch}.click()`)
-    await wait(`[...document.querySelectorAll('select')].some(select => select.value === 'interval')`)
+    await evaluate(`document.getElementById(${scheduleSwitch}.getAttribute('aria-labelledby')).click()`)
+    await wait(
+      `${scheduleSwitch}.getAttribute('aria-checked') === 'true' && [...document.querySelectorAll('select')].some(select => select.value === 'interval')`,
+    )
     const scheduleMode = `[...document.querySelectorAll('select')].find(select => select.querySelector('option[value=daily]'))`
     await evaluate(
       `(() => { const select = ${scheduleMode}; select.value = 'daily'; select.dispatchEvent(new Event('change', { bubbles: true })) })()`,
@@ -6523,7 +6544,7 @@ try {
     )
     assert.ok(
       await evaluate(
-        `!document.querySelector('[aria-label="Library results"] table') && document.querySelector('[aria-label="Library view"] [aria-pressed=true]').textContent === 'Browse'`,
+        `!document.querySelector('[aria-label="Library results"] table') && document.querySelector('[aria-label="Library view"] [aria-checked=true]').textContent === 'Browse'`,
       ),
       'An old table preference still opens the card library',
     )
@@ -6694,7 +6715,7 @@ try {
       'Rows show the time; the date stays in the divider',
     )
     const levelButton = (label: string) =>
-      `[...document.querySelectorAll('section.log-view [role="group"] button')].find(button => button.textContent.startsWith(${JSON.stringify(label)}))`
+      `[...document.querySelectorAll('section.log-view [role="radiogroup"] button')].find(button => button.textContent.startsWith(${JSON.stringify(label)}))`
     assert.ok(
       await evaluate(
         `(() => { const row = document.querySelector('.log-entry[data-level="error"]'); const info = document.querySelector('.log-entry[data-level="info"]'); return row.textContent.includes('async login') && getComputedStyle(row.querySelector('.log-level')).color !== getComputedStyle(info.querySelector('.log-level')).color && getComputedStyle(row).backgroundColor !== getComputedStyle(info).backgroundColor })()`,
@@ -6755,7 +6776,7 @@ try {
       'Returning to the log shows the loaded lines, not a loading skeleton',
     )
     assert.equal(
-      await evaluate(`${levelButton('Warnings & errors')}.getAttribute('aria-pressed')`),
+      await evaluate(`${levelButton('Warnings & errors')}.getAttribute('aria-checked')`),
       'true',
       'The level filter survives the page switch',
     )
@@ -6884,6 +6905,18 @@ try {
     await capture('follow-up-mobile-bulk-cancel')
     await key('Escape')
     await click('Source & sort')
+    await wait(`document.querySelector('[role=dialog][aria-label="Source & sort"] select')`)
+    await evaluate(nextFrames)
+    assert.ok(
+      await evaluate(`(() => {
+        const panel = document.querySelector('[role=dialog][aria-label="Source & sort"]')
+        const box = panel.getBoundingClientRect()
+        const search = document.querySelector('.toolbar-search').getBoundingClientRect()
+        return Math.abs(box.left - search.left) <= 1 && Math.abs(box.right - search.right) <= 1 && panel.scrollWidth <= panel.clientWidth
+      })()`),
+      'Source and sort align with the search field without horizontal scrolling on a narrow phone',
+    )
+    await capture('library-source-sort-mobile')
     await select('select[aria-label="Source"]', 'Sonarr')
     await evaluate(
       `[...document.querySelectorAll('button')].find(button=>button.textContent.includes('Source & sort')).click()`,

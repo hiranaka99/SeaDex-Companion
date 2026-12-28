@@ -1,6 +1,7 @@
+import { Input } from './ui/input'
 import { useId } from 'react'
 import type { ReleasePreferences, TrackerMode } from '../../../shared/contracts'
-import { control, cx } from '../styles'
+import { cx } from '../styles'
 import { ListField, ToggleRow, subheading } from './config/parts'
 
 interface Props {
@@ -110,10 +111,10 @@ export default function ReleasePreferencesEditor({
             Size limit per episode
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <input
+            <Input
               id={limitId}
               aria-describedby={limitId + '-hint'}
-              className={cx(control, 'no-spinner w-28 bg-canvas-soft')}
+              className="no-spinner w-28 bg-canvas-soft"
               type="number"
               inputMode="decimal"
               min="0"

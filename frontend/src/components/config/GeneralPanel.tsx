@@ -1,10 +1,11 @@
+import { Input } from '../ui/input'
 import {
   DEFAULT_DATETIME_FORMAT,
   formatDateTime,
   isValidDateTimeFormat,
   parseTimestamp,
 } from '../../../../shared/datetime-format'
-import { control, cx } from '../../styles'
+import { cx } from '../../styles'
 import type { DraftSetter } from '../../config-services'
 import type { Config } from '../../types'
 import ChangePasswordForm from './ChangePasswordForm'
@@ -37,9 +38,9 @@ export default function GeneralPanel({ base, active, draft, lastRun, username, s
           characters are kept literally.
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <input
+          <Input
             id="datetime-format-input"
-            className={cx(control, 'w-full max-w-64 bg-canvas-soft font-mono')}
+            className="w-full max-w-64 bg-canvas-soft font-mono"
             type="text"
             name="datetime_format"
             placeholder={DEFAULT_DATETIME_FORMAT}

@@ -1,6 +1,6 @@
+import { Button } from '../ui/button'
 import { ARR_TAG_PATTERN, DEFAULT_ARR_TAGS, type ArrTagKey } from '../../../../shared/settings'
 import Icon from '../Icons'
-import { buttonBase, cx } from '../../styles'
 import { ARR_NAMES } from '../../../../shared/arr-instances.js'
 import type { DraftSetter } from '../../config-services'
 import type { Config, ScanSchedule } from '../../types'
@@ -93,15 +93,10 @@ export default function AutomationPanel({
           </div>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-line bg-panel text-ink hover:bg-panel-raised')}
-            disabled={dirty}
-            onClick={onRemoveTags}
-          >
+          <Button className="hover:bg-panel-raised" disabled={dirty} onClick={onRemoveTags}>
             <Icon name="trash" size={15} />
             Remove these tags from all titles
-          </button>
+          </Button>
           <span className="min-w-0 flex-1 basis-56 text-xs text-muted">
             {dirty
               ? 'Save your changes before removing tags.'

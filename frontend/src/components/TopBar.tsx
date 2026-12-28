@@ -1,3 +1,4 @@
+import { Tooltip } from './ui/tooltip'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as api from '../api'
 import { type Status, type TabId } from '../types'
@@ -184,30 +185,32 @@ function TopBar({
           className="sidebar flex h-dvh min-w-0 flex-col border-r border-line bg-canvas-soft px-4 py-5"
         >
           {collapsed ? (
-            <button
-              type="button"
-              onClick={onToggleCollapsed}
-              aria-label="Expand sidebar"
-              title="Expand sidebar"
-              className="relative mx-auto grid size-11 shrink-0 animate-fade cursor-pointer place-items-center rounded-xl transition-transform duration-300 hover:scale-105"
-            >
-              <img src="/favicon.png" alt="" className="size-9 rounded-lg border border-line-strong object-cover" />
-              <span className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border border-line-strong bg-panel-raised text-muted shadow-card">
-                <Icon name="chevron-right" size={12} />
-              </span>
-            </button>
-          ) : (
-            <div className="flex shrink-0 items-center gap-2 px-2 animate-fade">
-              <Brand />
+            <Tooltip label="Expand sidebar" side="right">
               <button
                 type="button"
                 onClick={onToggleCollapsed}
-                aria-label="Collapse sidebar"
-                title="Collapse sidebar"
-                className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-panel hover:text-ink"
+                aria-label="Expand sidebar"
+                className="relative mx-auto grid size-11 shrink-0 animate-fade cursor-pointer place-items-center rounded-xl transition-transform duration-300 hover:scale-105"
               >
-                <Icon name="chevron-left" size={18} />
+                <img src="/favicon.png" alt="" className="size-9 rounded-lg border border-line-strong object-cover" />
+                <span className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border border-line-strong bg-panel-raised text-muted shadow-card">
+                  <Icon name="chevron-right" size={12} />
+                </span>
               </button>
+            </Tooltip>
+          ) : (
+            <div className="flex shrink-0 items-center gap-2 px-2 animate-fade">
+              <Brand />
+              <Tooltip label="Collapse sidebar" side="right">
+                <button
+                  type="button"
+                  onClick={onToggleCollapsed}
+                  aria-label="Collapse sidebar"
+                  className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-panel hover:text-ink"
+                >
+                  <Icon name="chevron-left" size={18} />
+                </button>
+              </Tooltip>
             </div>
           )}
 
@@ -222,31 +225,31 @@ function TopBar({
               className="sidebar-selection pointer-events-none absolute inset-x-0 rounded-xl bg-accent/12"
             />
             {NAV.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                title={collapsed ? item.label : undefined}
-                className={cx(
-                  'sidebar-nav-button group relative flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold',
-                  tab === item.id ? 'text-ink' : 'text-muted hover:bg-panel hover:text-ink',
-                )}
-                aria-label={item.label}
-                aria-current={tab === item.id ? 'page' : undefined}
-                onClick={() => onTabChange(item.id)}
-                {...preloadOnIntent(() => onTabIntent(item.id))}
-              >
-                <Icon
-                  name={item.icon}
-                  size={19}
+              <Tooltip key={item.id} label={collapsed ? item.label : undefined} side="right">
+                <button
+                  type="button"
                   className={cx(
-                    'shrink-0 transition-colors',
-                    tab === item.id ? 'text-accent-bright' : 'text-muted-dim group-hover:text-ink',
+                    'sidebar-nav-button group relative flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold',
+                    tab === item.id ? 'text-ink' : 'text-muted hover:bg-panel hover:text-ink',
                   )}
-                />
-                <span aria-hidden="true" className="sidebar-nav-label">
-                  {item.label}
-                </span>
-              </button>
+                  aria-label={item.label}
+                  aria-current={tab === item.id ? 'page' : undefined}
+                  onClick={() => onTabChange(item.id)}
+                  {...preloadOnIntent(() => onTabIntent(item.id))}
+                >
+                  <Icon
+                    name={item.icon}
+                    size={19}
+                    className={cx(
+                      'shrink-0 transition-colors',
+                      tab === item.id ? 'text-accent-bright' : 'text-muted-dim group-hover:text-ink',
+                    )}
+                  />
+                  <span aria-hidden="true" className="sidebar-nav-label">
+                    {item.label}
+                  </span>
+                </button>
+              </Tooltip>
             ))}
           </nav>
 
@@ -332,15 +335,16 @@ function TopBar({
                   <div className="text-[11px] text-muted-dim">Administrator</div>
                 </div>
               )}
-              <button
-                type="button"
-                className="touch-target grid size-9 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-bad/10 hover:text-bad"
-                onClick={onLogout}
-                aria-label="Log out"
-                title="Log out"
-              >
-                <Icon name="log-out" size={18} />
-              </button>
+              <Tooltip label="Log out" side="right">
+                <button
+                  type="button"
+                  className="touch-target grid size-9 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-bad/10 hover:text-bad"
+                  onClick={onLogout}
+                  aria-label="Log out"
+                >
+                  <Icon name="log-out" size={18} />
+                </button>
+              </Tooltip>
             </div>
           </div>
         </aside>

@@ -1,3 +1,5 @@
+import { Button } from '../ui/button'
+import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
 import { ARR_NAMES } from '../../../../shared/arr-instances'
 import type { ArrKind, ArrScopeOptions, PublicArrInstance, SecretConfigKey } from '../../../../shared/contracts'
 import { instanceCredential } from '../../../../shared/lost-credentials'
@@ -56,22 +58,26 @@ export default function LibraryPanel({
     <SettingsPanel base={base} tab="library" active={active}>
       <div>
         {guidedSetup && (
-          <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Choose library source">
+          <ToggleGroup
+            type="single"
+            value={librarySource}
+            onValueChange={onLibrarySource}
+            className="mb-4 flex flex-wrap gap-2"
+            aria-label="Choose library source"
+          >
             {(['sonarr', 'radarr'] as const).map(service => (
-              <button
+              <ToggleGroupItem
                 key={service}
-                type="button"
-                aria-pressed={librarySource === service}
+                value={service}
                 className={cx(
                   buttonBase,
                   librarySource === service ? 'border-accent bg-accent/12 text-ink' : 'border-line bg-panel text-muted',
                 )}
-                onClick={() => onLibrarySource(service)}
               >
                 {service === 'sonarr' ? 'Sonarr · series' : 'Radarr · movies'}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         )}
         <div className={cx('grid gap-4', !guidedSetup && 'grid-cols-2 max-[1100px]:grid-cols-1')}>
           {showSonarr && (
@@ -271,16 +277,15 @@ export default function LibraryPanel({
         {!guidedSetup && (
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
             {(['sonarr', 'radarr'] as const).map(kind => (
-              <button
+              <Button
                 key={kind}
-                type="button"
-                className={cx(buttonBase, 'border-line bg-panel text-ink hover:bg-panel-raised')}
+                className="hover:bg-panel-raised"
                 disabled={instances.length >= 10}
                 onClick={() => addInstance(kind)}
               >
                 <Icon name="plus" size={16} />
                 Add {ARR_NAMES[kind]} instance
-              </button>
+              </Button>
             ))}
             <span className="min-w-0 flex-1 basis-56 text-xs text-muted">
               {instances.length >= 10

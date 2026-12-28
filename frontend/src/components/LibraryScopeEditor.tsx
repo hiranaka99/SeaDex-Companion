@@ -1,3 +1,4 @@
+import { Spinner } from './ui/spinner'
 import { useState } from 'react'
 import type { ArrKind, ArrScopeOptions, LibraryScope } from '../../../shared/contracts'
 import { scopeIsEmpty } from '../../../shared/settings'
@@ -108,7 +109,7 @@ export default function LibraryScopeEditor({ kind, appName, scope, onChange, can
           )}
           {canLoad && loading && (
             <span className="inline-flex items-center gap-2 text-muted">
-              <span className="size-3.5 animate-spin rounded-full border-2 border-muted/30 border-t-accent" />
+              <Spinner tone="muted" size="sm" />
               Reading tags and root folders from {appName}…
             </span>
           )}

@@ -1,3 +1,4 @@
+import { Button } from './ui/button'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import Icon from './Icons'
 import { buttonBase, cx } from '../styles'
@@ -54,14 +55,10 @@ export function PageErrorFallback({ error, reset, what }: { error: Error; reset:
       </p>
       <p className="mx-auto mb-5 max-w-md text-xs wrap-anywhere text-muted-dim">{error.message}</p>
       <div className="flex flex-wrap justify-center gap-2">
-        <button
-          type="button"
-          className={cx(buttonBase, 'border-line bg-panel text-ink hover:bg-panel-raised')}
-          onClick={reset}
-        >
+        <Button className="hover:bg-panel-raised" onClick={reset}>
           <Icon name="refresh" size={16} />
           Try again
-        </button>
+        </Button>
         <button
           type="button"
           className={cx(buttonBase, 'border-transparent text-muted hover:text-ink')}

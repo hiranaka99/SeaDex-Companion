@@ -1,3 +1,5 @@
+import { Button } from './ui/button'
+import { Spinner } from './ui/spinner'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import Icon from './Icons'
 import { buttonBase, cx } from '../styles'
@@ -77,15 +79,9 @@ export default function ConfirmDialog({
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            className={`${buttonBase} border-line bg-panel text-ink hover:text-ink`}
-            onClick={onClose}
-            disabled={submitting}
-          >
+          <Button ref={cancelRef} onClick={onClose} disabled={submitting}>
             Cancel
-          </button>
+          </Button>
           <button
             type="button"
             className={cx(
@@ -97,9 +93,7 @@ export default function ConfirmDialog({
             onClick={() => void confirm()}
             disabled={submitting}
           >
-            {submitting && (
-              <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
-            )}
+            {submitting && <Spinner tone="current" />}
             {submitting ? 'Working…' : confirmLabel}
           </button>
         </div>

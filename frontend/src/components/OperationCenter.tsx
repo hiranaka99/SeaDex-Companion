@@ -1,6 +1,6 @@
+import { Button } from './ui/button'
 import { memo } from 'react'
 import { type Status } from '../types'
-import { buttonBase, cx } from '../styles'
 import Icon from './Icons'
 import ProgressFill from './ProgressFill'
 import { bulkNotice, isScanNoticeVisible, noticeIcon, OperationErrors, scanNotice, SweepRow } from './OperationParts'
@@ -63,50 +63,28 @@ function OperationCenter({
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {status.running && (
-              <button
-                type="button"
-                className={cx(buttonBase, 'border-bad/35 bg-bad/10 text-bad hover:bg-bad/18')}
-                onClick={onCancelScan}
-              >
+              <Button variant="destructive" onClick={onCancelScan}>
                 Cancel scan
-              </button>
+              </Button>
             )}
             {!status.running && status.error && (
-              <button
-                type="button"
-                className={cx(buttonBase, 'border-bad/35 bg-bad/10 text-bad hover:bg-bad/18')}
-                onClick={onRetryScan}
-              >
+              <Button variant="destructive" onClick={onRetryScan}>
                 <Icon name="refresh" size={15} />
                 Retry scan
-              </button>
+              </Button>
             )}
             {!status.running && status.error && (
-              <button
-                type="button"
-                className={cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink')}
-                onClick={onOpenConfig}
-              >
+              <Button onClick={onOpenConfig}>
                 <Icon name="settings" size={15} />
                 Configuration
-              </button>
+              </Button>
             )}
             {!status.running && Object.keys(status.source_errors).length > 0 && (
-              <button
-                type="button"
-                className={cx(buttonBase, 'border-warn/35 bg-warn/10 text-warn')}
-                onClick={onOpenConfig}
-              >
+              <Button variant="warning" onClick={onOpenConfig}>
                 Integration warning
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className={cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink')}
-              onClick={onOpenLibrary}
-            >
-              Open library
-            </button>
+            <Button onClick={onOpenLibrary}>Open library</Button>
           </div>
           {!status.running && status.error && <OperationErrors label="Scan error details" message={status.error} />}
           {status.running && (
@@ -132,13 +110,7 @@ function OperationCenter({
                 {bulk.settled}/{bulk.total}
               </span>
             )}
-            <button
-              type="button"
-              className={cx(buttonBase, 'border-line bg-panel text-ink hover:text-ink')}
-              onClick={onReviewBulk || onOpenLibrary}
-            >
-              {onReviewBulk ? 'Review batch' : 'Open library'}
-            </button>
+            <Button onClick={onReviewBulk || onOpenLibrary}>{onReviewBulk ? 'Review batch' : 'Open library'}</Button>
             {bulk.phase !== 'running' && (
               <button
                 type="button"

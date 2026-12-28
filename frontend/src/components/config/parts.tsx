@@ -1,3 +1,9 @@
+import { Input } from '../ui/input'
+import { Button } from '../ui/button'
+import { Spinner } from '../ui/spinner'
+import { Switch } from '../ui/switch'
+import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
+import { Field as TextField } from '../ui/field'
 import type { DownloadMode } from '../../../../shared/download-contracts'
 import type { ArrTagKey } from '../../../../shared/settings'
 import { useEffect, useMemo, useState, useId, type ReactNode } from 'react'
@@ -6,7 +12,7 @@ import type { Config } from '../../types'
 import Icon from '../Icons'
 import BrandLogo, { type BrandName } from '../BrandLogo'
 import { useToast } from '../Toast'
-import { buttonBase, control, cx } from '../../styles'
+import { buttonBase, cx } from '../../styles'
 import { limitValue } from '../../usenet-review'
 import { offeredSuggestions, parseList, sameList } from '../../list-field'
 
@@ -66,47 +72,38 @@ export function InputField({
   onClear,
   clearLabel,
 }: InputFieldProps) {
-  const fieldId = useId()
-  const hintId = fieldId + '-hint'
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={fieldId} className="text-xs font-semibold text-ink">
-        {label}
-      </label>
-      <input
-        id={fieldId}
-        aria-describedby={configured || hint ? hintId : undefined}
-        className={cx(control, 'w-full bg-canvas-soft')}
-        type={type}
-        name={name}
-        placeholder={configured ? '••••••••  Configured' : placeholder}
-        required={required}
-        value={value}
-        onChange={event => onChange(event.target.value)}
-      />
-      {configured ? (
-        <div id={hintId} className="flex items-center justify-between gap-3 text-xs text-muted">
-          <span className="inline-flex items-start gap-1">
-            <Icon name="check" size={12} className="mt-0.5 shrink-0 text-good" />
-            Stored securely; blank keeps the current value
-          </span>
-          {onClear && (
-            <button
-              className="touch-target shrink-0 cursor-pointer rounded-lg px-2 py-1 font-bold text-bad hover:bg-bad/10 hover:underline"
-              type="button"
-              aria-label={clearLabel || `Clear stored ${label}`}
-              onClick={onClear}
-            >
-              Clear
-            </button>
-          )}
-        </div>
-      ) : hint ? (
-        <span id={hintId} className="text-xs text-muted-dim">
-          {hint}
-        </span>
-      ) : null}
-    </div>
+    <TextField
+      label={label}
+      type={type}
+      name={name}
+      placeholder={configured ? '••••••••  Configured' : placeholder}
+      required={required}
+      value={value}
+      onChange={event => onChange(event.target.value)}
+      hint={
+        configured ? (
+          <div className="flex items-center justify-between gap-3 text-muted">
+            <span className="inline-flex items-start gap-1">
+              <Icon name="check" size={12} className="mt-0.5 shrink-0 text-good" />
+              Stored securely; blank keeps the current value
+            </span>
+            {onClear && (
+              <button
+                className="touch-target shrink-0 cursor-pointer rounded-lg px-2 py-1 font-bold text-bad hover:bg-bad/10 hover:underline"
+                type="button"
+                aria-label={clearLabel || `Clear stored ${label}`}
+                onClick={onClear}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        ) : (
+          hint
+        )
+      }
+    />
   )
 }
 
@@ -143,33 +140,21 @@ export function LimitField({
   name?: string
   hint?: string
 }) {
-  const fieldId = useId()
-  const hintId = fieldId + '-hint'
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={fieldId} className="text-xs font-semibold text-ink">
-        {label}
-      </label>
-      <input
-        id={fieldId}
-        aria-describedby={hint ? hintId : undefined}
-        className={cx(control, 'no-spinner w-full bg-canvas-soft tabular-nums')}
-        type="number"
-        inputMode="numeric"
-        name={name}
-        min="0"
-        max={max}
-        step="1"
-        placeholder="0"
-        value={value}
-        onChange={event => onChange(limitValue(event.target.value, max))}
-      />
-      {hint && (
-        <span id={hintId} className="text-xs text-muted-dim">
-          {hint}
-        </span>
-      )}
-    </div>
+    <TextField
+      label={label}
+      hint={hint}
+      className="no-spinner tabular-nums"
+      type="number"
+      inputMode="numeric"
+      name={name}
+      min="0"
+      max={max}
+      step="1"
+      placeholder="0"
+      value={value}
+      onChange={event => onChange(limitValue(event.target.value, max))}
+    />
   )
 }
 
@@ -194,68 +179,45 @@ export function ListField({
   suggestions = NO_SUGGESTIONS,
   suggestionsLabel,
 }: ListFieldProps) {
-  const fieldId = useId()
-  const hintId = fieldId + '-hint'
   // The text is kept as typed; reformatting on every keystroke would swallow the comma just entered.
   const [text, setText] = useState(values.join(', '))
   useEffect(() => {
     setText(current => (sameList(parseList(current), values) ? current : values.join(', ')))
   }, [values])
-  const selected = new Set(values.map(value => value.toLowerCase()))
+  const selected = new Map(values.map(value => [value.toLowerCase(), value]))
   const offered = useMemo(() => offeredSuggestions(suggestions), [suggestions])
-  const toggle = (name: string) =>
-    onChange(
-      selected.has(name.toLowerCase())
-        ? values.filter(value => value.toLowerCase() !== name.toLowerCase())
-        : [...values, name],
-    )
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={fieldId} className="text-xs font-semibold text-ink">
-        {label}
-      </label>
-      <input
-        id={fieldId}
-        aria-describedby={hint ? hintId : undefined}
-        className={cx(control, 'w-full bg-canvas-soft')}
-        type="text"
-        placeholder={placeholder}
-        value={text}
-        onChange={event => {
-          setText(event.target.value)
-          onChange(parseList(event.target.value))
-        }}
-      />
-      {hint && (
-        <span id={hintId} className="text-xs text-muted-dim">
-          {hint}
-        </span>
-      )}
+    <TextField
+      label={label}
+      hint={hint}
+      type="text"
+      placeholder={placeholder}
+      value={text}
+      onChange={event => {
+        setText(event.target.value)
+        onChange(parseList(event.target.value))
+      }}
+    >
       {offered.length > 0 && (
-        <div
+        <ToggleGroup
+          type="multiple"
+          value={values}
+          onValueChange={onChange}
           className="mt-1 flex flex-wrap gap-1.5"
-          role="group"
           aria-label={suggestionsLabel || `${label}: known values`}
         >
           {offered.map(name => (
-            <button
+            <ToggleGroupItem
               key={name}
-              type="button"
-              aria-pressed={selected.has(name.toLowerCase())}
-              className={cx(
-                'touch-target max-w-full cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors wrap-anywhere',
-                selected.has(name.toLowerCase())
-                  ? 'border-accent bg-accent/14 text-ink'
-                  : 'border-line bg-canvas-soft text-muted hover:border-line-strong hover:text-ink',
-              )}
-              onClick={() => toggle(name)}
+              value={selected.get(name.toLowerCase()) ?? name}
+              className="max-w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors wrap-anywhere data-[state=on]:border-accent data-[state=on]:bg-accent/14 data-[state=on]:text-ink data-[state=off]:border-line data-[state=off]:bg-canvas-soft data-[state=off]:text-muted data-[state=off]:hover:border-line-strong data-[state=off]:hover:text-ink"
             >
               {name}
-            </button>
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
       )}
-    </div>
+    </TextField>
   )
 }
 
@@ -289,25 +251,12 @@ export function ToggleRow({
           </span>
         )}
       </span>
-      <button
-        type="button"
-        role="switch"
+      <Switch
         aria-labelledby={labelId}
         aria-describedby={hint ? hintId : undefined}
-        aria-checked={checked}
-        className={cx(
-          'relative h-7 w-12 shrink-0 cursor-pointer rounded-full transition-colors',
-          checked ? 'bg-accent' : 'bg-line-strong',
-        )}
-        onClick={() => onChange(!checked)}
-      >
-        <span
-          className={cx(
-            'absolute top-1 left-1 size-5 rounded-full bg-white shadow transition-transform',
-            checked && 'translate-x-5',
-          )}
-        />
-      </button>
+        checked={checked}
+        onCheckedChange={onChange}
+      />
     </label>
   )
 }
@@ -376,11 +325,7 @@ export function IntegrationCard({
             onClick={onTest}
             disabled={connection.phase === 'testing'}
           >
-            {connection.phase === 'testing' ? (
-              <span className="size-3.5 animate-spin rounded-full border-2 border-muted/30 border-t-accent" />
-            ) : (
-              <Icon name="refresh" size={15} />
-            )}{' '}
+            {connection.phase === 'testing' ? <Spinner tone="muted" size="sm" /> : <Icon name="refresh" size={15} />}{' '}
             {connection.phase === 'testing' ? 'Testing connection…' : testLabel}
           </button>
           {footerAction}
@@ -414,21 +359,16 @@ export function CopyRow({ label, value }: { label: string; value: string }) {
       >
         {label}
       </label>
-      <input
+      <Input
         id={inputId}
         readOnly
         value={value}
         onFocus={event => event.currentTarget.select()}
-        className={cx(control, 'min-w-0 flex-1 bg-canvas-soft font-mono text-xs')}
+        className="min-w-0 flex-1 bg-canvas-soft font-mono text-xs"
       />
-      <button
-        type="button"
-        className={cx(buttonBase, 'border-line bg-panel text-ink')}
-        aria-label={`Copy ${label} webhook URL`}
-        onClick={() => void copy()}
-      >
+      <Button aria-label={`Copy ${label} webhook URL`} onClick={() => void copy()}>
         <Icon name="copy" size={15} /> Copy
-      </button>
+      </Button>
     </div>
   )
 }

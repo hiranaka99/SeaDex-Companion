@@ -1,3 +1,4 @@
+import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { preloadOnIntent } from '../deferred'
 import { UpgradePlan } from '../deferred-parts'
@@ -38,31 +39,31 @@ interface ToggleProps {
 
 export function LibraryViewToggle({ mode, choose, savedCount, planDisabled }: ToggleProps) {
   return (
-    <div
-      role="group"
+    <ToggleGroup
+      type="single"
+      value={mode}
+      onValueChange={choose}
       aria-label="Library view"
       className="library-view-toggle flex max-w-full max-[600px]:order-last max-[600px]:w-full rounded-control border border-line bg-canvas-soft p-0.5 max-[600px]:border-0 max-[600px]:p-0 max-[380px]:[&_svg]:hidden"
     >
       {views.map(({ value, label, icon }) => (
-        <button
+        <ToggleGroupItem
           key={value}
-          type="button"
+          value={value}
           aria-label={label}
-          aria-pressed={mode === value}
           disabled={value === 'plan' && planDisabled}
           {...(value === 'plan' && preloadOnIntent(UpgradePlan.preload))}
           className={cx(
-            'touch-target inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50 max-[600px]:grow max-[600px]:px-1.5 max-[600px]:text-xs',
+            'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50 max-[600px]:grow max-[600px]:px-1.5 max-[600px]:text-xs',
             mode === value ? 'bg-accent/20 text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink',
           )}
-          onClick={() => choose(value)}
         >
           <Icon name={icon} size={15} className={mode === value ? 'text-accent-bright' : undefined} />
           {label}
           {value === 'plan' && savedCount > 0 && <span className="tabular-nums text-accent-bright">{savedCount}</span>}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   )
 }
 

@@ -1,3 +1,4 @@
+import { Spinner } from './ui/spinner'
 import { seasonTag } from '../../../shared/ids.js'
 import { useEffect, useRef, useState } from 'react'
 import { formatBytes } from '../utils'
@@ -253,11 +254,7 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
               }
               disabled={locked || enabledItems.length === 0}
             >
-              {working ? (
-                <span className="size-4 animate-spin rounded-full border-2 border-bad/35 border-t-bad" />
-              ) : (
-                <Icon name="trash" size={17} />
-              )}
+              {working ? <Spinner tone="bad" /> : <Icon name="trash" size={17} />}
               Remove {enabledItems.length || ''} download{enabledItems.length === 1 ? '' : 's'}
             </button>
           </div>

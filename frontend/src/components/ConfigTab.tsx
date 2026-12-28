@@ -1,3 +1,5 @@
+import { Button } from './ui/button'
+import { Spinner } from './ui/spinner'
 import { ARR_NAMES, findArrInstance, libraryConnected } from '../../../shared/arr-instances.js'
 import { errorMessage } from '../../../shared/errors.js'
 import { credentialNames, missingCredentials } from '../../../shared/lost-credentials.js'
@@ -11,7 +13,6 @@ import { invalidateDownloadProgress } from '../download-store'
 import Icon from './Icons'
 import ConfirmDialog from './ConfirmDialog'
 import { useToast } from './Toast'
-import { buttonBase, buttonPrimary, cx } from '../styles'
 import { ConfigSkeleton } from './config/parts'
 import { scheduleErrors } from './config/ScheduleEditor'
 import { SettingsTabs, type SettingsTabId } from './config/SettingsTabs'
@@ -378,14 +379,10 @@ function ConfigForm({
         <Icon name="hard-drive" size={15} className="mr-1.5 inline" />
         {dirty ? 'Unsaved changes' : 'Saved'}
       </p>
-      <button type="submit" form={formId} className={cx(buttonPrimary, 'justify-center')} disabled={saving || !dirty}>
-        {saving ? (
-          <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
-        ) : (
-          <Icon name="check" size={17} />
-        )}{' '}
+      <Button type="submit" form={formId} variant="primary" className="justify-center" disabled={saving || !dirty}>
+        {saving ? <Spinner tone="current" /> : <Icon name="check" size={17} />}{' '}
         {saving ? 'Saving…' : 'Save configuration'}
-      </button>
+      </Button>
     </div>
   )
 
@@ -394,30 +391,23 @@ function ConfigForm({
       <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-3">
         <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:text-2xl">Configuration</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={cx(buttonBase, 'border-accent/35 bg-accent/10 text-accent-bright hover:bg-accent/18')}
+          <Button
+            variant="outline"
             onClick={() => void testAll()}
             disabled={testingAll || configuredServices.length === 0}
           >
-            {testingAll ? (
-              <span className="size-4 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
-            ) : (
-              <Icon name="refresh" size={15} />
-            )}{' '}
+            {testingAll ? <Spinner /> : <Icon name="refresh" size={15} />}{' '}
             {testingAll ? 'Testing connections…' : 'Test connections'}
-          </button>
+          </Button>
           {!guidedSetup && (
-            <button
-              type="button"
-              className={cx(buttonBase, 'border-line bg-panel text-ink')}
+            <Button
               onClick={() => {
                 setGuidedSetup(true)
                 selectTab('library')
               }}
             >
               Connection checklist
-            </button>
+            </Button>
           )}
         </div>
       </header>
@@ -480,9 +470,8 @@ function ConfigForm({
                 <strong className="block text-ink">3. Scan library</strong>
                 <span className="text-muted">{status.running ? 'Scan in progress' : 'Find your first upgrades'}</span>
               </div>
-              <button
-                type="button"
-                className={cx(buttonBase, 'border-accent/35 bg-accent/10 text-accent-bright')}
+              <Button
+                variant="outline"
                 disabled={!selectedInstanceSaved || dirty || scanDisabled}
                 onClick={() => {
                   onRunScan()
@@ -490,7 +479,7 @@ function ConfigForm({
                 }}
               >
                 Scan library
-              </button>
+              </Button>
             </li>
           </ol>
         </section>

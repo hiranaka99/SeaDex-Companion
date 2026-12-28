@@ -1,5 +1,5 @@
+import { Button } from '../ui/button'
 import Icon from '../Icons'
-import { buttonBase, cx } from '../../styles'
 import { displayDateTime } from '../../datetime'
 import type { ScannedDataInfo } from '../../types'
 import { subheading } from './parts'
@@ -46,17 +46,10 @@ export default function MaintenancePanel({ base, active, scannedData, cacheInval
               </div>
             )}
           </div>
-          <button
-            type="button"
-            className={cx(
-              buttonBase,
-              'justify-center border-bad/35 bg-bad/10 text-bad hover:bg-bad/18 max-[600px]:col-span-2',
-            )}
-            onClick={onClearData}
-          >
+          <Button variant="destructive" className="justify-center max-[600px]:col-span-2" onClick={onClearData}>
             <Icon name="trash" size={16} />
             Clear scanned data
-          </button>
+          </Button>
         </header>
       </section>
     </SettingsPanel>

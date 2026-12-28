@@ -1,3 +1,5 @@
+import { Button } from './ui/button'
+import { Tooltip } from './ui/tooltip'
 import { formatBytes, formatEta } from '../utils'
 import Icon from './Icons'
 import ProgressFill from './ProgressFill'
@@ -83,55 +85,55 @@ interface DownloadActionsProps {
   name?: string
 }
 
-const ACTION_BUTTON =
-  'touch-target grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-line bg-panel-raised text-ink transition-colors hover:border-accent/50 hover:text-accent-bright disabled:cursor-not-allowed disabled:opacity-50'
-const REMOVE_BUTTON =
-  'touch-target grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-line bg-panel-raised text-ink transition-colors hover:border-bad/50 hover:text-bad disabled:cursor-not-allowed disabled:opacity-50'
-
 export function DownloadActions({ entry, busy, onPause, onResume, onRemove, name }: DownloadActionsProps) {
   const busyRow = busy || entry.unbound
   const label = `${entry.season} · ${entry.releaseGroup}${name ? ` · ${name}` : ''}`
   return (
     <>
       {entry.capabilities.pause && (
-        <button
-          type="button"
-          className={ACTION_BUTTON}
-          title={`Pause in ${clientName(entry.client)}`}
-          aria-label={`Pause download · ${label}`}
-          disabled={busyRow}
-          onClick={onPause}
-        >
-          <Icon name="pause" size={14} />
-        </button>
+        <Tooltip label={`Pause in ${clientName(entry.client)}`}>
+          <Button
+            variant="icon"
+            className="hover:border-accent/50 hover:text-accent-bright"
+            aria-label={`Pause download · ${label}`}
+            disabled={busyRow}
+            onClick={onPause}
+          >
+            <Icon name="pause" size={14} />
+          </Button>
+        </Tooltip>
       )}
       {entry.capabilities.resume && (
-        <button
-          type="button"
-          className={ACTION_BUTTON}
-          title={`Resume in ${clientName(entry.client)}`}
-          aria-label={`Resume download · ${label}`}
-          disabled={busyRow}
-          onClick={onResume}
-        >
-          <Icon name="play" size={14} />
-        </button>
+        <Tooltip label={`Resume in ${clientName(entry.client)}`}>
+          <Button
+            variant="icon"
+            className="hover:border-accent/50 hover:text-accent-bright"
+            aria-label={`Resume download · ${label}`}
+            disabled={busyRow}
+            onClick={onResume}
+          >
+            <Icon name="play" size={14} />
+          </Button>
+        </Tooltip>
       )}
       {entry.capabilities.remove && (
-        <button
-          type="button"
-          className={REMOVE_BUTTON}
-          title={
+        <Tooltip
+          label={
             entry.phase === 'acceptance_unknown'
               ? 'Stop tracking this unconfirmed download'
               : `Remove from ${clientName(entry.client)}`
           }
-          aria-label={`${entry.phase === 'acceptance_unknown' ? 'Stop tracking' : 'Remove download'} · ${label}`}
-          disabled={busyRow}
-          onClick={onRemove}
         >
-          <Icon name="trash" size={14} />
-        </button>
+          <Button
+            variant="icon"
+            className="hover:border-bad/50 hover:text-bad"
+            aria-label={`${entry.phase === 'acceptance_unknown' ? 'Stop tracking' : 'Remove download'} · ${label}`}
+            disabled={busyRow}
+            onClick={onRemove}
+          >
+            <Icon name="trash" size={14} />
+          </Button>
+        </Tooltip>
       )}
     </>
   )

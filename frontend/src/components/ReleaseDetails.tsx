@@ -1,3 +1,4 @@
+import { Spinner } from './ui/spinner'
 import { memo, useContext, useEffect, useId, useRef, type ComponentProps, type ReactNode } from 'react'
 import { PlanContext } from '../PlanContext'
 import EpisodeCuts from './EpisodeCuts'
@@ -256,10 +257,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
           onClick={startSend({ kind: 'season' }, row.owned)}
         >
           {sending ? (
-            <span
-              className="size-4 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
-              aria-hidden="true"
-            />
+            <Spinner tone="current" />
           ) : complete ? (
             <Icon name="check" size={17} />
           ) : (
@@ -431,10 +429,7 @@ export default memo(function ReleaseDetails({ result: r, release: rel, row, disp
               onClick={startSend({ kind: 'whole' }, whole.everyHeld)}
             >
               {sendingWhole ? (
-                <span
-                  className="size-4 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
-                  aria-hidden="true"
-                />
+                <Spinner tone="current" />
               ) : (
                 <Icon name={whole.complete ? 'check' : 'download'} size={17} />
               )}
