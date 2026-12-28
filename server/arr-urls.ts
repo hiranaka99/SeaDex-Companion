@@ -1,4 +1,4 @@
-import { api } from './http.js'
+import { apiResource } from './http.js'
 
 // Sonarr and Radarr are configured by base URL; users often paste one that already ends in /api/v3.
 
@@ -16,8 +16,9 @@ export function arrApiUrl(value: unknown): string {
 }
 
 async function advertisedRoot(base: string, key: string): Promise<string> {
-  const info = (await api(`${base}/api`, key, {}, true)) as { current?: unknown } | null
-  const current = info?.current
+  const info = (await apiResource(`${base}/api`, key, {}, true)) as { current?: unknown } | null
+  // Sonarr 3 has no version endpoint and answers it with 404, which is read as null.
+  const current = info === null ? 'v3' : info.current
   if (current !== 'v3' && current !== 'v5') throw new Error(`Unsupported Sonarr API version: ${String(current)}`)
   return `${base}/api/${current}`
 }

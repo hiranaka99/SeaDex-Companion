@@ -18,7 +18,7 @@ A scoped scan (a webhook, an import or a manual rescan of some titles) that name
 
 ## Reading Sonarr
 
-Every Sonarr read goes through `withArrApi` (`server/library.ts`), which first asks the address which API root it advertises at `/api` (`/api/v3` or `/api/v5`) and refuses any other version.
+Every Sonarr read goes through `withArrApi` (`server/library.ts`), which first asks the address which API root it advertises at `/api` (`/api/v3` or `/api/v5`) and refuses any other version. Sonarr 3 has no such endpoint and answers 404, which is read as `/api/v3`.
 
 Sonarr reads follow redirects within the same origin, but writes (`arrWrite`) and Radarr reads follow none. A Sonarr entered without its URL base, which redirects to it, would therefore be scanned while its status tags and monitoring changes are refused. The connection test (`testArrInstance` in `server/integration-tests.ts`) follows such a redirect for both kinds and fails with the full address to enter. The API key is never sent to another origin.
 
