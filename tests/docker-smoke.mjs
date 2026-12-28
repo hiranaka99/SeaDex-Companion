@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 
 const image = process.argv[2] || 'seadex-companion:test'
 const name = `seadex-smoke-${randomUUID()}`
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', windowsHide: true }).trim()
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
+const withoutChown = `${name}-without-chown`
 let created = false
 try {
   docker(
@@ -22,8 +23,8 @@ try {
     image,
   )
   created = true
-  const address = () =>
-    `http://127.0.0.1:${JSON.parse(docker('inspect', name))[0].NetworkSettings.Ports['8080/tcp'][0].HostPort}`
+  const address = (container = name) =>
+    `http://127.0.0.1:${JSON.parse(docker('inspect', container))[0].NetworkSettings.Ports['8080/tcp'][0].HostPort}`
   let base = address()
   const ready = async () => {
     for (let attempt = 0; attempt < 150; attempt++) {
@@ -57,11 +58,13 @@ try {
     assert.match(response.headers.get('cache-control'), /immutable/)
   }
   assert.equal((await fetch(`${base}/api/config`)).status, 401)
-  const setup = await fetch(`${base}/api/auth/setup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'container-tester', password: 'temporary-container-fixture-password' }),
-  })
+  const createAccount = () =>
+    fetch(`${base}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'container-tester', password: 'temporary-container-fixture-password' }),
+    })
+  const setup = await createAccount()
   assert.equal(setup.status, 201)
   const cookie = setup.headers.get('set-cookie').split(';')[0]
   const request = (path, body) =>
@@ -152,12 +155,34 @@ try {
   assert.ok(stopTook < 5_000, `The container took ${stopTook} ms to stop with an event stream open`)
   await streamEnded
   assert.equal(JSON.parse(docker('inspect', name))[0].State.ExitCode, 0)
+
+  // Without the right to change owners, chown fails as it does on an NFS share or another user's FAT drive.
+  docker(
+    'run',
+    '-d',
+    '--name',
+    withoutChown,
+    '--cap-drop=CHOWN',
+    '-e',
+    'DO_NOT_TRACK=1',
+    '-p',
+    '127.0.0.1::8080',
+    image,
+  )
+  base = address(withoutChown)
+  await ready()
+  assert.match(
+    spawnSync('docker', ['logs', withoutChown], { encoding: 'utf8', windowsHide: true }).stderr,
+    /Could not make \/app\/data belong to user 1000/,
+  )
+  assert.equal((await createAccount()).status, 201, 'The app writes to a data folder whose owner it may not change')
   console.log(
-    'PASS Docker: non-root startup, health check, static assets, Argon2 authentication, encrypted settings, review-plan enforcement, in-app update launch, restart persistence, and graceful shutdown with an open event stream',
+    'PASS Docker: non-root startup, health check, static assets, Argon2 authentication, encrypted settings, review-plan enforcement, in-app update launch, restart persistence, graceful shutdown with an open event stream, and startup where the data folder keeps its owner',
   )
 } catch (error) {
   if (created) process.stderr.write(docker('logs', name) + '\n')
   throw error
 } finally {
+  spawnSync('docker', ['rm', '--force', withoutChown], { windowsHide: true })
   if (created) docker('rm', '--force', name)
 }
