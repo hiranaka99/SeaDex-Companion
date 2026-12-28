@@ -304,6 +304,12 @@ export class ProwlarrIndexerList {
     return cached?.indexers
   }
 
+  /** The next read asks Prowlarr; until it answers, `known` still gives the old list. */
+  expire(settings: ProwlarrSettings): void {
+    const cached = this.lists.get(prowlarrFingerprint(settings))
+    if (cached) cached.at = -Infinity
+  }
+
   /** A list read later than now was read before the system clock was set back. */
   private isRecent(at: number): boolean {
     const age = this.now() - at

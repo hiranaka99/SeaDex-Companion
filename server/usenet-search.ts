@@ -534,6 +534,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
   const facts = sourceFacts(source.files, terms.releaseGroup)
   const found = new Map<string, StoredCandidate>()
   const stored = new Map(before?.candidates.map(candidate => [candidate.entry_id, candidate]))
+  const dropped = new Map<IndexerRun, ProwlarrError>()
   let fatal: ProwlarrError | undefined
 
   const fail = (run: IndexerRun, retryAt: number, code: UsenetFailureCode, message: string) => {
@@ -541,6 +542,10 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
     run.answered = false
     run.retryAt = Math.max(run.retryAt, retryAt)
     parts().indexerFailures.set(indexerKey(fingerprint, run.indexer.id), { code, message })
+  }
+  const failSearch = (run: IndexerRun, failure: ProwlarrError) => {
+    fail(run, retryTime(run.channel, failure, parts().now()), failure.code, failure.message)
+    parts().warnings.warn(run.channel, `Prowlarr search of ${run.name} failed: ${failure.message}`)
   }
   const refused = (run: IndexerRun): boolean => {
     const limit = searchLimit(config, run.indexer)
@@ -569,7 +574,7 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
       outcome: settled => {
         if (settled.ok) return settled.value === REFUSED ? undefined : ANSWERED
         const failure = requestFailure(settled.error, 'search')
-        return failure.scope === 'prowlarr' ? undefined : failedOutcome(failure)
+        return failure.scope === 'prowlarr' || failure.code === 'network' ? undefined : failedOutcome(failure)
       },
     })
     let results: ProwlarrSearchResult[] | typeof REFUSED
@@ -591,10 +596,11 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
       if (cancelled()) return
       const failure = requestFailure(error, 'search')
       if (failure.scope === 'prowlarr') fatal ??= failure
-      else {
-        fail(run, retryTime(run.channel, failure, parts().now()), failure.code, failure.message)
-        parts().warnings.warn(run.channel, `Prowlarr search of ${run.name} failed: ${failure.message}`)
-      }
+      else if (failure.code === 'network') {
+        run.active = false
+        run.answered = false
+        dropped.set(run, failure)
+      } else failSearch(run, failure)
       return
     }
     if (results === REFUSED) return
@@ -621,6 +627,16 @@ async function runSearch(flight: SearchFlight, request: SearchRequest): Promise<
     if (cancelled()) return SEARCH_CANCELLED
     if (fatal || settled()) break
   }
+
+  // One dropped connection may be one indexer's. When no indexer answered, it is Prowlarr that cannot be reached.
+  if (dropped.size && !found.size && !runs.some(run => run.answered)) {
+    fatal ??= [...dropped.values()][0]
+    usenetParts().indexers.expire(settings)
+  } else
+    for (const [run, failure] of dropped) {
+      parts().scheduler.recordOutcome(run.channel, failedOutcome(failure))
+      failSearch(run, failure)
+    }
 
   const queries = runs.filter(run => run.queries).map(run => ({ indexer: run.name, count: run.queries }))
   if (fatal) {

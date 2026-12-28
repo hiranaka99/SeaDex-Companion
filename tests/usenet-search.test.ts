@@ -931,6 +931,51 @@ test('a refused Prowlarr key fails the whole lookup, stores nothing, and is not 
   assert.equal((await resolveSource(config(), SOURCE, TERMS, { limit: 3 })).availability.state, 'no_match')
 })
 
+test('an unreachable Prowlarr fails the whole lookup and stores nothing, also while its indexer list is known', async t => {
+  let now = AT
+  const down = () => Promise.reject(new TypeError('fetch failed'))
+  const fake = setup(t, { indexers: [GEEK, SLUG] }, {}, { now: () => now })
+  await relist()
+  fake.search = down
+  const failed = await searchSource(config(), SOURCE, TERMS)
+  assert.equal(failed.availability.state, 'lookup_failed')
+  assert.match(failed.availability.error ?? '', /^Could not reach Prowlarr/)
+  assert.equal(record(), undefined)
+  assert.deepEqual(usenetSearchPauses(), [])
+
+  fake.indexers = 'starting' as unknown as unknown[]
+  fake.calls.length = 0
+  await searchSource(config(), release('Second'), terms('Second'))
+  assert.equal(searches(fake).length, 0, 'the indexer list is read again before anything is searched')
+  now += HOUR
+  assert.equal(searchSnapshot(config(), SOURCE.id).availability.state, 'not_checked')
+})
+
+test('one dropped connection is the failure of its indexer when another one answered', async t => {
+  const fake = setup(t, {
+    indexers: [GEEK, SLUG],
+    search: indexerId =>
+      indexerId === 2
+        ? feed(2, [{ title: '[Vault] Show', link: 'post', size: 1.08 }])
+        : Promise.reject(new TypeError('fetch failed')),
+  })
+  const found = await searchSource(config(), SOURCE, TERMS)
+  assert.deepEqual([found.availability.state, found.availability.candidate_count], ['unverified', 1])
+  assert.deepEqual(
+    record()?.indexers.map(indexer => [indexer.name, indexer.answered]),
+    [
+      ['Geek', true],
+      ['Slug', false],
+    ],
+  )
+  for (const tag of ['Second', 'Third']) await searchSource(config(), release(tag), terms(tag))
+  assert.deepEqual(
+    usenetSearchPauses().map(pause => pause.label),
+    ['Slug'],
+  )
+  assert.equal(searches(fake, 5).length, 3)
+})
+
 test('a hash lookup still gets a slot while every indexer search hangs', async t => {
   const hang = gate()
   const fake = setup(t, {
