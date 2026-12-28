@@ -8,7 +8,10 @@ export const BASE_DIR = MODULE_DIR.endsWith(join('dist', 'server'))
 export const DATA_DIR = process.env.DATA_DIR || BASE_DIR
 export const STATIC_DIR = process.env.STATIC_DIR || join(BASE_DIR, 'static')
 export const CONFIG_FILE = join(DATA_DIR, 'config.json')
-export const SECRETS_KEY_FILE = process.env.SECRETS_KEY_FILE || join(DATA_DIR, '.seadex-key')
+// An installed update runs in its own folder, so a relative path starts at the image's, where it names the same file.
+export const SECRETS_KEY_FILE = process.env.SECRETS_KEY_FILE
+  ? resolve(process.env.SEADEX_IMAGE_ROOT || '.', process.env.SECRETS_KEY_FILE)
+  : join(DATA_DIR, '.seadex-key')
 export const CACHE_FILE = join(DATA_DIR, 'anilist_cache.json')
 export const ANIME_IDS_FILE = join(DATA_DIR, 'anime_ids.json')
 export const RESULTS_FILE = join(DATA_DIR, 'last_results.json')

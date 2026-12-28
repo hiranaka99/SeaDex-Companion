@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import fs, {
@@ -9,6 +9,7 @@ import fs, {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -91,6 +92,25 @@ describe('update bundle archives', () => {
     await assert.rejects(unpackTarGz(Buffer.from('not gzip')), /incorrect header check/)
     assert.throws(() => packTarGz([{ path: '../escape', data: Buffer.alloc(0) }]), /Unsafe archive path/)
   })
+})
+
+test('a relative SECRETS_KEY_FILE names the same file from an installed update', t => {
+  const imageRoot = temporaryDirectory(t)
+  const updateRoot = temporaryDirectory(t)
+  const paths = new URL('../server/paths.js', import.meta.url).href
+  const keyFile = (cwd: string, env: Record<string, string>) =>
+    execFileSync(
+      process.execPath,
+      ['-e', `import(${JSON.stringify(paths)}).then(m => console.log(m.SECRETS_KEY_FILE))`],
+      {
+        cwd,
+        env: { ...process.env, SECRETS_KEY_FILE: 'data/my.key', ...env },
+        encoding: 'utf8',
+      },
+    ).trim()
+  const expected = join(imageRoot, 'data', 'my.key')
+  assert.equal(keyFile(updateRoot, { SEADEX_IMAGE_ROOT: imageRoot }), expected)
+  assert.equal(realpathSync(dirname(dirname(keyFile(imageRoot, { SEADEX_IMAGE_ROOT: '' })))), realpathSync(imageRoot))
 })
 
 test('versions are ordered with each prerelease before its finished version', () => {
