@@ -1523,6 +1523,48 @@ test('a release of two uploads waits until each of them has an NZB, then sends t
   )
 })
 
+test('a release that covers more than its season is looked up and sent with every upload it has', async t => {
+  const fake = setup(t)
+  const [first, second] = [show('Show S1'), show('Show S2')]
+  const hashes = ['1', '2'].map(digit => digit.repeat(40))
+  fake.posts.Show = ['packed-1', 'packed-2'].map((link, index) => ({
+    title: `[Vault] Show S${index + 1}`,
+    link,
+    size: 1.08,
+  }))
+  for (const { link } of fake.posts.Show) fake.bodies[link] = SIZE_ONLY_NZB
+  const inSplitSeason = { season: 1, split_seasons: [1, 2] }
+  const scope = { selected_files: first.files.map(file => file.name), whole_release: { seasons: [1, 2], held: [] } }
+  const privateUploads = privateRow('Show', { ...scope, private_sources: [first, second] })
+  const publicUploads = publicRow('Show', hashes[0])
+  Object.assign(publicUploads.releases[0], {
+    ...scope,
+    torrent_files: hashes.map((hash, index) => ({ hash, files: [first, second][index].files })),
+  })
+  await Promise.all(hashes.map(hash => resolveUsenetHash(config(), hash)))
+  for (const { result, sources } of [
+    { result: privateUploads, sources: [first.id, second.id] },
+    { result: publicUploads, sources: hashes },
+  ]) {
+    const results = [{ ...result, ...inSplitSeason }]
+    const settings = config()
+    const [found] = await observe(settings, [row('Show')], results, { search: [row('Show')] })
+    assert.deepEqual(
+      found.hashes.map(copy => copy.hash),
+      sources,
+    )
+    const nzb = { [sources[0]]: entryOf('packed-1'), [sources[1]]: entryOf('packed-2') }
+    const { review } = await reviewOf(settings, results, [
+      { ...row('Show'), protocol: 'usenet', nzb, whole_release: true },
+    ])
+    assert.deepEqual(review.blocked, [])
+    assert.deepEqual(
+      review.units.map(unit => unit.source_hash),
+      sources,
+    )
+  }
+})
+
 test('the proven copy of one upload is not sent again as the choice for the other', async t => {
   const { uploads, review } = await twoUnprovenUploads(t, { 'packed-2': exactNzb('Show S2') })
   for (const nzb of [entryOf('packed-2'), { [uploads[0]]: entryOf('packed-2') }]) {

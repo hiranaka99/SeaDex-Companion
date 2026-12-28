@@ -527,6 +527,9 @@ export interface UsenetRowView {
     intro: string
     ready: boolean
     sendable: boolean
+    /** The post is sent as the whole release, since Usenet cannot fetch the row's own files alone. */
+    whole: boolean
+    refused: string | null
     uploads: (UploadCandidates & { label: string | null })[]
     /** Set when more than one upload needs an NZB; `waits` says what is still missing. */
     choice: { nzbs: Record<string, string>; waits: string | null } | null
@@ -1071,6 +1074,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     const nzbCandidates = uploads.flatMap(({ list }) => list.map(item => item.candidate))
     const refreshing = Boolean(seasonAvailability?.loading) || rowAvailability?.refreshing === true
     const refreshError = rowAvailability ? availabilityErrors([rowAvailability]) : null
+    const nzbRefused = (!offer && sendRoute.usenet.refused) || null
     const usenet: UsenetRowView | null =
       usenetEnabled && !forbidden
         ? {
@@ -1108,9 +1112,13 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
             refreshError: refreshError ? { message: refreshError, usable: usenetUsable } : null,
             candidates: nzbCandidates.length
               ? {
-                  intro: candidatesIntro(nzbCandidates, uploads.length),
+                  intro: nzbRefused
+                    ? `Found but not proven. ${nzbRefused}.`
+                    : candidatesIntro(nzbCandidates, uploads.length),
                   ready: send.usenetReady,
-                  sendable: send.usenetReady && !inClient && !complete,
+                  sendable: send.usenetReady && !inClient && !complete && !nzbRefused,
+                  whole: offer !== null,
+                  refused: nzbRefused,
                   uploads: uploads.map(upload => ({
                     ...upload,
                     label: uploads.length > 1 ? uploadLabel(inspected ?? rel, upload) : null,
@@ -1522,7 +1530,10 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
     payload: SendPayload,
     protocol: DownloadProtocol,
   ): Promise<ReviewedPlan | null> => {
-    const release = seasonOf(ref.key)?.releases[ref.release]
+    const season = seasonOf(ref.key)
+    const release = season?.releases[ref.release]
+    const whole =
+      payload.kind === 'whole' || (payload.kind === 'nzb' && season && release && wholeReleaseOf(season, release))
     const cuts = release && payload.kind === 'season' && protocol === 'torrent' ? cutsOf(ref.key, release) : []
     const preflight = await ports.review.preflightDownload(
       [
@@ -1531,7 +1542,7 @@ export function createReleaseActions(ports: ReleaseActionsPorts, initial: CardIn
           identity,
           protocol,
           ...(payload.kind === 'nzb' ? { nzb: payload.nzb } : {}),
-          ...(payload.kind === 'whole' ? { whole_release: true } : {}),
+          ...(whole ? { whole_release: true } : {}),
           ...(cuts.length ? { cuts } : {}),
         },
       ],

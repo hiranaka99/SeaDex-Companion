@@ -1416,6 +1416,48 @@ test('a whole-release send asks for the whole release, also when it is sent anyw
   assert.deepEqual(world.calls.send, [['plan-1', 'torrent', { whole_source: true, disk_space: true }]])
 })
 
+test('an unproven NZB is sent as the whole release where Usenet cannot fetch the row alone, or not offered', async () => {
+  const narrowed = (scope: 'narrowed' | 'inseparable'): Release => ({
+    ...privateRelease,
+    selected_files: ['Show - 01.mkv'],
+    episode_selection: { covered: [1, 2], held: [2], target: [1], wanted: [1], scope },
+  })
+  const split: Release = { ...privateRelease, whole_release: { seasons: [1, 2], held: [] } }
+  const inSplitSeason = { split_seasons: [1, 2] }
+  const cases: { result: ResultItem; whole: boolean }[] = [
+    { result: season([split], inSplitSeason), whole: true },
+    { result: season([narrowed('narrowed')]), whole: true },
+    { result: season([privateRelease]), whole: false },
+  ]
+  for (const { result, whole } of cases) {
+    const world = memoryWorld({ availability: everyRelease(searched(candidate('nzb-7'))) })
+    const { card, row } = await openCard(config('choose'), [result], world)
+    const { sendable, whole: asWhole, intro } = row().usenet!.candidates!
+    assert.deepEqual([sendable, asWhole], [true, whole])
+    assert.match(intro, /you can still download it/)
+    await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'nzb', nzb: 'nzb-7' } })
+    await card.dispatch({ type: 'confirm', prompt: row().prompt!.id })
+    const [[[asked]]] = world.calls.preflight
+    assert.deepEqual([asked.nzb, asked.whole_release], ['nzb-7', whole || undefined])
+  }
+
+  const world = memoryWorld({ availability: everyRelease(searched(candidate('nzb-7'))) })
+  const { card, row } = await openCard(config('choose'), [season([narrowed('narrowed')], inSplitSeason)], world)
+  assert.deepEqual(
+    { ...row().usenet!.candidates!, uploads: [] },
+    {
+      intro: `Found but not proven. ${sendRouteWording('episode_selection')}.`,
+      ready: true,
+      sendable: false,
+      whole: false,
+      refused: sendRouteWording('episode_selection'),
+      uploads: [],
+      choice: null,
+    },
+  )
+  assert.equal(await card.dispatch({ type: 'send', ref: ref(0), payload: { kind: 'nzb', nzb: 'nzb-7' } }), false)
+})
+
 const misfitRelease: Release = {
   ...publicRelease,
   releaseGroup: 'NAN0',

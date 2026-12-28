@@ -8,6 +8,7 @@ import type { PrivateSource, Release } from '../shared/contracts.js'
 import type { UsenetAvailabilityResult, UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { knownProwlarrIndexers, prowlarrSettings } from './prowlarr.js'
 import { sendReadiness, sendRoutes } from '../shared/send-routes.js'
+import { wholeRelease, wholeReleaseOf } from '../shared/split-season.js'
 import { searchContext } from './private-sources.js'
 import {
   aggregateHashStates,
@@ -363,6 +364,9 @@ export async function usenetAvailability(
   const resultsByKey = new Map(results.map(result => [result.key, result]))
   const releaseAt = (row: DownloadSelectionRef) =>
     Number.isSafeInteger(row.release) && row.release >= 0 ? resultsByKey.get(row.key)?.releases[row.release] : undefined
+  /** Usenet sends a release that covers more than its row only as a whole, so every upload of it needs a copy. */
+  const sentOverUsenet = (row: DownloadSelectionRef, release: Release) =>
+    wholeReleaseOf(resultsByKey.get(row.key)!, release) ? wholeRelease(release) : release
   const listed = selections.map(selection => {
     const release = releaseAt(selection)
     if (!release)
@@ -382,14 +386,14 @@ export async function usenetAvailability(
   const selected = listed.filter(({ release }) => !releaseForbidden(release))
   for (const row of cancelVerify) {
     const release = releaseAt(row)
-    if (release) cancelCopyChecks(config, release)
+    if (release) cancelCopyChecks(config, sentOverUsenet(row, release))
   }
   const searched = new Set(search.map(rowKey))
   const verified = new Set(verify.map(rowKey))
   const copies = await resolveUsenetCopies(
     config,
     selected.map(({ selection, release }) => ({
-      release,
+      release: sentOverUsenet(selection, release),
       result: resultsByKey.get(selection.key),
       intent: searched.has(rowKey(selection)) ? 'search' : verified.has(rowKey(selection)) ? 'check' : 'look',
       refresh,
