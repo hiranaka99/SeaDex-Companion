@@ -429,6 +429,8 @@ By default, the `seadex-data` volume stores your settings, account, integration 
 
 Back up the complete volume before upgrading or moving to another host. Keep the encryption key (the hidden file `.seadex-key`) and the rest of the data together so your saved integration credentials remain usable. Without `usenet_search.json` and `nzb_store/`, releases are searched and checked again, and the checks count as downloads on your indexers. Keep a pre-upgrade backup if you may need to return to an older version.
 
+If you use a folder or network share instead of the volume, the app needs to read and write it as user ID 1000. When the storage does not let the container change the owner of its files, as many NFS shares do, the container log says **Could not make /app/data belong to user 1000** and the app starts anyway. If it then reports files it cannot read or write, give user ID 1000 access on the storage itself.
+
 To store the key outside the volume, mount the key file in the container and set `SECRETS_KEY_FILE` to its path inside the container. Use the existing key if you already have saved credentials. The app accepts 32 raw bytes, 64 hexadecimal characters or the same 32 bytes encoded in Base64. Back up the external key separately.
 
 If the key file is missing or does not match, the app still starts, and **Configuration** says that your saved credentials cannot be read. Scans wait until they can, and a scheduled scan that came due in the meantime then runs. You have two ways out:
