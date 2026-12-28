@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { DEFAULT_CONFIG } from '../server/config.js'
 import { configRoutes } from '../server/config-routes.js'
 import { HttpError } from '../server/http-error.js'
 import { scanRequests } from '../server/http.js'
 import { buildScanHistoryEntry } from '../server/history.js'
+import { arrWebhookEvent } from '../server/arr-webhook-events.js'
 import { createScanService, type ScanDependencies } from '../server/scan.js'
 import { recentLog } from '../server/logging.js'
 import { settleJsonWrites } from '../server/persistence.js'
@@ -165,14 +166,14 @@ test('a partial scan writes status tags but sends no notifications, and the earl
     assert.ok(recentLog().lines.some(line => line.includes('Notifications skipped after partial scan')))
   }))
 
-test('a cancelled notification still forgets the ended ignores, once the earlier notifications are done', () =>
+test('a cancelled notification still updates the notified list, once the earlier notifications are done', () =>
   withScanState(async () => {
     const earlier = Promise.withResolvers<number>()
     const calls: string[] = []
     let scans = 0
     const service = scanFixture({
-      forgetEndedIgnores: () => {
-        calls.push(`forgotten ${++scans}`)
+      updateNotified: () => {
+        calls.push(`noted ${++scans}`)
       },
       autoNotifyNew: async () => {
         calls.push(`notifications ${scans}`)
@@ -189,11 +190,43 @@ test('a cancelled notification still forgets the ended ignores, once the earlier
         settled = true
       })
     await idle()
-    assert.deepEqual(calls, ['forgotten 1', 'notifications 1'], 'The earlier notifications would overwrite the list')
+    assert.deepEqual(calls, ['noted 1', 'notifications 1'], 'The earlier notifications would overwrite the list')
     assert.equal(settled, false, 'The next scan waits for the list')
     earlier.resolve(0)
     await postScan
-    assert.deepEqual(calls, ['forgotten 1', 'notifications 1', 'forgotten 2'])
+    assert.deepEqual(calls, ['noted 1', 'notifications 1', 'noted 2'])
+  }))
+
+test('the scan history keeps the first failure of a queued scan, not each retry of it', t =>
+  withScanState(async () => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000_000 })
+    const recorded: string[] = []
+    let down = true
+    const service = scanFixture({
+      seadexBest: async () => {
+        if (down) throw new Error('SeaDex unavailable')
+        return new Map()
+      },
+      recordScanHistory: async (comparison, at, _file, trigger, metadata) => {
+        const entry = buildScanHistoryEntry(comparison, at, trigger, metadata)
+        recorded.push(`${entry.trigger} ${entry.outcome}`)
+        return entry
+      },
+    })
+    scanCoordinator().queueWebhook(arrWebhookEvent('sonarr', 'SeriesAdd'), 1)
+    for (const wait of [10, 300, 300]) {
+      t.mock.timers.tick(wait * 1000)
+      await scanCoordinator().runDue(() => DEFAULT_CONFIG, service.run)
+      assert.equal(scanCoordinator().statusFields().error, 'SeaDex unavailable')
+      assert.equal(scanCoordinator().statusFields().webhook_scan.queued, true)
+    }
+    assert.deepEqual(recorded, ['sonarr failed'])
+    down = false
+    t.mock.timers.tick(300_000)
+    await scanCoordinator().runDue(() => DEFAULT_CONFIG, service.run)
+    await scanCoordinator().postScanSettled()
+    assert.equal(scanCoordinator().statusFields().webhook_scan.queued, false, 'The titles were read')
+    assert.deepEqual(recorded, ['sonarr failed', 'sonarr success'])
   }))
 
 test('a scan cancelled while the last one writes its status tags writes and sends nothing', () =>
@@ -319,6 +352,44 @@ test('Discord messages are spaced out, with no pause after the last one', async 
   })
   assert.equal(sent, 3)
   assert.deepEqual(events, ['message', 'pause 500', 'message', 'pause 500', 'message'])
+})
+
+describe('when Discord accepts no more messages for now', () => {
+  const limited = (retryAfter: number) => Response.json({ retry_after: retryAfter }, { status: 429 })
+  const accepted = () => new Response(null, { status: 204 })
+
+  async function send(t: TestContext, answer: (request: number) => Response) {
+    let requests = 0
+    const discord = t.mock.method(globalThis, 'fetch', async () => answer(++requests))
+    const pauses: number[] = []
+    const results = ['One', 'Two', 'Three'].map(title => resultItem({ title }))
+    const sent = await sendToDiscord('https://discord.example/webhook', results, undefined, async milliseconds => {
+      pauses.push(milliseconds)
+    })
+    // A second mock over this one would outlive the test.
+    discord.mock.restore()
+    return { sent, requests, pauses }
+  }
+
+  test('a message waits as long as Discord asks and is sent again', async t => {
+    const answers = [accepted, () => limited(12.5), accepted, accepted]
+    assert.deepEqual(await send(t, request => answers[request - 1]()), {
+      sent: 3,
+      requests: 4,
+      pauses: [500, 12_500, 500],
+    })
+  })
+
+  test('the wait is read from the header when the answer is no JSON', async t => {
+    const page = () => new Response('<html>', { status: 429, headers: { 'Retry-After': '7' } })
+    const { sent, pauses } = await send(t, request => (request === 1 ? page() : accepted()))
+    assert.deepEqual([sent, pauses[0]], [3, 7_000])
+  })
+
+  test('the batch stops when the wait is too long or never ends', async t => {
+    assert.deepEqual(await send(t, () => limited(3_600)), { sent: 0, requests: 1, pauses: [] })
+    assert.deepEqual(await send(t, () => limited(1)), { sent: 0, requests: 5, pauses: [1_000, 1_000, 1_000, 1_000] })
+  })
 })
 
 test('no text in a Discord message can mention anyone', async t => {

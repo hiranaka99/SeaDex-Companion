@@ -21,6 +21,7 @@ export function untilCancelled<T>(work: Promise<T>, signal = scanRequests.getSto
 }
 
 export const httpStatus = (response: Response): string => `HTTP ${response.status}`
+export const tooManyRequests = (response: Response): boolean => response.status === 429
 
 export class ApiStatusError extends Error {
   readonly serverError: boolean

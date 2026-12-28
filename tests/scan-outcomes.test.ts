@@ -38,6 +38,25 @@ describe('an upgrade that was announced', () => {
     assert.deepEqual(await announced(), [])
   })
 
+  test('is announced once its files are replaced, whether or not a scan that found Radarr down saw them', async () => {
+    const show = scannedLibrary([
+      { title: 'Show', releases: [seasonCandidate('Remux', 1, 'a')] },
+      { title: 'Film', movie: true, releases: [encode] },
+    ])
+    await show.scan()
+    show.hold('Show', { Remux: EPISODES })
+    await show.scanWithRadarrDown()
+    assert.equal(show.season('Show').status, 'best')
+    show.hold('Show', { Old: EPISODES })
+    await show.scanWithRadarrDown()
+    assert.deepEqual(show.announced(), [])
+    await show.scan()
+    assert.deepEqual(
+      show.announced().map(result => [result.title, Boolean(result.regression)]),
+      [['Show', true]],
+    )
+  })
+
   test('is not announced again when a scan finds no AniList match for its title in between', async () => {
     const show = scannedLibrary([{ title: 'Show', releases: [remux] }])
     await show.scan()

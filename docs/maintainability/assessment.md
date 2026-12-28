@@ -12,7 +12,7 @@ A notification is sent for a season with wanted parts, or for a regression that 
 
 Up to 3.6.3 `notified.json` held result keys, which end in the groups of all parts of a season. The first scan that finds the season reads such an entry as every upgrade still offered to one of those groups, or as all of them when the key is still the season's own, so an update repeats no message.
 
-A season or part whose ignore a scan ended is forgotten too (`forgetEndedIgnores`), so it is announced again when it is wanted. That is a step of its own, which also runs when the scan is partial or its notifications are cancelled, since no later scan finds the ignore ended. The announcement then comes with the next complete scan, without the change details, which only the comparison that ended the ignore has.
+A season or part whose ignore a scan ended is forgotten too (`updateNotified`), so it is announced again when it is wanted. That is a step of its own, which also runs when the scan is partial or its notifications are cancelled, since no later scan finds the ignore ended. The announcement then comes with the next complete scan, without the change details, which only the comparison that ended the ignore has.
 
 A part whose releases are all excluded and which the library does not already settle has the outcome `outside_preferences` (a season of such parts alone reports `uncovered`), while its releases stay listed for an explicit single download. The exception is a part where SeaDex's own pick is excluded for its episode order: that better release still exists, so the part keeps its upgrade and is simply not wanted, since nothing is offered.
 

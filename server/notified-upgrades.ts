@@ -3,6 +3,31 @@ import { lastingKey } from '../shared/ids.js'
 import { wantedParts } from '../shared/download-plan.js'
 import type { ResultItem } from './types.js'
 
+const UNSENT_REGRESSION = 'regression:'
+
+export interface UnsentRegression {
+  entry: string
+  season: string
+  description: string
+}
+
+/** Kept in the notified list, as no later scan finds the regression again. */
+export function unsentRegression(season: string, description: string): UnsentRegression {
+  return { entry: `${UNSENT_REGRESSION}${JSON.stringify([season, description])}`, season, description }
+}
+
+export function unsentRegressions(notified: ReadonlySet<string>): UnsentRegression[] {
+  return [...notified].flatMap(entry => {
+    if (!entry.startsWith(UNSENT_REGRESSION)) return []
+    try {
+      const [season, description] = JSON.parse(entry.slice(UNSENT_REGRESSION.length)) as unknown[]
+      return typeof season === 'string' && typeof description === 'string' ? [{ entry, season, description }] : []
+    } catch {
+      return []
+    }
+  })
+}
+
 interface NotifiedUpgrade {
   key: string
   part: string

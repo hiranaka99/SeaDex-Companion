@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { api } from '../server/http.js'
 import { createAniList, pickAniListSearchResult } from '../server/anilist.js'
@@ -603,6 +603,7 @@ test('notifications delivered before interruption remain marked as delivered', a
       async (_webhook, results, onSent) => {
         sent.push(results.map(result => result.title))
         onSent?.(results[0])
+        assert.equal(JSON.parse(readFileSync(NOTIFIED_FILE, 'utf8')).length, sent.length, 'Saved before the batch ends')
         throw new Error('Interrupted')
       },
     )
