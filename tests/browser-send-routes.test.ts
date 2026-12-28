@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ProwlarrCoverage, Release } from '../shared/contracts.js'
 import type { DownloadMode } from '../shared/download-contracts.js'
-import type { UsenetAvailabilityResult, UsenetUnitState } from '../shared/usenet-contracts.js'
+import type { UsenetAvailabilityResult, UsenetHashAvailability, UsenetUnitState } from '../shared/usenet-contracts.js'
 import { DEFAULT_CONFIG, publicConfig } from '../server/config.js'
 import { browserSendRoutes } from '../frontend/src/send-routes.js'
 import { sendRouteWording } from '../shared/send-routes.js'
@@ -57,6 +57,15 @@ const row = (
   ...changes,
 })
 
+const copy = (state: UsenetUnitState, changes: Partial<UsenetHashAvailability> = {}): UsenetHashAvailability => ({
+  hash: 'a'.repeat(40),
+  state,
+  ...changes,
+})
+const FOUND = copy('available', { provider: 'animetosho' })
+const OLD_ABSENCE = copy('no_match', { provider: 'prowlarr', stale: true })
+const OLD_FAILURE = copy('lookup_failed', { provider: 'prowlarr', stale: true })
+
 const AVAILABILITY = {
   none: undefined,
   proven: row('available', { search: 'prowlarr' }),
@@ -65,6 +74,24 @@ const AVAILABILITY = {
   fallback: row('no_match', { fallback: 'prowlarr' }),
   ruledOut: row('no_match', { search: 'prowlarr' }),
   failed: row('lookup_failed', { search: 'prowlarr' }),
+  halfUnsearched: row('incomplete', { fallback: 'prowlarr', hashes: [FOUND, copy('no_match')] }),
+  halfProcessing: row('incomplete', {
+    fallback: 'prowlarr',
+    hashes: [FOUND, copy('no_match'), copy('processing', { provider: 'animetosho' })],
+  }),
+  halfRuledOut: row('incomplete', { search: 'prowlarr', hashes: [FOUND, copy('no_match', { provider: 'prowlarr' })] }),
+  oldAbsence: row('no_match', { search: 'prowlarr', hashes: [OLD_ABSENCE] }),
+  oldFailure: row('lookup_failed', { search: 'prowlarr', hashes: [OLD_FAILURE] }),
+  halfOldAbsence: row('incomplete', { search: 'prowlarr', hashes: [FOUND, OLD_ABSENCE] }),
+  oldWithResults: row('no_match', { search: 'prowlarr', hashes: [{ ...OLD_ABSENCE, candidate_count: 2 }] }),
+  prowlarrDown: row('no_match', {
+    search: 'prowlarr',
+    hashes: [{ ...OLD_ABSENCE, refresh_error: 'Prowlarr returned HTTP 503' }],
+  }),
+  indexerDown: row('lookup_failed', {
+    search: 'prowlarr',
+    hashes: [OLD_ABSENCE, copy('lookup_failed', { provider: 'animetosho', stale: true })],
+  }),
 }
 
 test('a proven Usenet copy is sendable, one a search or NZB check may still prove is pending', () => {
@@ -79,6 +106,15 @@ test('a proven Usenet copy is sendable, one a search or NZB check may still prov
     ['fallback', false, true, null],
     ['ruledOut', false, false, 'no_usenet_copy'],
     ['failed', false, false, 'no_usenet_copy'],
+    ['halfUnsearched', false, true, null],
+    ['halfProcessing', false, false, 'no_usenet_copy'],
+    ['halfRuledOut', false, false, 'no_usenet_copy'],
+    ['oldAbsence', false, true, null],
+    ['oldFailure', false, true, null],
+    ['halfOldAbsence', false, true, null],
+    ['oldWithResults', false, false, 'no_usenet_copy'],
+    ['prowlarrDown', false, false, 'no_usenet_copy'],
+    ['indexerDown', false, false, 'no_usenet_copy'],
   ]
   for (const [availability, sendable, pending, reason] of cases) {
     const route = browserSendRoutes(private_).release(ORDINARY, privateRelease, AVAILABILITY[availability])

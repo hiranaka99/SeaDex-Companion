@@ -16,9 +16,9 @@ import {
   statusFailureCode,
   transportFailure,
 } from './indexer-http.js'
-import type { TransportWords } from './indexer-http.js'
+import type { RequestFailure, TransportWords } from './indexer-http.js'
 
-const NZB_TIMEOUT_MS = 30_000
+export const NZB_TIMEOUT_MS = 30_000
 export const NZB_MAX_BYTES = 16 * 1024 * 1024
 
 export interface UsenetSourceFile {
@@ -80,6 +80,8 @@ export interface NewznabFailure {
   message: string
   retryAfterMs?: number
   scope: NewznabFailureScope
+  /** The indexer no longer has the entry asked for. */
+  gone?: true
 }
 
 export interface NewznabSearchRequest extends NewznabSource {
@@ -214,7 +216,7 @@ function newznabErrorFailure(code: number, source: NewznabSource): NewznabFailur
     case 202:
       return failure('invalid_response', `${indexer} rejected the request parameters (code ${code})`)
     case 300:
-      return failure('server', `${indexer} refused the resource (code 300)`)
+      return { ...failure('server', `${indexer} refused the resource (code 300)`), gone: true }
     default:
       return failure('server', `${indexer} reported an error (code ${code})`)
   }
@@ -257,6 +259,15 @@ export async function readNzb(response: Response, source: NewznabSource): Promis
   return { kind: 'nzb', bytes, files: document.files }
 }
 
+export class ProviderNzbError extends Error {
+  constructor(
+    readonly failure: RequestFailure & { gone?: boolean },
+    options?: ErrorOptions,
+  ) {
+    super(failure.message, options)
+  }
+}
+
 const NZB_FETCH: TransportWords = {
   timedOut: 'NZB fetch timed out',
   cancelled: 'NZB fetch cancelled',
@@ -282,16 +293,16 @@ export async function fetchProviderNzb(
       fetchImpl,
     )
   } catch (error) {
-    throw new Error(transportFailure(error, NZB_FETCH, settings.signal).message, { cause: error })
+    throw new ProviderNzbError(transportFailure(error, NZB_FETCH, settings.signal), { cause: error })
   }
   const status = httpStatusFailure(response, provider, { keyed: Boolean(settings.apiKey) })
-  if (status) throw new Error(status.message)
+  if (status) throw new ProviderNzbError({ ...status, gone: response.status === 404 || response.status === 410 })
   let read: NzbRead
   try {
     read = await readNzb(response, { indexer: provider })
   } catch (error) {
-    throw new Error(transportFailure(error, NZB_FETCH, settings.signal).message, { cause: error })
+    throw new ProviderNzbError(transportFailure(error, NZB_FETCH, settings.signal), { cause: error })
   }
-  if (read.kind === 'failed') throw new Error(read.failure.message)
+  if (read.kind === 'failed') throw new ProviderNzbError(read.failure)
   return read.bytes
 }

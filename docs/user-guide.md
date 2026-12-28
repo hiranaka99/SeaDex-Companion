@@ -256,7 +256,7 @@ To download over Usenet:
 
 Public-tracker releases come from AnimeTosho or AmeNZB. Prowlarr is searched for them only as a fallback, after the ones you enabled found no NZB, so with both switched off public-tracker releases have no Usenet copy. Private-tracker releases need only Prowlarr with a Usenet indexer, as described under [Usenet copies](#usenet-copies).
 
-Release details report the last-known Usenet source, its size, and when the provider checked it. Cached results survive restarts and remain visible while older or missing information is checked in the background. If a provider rate-limits requests, background checks pause and resume on their own; the sidebar shows when they continue. Changing the provider's address or API key, or switching it off, ends its pause at once.
+Release details report the last-known Usenet source, its size, and when the provider checked it. Cached results survive restarts and remain visible while older or missing information is checked in the background. If a provider rate-limits requests, background checks pause and resume on their own; the sidebar shows when they continue. Until then a download from that provider is not sent, and the message says when to try again. Changing the provider's address or API key, or switching it off, ends its pause at once.
 
 In **Choose per release** mode, pick **Torrent** or **Usenet** per release. Releases without a public magnet can become Usenet-only, and releases no source carries stay torrent-only.
 
@@ -307,7 +307,7 @@ Under **Configuration → Downloads → Private-tracker releases**, **Search Use
 
 Two limits apply to each indexer over any 24 hours:
 
-- **Daily searches per indexer** (default 100) counts background searches only; searches you start are not counted.
+- **Daily searches per indexer** (default 100) counts background searches only; searches you start are not counted. A release the other indexers do not have still counts as not searched while one indexer was left out for this limit, and **Upgrade plan** asks that indexer when you choose the release.
 - **Daily NZB checks per indexer** (default 20) counts every NZB SeaDex Companion fetches through Prowlarr, including checks you start.
 
 0 means no limit from SeaDex Companion. Prowlarr's own query and download limits still apply, and background searches never use more than half of a query limit you set on the indexer in Prowlarr. A changed limit applies to the next search or check.

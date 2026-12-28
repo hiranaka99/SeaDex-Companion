@@ -5,6 +5,7 @@ import type {
   UsenetAvailabilityResult,
   UsenetCandidate,
   UsenetProof,
+  UsenetUnitState,
 } from '../../shared/usenet-contracts.js'
 import { plural } from '../../shared/plural.js'
 import { displayDateTimeMinutes } from './datetime.js'
@@ -148,12 +149,24 @@ export function describeUsenet(
       detail:
         'The indexer is still converting this release on their side; it can take hours after release. Re-check refreshes the status.',
     }
-  if (row.aggregate === 'incomplete')
+  if (row.aggregate === 'incomplete') {
+    const is = (state: UsenetUnitState) => row.hashes.filter(hash => hash.state === state)
+    const part = `Found on Usenet for ${is('available').length} of ${plural(row.hashes.length, privateRelease ? 'upload' : 'torrent')}`
     return {
       usable: false,
-      label: 'Usenet source uncertain',
-      detail: 'The indexers returned incomplete results for this release.',
+      label:
+        row.refreshing && is('not_checked').length
+          ? 'Checking Usenet sources…'
+          : fallback && row.refreshing
+            ? 'Searching Prowlarr…'
+            : `${part}${fallback ? '; Prowlarr not searched yet' : ''}`,
+      detail: is('processing').length
+        ? 'The indexer is still converting the rest of this release on their side; it can take hours after release. Re-check refreshes the status.'
+        : `This release downloads over Usenet only when all of it is there.${
+            fallback ? ' Search Prowlarr to look for the rest on your other Usenet indexers.' : ''
+          }`,
     }
+  }
   if (row.aggregate === 'no_match') {
     const checked = providerNames(row.hashes.flatMap(item => item.providers_checked || []))
     const who = checked.length ? checked.join(' and ') : 'Your Usenet indexers'

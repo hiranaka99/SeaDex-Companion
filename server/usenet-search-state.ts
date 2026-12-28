@@ -71,7 +71,7 @@ const absencesOf = (record: PeekedRecord, indexer: PeekedIndexer): number =>
 
 /** Records of 3.6.3 and earlier mark an indexer skipped for its daily limit only by an answer older than `searched_at`. */
 const wasSkipped = (record: PeekedRecord, indexer: PeekedIndexer): boolean =>
-  indexer.answered && (indexer.skipped === true || indexer.at < record.searched_at)
+  indexer.skipped === true || (indexer.answered && indexer.at < record.searched_at)
 
 function dueTimes(record: PeekedRecord, listed: readonly PeekedIndexer[], now: number): number[] {
   const known = record.candidates.length > 0
@@ -82,11 +82,11 @@ function dueTimes(record: PeekedRecord, listed: readonly PeekedIndexer[], now: n
     return ABSENT_FRESH_STEPS_MS[step]
   }
   return listed.map(indexer => {
+    if (wasSkipped(record, indexer)) return Math.min(record.searched_at, now)
     if (!indexer.answered) {
       const retryAt = Math.max(indexer.retry_at ?? record.retry_at, indexer.at + RETRY_MIN_MS)
       return retryDue(indexer.at, retryAt, now) ? Math.min(retryAt, now) : retryAt
     }
-    if (wasSkipped(record, indexer)) return Math.min(record.searched_at, now)
     const wait = freshFor(indexer)
     if (known) return lastCheckedAt(record) + wait
     const together = listed.filter(other => other.answered && !wasSkipped(record, other) && freshFor(other) === wait)
@@ -109,6 +109,7 @@ export function searchRecordState(
   const wanted = enabled && new Set(everyone)
   const listed = record.indexers.filter(indexer => !wanted || wanted.has(indexer.id))
   const due = dueTimes(record, listed, now)
+  const skipped = listed.some(indexer => wasSkipped(record, indexer))
   const silent = listed.findIndex(indexer => !indexer.answered)
   const standings = record.candidates.map(candidate => standing(candidate, now))
   const proven = record.candidates[standings.indexOf('proven')]
@@ -124,6 +125,8 @@ export function searchRecordState(
       const { code, retry_at } = blocked.check!.unavailable!
       failed = { indexer_id: blocked.indexer_id, indexer: blocked.indexer, code, retry_at }
     } else state = standings.some(entry => entry === 'graded' || entry === 'rejected') ? 'no_match' : 'unverified'
+  } else if (skipped) {
+    state = 'not_checked'
   } else if (silent >= 0) {
     state = 'lookup_failed'
     failed = { indexer_id: listed[silent].id, indexer: listed[silent].name, retry_at: due[silent] }
@@ -154,20 +157,22 @@ export function recordOutcomes(
   current: PeekedRecord | undefined,
   outcomes: readonly IndexerOutcome[],
   at: number,
-  { found }: { found: boolean },
+  { found, manual = false }: { found: boolean; manual?: boolean },
 ): Omit<SearchRecord, 'source_id' | 'fingerprint' | 'candidates'> {
   const previous = new Map(current?.indexers.map(indexer => [indexer.id, indexer]))
   const runs = new Map<number, number>()
   const answers: number[] = []
+  const step = manual ? 0 : 1
   for (const { id, outcome } of outcomes) {
     const old = previous.get(id)
-    if (current && old) runs.set(id, absencesOf(current, old) + (outcome === 'answered' ? 1 : 0))
+    if (current && old)
+      runs.set(id, outcome === 'answered' ? Math.max(1, absencesOf(current, old) + step) : absencesOf(current, old))
     if (outcome === 'answered') answers.push(at)
     else if (outcome === 'not_asked' && current && old?.answered && !wasSkipped(current, old)) answers.push(old.at)
   }
   // An added indexer takes over the run of the others, so that they are asked together from then on.
   const streak = current?.candidates.length ? 0 : (current?.negative_streak ?? 0)
-  const joined = Math.max(1, Math.min(streak + 1, ...runs.values()))
+  const joined = Math.max(1, Math.min(streak + step, ...runs.values()))
 
   const indexers: SearchedIndexer[] = []
   for (const { id, name, outcome, retry_at } of outcomes) {
@@ -175,6 +180,8 @@ export function recordOutcomes(
     const run = found ? {} : { absences: runs.get(id) ?? (outcome === 'answered' ? joined : 0) }
     if (outcome === 'answered') indexers.push({ id, name, answered: true, at, ...run })
     else if (outcome === 'failed') indexers.push({ id, name, answered: false, at, retry_at, ...run })
+    else if (outcome === 'skipped' && !old?.answered)
+      indexers.push({ id, name, answered: false, at: old?.at ?? at, skipped: true, ...run })
     else if (current && old?.answered) {
       const skipped = outcome === 'skipped' || wasSkipped(current, old)
       indexers.push({ id, name, answered: true, at: old.at, ...(skipped ? { skipped } : {}), ...run })
@@ -184,7 +191,7 @@ export function recordOutcomes(
         name,
         answered: false,
         at: old.at,
-        retry_at: old.retry_at ?? current?.retry_at ?? 0,
+        ...(old.skipped ? { skipped: true } : { retry_at: old.retry_at ?? current?.retry_at ?? 0 }),
         ...run,
       })
   }

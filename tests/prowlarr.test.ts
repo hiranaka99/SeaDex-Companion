@@ -1030,4 +1030,25 @@ test('found private torrents are dropped once they expire and another lookup is 
   now = 61 * minute
   cache.keep('later', { kind: 'no_match', reason: 'None' })
   assert.deepEqual([...cache.torrents.keys()], ['later'], 'A found torrent is kept for an hour, a failure for a minute')
+  now = 30 * minute
+  cache.keep('earlier', { kind: 'no_match', reason: 'None' })
+  assert.deepEqual([...cache.torrents.keys()], ['earlier'], 'The system clock was set back')
+})
+
+test('a private torrent lookup that failed before the system clock was set back is repeated', async t => {
+  let now = Date.UTC(2026, 10, 27, 12)
+  t.mock.method(Date, 'now', () => now)
+  const state: FakeState = { calls: [], torrentResults: () => [] }
+  const restore = install(state)
+  const lookup = async () => {
+    await resolvePrivateTorrent(prowlarrConfig(), source, { titles: ['Show'], releaseGroup: 'Vault', tracker: 'AB' })
+    return searches(state)
+  }
+  try {
+    assert.deepEqual([await lookup(), await lookup()], [1, 1])
+    now -= 60 * 60_000
+    assert.equal(await lookup(), 2)
+  } finally {
+    restore()
+  }
 })
