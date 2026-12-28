@@ -165,6 +165,12 @@ for (const { state, breakSettings, problem } of [
     breakSettings: (file: string) => writeFileSync(file, 'by-hand-secret'),
     problem: /config\.json is damaged.*Settings can only be saved once it is repaired or moved away/,
   },
+  {
+    state: 'holds a value the app cannot use',
+    breakSettings: (file: string) =>
+      writeFileSync(file, JSON.stringify({ ...SETTINGS, sonarr_key: 'by-hand-secret', notify_enabled: 'true' })),
+    problem: /config\.json holds a value the app cannot use: notify_enabled must be a boolean\. Settings can only be/,
+  },
 ])
   test(`the app starts when config.json ${state}, saves nothing over it, and has every setting back with the file`, async t => {
     const dataDir = mkdtempSync(join(tmpdir(), 'seadex-unread-settings-'))

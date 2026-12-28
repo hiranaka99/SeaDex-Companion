@@ -1,3 +1,4 @@
+import type { MouseEventHandler } from 'react'
 import { Button } from './ui/button'
 import { Spinner } from './ui/spinner'
 import { type Status } from '../types'
@@ -26,7 +27,7 @@ interface Props {
   onRetryScan: () => void
   onOpenConfig: () => void
   onDismissScan: () => void
-  onExpand: () => void
+  onExpand: MouseEventHandler
 }
 
 function RailNotice({
@@ -38,7 +39,7 @@ function RailNotice({
   notice: OperationNotice
   title?: string
   problem: boolean
-  onExpand: () => void
+  onExpand: MouseEventHandler
 }) {
   return (
     <button

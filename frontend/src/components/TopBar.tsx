@@ -1,5 +1,5 @@
 import { Tooltip } from './ui/tooltip'
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import * as api from '../api'
 import { type Status, type TabId } from '../types'
 import { cx } from '../styles'
@@ -104,6 +104,18 @@ function TopBar({
   const desktopNavRef = useRef<HTMLElement>(null)
   const selectionRef = useRef<HTMLSpanElement>(null)
   const mobile = useMobileLayout()
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  const toggledByKeyboard = useRef(false)
+  const toggleSidebar = (event: MouseEvent) => {
+    toggledByKeyboard.current = event.detail === 0
+    onToggleCollapsed()
+  }
+  // The pressed button is replaced. A mouse needs no focus moved, which would open the new button's tooltip.
+  useLayoutEffect(() => {
+    if (!toggledByKeyboard.current) return
+    toggledByKeyboard.current = false
+    toggleRef.current?.focus({ preventScroll: true })
+  }, [collapsed])
 
   useLayoutEffect(() => {
     positionSelection(desktopNavRef.current, selectionRef.current)
@@ -187,8 +199,9 @@ function TopBar({
           {collapsed ? (
             <Tooltip label="Expand sidebar" side="right">
               <button
+                ref={toggleRef}
                 type="button"
-                onClick={onToggleCollapsed}
+                onClick={toggleSidebar}
                 aria-label="Expand sidebar"
                 className="relative mx-auto grid size-11 shrink-0 animate-fade cursor-pointer place-items-center rounded-xl transition-transform duration-300 hover:scale-105"
               >
@@ -203,8 +216,9 @@ function TopBar({
               <Brand />
               <Tooltip label="Collapse sidebar" side="right">
                 <button
+                  ref={toggleRef}
                   type="button"
-                  onClick={onToggleCollapsed}
+                  onClick={toggleSidebar}
                   aria-label="Collapse sidebar"
                   className="ml-auto grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-panel hover:text-ink"
                 >
@@ -268,7 +282,7 @@ function TopBar({
               onRetryScan={onRetryScan}
               onOpenConfig={onOpenConfig}
               onDismissScan={onDismissScan}
-              onExpand={onToggleCollapsed}
+              onExpand={toggleSidebar}
             />
           </div>
 

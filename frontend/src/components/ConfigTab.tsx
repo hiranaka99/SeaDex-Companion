@@ -3,7 +3,7 @@ import { Spinner } from './ui/spinner'
 import { ARR_NAMES, findArrInstance, libraryConnected } from '../../../shared/arr-instances.js'
 import { errorMessage } from '../../../shared/errors.js'
 import { credentialNames, missingCredentials } from '../../../shared/lost-credentials.js'
-import type { ArrKind, ConfigUpdate, PublicArrInstance, SecretConfigKey } from '../../../shared/contracts'
+import type { ArrKind, PublicArrInstance, SecretConfigKey } from '../../../shared/contracts'
 import { ARR_TAG_KEYS, EMPTY_LIBRARY_SCOPE } from '../../../shared/settings'
 import { useCallback, useEffect, useMemo, useRef, useState, useId, type SubmitEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -14,7 +14,7 @@ import Icon from './Icons'
 import ConfirmDialog from './ConfirmDialog'
 import { useToast } from './Toast'
 import { ConfigSkeleton } from './config/parts'
-import { scheduleErrors } from './config/ScheduleEditor'
+import { scheduleErrors } from '../schedule-text'
 import { SettingsTabs, type SettingsTabId } from './config/SettingsTabs'
 import LostCredentials from './config/LostCredentials'
 import LibraryPanel from './config/LibraryPanel'
@@ -25,17 +25,17 @@ import AutomationPanel, { tagProblem } from './config/AutomationPanel'
 import GeneralPanel from './config/GeneralPanel'
 import MaintenancePanel from './config/MaintenancePanel'
 import { useConnectionTests } from '../useConnectionTests'
+import { useFocusWhileBusy } from '../useFocusWhileBusy'
 import { useStableCallback } from '../useStable'
 import { sameData } from '../utils'
 import {
+  changedSettings,
   clearedSecrets,
   instanceConfigured,
   instanceService,
-  pickDraft,
   serviceOfField,
   SERVICE_IDS,
   SERVICES,
-  withoutSavedFlags,
   type DraftSetter,
   type IntegrationService,
   type Service,
@@ -117,6 +117,7 @@ function ConfigForm({
   const [form, setForm] = useState(config)
   const savedForm = useRef(config)
   const [saving, setSaving] = useState(false)
+  const holdFocus = useFocusWhileBusy(saving)
   const [undoneRemovals, setUndoneRemovals] = useState<RemovedInstance[]>([])
   const [guidedSetup, setGuidedSetup] = useState(
     () => !libraryConnected(config) && !config.credentials_problem && !config.lost_credentials.length,
@@ -309,12 +310,9 @@ function ConfigForm({
       toast.show('Fix the status tag names before saving', 'error')
       return
     }
+    holdFocus()
     setSaving(true)
-    const data: ConfigUpdate = {
-      ...withoutSavedFlags(form),
-      ...(form.arr_tags_enabled ? {} : pickDraft(savedForm.current, ARR_TAG_KEYS)),
-      clear_secrets: cleared,
-    }
+    const data = changedSettings(savedForm.current, form)
     try {
       const saved = await api.saveConfig(data)
       if (api.downloadClientsChanged(config, saved, data)) invalidateDownloadProgress()
@@ -390,7 +388,7 @@ function ConfigForm({
     <section>
       <header className="app-page-header">
         <h1>Configuration</h1>
-        <div className="flex flex-wrap items-stretch gap-2 max-[600px]:w-full max-[600px]:[&>button]:flex-1 max-[600px]:[&>button]:px-2 max-[600px]:[&>button]:text-xs">
+        <div className="flex flex-wrap items-stretch gap-2 max-[600px]:w-full max-[600px]:[&>button]:min-w-min! max-[600px]:[&>button]:flex-1 max-[600px]:[&>button]:px-2 max-[600px]:[&>button]:text-xs">
           <Button
             variant="outline"
             onClick={() => void testAll()}
@@ -569,6 +567,7 @@ function ConfigForm({
             draft={form}
             dirty={dirty}
             savedSchedule={config.scan_schedule}
+            savedTags={config}
             scheduleErrors={scheduleProblems}
             nextCheck={status.next_check}
             scanDisabled={scanDisabled}

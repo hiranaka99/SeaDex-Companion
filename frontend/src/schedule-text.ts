@@ -1,4 +1,4 @@
-import { formatLocaleDateTime } from '../../shared/datetime-format.js'
+import { formatLocaleDateTime, isValidTimeZone } from '../../shared/datetime-format.js'
 import { nextScanTime } from '../../shared/scan-schedule.js'
 import type { ScanSchedule } from './types.js'
 import { sameValues } from './utils.js'
@@ -53,4 +53,19 @@ export function nextScanLine(
 export function timeUntilCheck(nextCheck: number | null): string | null {
   if (!nextCheck) return null
   return duration(Math.max(0, Math.round((nextCheck - Date.now() / 1000) / 60)), ' min')
+}
+
+export function scheduleErrors(schedule: ScanSchedule): string[] {
+  const errors: string[] = []
+  if (!schedule.enabled) return errors
+  if (schedule.mode === 'interval' && schedule.interval_minutes < 5) errors.push('Interval must be at least 5 minutes')
+  if (schedule.mode === 'interval' && schedule.interval_minutes > 525_600)
+    errors.push('Interval must be at most 8,760 hours')
+  if (schedule.mode !== 'interval' && schedule.times.length === 0) errors.push('Add at least one time')
+  if (schedule.mode !== 'interval' && schedule.times.includes('')) errors.push('Enter every scan time or remove it')
+  else if (schedule.mode !== 'interval' && new Set(schedule.times).size !== schedule.times.length)
+    errors.push('Scheduled times must be unique')
+  if (schedule.mode === 'weekly' && schedule.weekdays.length === 0) errors.push('Select at least one weekday')
+  if (schedule.mode !== 'interval' && !isValidTimeZone(schedule.timezone)) errors.push('Enter a valid IANA timezone')
+  return errors
 }

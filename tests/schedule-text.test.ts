@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nextScanLine } from '../frontend/src/schedule-text.js'
+import { nextScanLine, scheduleErrors } from '../frontend/src/schedule-text.js'
+import { normalizeScanSchedule } from '../server/config-schedule.js'
 import { formatLocaleDateTime } from '../shared/datetime-format.js'
 import type { ScanSchedule } from '../shared/contracts.js'
 
@@ -34,4 +35,26 @@ test('an unedited schedule shows the time the server runs it, and an edited one 
     time: shown(Date.UTC(2026, 10, 23, 3), 'UTC'),
   })
   assert.equal(nextScanLine(saved, saved, null, now), null)
+})
+
+test('the form names every schedule mistake the server would refuse', () => {
+  const daily: ScanSchedule = { ...saved, mode: 'daily' }
+  const refused: ScanSchedule[] = [
+    { ...saved, interval_minutes: 4 },
+    { ...saved, interval_minutes: 525_601 },
+    { ...daily, times: [] },
+    { ...daily, times: ['03:00', ''] },
+    { ...daily, times: ['03:00', '03:00'] },
+    { ...daily, timezone: 'Mars/Olympus_Mons' },
+    { ...daily, mode: 'weekly', weekdays: [] },
+  ]
+  for (const schedule of refused) {
+    assert.throws(() => normalizeScanSchedule(schedule))
+    assert.equal(scheduleErrors(schedule).length, 1, JSON.stringify(schedule))
+    assert.deepEqual(scheduleErrors({ ...schedule, enabled: false }), [])
+  }
+  for (const schedule of [{ ...saved, interval_minutes: 5 }, { ...saved, interval_minutes: 525_600 }, daily]) {
+    normalizeScanSchedule(schedule)
+    assert.deepEqual(scheduleErrors(schedule), [])
+  }
 })

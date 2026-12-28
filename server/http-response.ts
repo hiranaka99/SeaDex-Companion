@@ -14,11 +14,13 @@ export function clientAddress(request: IncomingMessage): string {
   return request.socket.remoteAddress || 'unknown'
 }
 
+type ResponseHeaders = Record<string, string | string[]>
+
 export function sendJson(
   response: ServerResponse,
   status: number,
   value: unknown,
-  headers: Record<string, string> = {},
+  headers: ResponseHeaders = {},
 ): void {
   const body = Buffer.from(JSON.stringify(value), 'utf8')
   sendJsonBody(response, status, body, encoding => compress(body, encoding, 'fast'), {
@@ -32,7 +34,7 @@ export function sendJsonBody(
   status: number,
   body: Buffer,
   encode: (encoding: ContentEncoding) => Promise<Buffer>,
-  headers: Record<string, string>,
+  headers: ResponseHeaders,
 ): void {
   const base = { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' }
   const encoding = body.length >= COMPRESS_MIN_BYTES ? acceptedEncoding(response.req.headers['accept-encoding']) : null

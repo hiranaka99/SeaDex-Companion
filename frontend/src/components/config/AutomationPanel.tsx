@@ -22,12 +22,15 @@ export const tagProblem = (label: string) => {
     : ''
 }
 
+const tagRenamed = (saved: string, label: string) => Boolean(saved) && label.trim().toLowerCase() !== saved
+
 interface Props {
   base: string
   active: boolean
   draft: Config
   dirty: boolean
   savedSchedule: ScanSchedule
+  savedTags: Pick<Config, ArrTagKey>
   scheduleErrors: readonly string[]
   nextCheck: number | null
   scanDisabled: boolean
@@ -43,6 +46,7 @@ export default function AutomationPanel({
   draft,
   dirty,
   savedSchedule,
+  savedTags,
   scheduleErrors,
   nextCheck,
   scanDisabled,
@@ -83,6 +87,13 @@ export default function AutomationPanel({
                   form={draft}
                   set={set}
                 />
+                {tagRenamed(savedTags[key], draft[key]) && (
+                  <p className="mt-1.5 text-xs text-warn" role="status">
+                    Titles already tagged <strong>{savedTags[key]}</strong> keep that tag, and SeaDex Companion no
+                    longer removes it. To clean up first, put the old name back, choose{' '}
+                    <strong>Remove these tags from all titles</strong>, then change the name.
+                  </p>
+                )}
                 {tagProblem(draft[key]) && (
                   <p className="mt-1.5 text-xs text-bad" role="alert">
                     {tagProblem(draft[key])}
@@ -100,7 +111,7 @@ export default function AutomationPanel({
           <span className="min-w-0 flex-1 basis-56 text-xs text-muted">
             {dirty
               ? 'Save your changes before removing tags.'
-              : 'Turning the tags off leaves existing tags in place until you remove them.'}
+              : 'Turning the tags off or changing a name leaves existing tags on your titles. Remove them here first.'}
           </span>
         </div>
       </div>

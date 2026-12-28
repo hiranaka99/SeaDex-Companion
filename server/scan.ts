@@ -3,7 +3,7 @@ import { assessTitle, type AssessmentSettings } from './assessment.js'
 import { settleAll } from './concurrency.js'
 import { scanCoordinator, type AdmittedScan } from './scan-coordinator.js'
 import { scanRequests, untilCancelled } from './http.js'
-import { log, timestamp } from './logging.js'
+import { log } from './logging.js'
 import { HISTORY_FILE } from './paths.js'
 import {
   beginScanResults,
@@ -420,7 +420,7 @@ async function performScan(
       report({ progress: itemIndex + 1 })
     }
     signal.throwIfAborted()
-    const lastRun = timestamp()
+    const lastRun = new Date().toISOString()
     // Compare the finished results the commit stores, which readers then see.
     // Raw catalog hashes can include private-tracker placeholders or unselected torrents.
     const finalResults = scanResults.results()
@@ -539,7 +539,8 @@ async function performScan(
     }
     try {
       const unchanged = committedResults().results
-      await dependencies.recordScanHistory(compareScans(unchanged, unchanged), timestamp(), HISTORY_FILE, trigger, {
+      const runAt = new Date().toISOString()
+      await dependencies.recordScanHistory(compareScans(unchanged, unchanged), runAt, HISTORY_FILE, trigger, {
         durationSeconds: Math.round((Date.now() - started) / 100) / 10,
         outcome,
         error: cancelled ? 'Cancelled by user' : message,

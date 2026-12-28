@@ -1,7 +1,14 @@
-import { SECRET_CONFIG_KEYS, type PublicArrInstance, type SecretConfigKey } from '../../shared/contracts.js'
+import {
+  SECRET_CONFIG_KEYS,
+  type ConfigUpdate,
+  type PublicArrInstance,
+  type SecretConfigKey,
+} from '../../shared/contracts.js'
+import { ARR_TAG_KEYS } from '../../shared/settings.js'
 import { ARR_NAMES } from '../../shared/arr-instances.js'
 import type { DownloadProtocol } from '../../shared/download-contracts.js'
 import type { Config } from './types.js'
+import { sameData } from './utils.js'
 
 export type Service = 'sonarr' | 'radarr' | 'qbittorrent' | 'sabnzbd' | 'animetosho' | 'amenzb' | 'prowlarr' | 'discord'
 export type IntegrationService = Service | `arr:${string}`
@@ -93,12 +100,21 @@ export function serviceOfField(name: string): Service | undefined {
   )
 }
 
-export function withoutSavedFlags(form: ConfigDraft): ConfigDraft {
+function withoutSavedFlags(form: ConfigDraft): ConfigDraft {
   const fields = { ...form }
   for (const key of SECRET_CONFIG_KEYS) delete fields[`${key}_configured`]
   delete fields.credentials_problem
   delete fields.lost_credentials
   return fields
+}
+
+/** Only what was changed on this page: the rest may have been saved elsewhere since the page was opened. */
+export function changedSettings(saved: ConfigDraft, form: ConfigDraft): ConfigUpdate {
+  // A tag name typed before the tags were switched off is no longer shown, so it is not saved.
+  const shown = form.arr_tags_enabled ? form : { ...form, ...pickDraft(saved, ARR_TAG_KEYS) }
+  const settings = withoutSavedFlags(shown)
+  const changed = (Object.keys(settings) as (keyof Config)[]).filter(key => !sameData(saved[key], settings[key]))
+  return { ...pickDraft(settings, changed), clear_secrets: clearedSecrets(saved, form) }
 }
 
 export const instanceService = (instance: Pick<PublicArrInstance, 'id'>): IntegrationService => `arr:${instance.id}`

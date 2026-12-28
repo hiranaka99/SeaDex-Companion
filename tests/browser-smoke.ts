@@ -23,7 +23,7 @@ import type {
   Status,
   TitleFiles,
 } from '../shared/contracts.js'
-import type { UpdateStatus } from '../shared/update-contracts.js'
+import type { UpdateInfo, UpdateStatus } from '../shared/update-contracts.js'
 import type {
   AllDownloadProgress,
   CancelableDownload,
@@ -377,7 +377,8 @@ const bulkRequests: (DownloadSubmission & { action: 'start'; selections: Downloa
 const optionRequests: { service: string; config: ConfigUpdate }[] = []
 const scanRequests: unknown[] = []
 let scanRefusal: string | null = null
-let updateServer: { status: UpdateStatus; latest: string } | null = null
+let updateServer: { status: UpdateStatus; latest: string; install?: UpdateInfo['install'] } | null = null
+let clearDataHeld: Promise<void> | null = null
 const controlRequests: ControlRequest[] = []
 const capabilities = { pause: true, resume: true, remove: true, remove_files: true }
 const findItem = (selection: DownloadSelectionRef) =>
@@ -697,7 +698,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         authenticated: authMode === 'authenticated',
         username: authMode === 'authenticated' ? 'Tester' : null,
       }
-    else if (path === '/api/auth/logout') {
+    else if (path === '/api/auth/login') {
+      res.statusCode = 401
+      response = { error: 'Invalid username or password' }
+    } else if (path === '/api/auth/logout') {
       authMode = 'login'
       response = { ok: true }
     } else if (path === '/api/auth/artwork') {
@@ -1104,7 +1108,12 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       } else response = { ok: true }
     } else if (path === '/api/update-check')
       response = updateServer
-        ? { ...updateServer.status, latest: updateServer.latest, url: null, install: { mode: 'in_app', reasons: [] } }
+        ? {
+            ...updateServer.status,
+            latest: updateServer.latest,
+            url: null,
+            install: updateServer.install ?? { mode: 'in_app', reasons: [] },
+          }
         : { current: '1.7.0', latest: null, url: null }
     else if (path === '/api/update/install' && updateServer) {
       const attempt = new URL(req.url!, base).searchParams.get('attempt')!
@@ -1113,7 +1122,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
       return
     } else if (path === '/api/update/status' && updateServer) response = updateServer.status
     else if (path === '/api/download-space') response = { ok: true, locations: [] }
-    else if (path === '/api/scanned-data')
+    else if (path === '/api/scanned-data' && req.method === 'DELETE') {
+      await clearDataHeld
+      response = { ok: true, cleared: { cacheEntries: 1, results: 2 } }
+    } else if (path === '/api/scanned-data')
       response = { results: 2, cache_entries: 1, last_run: null, cache_valid: true, results_valid: true }
     else if (path === '/api/history') {
       await historyHeld
@@ -5026,6 +5038,11 @@ try {
     const tagField = 'input[name=arr_tag_best]'
     await openSavedConfig({ arr_tags_enabled: true, arr_tag_best: 'top-release' })
     await openSettingsTab('Automation')
+    const oldTagStays = `document.body.textContent.includes('Titles already tagged top-release keep that tag')`
+    assert.equal(await evaluate(oldTagStays), false)
+    await fill(tagField, 'renamed')
+    await wait(oldTagStays)
+    await capture('config-tag-renamed')
     await fill(tagField, 'Bad Tag')
     await fill('input[name=sonarr_category]', 'series')
     const savesBeforeTags = saved.length
@@ -5056,6 +5073,54 @@ try {
     await wait(`document.querySelector('input[name=sonarr_url]')`)
     console.log(
       'PASS a save shows the saved configuration, cleared keys go, Undo asks for a lost key, and hidden tag names never block it',
+    )
+
+    await openSavedConfig()
+    saveFixtureConfig({ sonarr_url: 'http://moved.local', arr_instances: [storedInstance] })
+    await fill('input[name=sonarr_category]', 'series')
+    await wait(unsaved)
+    await evaluate(`document.querySelector('input[name=sonarr_category]').focus()`)
+    await key('Enter')
+    await wait(configSaved)
+    assert.deepEqual(
+      [storedConfig.sonarr_category, storedConfig.sonarr_url, storedConfig.arr_instances.map(({ key }) => key)],
+      ['series', 'http://moved.local', ['stored key']],
+      'Saving on a page opened earlier keeps what was saved elsewhere since',
+    )
+    assert.equal((await shown('input[name=sonarr_url]')).value, 'http://moved.local')
+    assert.equal(await evaluate(`document.activeElement.name`), 'sonarr_category', 'Saving with Enter keeps the focus')
+
+    const clearing = Promise.withResolvers<void>()
+    clearDataHeld = clearing.promise
+    await openSettingsTab('Maintenance')
+    await click('Clear scanned data')
+    await wait(`document.querySelector('dialog:modal')`)
+    await evaluate(
+      `[...document.querySelectorAll('dialog button')].find(button => button.textContent.trim() === 'Clear scanned data').focus()`,
+    )
+    await key('Enter')
+    await wait(`document.querySelector('dialog').getAttribute('aria-busy') === 'true'`)
+    for (let press = 0; press < 3; press++) await key('Escape')
+    await evaluate(nextFrames)
+    assert.ok(
+      await evaluate(`document.querySelector('dialog').matches(':modal')`),
+      'A busy dialog keeps blocking the page however often Escape is pressed',
+    )
+    clearing.resolve()
+    clearDataHeld = null
+    await wait(`!document.querySelector('dialog')`)
+
+    const focusedLabel = `document.activeElement.getAttribute('aria-label')`
+    await evaluate(`document.querySelector('[aria-label="Collapse sidebar"]').focus()`)
+    await key('Enter')
+    await wait(`${focusedLabel} === 'Expand sidebar'`)
+    await key('Enter')
+    await wait(`${focusedLabel} === 'Collapse sidebar'`)
+    config = configBeforeSaves
+    await reload(`location.hash='config'`)
+    await wait(`document.querySelector('input[name=sonarr_url]')`)
+    console.log(
+      'PASS a save sends only what changed, a busy dialog stays modal, and the focus stays after saving and folding the sidebar',
     )
 
     fixtureHistory = readableHistory()
@@ -7235,6 +7300,44 @@ try {
       await evaluate(`document.documentElement.scrollWidth<=innerWidth`),
       'Configuration fits the enlarged-text viewport',
     )
+    await click('Add Sonarr instance')
+    await wait(`document.querySelector('[aria-label="Remove Sonarr 2"]')`)
+    const spilling = () =>
+      evaluate<string[]>(`(() => {
+        const range = document.createRange()
+        return [...document.querySelectorAll('.app-page-header button, [id^="instance-"] button')]
+          .filter(button => button.getClientRects().length)
+          .filter(button => {
+            range.selectNodeContents(button)
+            const [content, box] = [range.getBoundingClientRect(), button.getBoundingClientRect()]
+            return content.left < box.left || content.right > box.right
+          })
+          .map(button => button.textContent.trim())
+      })()`)
+    for (const [width, size] of [
+      [390, 32],
+      [430, 32],
+      [390, 24],
+      [320, 20],
+    ]) {
+      await viewport(width, 844, true)
+      await evaluate(`document.documentElement.style.fontSize='${size}px'`)
+      await evaluate(nextFrames)
+      assert.deepEqual(await spilling(), [], `Buttons hold their enlarged text at ${width}px with ${size}px text`)
+    }
+    await capture('follow-up-mobile-enlarged-instance')
+    await viewport(320, 844, true)
+    await evaluate(`document.documentElement.style.fontSize=''`)
+    await evaluate(nextFrames)
+    assert.equal(
+      await evaluate(
+        `new Set([...document.querySelector('[aria-label="Remove Sonarr 2"]').parentElement.children].map(button => button.getBoundingClientRect().top)).size`,
+      ),
+      1,
+      'At ordinary text size the buttons of an instance share a row',
+    )
+    await evaluate(`document.querySelector('[aria-label="Remove Sonarr 2"]').click()`)
+    await viewport(390, 844, true)
     await evaluate(`document.documentElement.style.fontSize=''`)
     statusOverrides = {
       error:
@@ -7705,6 +7808,24 @@ try {
       updateServer = null
       await reload()
       console.log('PASS an update goes on in its dialog after a proxy drops the install request')
+
+      updateServer = { status: running, latest: '1.8.0', install: { mode: 'image_required', reasons: [] } }
+      await send('Page.navigate', { url: `${plainHttpBase}/#config` })
+      await wait(details)
+      await evaluate(`${details}.click()`)
+      const commands = `document.querySelector('dialog[open] pre')?.textContent`
+      await wait(commands)
+      const shownCommands = await evaluate<string>(commands)
+      await press('dialog[open] button.ml-auto')
+      await wait(`document.body.textContent.includes('Commands copied')`)
+      assert.equal(await evaluate(`document.activeElement.textContent.trim()`), 'Copy', 'Copying keeps the focus')
+      await key('Escape')
+      await wait(`!document.querySelector('dialog')`)
+      assert.equal((await pastedText()).replace(/\s+/g, ' '), shownCommands.replace(/\s+/g, ' '))
+      updateServer = null
+      await send('Page.navigate', { url: `${base}/` })
+      await wait(`document.querySelector('.library-grid')`)
+      console.log('PASS the update commands are copied over plain HTTP')
     }
     bulkState = {
       ...bulkState,
@@ -7946,6 +8067,13 @@ try {
       'Fallback sign-in art is WebP',
     )
     console.log('PASS sign-in art: none on a phone, live art first on desktop, compact WebP fallback')
+    await fill('input[name=username]', 'administrator')
+    await fill('input[name=password]', 'a wrong password')
+    await evaluate(`document.querySelector('input[name=password]').focus()`)
+    await key('Enter')
+    await wait(`document.querySelector('.auth-error')?.textContent.includes('Invalid username or password')`)
+    await wait(`document.activeElement.name === 'password'`)
+    console.log('PASS a failed sign-in leaves the focus in the password field')
     await viewport(320, 700, true)
     authMode = 'setup'
     await reload()

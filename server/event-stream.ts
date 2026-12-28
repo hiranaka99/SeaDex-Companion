@@ -90,7 +90,10 @@ export function createEventHub({
   maxStreams = MAX_STREAMS,
   maxBufferedBytes = MAX_BUFFERED_BYTES,
 }: EventHubOptions): EventHub {
-  const streams = new Map<ServerResponse, { request: IncomingMessage; id: string; largestFrame: number }>()
+  const streams = new Map<
+    ServerResponse,
+    { request: IncomingMessage; session: string | null; id: string; largestFrame: number }
+  >()
   const byId = new Map<string, ServerResponse>()
   const held = new Map<string | null, number>()
   const logStreams = new Set<ServerResponse>()
@@ -201,7 +204,7 @@ export function createEventHub({
     const stream = streams.get(response)
     if (!stream || !streams.delete(response)) return
     byId.delete(stream.id)
-    const session = requestToken(stream.request)
+    const { session } = stream
     const count = (held.get(session) ?? 1) - 1
     if (count) held.set(session, count)
     else held.delete(session)
@@ -253,15 +256,14 @@ export function createEventHub({
       // A client swapping its stream for another names the one it replaces, which is ended first, so a swap never
       // counts twice against the cap however soon the server learns that the client closed it.
       const replaced = byId.get(query(request).get('replaces') ?? '')
-      const replacedRequest = replaced && streams.get(replaced)?.request
-      if (replaced && replacedRequest && requestToken(replacedRequest) === session) end(replaced)
+      if (replaced && streams.get(replaced)?.session === session) end(replaced)
       const holding = held.get(session) ?? 0
       if (streams.size >= maxStreams || holding >= MAX_STREAMS_PER_SESSION)
         return sendJson(response, 429, { error: 'Too many live event streams' })
       response.writeHead(200, STREAM_HEADERS)
       response.flushHeaders()
       const id = randomUUID()
-      streams.set(response, { request, id, largestFrame: 0 })
+      streams.set(response, { request, session, id, largestFrame: 0 })
       byId.set(id, response)
       held.set(session, holding + 1)
       write(response, frame('heartbeat', JSON.stringify({ interval_ms: LIVE_HEARTBEAT_MS, stream: id })))

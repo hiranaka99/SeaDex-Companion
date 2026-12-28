@@ -284,6 +284,8 @@ test('large JSON answers are compressed for browsers that accept it, with an exa
 
 // Last, because it locks the address every test signs in from.
 test('the sign-in limit holds for wrong passwords sent at once', async () => {
+  const right = await post('/api/auth/login', { ...ACCOUNT, password: NEW_PASSWORD })
+  assert.equal(right.status, 200, 'Mistakes of the tests above no longer count')
   const wrong = { ...ACCOUNT, password: 'definitely incorrect' }
   const failures = await Promise.all(Array.from({ length: 8 }, () => post('/api/auth/login', wrong)))
   assert.deepEqual(failures.map(response => response.status).sort(), [401, 401, 401, 401, 401, 429, 429, 429])

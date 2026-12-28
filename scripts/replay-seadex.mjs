@@ -363,7 +363,7 @@ async function replayOptions() {
     for (const { season: number, parts, otherSeasons: others } of seasons) {
       if (seriesMode)
         console.log(
-          `\nSeason ${number} on AniList: ${parts.map(part => `${part.alid} "${part.titles?.[0] || '?'}" · ${part.episodes} episodes`).join(', ')}`,
+          `\nSeason ${number} on AniList: ${parts.map(part => `${part.alid} "${part.title || '?'}" · ${part.episodes} episodes`).join(', ')}`,
         )
       const described = [{ season: number, parts }, ...others]
       const {

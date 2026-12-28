@@ -339,6 +339,8 @@ To scan titles right after they change, add these webhook connections in Sonarr 
 - Sonarr: `https://your-seadex-host/api/webhooks/sonarr`
 - Radarr: `https://your-seadex-host/api/webhooks/radarr`
 
+When you change your SeaDex Companion username or password, enter the new one in these connections too. After five failed attempts, webhooks from that address are refused for up to 15 minutes. That does not keep you from signing in.
+
 Radarr and Sonarr 4 cannot send characters outside Western European text, such as Japanese letters, emoji or `€`. Use a SeaDex Companion username and password without them if you use webhooks.
 
 Each additional instance has its own address, shown with a copy button under **Configuration → Automation**.
@@ -369,6 +371,8 @@ Add a Discord webhook under **Configuration** to receive upgrade notifications. 
 A title carries at most one of these tags, and titles in any other state carry none. You can rename each tag, or leave a name empty to skip that status. Only these tags are ever added or removed; your own tags and everything else in Sonarr and Radarr stay untouched. Seasons and cours you ignored do not make a title upgradable.
 
 Tag names you change are saved only while the setting is on. Turning the setting off leaves existing tags in place. Use **Remove these tags from all titles** to clear them.
+
+Renaming a tag or leaving its name empty also leaves the old tag on your titles, and SeaDex Companion no longer removes it. To avoid that, choose **Remove these tags from all titles** before you change the name; the next scan adds the new tag. If you already renamed it, put the old name back and save, remove the tags, then rename it again.
 
 ### Unmonitor Best owned seasons and movies
 
@@ -440,6 +444,6 @@ If the key file is missing or does not match, the app still starts, and **Config
 - **Put the right key file back** and reload the page. Every credential returns, and settings you saved in the meantime stay.
 - **Enter all your passwords and API keys again, then save.** The first one you save replaces all the unreadable ones, so the old key no longer brings them back. **Configuration** then lists those you still have to enter, and the app does not use their services until you do. Scans wait for the Sonarr and Radarr keys only. If the list names one you never had, such as the password of a qBittorrent that asks for none, choose **Not needed** and save.
 
-If the settings file (`config.json`) is there but cannot be read, the app also starts, and **Configuration** shows the reason instead of your settings. No settings can be saved until the file can be read, so your settings and credentials are not replaced, and scans wait. If the reason is temporary, such as a network share that was unavailable, the app reads the file again by itself; select **Retry** to see your settings. If the file is damaged, repair it or restore it from a backup. The app then reads it without a restart. To start over with new settings, move it out of the volume.
+If the settings file (`config.json`) is there but cannot be read, or holds a value the app cannot use, the app also starts, and **Configuration** shows the reason instead of your settings. No settings can be saved until the file can be read, so your settings and credentials are not replaced, and scans wait. If the reason is temporary, such as a network share that was unavailable, the app reads the file again by itself; select **Retry** to see your settings. If the file is damaged or holds such a value, correct it or restore it from a backup. The app then reads it without a restart. To start over with new settings, move it out of the volume.
 
 Keep the volume and its backups private. Besides credentials, `usenet_search.json` and `nzb_store/` hold download references for your Usenet indexers and the NZBs fetched from them.

@@ -182,8 +182,10 @@ export function ListField({
   // The text is kept as typed; reformatting on every keystroke would swallow the comma just entered.
   const [text, setText] = useState(values.join(', '))
   useEffect(() => {
-    setText(current => (sameList(parseList(current), values) ? current : values.join(', ')))
-  }, [values])
+    setText(current =>
+      sameList(parseList(current, [...values, ...suggestions]), values) ? current : values.join(', '),
+    )
+  }, [values, suggestions])
   const selected = new Map(values.map(value => [value.toLowerCase(), value]))
   const offered = useMemo(() => offeredSuggestions(suggestions), [suggestions])
   return (
@@ -195,7 +197,7 @@ export function ListField({
       value={text}
       onChange={event => {
         setText(event.target.value)
-        onChange(parseList(event.target.value))
+        onChange(parseList(event.target.value, [...values, ...suggestions]))
       }}
     >
       {offered.length > 0 && (
@@ -320,7 +322,7 @@ export function IntegrationCard({
             type="button"
             className={cx(
               buttonBase,
-              'min-w-0 flex-1 border-line-strong bg-canvas-soft text-ink enabled:hover:border-accent enabled:hover:bg-panel-raised',
+              'min-w-min! flex-1 max-[600px]:px-2 border-line-strong bg-canvas-soft text-ink enabled:hover:border-accent enabled:hover:bg-panel-raised',
             )}
             onClick={onTest}
             disabled={connection.phase === 'testing'}

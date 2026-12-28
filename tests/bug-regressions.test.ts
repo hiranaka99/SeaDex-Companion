@@ -21,7 +21,7 @@ import { committedResults, currentResults } from '../server/current-results.js'
 import { stubAniList } from './support/anilist.js'
 import { resultItem, seasonResult, seedResults } from './support/results.js'
 import { compareScans } from '../server/scan-comparison.js'
-import { loadScanHistory } from '../server/history.js'
+import { buildScanHistoryEntry, loadScanHistory } from '../server/history.js'
 import { loadUserRules } from '../server/user-rules.js'
 import { qbReadTorrents } from '../server/qbittorrent.js'
 import { readLogTail } from '../server/logging.js'
@@ -571,6 +571,32 @@ test('notification failure preserves the completed scan instead of restoring sta
   assert.deepEqual(currentResults().results, [])
   assert.equal(scanCoordinator().statusFields().error, null)
   assert.ok(currentResults().last_run)
+})
+
+test('a scan is saved with a time that reads the same in every time zone, also when it fails', async () => {
+  resetRuntimeForTests()
+  const recorded: string[] = []
+  let offline = false
+  const service = createScanService({
+    seadexBest: async () => {
+      if (offline) throw new Error('SeaDex offline')
+      return new Map()
+    },
+    localItems: async () => [],
+    recordReleaseChanges: async () => {},
+    autoNotifyNew: async () => 0,
+    recordScanHistory: async (comparison, runAt) => {
+      recorded.push(runAt)
+      return buildScanHistoryEntry(comparison, runAt)
+    },
+  })
+  await service.run(DEFAULT_CONFIG)
+  offline = true
+  await service.run(DEFAULT_CONFIG)
+  assert.equal(recorded.length, 2)
+  assert.equal(committedResults().last_run, recorded[0])
+  for (const runAt of recorded) assert.equal(new Date(runAt).toISOString(), runAt)
+  resetRuntimeForTests()
 })
 
 test('notifications delivered before interruption remain marked as delivered', async () => {
