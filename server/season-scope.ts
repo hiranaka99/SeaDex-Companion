@@ -1,5 +1,5 @@
 import { normalizeTorrentPath, planTorrents, torrentHashes } from '../shared/download-plan.js'
-import { PATH_SEPARATOR, VIDEO_FILE, episodeFromFilename, episodeTitle } from '../shared/releases.js'
+import { PATH_SEPARATOR, VIDEO_FILE, episodeFromFilename, episodeNumbers, episodeTitle } from '../shared/releases.js'
 import type {
   BundledSpecialFile,
   LocalItem,
@@ -37,7 +37,7 @@ import type { ListedFile } from '../shared/file-summaries.js'
 export const SEASON_SCOPE_VERSION = 18
 
 function seasonEpisodes(release: ReleaseCandidate, season: number, titles: string[]): EpisodeFile[] {
-  const numbered = numberedEpisodes(listedFiles(release))
+  const numbered = numberedEpisodes(listedFiles(release), titles)
   const primary = readSeason(numbered, season)
   return seriesFiles(
     numbered.filter(({ episode }) => episode.season === primary),
@@ -60,9 +60,16 @@ function episodeBytes(release: ReleaseCandidate, episodeCount: number, season: n
   return release.size / (episodeCount || release.file_count || 1)
 }
 
-const uniqueFiles = <Item>(items: Item[], fileOf: (item: Item) => ListedFile): Item[] => [
-  ...new Map(items.map(item => [normalizeTorrentPath(fileOf(item).name), item])).values(),
-]
+/** Of a path a torrent lists twice (JySzE's Cowboy Bebop), the largest file is the episode. */
+function uniqueFiles<Item>(items: Item[], fileOf: (item: Item) => ListedFile): Item[] {
+  const largest = new Map<string, Item>()
+  for (const item of items) {
+    const path = normalizeTorrentPath(fileOf(item).name)
+    const held = largest.get(path)
+    if (!held || fileOf(item).length > fileOf(held).length) largest.set(path, item)
+  }
+  return [...largest.values()]
+}
 
 const withFiles = (release: ReleaseCandidate, files: ListedFile[], episodes: number): ReleaseCandidate => ({
   ...release,
@@ -415,8 +422,11 @@ function labelledSpecials(files: ListedFile[], episodes: SonarrEpisode[]): Bundl
     episodes.flatMap(episode => (episode.season === 0 && episode.episode > 0 ? [[episode.episode, episode]] : [])),
   )
   const labelled = numberedEpisodes(files).flatMap(({ file, episode }) => {
-    const special = episode.season === 0 && episode.explicit ? specials.get(episode.episode) : undefined
-    return special ? [{ special, file }] : []
+    const numbers = episode.season === 0 && episode.explicit ? episodeNumbers(episode) : []
+    return numbers.flatMap(number => {
+      const special = specials.get(number)
+      return special ? [{ special, file }] : []
+    })
   })
   const labels = new Map<SonarrEpisode, number>()
   for (const { special } of labelled) labels.set(special, (labels.get(special) || 0) + 1)
@@ -442,12 +452,13 @@ function withBundledSpecials(release: ReleaseCandidate, bundled: BundledSpecialF
     })),
   }
   if (!release.selected_files) return { ...release, ...listed }
-  const selected = [...release.selected_files, ...bundled.map(({ file }) => file.name)]
+  const files = [...new Set(bundled.map(({ file }) => file))]
+  const selected = [...release.selected_files, ...files.map(file => file.name)]
   const { selected_files: _selected, ...rest } = release
   return {
     ...rest,
     ...(namesEveryFile(release, selected) ? {} : { selected_files: selected }),
-    size: release.size + bundled.reduce((sum, { file }) => sum + file.length, 0),
+    size: release.size + files.reduce((sum, file) => sum + file.length, 0),
     ...listed,
   }
 }

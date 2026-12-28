@@ -236,6 +236,7 @@ test("a group's own season tag ahead of the number names the season, and stays o
 })
 
 test('a version behind the number is read in every way of writing an episode', () => {
+  assert.equal(episodeFromFilename('Show - 05V2 [1080p].mkv')?.episode, 5)
   const versioned: Array<[string, ReturnType<typeof episodeFromFilename>]> = [
     [
       "Watashi ni Tenshi ga Maiorita! - 0x01v2 - You Never Let Us Down - Always Growing Closer - Let's Change You Into This! - I'm Your Big Sister [BD-1080p x265 FLAC2.0] [Smoke] [4BC43008].mkv",
@@ -259,6 +260,33 @@ test('a version behind the number is read in every way of writing an episode', (
   assert.equal(episodeFromFilename('Show S01E14v2 - E15 [1080p].mkv')?.last, undefined)
 })
 
+test('a label with a space or a dash between its season and its episode names both', () => {
+  for (const label of ['S01 E05', 'S01 - E05', 'S01_-_E05'])
+    assert.deepEqual(episodeFromFilename(`Show ${label} [1080p].mkv`), { season: 1, episode: 5, explicit: true }, label)
+})
+
+test("an episode number set apart by dashes is read before a number in the episode's title", () => {
+  const names: [string, number, string][] = [
+    ['[Group] Gatchaman Crowds Insight - 04 - 262 [1080p].mkv', 4, 'Gatchaman Crowds Insight'],
+    ['Naruto Shippuden - 290 - Power - Episode 1.mkv', 290, 'Naruto Shippuden'],
+    ['[Group] 86 - 05 - Title [1080p].mkv', 5, '86'],
+  ]
+  for (const [name, episode, title] of names) {
+    assert.deepEqual(episodeFromFilename(name), { season: null, episode, explicit: false }, name)
+    assert.equal(episodeTitle(name), title)
+  }
+})
+
+test("a loose number before a bracketed one is the title's", () => {
+  const episodes: [string, number][] = [
+    ['[VCB-Studio] WHITE ALBUM 2 [05][Ma10p_1080p][x265_flac].mkv', 5],
+    ['[VCB-Studio] Mob Psycho 100 [03][Ma10p_1080p].mkv', 3],
+    ['[Group] Show 05 [720].mkv', 5],
+    ['[Group] Show S2 - 08 [20].mkv', 8],
+  ]
+  for (const [name, episode] of episodes) assert.equal(episodeFromFilename(name)?.episode, episode, name)
+})
+
 test('a file of two episodes names both', () => {
   const doubles: Array<[string, number | null, number, number, boolean]> = [
     [
@@ -269,6 +297,10 @@ test('a file of two episodes names both', () => {
       true,
     ],
     ['Show.S01E01E02.1080p.BluRay.mkv', 1, 1, 2, true],
+    ['Show - S01E01-02 [1080p].mkv', 1, 1, 2, true],
+    ['Show - S01E01+E02 [1080p].mkv', 1, 1, 2, true],
+    ['Show.S01E01-S01E02.1080p.mkv', 1, 1, 2, true],
+    ['Show S01E01 E02 [1080p].mkv', 1, 1, 2, true],
     ['Free!.S00E05-E07.1080p.BluRay.Remux.AVC.FLAC2.0.Dual.Audio-RUDY.mkv', 0, 5, 7, true],
     ['[aro] Hourou Musuko - 10+11 [BD 1080p HEVC FLAC].mkv', null, 10, 11, false],
     ['[Kagura] Urusei Yatsura - 045&046 [BDRip 1280x960 x264 Hi10P FLAC].mkv', null, 45, 46, false],
@@ -289,6 +321,8 @@ test('a file of two episodes names both', () => {
     ['S01E23-100 Spectacular Dances.mkv', 23],
     ['[Group] Show - 09 - 10 Years Later [1080p].mkv', 9],
     ['Show.S01E01END.mkv', 1],
+    ['Show - S01E01-S02E02 [1080p].mkv', 1],
+    ['Show.S01E01-02nd.Chance.mkv', 1],
   ]
   for (const [name, episode] of singles) {
     assert.equal(episodeFromFilename(name)?.episode, episode, name)

@@ -10,6 +10,7 @@ import {
   episodeNumbers,
   episodeTitle,
   letteredPiece,
+  numberedBonus,
   separatesEpisode,
   type ParsedEpisode,
 } from '../shared/releases.js'
@@ -72,11 +73,17 @@ function readSeasonFolders(files: EpisodeFile[]): EpisodeFile[] {
   return repeated ? labelled : files
 }
 
-export function numberedEpisodes(files: ListedFile[]): EpisodeFile[] {
+function bonusNamedLike(name: string, titles: string[]): Readonly<ParsedEpisode> | null {
+  const bonus = titles.length ? numberedBonus(name) : null
+  const words = (title: string) => [...titleWords(title)].join(' ')
+  return bonus && titles.some(title => words(title) === words(bonus.title)) ? bonus.episode : null
+}
+
+export function numberedEpisodes(files: ListedFile[], titles: string[] = []): EpisodeFile[] {
   const parsed = readSeasonFolders(
     files.flatMap(file => {
       if (inExtrasFolder(file.name)) return []
-      const episode = episodeFromFilename(file.name)
+      const episode = episodeFromFilename(file.name) ?? bonusNamedLike(file.name, titles)
       return episode && Number.isInteger(episode.episode) ? [{ file, episode }] : []
     }),
   )
@@ -108,13 +115,14 @@ export function titleWords(title: string): Set<string> {
 }
 
 const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five']
+const ORDINAL_WORDS = ['first', 'second', 'third', 'fourth', 'fifth']
 
-/** "II" and "Two" count as their number. A single letter can be a word of the title. */
+/** "II", "Two" and "Second" count as their number. A single letter can be a word of the title. */
 function seriesWords(title: string): Set<string> {
   return new Set(
     [...titleWords(title)].map(word => {
       const numeral = word.length > 1 ? ROMAN_NUMERALS.indexOf(word.toUpperCase()) + 1 : 0
-      return String(numeral || NUMBER_WORDS.indexOf(word) + 1 || word)
+      return String(numeral || NUMBER_WORDS.indexOf(word) + 1 || ORDINAL_WORDS.indexOf(word) + 1 || word)
     }),
   )
 }
@@ -129,7 +137,8 @@ const writtenTitle = (title: string): string => title.normalize('NFKD').toLowerC
 
 const writtenSeries = boundedMemo(25_000, writtenTitle)
 
-const fileSeries = (item: EpisodeFile): string => writtenSeries(episodeTitle(item.file.name) || '')
+const fileSeries = (item: EpisodeFile): string =>
+  writtenSeries(episodeTitle(item.file.name) ?? numberedBonus(item.file.name)?.title ?? '')
 
 const mostAlike = (series: string, titles: Set<string>[]): number =>
   Math.max(0, ...titles.map(title => titleLikeness(seriesWords(series), title)))
@@ -508,6 +517,7 @@ function seasonRuns(
   anchor: EpisodeAnchor,
   numbered: EpisodeFile[],
   partSeries: PartSeries[],
+  otherTitles: string[],
   listed: Set<number>,
 ): FileRun[] | null {
   const seasonStart = index.place.get(episodeKey({ season: anchor.season, episode: 1 }))
@@ -517,7 +527,7 @@ function seasonRuns(
   for (const item of numbered) addToList(byLabel, item.episode.season ?? 1, item)
   return byLabel.size > 1
     ? labelRuns(byLabel, anchor.season, seasonStart, end, listed)
-    : seriesRuns(bySeries(numbered), partSeries, seasonStart, end)
+    : seriesRuns(bySeries(numbered), partSeries, otherTitles, seasonStart, end)
 }
 
 function labelRuns(
@@ -543,14 +553,21 @@ function labelRuns(
 }
 
 function seriesRuns(
-  series: Map<string, EpisodeFile[]>,
+  every: Map<string, EpisodeFile[]>,
   partSeries: PartSeries[],
+  otherTitles: string[],
   seasonStart: number,
   end: number,
 ): FileRun[] | null {
   const episodes = partSeries.reduce((sum, part) => sum + part.episodes.length, 0)
-  if (series.size < 2 || series.size !== partSeries.length || seasonStart + episodes !== end) return null
   const words = partSeries.map(part => part.titles.map(seriesWords))
+  const otherWords = otherTitles.map(seriesWords)
+  const series = new Map(
+    [...every].filter(
+      ([name]) => mostAlike(name, otherWords) <= Math.max(0, ...words.map(own => mostAlike(name, own))),
+    ),
+  )
+  if (series.size < 2 || series.size !== partSeries.length || seasonStart + episodes !== end) return null
   const runs = new Map<number, FileRun>()
   for (const [name, files] of series) {
     const likeness = words.map(titles => mostAlike(name, titles))
@@ -569,6 +586,7 @@ interface Numberings {
 
 interface NumberingEvidence {
   partSeries: PartSeries[]
+  otherTitles: string[]
   unknownCount: boolean
   countsPastSpecials: boolean
 }
@@ -587,7 +605,7 @@ function numberings(
   numbered: EpisodeFile[],
   primary: number | null,
   listed: Set<number>,
-  { partSeries, unknownCount, countsPastSpecials }: NumberingEvidence,
+  { partSeries, otherTitles, unknownCount, countsPastSpecials }: NumberingEvidence,
 ): Numberings {
   const known = (season: number) => season === anchor.season || listed.has(season)
   const exact: Numbering = ({ episode }) => {
@@ -665,7 +683,7 @@ function numberings(
     })
   // While an entry airs, nothing says it is split over several seasons, so its later seasons' uploads are told by label.
   const labelsLaterSeason = unknownCount && primary !== null && primary > anchor.season && index.seasonEnd.has(primary)
-  const runs = seasonRuns(index, anchor, numbered, partSeries, listed)
+  const runs = seasonRuns(index, anchor, numbered, partSeries, otherTitles, listed)
   const runStart = new Map(runs?.flatMap(run => run.files.map(item => [item.file, run.start] as const)))
   const inRuns: Numbering = ({ file, episode }) =>
     index.regular[(runStart.get(file) ?? NaN) + episode.episode - 1] ?? null
@@ -915,7 +933,7 @@ export function mapEpisodes({
   episodeOrder,
 }: EpisodeMapInput): EpisodeMap {
   const index = episodeIndex(episodes)
-  const episodeFiles = numberedEpisodes(files)
+  const episodeFiles = numberedEpisodes(files, titles)
   const numbered = episodeFiles.filter(({ episode }) => episode.season !== 0)
   const target = new Set(anchor.episodes.map(episode => episodeKey({ season: anchor.season, episode })))
   const listed = new Set(alsoListedFor.map(other => other.season))
@@ -935,6 +953,7 @@ export function mapEpisodes({
   }
   const { ways, runsIntoListed } = numberings(index, anchor, numbered, primary, listed, {
     partSeries,
+    otherTitles,
     unknownCount: anilistEpisodes === 0,
     countsPastSpecials: leavesSpecialsOut(files, episodes, index.regular),
   })

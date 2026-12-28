@@ -468,6 +468,15 @@ test("a season's sequel number is read as a numeral or a word of a series name",
   assert.deepEqual(map(names, episodes, third, { titles: ['Show'] }).taken, plain, 'a single letter is a word')
 })
 
+test('"Second Season" is the second season of a batch that writes its season numbers in words', () => {
+  const second = unlabelled(range(1, 12), 'Haikyuu!! Second Season')
+  const third = unlabelled(range(1, 10), 'Haikyuu!! Third Season')
+  const taken = (season: number, count: number, title: string) =>
+    map([...second, ...third], series([25, 12, 10]), { season, episodes: range(1, count) }, { titles: [title] }).taken
+  assert.deepEqual(taken(2, 12, 'Haikyuu!! 2nd Season'), second)
+  assert.deepEqual(taken(3, 10, 'Haikyuu!! Season 3'), third)
+})
+
 test('a sequel number is read the same where a subtitle follows it in the title', () => {
   const fourth = { season: 4, episodes: range(1, 12) }
   for (const number of ['IV', 'Four']) {
@@ -1091,6 +1100,49 @@ test('a season of two parts takes the series named like each part, one after the
   const ova = unlabelled(range(1, 2), 'Jormungand OVA')
   const withOva = map([...first, ...ova], series([24]), both, { titles, partSeries })
   assert.deepEqual(withOva.taken, first)
+})
+
+test('a season of two parts takes its own series from a batch that numbers every series of the title from 1', () => {
+  const [first, second, part1, part2] = ['Ghoul', 'Ghoul √A', 'Ghoul꞉re', 'Ghoul꞉re 2'].map(show =>
+    unlabelled(range(1, 12), show),
+  )
+  const partSeries = [
+    { titles: ['Ghoul:re'], episodes: range(1, 12) },
+    { titles: ['Ghoul:re 2nd Season'], episodes: range(13, 24) },
+  ]
+  const batch = [...first, ...second, ...part1, ...part2]
+  const alsoListedFor = [
+    { season: 1, titles: ['Ghoul'] },
+    { season: 2, titles: ['Ghoul √A'] },
+  ]
+  for (const [part, own] of [part1, part2].entries())
+    assert.deepEqual(
+      map(
+        batch,
+        series([12, 12, 24]),
+        { season: 3, episodes: partSeries[part].episodes },
+        { titles: partSeries[part].titles, partSeries, alsoListedFor },
+      ).taken,
+      own,
+    )
+})
+
+test("a number that ends the series' title is no episode beside the number that follows it", () => {
+  const names = unlabelled(range(1, 25), 'Gundam 00')
+  const whole = { season: 1, episodes: range(1, 25) }
+  assert.deepEqual(map(names, series([25]), whole).taken, names)
+  assert.equal(episodeRangeLabel(names), 'Eps 1–25')
+  assert.equal(episodeRangeLabel(['[A] Ball - 108.mkv', '[A] Ball - 109 - 110.mkv']), 'Eps 108–110')
+})
+
+test('a season titled "Extra" takes its own files, which are bonus material to every other season', () => {
+  const first = unlabelled(range(1, 12), 'Peter Grill')
+  const extra = unlabelled(range(1, 12), 'Peter Grill - Super Extra')
+  const batch = [...first, ...extra]
+  const taken = (season: number, titles: string[]) =>
+    map(batch, series([12, 12]), { season, episodes: range(1, 12) }, { titles }).taken
+  assert.deepEqual(taken(2, ['Peter Grill: Super Extra']), extra)
+  assert.deepEqual(taken(1, ['Peter Grill']), first)
 })
 
 test('a season numbered on from the season before it takes the files that fill it exactly', () => {
