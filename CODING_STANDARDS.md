@@ -6,7 +6,7 @@ Rules a reviewer applies to a diff. Formatting, lint and types are enforced by `
 
 `docs/maintainability/` holds what a reader cannot learn from the code, one file per subject: the reason for a choice, how an outside system behaves, the real release that forced a rule, and a constraint that spans files. Conditions, orders, thresholds, field lists, callers and walks through functions stay in the code. A new file there also gets its line in `AGENTS.md`. A paragraph covers one point, and a plan that has been built is deleted once the rules that outlive it are in these files.
 
-A change that makes a statement false corrects it in the same change, there and in comments, in `docs/development.md` for commands and rules, and in `docs/user-guide.md` and `README.md` for what users see (within the audience rules in `AGENTS.md`). It also removes what the code now says by itself. New code needs new text only for a reason, hazard or outside behaviour of the kinds above.
+A change that makes a statement false corrects it in the same change, there and in comments, in `docs/development.md` for commands and rules, and in `docs/user-guide.md` and `README.md` for what users see (within the audience rules in `AGENTS.md`). It also removes what the code now says by itself. After removing or renaming something, search the whole repository for its old name, test messages and `tests/browser-smoke.ts` included. New code needs new text only for a reason, hazard or outside behaviour of the kinds above.
 
 ## Comments are rare
 

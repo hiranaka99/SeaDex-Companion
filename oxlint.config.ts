@@ -116,6 +116,11 @@ export default defineConfig({
       rules: restrictedProperties('ownership', 'parts', 'status'),
     },
     {
+      // The agent eval reads the `status` of Claude Code's usage limits.
+      files: ['evals/**'],
+      rules: restrictedProperties('status'),
+    },
+    {
       // The ignore rules mark the part records, on the server and in the library as it shows a rule at once. The season
       // scope's `parts` are the layout's, and the Usenet runtime's its own components.
       files: [
