@@ -60,4 +60,4 @@ Dates and times are formatted through cached `Intl.DateTimeFormat` instances (`c
 
 The app mounts only the chrome of the current viewport (`useMobileLayout` in `frontend/src/useMediaQuery.ts`): below 900 px wide the mobile header, bottom navigation and operation banner, otherwise the sidebar, its resizer and the desktop navigation, so the hidden chrome keeps no observers or timers running. `MOBILE_LAYOUT_MEDIA` must stay in step with the `max-[900px]` breakpoints in the styles.
 
-A filter or sort choice reaches the library's address at once, while typed search reaches it once typing pauses for 250 ms or the page is left (`frontend/src/useLibraryFilters.ts`).
+A filter or sort choice reaches the library's address at once, while typed search reaches it once typing pauses for 250 ms or the page is left (`frontend/src/useAddressFilters.ts`). An address with filters opened in a tab that already shows the app, such as a bookmark, sets them. One that names only the page keeps the filters it had, as the navigation opens pages that way.

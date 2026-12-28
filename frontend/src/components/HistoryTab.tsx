@@ -116,6 +116,13 @@ function historyFiltersHash({ query, changeType, source, scanView }: HistoryFilt
   return '#history' + (search ? '?' + search : '')
 }
 
+const HISTORY_ADDRESS = {
+  page: 'history',
+  search: 'query',
+  toHash: historyFiltersHash,
+  parse: parseHistoryFilters,
+} as const
+
 interface ScanEntry {
   scan: ScanHistoryEntry
   changes: ScanHistoryChange[]
@@ -762,7 +769,7 @@ export default function HistoryTab({
     [],
   )
   useEffect(() => setScanLimit(SCAN_PAGE), [query, changeType, source, scanView])
-  useAddressFilters(active, filters, 'query', historyFiltersHash)
+  useAddressFilters(active, filters, setFilters, HISTORY_ADDRESS)
 
   const libraryKnown = !resultsLoading && (results.length > 0 || !resultsError)
   const currentResult = useMemo(() => currentResultLookup(results), [results])
