@@ -199,11 +199,24 @@ function withEarlierMarks(previous: SeaDexListing, current: SeaDexListing): SeaD
 function compareListings(previous: SeaDexListing, current: SeaDexListing): ListingChanges {
   const best = bestChanges(previous, current)
   const { pairs, added, removed } = pairReleases(previous.releases, current.releases)
+  const wasBestGroup = (release: ListedRelease) =>
+    previous.releases.some(old => old.best && old.part === release.part && sameGroup(old.group, release.group))
+  const nameAmong = (release: ListedRelease) =>
+    current.releases.filter(other => slot(other) === slot(release)).length > 1
+      ? `${name(release)} · ${(release.size / 1024 ** 3).toFixed(1)} GB`
+      : name(release)
   return {
     changes: [
       ...best.changes,
       ...added.filter(release => !(release.best && best.changedParts.has(release.part))).map(describeAdded),
-      ...pairs.flatMap(([old, release]) => describeEdits(old, release)),
+      ...pairs.flatMap(([old, release]) => describeEdits(old, release, nameAmong(release))),
+      ...pairs
+        .filter(([old, release]) => !old.best && release.best && wasBestGroup(release))
+        .map(([, release]) => ({
+          kind: 'best' as const,
+          part: release.part,
+          description: `New best release: ${nameAmong(release)}`,
+        })),
       ...removed.filter(release => !(release.best && best.changedParts.has(release.part))).map(describeRemoved),
       ...noteChanges(previous, current),
       ...offerChanges(previous, current),
@@ -313,7 +326,7 @@ const describeRemoved = (release: ListedRelease): ReleaseChangeDetail => ({
   description: `${release.best ? 'Best release' : 'Alternative'} removed: ${name(release)}`,
 })
 
-function describeEdits(old: ListedRelease, release: ListedRelease): ReleaseChangeDetail[] {
+function describeEdits(old: ListedRelease, release: ListedRelease, markedName: string): ReleaseChangeDetail[] {
   const { part } = release
   const edits: string[] = []
   if (normalized(old.quality) !== normalized(release.quality))
@@ -325,7 +338,7 @@ function describeEdits(old: ListedRelease, release: ListedRelease): ReleaseChang
   if (old.size !== release.size) edits.push('Release size changed')
   return [
     ...(old.best && !release.best
-      ? [{ kind: 'alternative' as const, part, description: `Now an alternative: ${name(release)}` }]
+      ? [{ kind: 'alternative' as const, part, description: `Now an alternative: ${markedName}` }]
       : []),
     ...(edits.length
       ? [{ kind: 'updated' as const, part, description: `${name(release)} · ${edits.join('; ')}` }]

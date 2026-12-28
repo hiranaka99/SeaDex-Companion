@@ -444,6 +444,29 @@ test('every edit SeaDex makes is reported', () => {
       assert.deepEqual(edits([batch, remux], after, trackers), expected, edit)
 })
 
+test('a best mark that moves between two releases of one group is reported with the sizes that tell them apart', () => {
+  const remux = candidate('BlackRose', '7', 5)
+  const encode = candidate('BlackRose', '8', 2)
+  const alternative = (listed: ReleaseCandidate) => ({ ...listed, is_best: false })
+  const [remuxName, encodeName] = ['BlackRose (Nyaa) · 60.0 GB', 'BlackRose (Nyaa) · 24.0 GB']
+  assert.deepEqual(edits([remux, alternative(encode)], [alternative(remux), encode]), [
+    `Now an alternative: ${remuxName}`,
+    `New best release: ${encodeName}`,
+  ])
+  assert.deepEqual(edits([remux, alternative(encode)], [remux, encode]), [`New best release: ${encodeName}`])
+  assert.deepEqual(edits([remux, encode], [remux, alternative(encode)]), [`Now an alternative: ${encodeName}`])
+  assert.deepEqual(edits([batch, remux, alternative(encode)], [alternative(batch), remux, encode]), [
+    'Best release changed: Batch, BlackRose → BlackRose',
+    'Now an alternative: Batch (Nyaa)',
+    `New best release: ${encodeName}`,
+  ])
+  const copy = privateCopy(encode.source_files!, { releaseGroup: 'BlackRose', is_best: false })
+  assert.deepEqual(edits([remux, copy], [alternative(remux), { ...copy, is_best: true }]), [
+    'Now an alternative: BlackRose (Nyaa)',
+    'New best release: BlackRose (AB)',
+  ])
+})
+
 test('a private release SeaDex edits is reported outside public-tracker mode only', () => {
   const vault = privateCopy(batchFiles, { releaseGroup: 'Vault', is_best: false })
   for (const [before, after] of [
