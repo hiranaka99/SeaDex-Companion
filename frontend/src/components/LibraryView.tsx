@@ -4,7 +4,7 @@ import { preloadOnIntent } from '../deferred'
 import { UpgradePlan } from '../deferred-parts'
 import { readPreference, savePreference } from '../preferences'
 import { STATUS_PRESENTATION } from '../status-presentation'
-import { cx } from '../styles'
+import { control, cx } from '../styles'
 import type { GroupedCard } from '../types'
 import Icon from './Icons'
 
@@ -44,7 +44,7 @@ export function LibraryViewToggle({ mode, choose, savedCount, planDisabled }: To
       value={mode}
       onValueChange={choose}
       aria-label="Library view"
-      className="library-view-toggle flex max-w-full max-[600px]:order-last max-[600px]:w-full rounded-control border border-line bg-canvas-soft p-0.5 max-[600px]:border-0 max-[600px]:p-0 max-[380px]:[&_svg]:hidden"
+      className="library-view-toggle flex max-w-full flex-wrap max-[600px]:order-last max-[600px]:w-full rounded-control border border-line bg-canvas-soft p-0.5 max-[600px]:p-0 max-[380px]:[&_svg]:hidden"
     >
       {views.map(({ value, label, icon }) => (
         <ToggleGroupItem
@@ -54,7 +54,7 @@ export function LibraryViewToggle({ mode, choose, savedCount, planDisabled }: To
           disabled={value === 'plan' && planDisabled}
           {...(value === 'plan' && preloadOnIntent(UpgradePlan.preload))}
           className={cx(
-            'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50 max-[600px]:grow max-[600px]:px-1.5 max-[600px]:text-xs',
+            'inline-flex min-h-9 items-center justify-center focus-visible:-outline-offset-2 transition-colors gap-1.5 rounded-lg px-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50 max-[600px]:grow max-[600px]:px-1.5 max-[600px]:text-xs',
             mode === value ? 'bg-accent/20 text-ink' : 'text-muted hover:bg-panel-raised hover:text-ink',
           )}
         >
@@ -106,7 +106,7 @@ export function ComparisonTitles({ groups, selected, onSelect }: PickerProps) {
     <>
       <select
         aria-label="Title to compare"
-        className="comparison-select w-full min-w-0 rounded-control border border-line bg-panel p-3 text-sm text-ink"
+        className={cx(control, 'comparison-select w-full min-w-0 cursor-pointer text-ellipsis')}
         value={selected.key}
         onChange={event => onSelect(event.target.value)}
       >

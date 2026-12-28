@@ -21,10 +21,10 @@ export function PlanTags({ release }: { release: Release }) {
 
 export function ReleaseSummary({ release }: { release: Release }) {
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 text-xs wrap-anywhere">
-      <span className="inline-flex items-baseline gap-1.5">
-        <span className="shrink-0 text-muted">Group</span>
-        <strong className="font-semibold text-ink">{release.releaseGroup}</strong>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs wrap-anywhere">
+      <span className="basis-full">
+        <span className="mr-1.5 text-muted">Group</span>
+        <strong className="text-sm font-bold text-ink">{release.releaseGroup}</strong>
       </span>
       {release.quality && (
         <span className="inline-flex items-baseline gap-1.5">

@@ -80,10 +80,10 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
     <Modal open={open} labelledBy="bulk-cancel-title" busy={busy} onClose={onClose}>
       <section className={cx(bulkDialog.shell, 'max-w-2xl')} aria-busy={working}>
         <header className={bulkDialog.header}>
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-bad/12 text-bad">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-bad/12 text-bad max-[600px]:hidden">
             <Icon name="trash" size={19} />
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 self-center">
             <h2 id="bulk-cancel-title" className="text-lg font-extrabold">
               Cancel downloads
             </h2>
@@ -170,12 +170,17 @@ export default function BulkCancelDialog({ open, results, busy, onConfirm, onClo
                           setEnabled(current => ({ ...current, [item.record_id]: event.target.checked }))
                         }
                       />
-                      <span className="min-w-0 flex-1 font-semibold text-ink wrap-anywhere" title={item.title}>
+                      <span
+                        className="min-w-0 flex-1 font-semibold text-ink wrap-anywhere max-[600px]:basis-[70%]"
+                        title={item.title}
+                      >
                         {item.release_group || item.title}
                       </span>
-                      <span className={bulkDialog.seasonBadge}>{season}</span>
-                      <span className="shrink-0 rounded-md border border-line bg-panel-raised px-1.5 py-0.5 text-xs font-bold text-muted-dim">
-                        {clientName(item.client)}
+                      <span className="flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere max-[600px]:basis-full">
+                        <span className={bulkDialog.seasonBadge}>{season}</span>
+                        <span className="rounded-md border border-line bg-panel-raised px-1.5 py-0.5 text-xs font-bold text-muted-dim">
+                          {clientName(item.client)}
+                        </span>
                       </span>
                       <span className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
                         <span className="min-w-0 basis-full text-muted wrap-anywhere">

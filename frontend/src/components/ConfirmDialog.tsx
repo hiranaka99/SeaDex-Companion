@@ -2,7 +2,7 @@ import { Button } from './ui/button'
 import { Spinner } from './ui/spinner'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import Icon from './Icons'
-import { buttonBase, cx } from '../styles'
+import { cx } from '../styles'
 import Modal from './Modal'
 
 interface Props {
@@ -51,7 +51,7 @@ export default function ConfirmDialog({
   return (
     <Modal open labelledBy={`${id}-title`} describedBy={`${id}-description`} busy={submitting} onClose={onClose}>
       <section
-        className="w-full max-w-md animate-rise rounded-card border border-line-strong bg-panel-raised p-5 shadow-card"
+        className="w-full max-w-md animate-rise rounded-card border border-line-strong bg-panel-raised p-5 shadow-card max-[600px]:p-4"
         aria-busy={submitting}
       >
         <div className="mb-4 flex items-start gap-3">
@@ -78,24 +78,14 @@ export default function ConfirmDialog({
             {error}
           </p>
         )}
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2 max-[600px]:[&>button]:grow">
           <Button ref={cancelRef} onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <button
-            type="button"
-            className={cx(
-              buttonBase,
-              dangerous
-                ? 'border-bad/35 bg-bad/12 text-bad hover:bg-bad/20'
-                : 'border-accent/35 bg-accent text-on-accent',
-            )}
-            onClick={() => void confirm()}
-            disabled={submitting}
-          >
+          <Button variant={dangerous ? 'destructive' : 'primary'} onClick={() => void confirm()} disabled={submitting}>
             {submitting && <Spinner tone="current" />}
             {submitting ? 'Working…' : confirmLabel}
-          </button>
+          </Button>
         </div>
       </section>
     </Modal>

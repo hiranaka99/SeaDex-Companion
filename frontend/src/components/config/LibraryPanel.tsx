@@ -277,12 +277,7 @@ export default function LibraryPanel({
         {!guidedSetup && (
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
             {(['sonarr', 'radarr'] as const).map(kind => (
-              <Button
-                key={kind}
-                className="hover:bg-panel-raised"
-                disabled={instances.length >= 10}
-                onClick={() => addInstance(kind)}
-              >
+              <Button key={kind} disabled={instances.length >= 10} onClick={() => addInstance(kind)}>
                 <Icon name="plus" size={16} />
                 Add {ARR_NAMES[kind]} instance
               </Button>

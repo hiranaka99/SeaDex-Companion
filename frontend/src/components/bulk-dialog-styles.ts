@@ -3,7 +3,7 @@ import { buttonBase } from '../styles'
 export const bulkDialog = {
   shell:
     'flex max-h-full w-full flex-col overflow-hidden rounded-2xl border border-line-strong bg-panel-raised shadow-[0_24px_70px_rgba(0,0,0,.55)]',
-  header: 'bulk-dialog-header flex shrink-0 flex-wrap items-start gap-x-3 gap-y-2 border-b border-line px-5 py-4',
+  header: 'flex shrink-0 flex-wrap items-start gap-x-3 gap-y-2 border-b border-line px-5 py-4 max-[600px]:py-3',
   body: 'app-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto p-5 max-[600px]:p-4',
   footer:
     'bulk-dialog-footer flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-panel px-5 py-4',
@@ -16,6 +16,6 @@ export const bulkDialog = {
   rowSelected: 'border-line bg-panel hover:border-line-strong',
   rowUnchecked: 'border-line/60 bg-canvas-soft text-muted',
   seasonBadge: 'rounded border border-line-strong bg-canvas-soft px-1.5 py-0.5 text-xs font-extrabold text-ink',
-  neutralButton: `${buttonBase} border-line bg-panel-raised text-ink enabled:hover:text-ink`,
+  neutralButton: `${buttonBase} border-line-strong bg-panel-raised text-ink enabled:hover:border-accent`,
   removeButton: `${buttonBase} border-bad/35 bg-bad/12 text-bad enabled:hover:bg-bad/20`,
 }

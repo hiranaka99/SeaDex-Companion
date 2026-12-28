@@ -93,7 +93,7 @@ export default function AutomationPanel({
           </div>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Button className="hover:bg-panel-raised" disabled={dirty} onClick={onRemoveTags}>
+          <Button disabled={dirty} onClick={onRemoveTags}>
             <Icon name="trash" size={15} />
             Remove these tags from all titles
           </Button>

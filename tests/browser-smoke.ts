@@ -5645,6 +5645,7 @@ try {
     await click('Retry')
     await wait(`document.querySelector('pre')?.textContent.includes('First log entry')`)
     assert.ok(await evaluate(`!document.body.textContent.includes('Could not update logs')`))
+    assert.ok(await evaluate(`document.querySelector('.log-meta').textContent.startsWith('1 entry')`))
     console.log('PASS visible log failure and recovery')
 
     await viewport(390, 844, true)
@@ -6695,6 +6696,22 @@ try {
       'Landscape log has a usable scroll region above navigation',
     )
     await capture('follow-up-landscape-log')
+    await viewport(390, 844, true)
+    await evaluate(`document.documentElement.style.fontSize = '32px'`)
+    await evaluate(nextFrames)
+    await evaluate(`document.querySelector('.log-view').scrollTop = document.querySelector('.log-view').scrollHeight`)
+    assert.ok(
+      await evaluate(`(() => {
+        const output = document.querySelector('[aria-label="Server log output"]').getBoundingClientRect()
+        const follow = document.querySelector('.log-view button[aria-pressed]').getBoundingClientRect()
+        const nav = document.querySelector('.mobile-navigation').getBoundingClientRect()
+        return output.height > 100 && output.top >= document.querySelector('.mobile-header').getBoundingClientRect().bottom && follow.bottom <= nav.top
+      })()`),
+      'With enlarged text, the log entries and Follow latest can be scrolled into view together',
+    )
+    await capture('enlarged-log')
+    await evaluate(`document.documentElement.style.fontSize = ''`)
+    await viewport(844, 390, true)
     fixtureLogs = [
       '2026-10-02 12:00:00 [INFO] Scan started',
       '2026-10-02 12:00:01 [ERROR] qBittorrent login failed',
@@ -6904,6 +6921,22 @@ try {
     )
     await capture('follow-up-mobile-bulk-cancel')
     await key('Escape')
+    const phoneStatus = 'select[aria-label="Filter by status"]'
+    await select(phoneStatus, 'review')
+    await evaluate(nextFrames)
+    assert.ok(
+      await evaluate(`(() => {
+        const select = document.querySelector('${phoneStatus}')
+        const style = getComputedStyle(select)
+        const context = document.createElement('canvas').getContext('2d')
+        context.font = style.font
+        const width = context.measureText(select.selectedOptions[0].textContent).width
+        return select.clientWidth >= width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 16
+      })()`),
+      'The selected status and count fit beside the dropdown arrow on a narrow phone',
+    )
+    await capture('library-status-mobile')
+    await select(phoneStatus, '')
     await click('Source & sort')
     await wait(`document.querySelector('[role=dialog][aria-label="Source & sort"] select')`)
     await evaluate(nextFrames)
@@ -6957,6 +6990,12 @@ try {
       'Navigation hit areas contain the enlarged labels',
     )
     await capture('follow-up-mobile-enlarged-text')
+    assert.ok(
+      await evaluate(
+        `[...document.querySelectorAll('.library-view-toggle button')].every(button => button.scrollWidth <= button.clientWidth + 1)`,
+      ),
+      'Enlarged library view labels fit their buttons',
+    )
     await evaluate(`document.querySelector('article').scrollIntoView({block:'center'})`)
     await capture('follow-up-mobile-enlarged-card')
     assert.ok(
@@ -7069,6 +7108,14 @@ try {
         )
         await evaluate(`document.querySelector('main > .app-scrollbar').scrollTop = 0`)
         await capture(`review-${width}-${route}`)
+        if (route === 'log' && width === 320) {
+          assert.ok(
+            await evaluate(
+              `new Set([...document.querySelectorAll('.log-toolbar button')].map(button => button.offsetTop)).size === 1`,
+            ),
+            'Log levels fit on one row on a narrow phone',
+          )
+        }
         if (route === 'history') {
           await evaluate(
             `[...document.querySelectorAll('article [data-history-row]')].find(row => row.textContent.includes('To LOVE-Ru')).scrollIntoView({ block: 'start' })`,

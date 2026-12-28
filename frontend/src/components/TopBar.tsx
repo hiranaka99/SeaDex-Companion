@@ -354,7 +354,7 @@ function TopBar({
         <>
           <header
             ref={mobileHeaderRef}
-            className="mobile-header fixed inset-x-0 top-0 z-50 flex min-h-16 items-center justify-between gap-3 border-b border-line bg-canvas-soft/95 px-4 py-2"
+            className="mobile-header fixed inset-x-0 top-0 z-50 flex min-h-16 items-center justify-between gap-3 border-b border-line bg-canvas-soft px-4 py-2"
           >
             <Brand compact />
             <div className="flex items-center gap-3">
@@ -387,7 +387,7 @@ function TopBar({
 
           <nav
             ref={mobileNavRef}
-            className="mobile-navigation app-scrollbar fixed inset-x-0 bottom-0 z-50 flex items-center border-t border-line bg-canvas-soft/95 px-2 pt-1"
+            className="mobile-navigation app-scrollbar fixed inset-x-0 bottom-0 z-50 flex items-center border-t border-line bg-canvas-soft px-2 pt-1"
             aria-label="Mobile navigation"
           >
             {NAV.map(item => (
@@ -402,7 +402,7 @@ function TopBar({
                 onClick={() => onTabChange(item.id)}
                 {...preloadOnIntent(() => onTabIntent(item.id))}
               >
-                <Icon name={item.icon} size={18} />
+                <Icon name={item.icon} size={18} className={tab === item.id ? 'text-accent-bright' : undefined} />
                 {item.short}
               </button>
             ))}

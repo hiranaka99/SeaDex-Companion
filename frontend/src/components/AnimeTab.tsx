@@ -311,13 +311,16 @@ function AnimeTab({
     ...STATUS_ORDER.map(status => ({ value: status, label: STATUS_LABEL[status], ...STATUS_PRESENTATION[status] })),
   ]
   const activeOptions = [arr, showUnseen || sort === 'recommended' ? '' : SORT_LABEL[sort]].filter(Boolean)
+  const activeSearch = shownSearch.trim() ? `Search: ${shownSearch.trim()}` : ''
+  const activeEpisodes = showEpisodes ? 'Episodes missing' : ''
   const activeFilters = [
-    shownSearch.trim() ? `Search: ${shownSearch.trim()}` : '',
+    activeSearch,
     ...activeOptions,
     statusFilter ? statusFilters.find(filter => filter.value === statusFilter)?.label : '',
-    showEpisodes ? 'Episodes missing' : '',
+    activeEpisodes,
     showUnseen ? 'Unseen changes' : '',
   ].filter(Boolean)
+  const canMarkReviewed = showUnseen && unseenTitles.length > 0
   const description = activeFilters.join(' · ') || 'Current library results'
   const snapshot = useMemo(
     () => ({
@@ -374,7 +377,7 @@ function AnimeTab({
   const toggleChip = (on: boolean) =>
     cx(
       'toolbar-status-filter touch-target inline-flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors',
-      on ? 'bg-accent/14 text-ink' : 'text-muted hover:bg-panel hover:text-ink',
+      on ? 'text-ink' : 'text-muted hover:bg-panel hover:text-ink',
     )
   const episodesToggle = (className?: string) => (
     <button
@@ -391,12 +394,10 @@ function AnimeTab({
 
   const content = (
     <section ref={sectionRef}>
-      <header className="app-page-header mb-5 flex flex-wrap items-start justify-between gap-4 max-[600px]:mb-2 max-[600px]:items-center max-[600px]:gap-2">
+      <header className="app-page-header items-start max-[600px]:mb-2 max-[600px]:items-center">
         <div className="min-w-0 max-[600px]:contents">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-[600px]:contents">
-            <h1 className="text-3xl font-extrabold tracking-tight max-[600px]:min-h-11 max-[600px]:leading-11 max-[600px]:text-2xl max-[380px]:text-xl">
-              Anime library
-            </h1>
+            <h1 className="max-[600px]:min-h-11 max-[600px]:leading-11 max-[380px]:text-xl">Anime library</h1>
             <LibraryViewToggle
               mode={planning ? 'plan' : libraryViewMode.mode}
               savedCount={plannedCount}
@@ -486,7 +487,7 @@ function AnimeTab({
               toolbarSticky ? 'sticky top-0' : 'relative',
             )}
           >
-            <div ref={controlsRef} className="toolbar-controls flex flex-wrap items-center gap-2.5">
+            <div ref={controlsRef} className="toolbar-controls flex flex-wrap items-center gap-2.5 max-[600px]:gap-2">
               <label className="toolbar-search relative min-w-0 flex-1 max-[600px]:basis-full">
                 <span className="sr-only">Search anime</span>
                 <Icon
@@ -504,7 +505,11 @@ function AnimeTab({
               </label>
               <select
                 aria-label="Filter by status"
-                className={cx(control, 'min-w-0 flex-1 cursor-pointer min-[601px]:hidden')}
+                className={cx(
+                  control,
+                  'min-w-0 max-w-full flex-1 basis-22 cursor-pointer px-2.5 min-[601px]:hidden',
+                  statusFilter && 'max-[460px]:basis-full',
+                )}
                 value={statusFilter}
                 onChange={event => update('statusFilter', event.target.value as LibraryStatusFilter)}
               >
@@ -520,7 +525,8 @@ function AnimeTab({
                 type="button"
                 className={cx(
                   toggleChip(showUnseen),
-                  'max-[600px]:border max-[600px]:border-line max-[600px]:bg-panel max-[600px]:px-3 max-[600px]:py-2.5',
+                  'max-[600px]:justify-center max-[600px]:gap-1.5 max-[600px]:bg-panel max-[600px]:px-2 max-[600px]:py-2.5',
+                  statusFilter && 'max-[460px]:grow',
                 )}
                 aria-label={`Unseen changes (${unseenTitles.length} ${unseenTitles.length === 1 ? 'title' : 'titles'})`}
                 aria-pressed={showUnseen}
@@ -665,46 +671,41 @@ function AnimeTab({
                 </div>
               </div>
             </div>
-            {showUnseen && unseenTitles.length > 0 && (
-              <div className="mt-2 flex border-t border-line pt-2">
-                <button
-                  type="button"
-                  className="touch-target ml-auto cursor-pointer rounded-lg px-3 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-wait disabled:opacity-60"
-                  title="Mark all changes matching the current library filters reviewed, across all pages. You can undo this."
-                  disabled={markingReviewed || loading}
-                  onClick={() =>
-                    void edits.send({
-                      type: 'mark-reviewed',
-                      ids: unseenTitles.flatMap(({ group }) =>
-                        groupReleaseChanges(group).map(({ change }) => change.id),
-                      ),
-                    })
-                  }
-                >
-                  {markingReviewed ? 'Marking reviewed…' : 'Mark all reviewed'}
-                </button>
-              </div>
-            )}
             <p className="sr-only" role="status" aria-atomic="true">
               {groups.length} matching titles{activeFilters.length ? ` · ${activeFilters.join(' · ')}` : ''}
             </p>
             {activeFilters.length > 0 && (
               <div
-                className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2 text-xs text-muted min-[601px]:hidden"
+                className={cx(
+                  'mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-2 text-xs text-muted',
+                  !canMarkReviewed && 'min-[601px]:hidden',
+                )}
                 aria-label="Active library filters"
               >
-                <span className="min-w-0 flex-1 wrap-anywhere">
-                  {[
-                    shownSearch.trim() ? `Search: ${shownSearch.trim()}` : '',
-                    ...activeOptions,
-                    showEpisodes ? 'Episodes missing' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || 'Filtered'}
+                <span className="min-w-0 flex-auto wrap-anywhere min-[601px]:hidden">
+                  {[activeSearch, ...activeOptions, activeEpisodes].filter(Boolean).join(' · ') || 'Filtered'}
                 </span>
+                {canMarkReviewed && (
+                  <button
+                    type="button"
+                    className="touch-target ml-auto cursor-pointer rounded-lg px-2 py-2 text-xs font-semibold text-accent-bright hover:bg-accent/10 disabled:cursor-wait disabled:opacity-60"
+                    title="Mark all changes matching the current library filters reviewed, across all pages. You can undo this."
+                    disabled={markingReviewed || loading}
+                    onClick={() =>
+                      void edits.send({
+                        type: 'mark-reviewed',
+                        ids: unseenTitles.flatMap(({ group }) =>
+                          groupReleaseChanges(group).map(({ change }) => change.id),
+                        ),
+                      })
+                    }
+                  >
+                    {markingReviewed ? 'Marking reviewed…' : 'Mark all reviewed'}
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="touch-target cursor-pointer rounded-md px-2 py-1 font-semibold text-accent-bright hover:underline"
+                  className="touch-target cursor-pointer rounded-md px-2 py-1 font-semibold text-accent-bright hover:underline min-[601px]:hidden"
                   onClick={resetFilters}
                 >
                   Clear filters
@@ -795,11 +796,14 @@ function AnimeTab({
                   </span>
                 </p>
               )}
-              <span className="library-summary-count">{groups.length} shown</span>
-              <span className="min-[601px]:hidden" title={lastRun ? displayDateTime(lastRun) : undefined}>
+              <span
+                className="text-xs text-muted-dim min-[601px]:hidden"
+                title={lastRun ? displayDateTime(lastRun) : undefined}
+              >
                 {lastScanLabel}
                 {autoCheckLabel !== null && ` · next in ~${autoCheckLabel}`}
               </span>
+              <span className="library-summary-count">{groups.length} shown</span>
             </div>
           )}
           {(loading || (scanStatus.running && results.length === 0)) && <SkeletonCards />}
