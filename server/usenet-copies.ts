@@ -309,22 +309,23 @@ async function sourceCopies(config: Config, request: CopyRequest, call: CallStat
       aggregate: aggregateHashStates(answers.map(answer => answer.state)),
       fileListSources: sources,
     }
-  let found = false
+  const found: UsenetUnitState[] = []
   const hashes = await Promise.all(
     answers.map(async (answer): Promise<UsenetHashAvailability> => {
       const source = sources.find(entry => entry.id === answer.hash)
       if (!source) return answer
       const copy = await prowlarrCopy(config, source, request, call)
       if (copy.state === 'not_configured' || (copy.state === 'not_checked' && !copy.refreshing)) return answer
-      found = true
+      found.push(copy.state)
       return { ...copy, ...(answer.providers_checked ? { providers_checked: answer.providers_checked } : {}) }
     }),
   )
+  const unsearched = found.length < sources.length
   return {
     by: 'hash',
     hashes,
     aggregate: aggregateHashStates(hashes.map(hash => hash.state)),
-    prowlarr: found ? 'found' : 'searchable',
+    prowlarr: unsearched && found.every(state => state === 'available') ? 'searchable' : 'found',
     fileListSources: sources,
   }
 }

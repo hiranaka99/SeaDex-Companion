@@ -111,7 +111,7 @@ A failure dated later than now, of an indexer, an NZB fetch or Prowlarr itself, 
 
 Records of 3.5.3 and earlier have no `absences` and no `retry_at` per indexer; they are read with the record's `negative_streak` and `retry_at`, which keeps their schedule. Records of 3.6.3 and earlier have no `skipped` mark, so in them an answer older than `searched_at` stands for one. The record's own `retry_at` and `last_attempt_at` are still written, because earlier versions need them to read the file.
 
-`aggregateHashStates` ranks `unverified` after `processing` and before `not_checked`. Availability (`usenetAvailability`) reads the store and never waits on Prowlarr; rows report `refreshing` while a search or check runs, and the response carries `prowlarr_usage` (fetches left and pauses per indexer).
+`aggregateHashStates` ranks `unverified` after `processing` and before `not_checked`, also when another torrent of the release has an NZB. A release found for only some of its torrents (`incomplete`) can still be searched for the others, as long as none of them is still processing: a check spends an indexer download that could not make the release sendable yet. Availability (`usenetAvailability`) reads the store and never waits on Prowlarr; rows report `refreshing` while a search or check runs, and the response carries `prowlarr_usage` (fetches left and pauses per indexer).
 
 ## Usage counters and limits
 

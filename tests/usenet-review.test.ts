@@ -1408,6 +1408,28 @@ test('a release Prowlarr could not be asked about is checked by the next review 
   assert.equal(checked.aggregate, 'available')
 })
 
+test('a release of two torrents is checked for the one the hash indexers lack, and can then be sent', async t => {
+  const fake = setup(t)
+  const [first, second] = [HASH, 'b'.repeat(40)]
+  fake.animetosho = hash => (hash === first ? animetoshoMatch(hash) : new Response('gone', { status: 404 }))
+  const release = releaseFixture({
+    releaseGroup: 'Vault',
+    info_hashes: [first, second],
+    torrent_files: [
+      { hash: first, files: show('Show S1').files },
+      { hash: second, files: show('Alpha').files },
+    ],
+    size: TOTAL * 2,
+    part: '',
+  })
+  const results = [resultFixture([release], { key: 'alpha', title: 'Alpha' })]
+  const [known] = await observe(config(), [row('Alpha')], results)
+  assert.deepEqual([known.aggregate, known.fallback, awaitsCheck(known)], ['incomplete', 'prowlarr', true])
+  const [checked] = await observe(config(), [row('Alpha')], results, { verify: [row('Alpha')] })
+  assert.equal(checked.aggregate, 'available')
+  assert.deepEqual(downloads(fake), ['Alpha'])
+})
+
 test('an NZB chosen for one source of a release leaves the proven copy of its other source in the plan', async t => {
   const fake = setup(t)
   const [first, second] = [show('Show S1'), show('Show S2')]

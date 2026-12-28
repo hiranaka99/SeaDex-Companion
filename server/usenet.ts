@@ -442,9 +442,10 @@ export function aggregateHashStates(states: UsenetUnitState[]): UsenetUnitState 
   const outranking: UsenetUnitState[] = ['not_configured', 'unsupported_hash', 'lookup_failed']
   const decisive = outranking.find(state => states.includes(state))
   if (decisive) return decisive
-  if (states.includes('available')) return 'incomplete'
-  if (states.includes('processing')) return 'processing'
+  // An NZB check spends a download, so it is not offered while another torrent of the release has no NZB yet.
+  if (states.includes('processing')) return states.includes('available') ? 'incomplete' : 'processing'
   if (states.includes('unverified')) return 'unverified'
+  if (states.includes('available')) return 'incomplete'
   if (states.includes('not_checked')) return 'not_checked'
   return 'no_match'
 }
