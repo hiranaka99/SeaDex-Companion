@@ -54,7 +54,7 @@ Within a quota window the transport keeps the lower of the local balance and the
 
 A 429 holds back both lanes. One with a `Retry-After` ends the quota window no later than that, because the reported reset time is on AniList's clock: on a machine whose clock is behind, it would hold requests for as long as the clocks differ.
 
-Pacing, backoff and the quota window are measured on a clock that stands still when the system clock is set back (`neverBack`), so none of them grows by the change. The dates of cache entries keep the system clock.
+Pacing, backoff and the quota window are measured on a clock that stands still when the system clock is set back (`neverBack`), so none of them grows by the change. The dates of cache entries keep the system clock, and what warming loaded up to the scan's cutoff counts as fresh for that scan also when the clock is set back before every title is resolved.
 
 ## The metadata cache
 

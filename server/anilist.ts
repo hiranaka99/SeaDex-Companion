@@ -776,7 +776,11 @@ function cachedSequelIds(baseId: number, cache: JsonObject): number[] {
 
 function freshCache(entry: unknown, now: number, cutoff = now, lifetime = ANILIST_CACHE_TTL): boolean {
   if (!isRecord(entry)) return false
-  return typeof entry.fetched_at === 'number' && entry.fetched_at <= now && cutoff - entry.fetched_at < lifetime
+  return (
+    typeof entry.fetched_at === 'number' &&
+    entry.fetched_at <= Math.max(now, cutoff) &&
+    cutoff - entry.fetched_at < lifetime
+  )
 }
 
 function metadataFetchedAt(ids: number[], cache: JsonObject, now: number): number {
