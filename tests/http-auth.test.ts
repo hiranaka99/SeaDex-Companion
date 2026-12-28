@@ -88,6 +88,35 @@ function webhook(
   )
 }
 
+test('signing in over HTTP and over HTTPS on one host name keeps two cookies', async t => {
+  const baseUrl = await serve(t)
+  const account = { username: 'administrator', password: PASSWORD }
+  const https = { 'X-Forwarded-Proto': 'https' }
+  const authenticated = async (sent: string) => {
+    const response = await fetch(`${baseUrl}/api/auth/status`, { headers: { Cookie: sent } })
+    return ((await response.json()) as { authenticated: boolean }).authenticated
+  }
+  const secureSetup = await post(`${baseUrl}/api/auth/setup`, account, https)
+  assert.match(secureSetup.headers.get('set-cookie') ?? '', /; Secure$/)
+  const secure = cookie(secureSetup)
+  const plain = cookie(await post(`${baseUrl}/api/auth/login`, account))
+  const [secureName] = secure.split('=')
+  const [plainName, plainToken] = plain.split('=')
+  assert.notEqual(plainName, secureName, 'A browser refuses to replace a Secure cookie over HTTP')
+  assert.equal(await authenticated(`${secureName}=ended; ${plain}`), true)
+  assert.equal(await authenticated(`${secure}; ${plainName}=ended`), true)
+  assert.equal(await authenticated(`${secureName}=${plainToken}`), true, '3.8.0 used this name over HTTP too')
+
+  const signedOut = await post(`${baseUrl}/api/auth/logout`, {}, { ...https, Cookie: `${secure}; ${plain}` })
+  const expired = signedOut.headers.getSetCookie()
+  assert.deepEqual(
+    expired.map(value => value.split('=', 1)[0]),
+    [secureName, plainName],
+  )
+  assert.ok(expired.every(value => value.includes('Max-Age=0')))
+  assert.deepEqual([await authenticated(secure), await authenticated(plain)], [false, false])
+})
+
 test('a webhook burst verifies the password once', async t => {
   const baseUrl = await serve(t)
   assert.equal((await post(`${baseUrl}/api/auth/setup`, { username: 'administrator', password: PASSWORD })).status, 201)
@@ -149,10 +178,13 @@ test('removing or replacing the auth file by hand ends the trust in webhook cred
   assert.equal((await webhook(baseUrl, 'administrator', replacement)).status, 204)
 })
 
-test('wrong webhook passwords are verified every time and count against the sign-in limit', async t => {
+test('wrong passwords are verified every time and limited, apart for webhooks and sign-ins', async t => {
   const baseUrl = await serve(t)
+  const signIn = (password: string) => post(`${baseUrl}/api/auth/login`, { username: 'administrator', password })
   await setupWithTrustedWebhook(baseUrl)
   const now = Date.now()
+  let later = 0
+  t.mock.method(Date, 'now', () => now + later)
   await countingArgon2(async runs => {
     for (let attempt = 0; attempt < 5; attempt++)
       assert.equal((await webhook(baseUrl, 'administrator', 'a wrong password')).status, 401)
@@ -161,8 +193,15 @@ test('wrong webhook passwords are verified every time and count against the sign
     assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 429, 'Trusted credentials wait too')
     assert.equal(runs(), 5, 'A refused address verifies nothing')
   })
-  t.mock.method(Date, 'now', () => now + 16 * 60 * 1000)
+  assert.equal((await signIn(PASSWORD)).status, 200, 'An old password in Sonarr does not lock the person out')
+  assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 429, 'Signing in does not free webhooks')
+  later = 16 * 60 * 1000
   assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
+  for (let attempt = 0; attempt < 5; attempt++) assert.equal((await signIn('a wrong password')).status, 401)
+  assert.equal((await webhook(baseUrl, 'administrator', PASSWORD)).status, 204)
+  assert.equal((await signIn(PASSWORD)).status, 429, 'A webhook does not free signing in')
+  later *= 2
+  assert.equal((await signIn(PASSWORD)).status, 200)
 })
 
 test('webhook credentials are trusted for five minutes', async t => {

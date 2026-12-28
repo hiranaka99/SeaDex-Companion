@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import {
   AuthError,
   authState,
-  expiredSessionCookie,
+  expiredSessionCookies,
   login,
   logout,
   sessionCookie,
@@ -85,7 +85,7 @@ export const authRoutes: Route[] = [
       const username = authState(request).username
       logout(request)
       log('INFO', `Logout${username ? `: ${username}` : ''} (client: ${clientAddress(request)})`)
-      sendJson(response, 200, { ok: true }, { 'Set-Cookie': expiredSessionCookie(request) })
+      sendJson(response, 200, { ok: true }, { 'Set-Cookie': expiredSessionCookies(request) })
     },
     'public',
   ),
