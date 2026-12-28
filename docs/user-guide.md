@@ -143,6 +143,8 @@ Specials, extras, and one or two extra or missing episodes don't count as a diff
 
 Some torrents hold several movies, or a movie beside a series or numbered extras. SeaDex Companion then downloads only your movie's file, which it finds by the movie's AniList titles and number: for *Broken Blade 3*, the third movie of a torrent with all six. When it can't tell which file is your movie, it offers the whole torrent, so check the download size before submitting.
 
+Only the movie itself is downloaded. Subtitle, font and commentary files that a torrent keeps beside it are left out.
+
 ### Specials that come with a season
 
 Some releases carry a special beside a season's episodes, such as Mushoku Tensei's "Eris the Goblin Slayer" in a Season 1 batch. When a file's name labels it as one of the specials Sonarr lists for the series, such as `S00E01`, it is downloaded with the season or cour that Sonarr numbers it among, and Sonarr imports it onto that special. A special Sonarr numbers between seasons, or not at all, comes with the last season or cour that lists the release. Each special is downloaded once, never with two seasons. A file named only by number, such as `17.5`, or only by title is left out, because Sonarr would not import it.

@@ -185,3 +185,11 @@ test('a release whose files cannot be told apart is taken whole and owned by any
   assert.equal(held.releases[0].size, 2 * GB + 1)
   assert.equal(held.status, 'best')
 })
+
+test('a movie takes only the video of a release with one, not the files beside it', () => {
+  const names = ['Anime the Movie.mkv', 'Anime the Movie.ass', 'Fonts/Anime.ttf', 'Commentary.mka']
+  const result = assessMovie(['Anime the Movie'], [release('Group', names)])
+  assert.deepEqual(takes(result.releases[0]), ['Anime the Movie.mkv'])
+  assert.equal(result.releases[0].size, GB)
+  assert.equal(takenOf(['Anime the Movie'], ['Anime the Movie.mkv']), 'whole torrent')
+})

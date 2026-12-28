@@ -61,7 +61,7 @@ A release that numbers several seasons of a title in one run, without telling th
 _Avoid_: whole release (a split season's), multi-series release (each series is numbered from 1), season batch (one season's episodes)
 
 **Season scope**:
-The files of a listed release that one season, part or split season takes: its own episodes and its bundled specials, read the same way wherever they are counted, sized or downloaded. A movie takes its own file of a release that holds several videos, or the whole release when that file cannot be told apart. Files in extras folders, creditless openings and endings, numbered bonus material, the other series of a multi-series release and the other seasons of a multi-season batch are never in it. A release whose episode numbering does not fit the series' episode order takes none. How the files are found: [season-scope.md](docs/maintainability/season-scope.md) and [episode-map.md](docs/maintainability/episode-map.md).
+The files of a listed release that one season, part or split season takes: its own episodes and its bundled specials, read the same way wherever they are counted, sized or downloaded. A movie takes its own file of a release, or the whole release when that file cannot be told apart. Subtitle and font files, files in extras folders, creditless openings and endings, numbered bonus material, the other series of a multi-series release and the other seasons of a multi-season batch are never in it. A release whose episode numbering does not fit the series' episode order takes none. How the files are found: [season-scope.md](docs/maintainability/season-scope.md) and [episode-map.md](docs/maintainability/episode-map.md).
 _Avoid_: selected files, scoping (for the concept), narrowing
 
 **Split episode**:

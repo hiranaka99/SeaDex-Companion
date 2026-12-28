@@ -34,7 +34,7 @@ import type { ListedFile } from '../shared/file-summaries.js'
  * lists, which files it takes or accepts as held, or which one is the target: results judged under an earlier version are
  * not comparable, so the next full scan is a baseline.
  */
-export const SEASON_SCOPE_VERSION = 17
+export const SEASON_SCOPE_VERSION = 18
 
 function seasonEpisodes(release: ReleaseCandidate, season: number, titles: string[]): EpisodeFile[] {
   const numbered = numberedEpisodes(listedFiles(release))
@@ -149,8 +149,9 @@ const namesBonus = (file: ListedFile, titles: string[]): boolean =>
   BONUS_NAME.test(file.name.split(PATH_SEPARATOR).at(-1) || '') && !titles.some(title => BONUS_NAME.test(title))
 
 function movieCandidate(release: ReleaseCandidate, titles: string[]): ScopedCandidate {
+  const files = listedFiles(release)
   const videos = uniqueFiles(
-    listedFiles(release).filter(file => VIDEO_FILE.test(file.name)),
+    files.filter(file => VIDEO_FILE.test(file.name)),
     file => file,
   )
   const found =
@@ -160,7 +161,8 @@ function movieCandidate(release: ReleaseCandidate, titles: string[]): ScopedCand
           titles,
         )
       : undefined
-  const file = found && !namesBonus(found, titles) ? found : undefined
+  const picked = found && !namesBonus(found, titles) ? found : undefined
+  const file = videos.length === 1 && files.length > 1 ? videos[0] : picked
   const size = file ? file.length : release.size
   return {
     release,

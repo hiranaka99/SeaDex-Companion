@@ -42,7 +42,9 @@ Of several, the movie's number decides (`movieNumber`: "Part 2", "Chapter 3", "M
 
 A number is in doubt when the titles give two different ones, or when it is a bare number above 1 that not every title has: *Big Windup! 2: Goals* belongs to a second season, while *Broken Blade*, whose other title is *Break Blade 1*, is a first movie. A movie whose number is in doubt takes the release whole, never the file without a number, which could be the first movie or an extra.
 
-A number the files carry in their own series title or season label (`countsSeries`, "Spice and Wolf II - 02", "Tekkaman.Blade.II.S01E02") is the series'. A movie none of whose titles gives it a number takes the only file without an episode number, when at least two numbered files stand beside it. Otherwise the movie takes the release whole, as a wrong file would download unnoticed while the whole release holds the right one. A release of one video is taken whole too, with the subtitles beside it.
+A number the files carry in their own series title or season label (`countsSeries`, "Spice and Wolf II - 02", "Tekkaman.Blade.II.S01E02") is the series'. A movie none of whose titles gives it a number takes the only file without an episode number, when at least two numbered files stand beside it. Otherwise the movie takes the release whole, as a wrong file would download unnoticed while the whole release holds the right one. 
+
+Only episodes and movies are downloaded: subtitle, font and commentary files beside them are left out. A movie therefore takes the only video of a release that has other files too, whatever it is called.
 
 ## Multi-season batches
 
