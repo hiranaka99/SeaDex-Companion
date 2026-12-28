@@ -52,7 +52,7 @@ A foreground request may start soon after the last request on its channel, a bac
 
 Rate limiting, or several transient failures in a row, pauses the channel for all requests, for longer when `Retry-After` asks. During a pause, foreground lookups fail fast with the reason while other channels keep answering, and background lookups wait and retry. A background search through Prowlarr waits only when it has no other indexer to ask (see [Background search sweep](usenet-finder.md#background-search-sweep)).
 
-A Prowlarr indexer whose `status.disabledTill` lies in the future pauses its channel until then. The pause ends early once Prowlarr stops reporting it, unless failures of Companion's own requests extended it.
+A Prowlarr indexer whose `status.disabledTill` lies in the future pauses its channel until then. The pause ends early once Prowlarr stops reporting it, and moves with the time Prowlarr reports, unless failures of Companion's own requests extended it.
 
 When the system clock is set back, spacing and pauses keep the time they had left when the scheduler last read the clock (`followClock`), so a lookup never waits for the clock to catch up. A pause until `disabledTill` keeps its end, which is Prowlarr's.
 

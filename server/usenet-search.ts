@@ -289,7 +289,7 @@ function noteIndexers(fingerprint: string, indexers: ProwlarrIndexer[]): void {
     parts().scheduler.describe(channel, indexerLabel(indexer))
     const until = indexer.disabledTill ?? 0
     if (until > now) {
-      parts().scheduler.pause(channel, until, 'server')
+      parts().scheduler.pause(channel, until, 'server', parts().disabledUntil.get(channel))
       parts().disabledUntil.set(channel, until)
     } else if (parts().disabledUntil.has(channel)) {
       if (parts().scheduler.pausedUntil(channel) === parts().disabledUntil.get(channel))

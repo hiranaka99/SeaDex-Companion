@@ -792,6 +792,25 @@ test('an indexer Prowlarr disabled is not searched, and its channel is paused un
   assert.equal(again.availability.state, 'no_match')
 })
 
+test('a pause Prowlarr shortens ends with the new time, and one that own failures extended does not', async t => {
+  let now = AT
+  const until = (ms: number) => ({ ...GEEK, status: { disabledTill: new Date(AT + ms).toISOString() } })
+  const fake = setup(t, { indexers: [until(9 * HOUR)] }, {}, { now: () => now })
+  const { scheduler } = usenetParts().search
+  const reread = async (indexer: unknown) => {
+    fake.indexers = [indexer]
+    await relist()
+    prowlarrIndexerUsage(config())
+    return (scheduler.pausedUntil('prowlarr:2') - AT) / MINUTE
+  }
+  assert.equal(await reread(until(9 * HOUR)), 9 * 60)
+  assert.equal(await reread(until(5 * MINUTE)), 5)
+  scheduler.recordOutcome('prowlarr:2', { kind: 'failed', code: 'rate_limited', retry_after_ms: HOUR })
+  assert.equal(await reread(until(10 * MINUTE)), 60)
+  now += 20 * MINUTE
+  assert.equal(await reread(GEEK), 60)
+})
+
 test('a newly added indexer makes a record stale, and only that indexer is asked', async t => {
   const fake = setup(t, {
     search: indexerId => feed(indexerId, [{ title: `[Vault] Show ${indexerId}`, link: 'post', size: 1.08 }]),

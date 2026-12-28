@@ -171,9 +171,10 @@ export class LookupScheduler {
       }))
   }
 
-  pause(channel: string, until: number, reason: UsenetFailureCode): void {
+  /** Never ends a pause earlier, except the one that ends at `replaced`. */
+  pause(channel: string, until: number, reason: UsenetFailureCode, replaced?: number): void {
     const state = this.channel(channel)
-    if (until <= this.now() || until <= state.pausedUntil) return
+    if (until <= this.now() || (until <= state.pausedUntil && state.pausedUntil !== replaced)) return
     state.pausedUntil = until
     state.pauseEndGiven = true
     state.reason = reason
