@@ -102,6 +102,8 @@ When it is unknown whether a client accepted a send, its duplicate protection st
 
 `owned_downloads.json` contains the versioned protocol-neutral record ledger and its release associations. Ownership, scope, native-ID bindings, and associations are committed before publishing in-memory state. Failed writes leave the prior ledger intact.
 
+A torrent of which only some files are wanted is recorded as `selecting` before it is sent, because qBittorrent adds it with every file on. The mark goes once its files are chosen. A mark that a restart or a lost answer left behind makes the next progress read choose them (`finishSelection`), again after a minute when that fails. Until then the app offers neither pause nor resume, since a resumed torrent would download every file.
+
 Published records are deeply frozen and shared by every reader, so a reader that tries to change one gets a `TypeError` instead of changing the ledger.
 
 A pass that changes many records stages its changes on a ledger batch (`beginLedgerBatch`) and commits them in one atomic write. Each change is applied at commit to the record as the ledger then holds it, so a batch can stay open across client reads. A torrent sent again meanwhile has the same record ID, so a change is dropped when the ledger's record was added at another time (`added_at`). An import change is also dropped when the import state of that record has changed since, as when a scan confirms the import meanwhile.

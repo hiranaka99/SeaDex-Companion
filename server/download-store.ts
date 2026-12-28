@@ -43,6 +43,8 @@ export interface OwnedDownloadRecord {
   source_alias?: string
   category: string
   scope?: string[]
+  /** The torrent may still have files outside `scope` switched on. */
+  selecting?: true
   provider?: UsenetSource
   proof?: UsenetProof
   entry_id?: string
@@ -198,6 +200,7 @@ function decodeRecord(value: unknown): OwnedDownloadRecord | null {
     ...(Array.isArray(raw.scope)
       ? { scope: raw.scope.filter((path): path is string => typeof path === 'string' && Boolean(path)) }
       : {}),
+    ...(raw.selecting === true ? { selecting: true } : {}),
     ...(raw.provider === 'animetosho' || raw.provider === 'amenzb' || raw.provider === 'prowlarr'
       ? { provider: raw.provider }
       : {}),
@@ -523,6 +526,7 @@ export function addDownloadRecord(input: NewDownloadRecord): OwnedDownloadRecord
       : {}),
     category: input.category || '',
     ...(input.scope?.length ? { scope: [...new Set(input.scope)] } : {}),
+    ...(input.selecting ? { selecting: true } : {}),
     ...(input.provider ? { provider: input.provider } : {}),
     ...(input.proof ? { proof: input.proof } : {}),
     ...(input.entry_id ? { entry_id: input.entry_id.slice(0, 80) } : {}),
@@ -639,6 +643,11 @@ export function setDownloadNative(id: string, nativeId: string): OwnedDownloadRe
   if (!stored) return null
   save([{ ...stored, native_id: nativeId, state: 'accepted', updated_at: now() }])
   return current().byId.get(id)!
+}
+
+export function downloadSelected(id: string): void {
+  const { selecting, ...record } = current().byId.get(id) ?? {}
+  if (selecting) save([{ ...(record as OwnedDownloadRecord), updated_at: now() }])
 }
 
 export function markDownloadRemoved(id: string): OwnedDownloadRecord | null {

@@ -17,6 +17,7 @@ import {
   donePhase,
   downloadRecords,
   downloadRows,
+  downloadSelected,
   findDownloadRecord,
   finishedRevision,
   importTracks,
@@ -202,6 +203,36 @@ export function activeDownloads(): ActiveDownloads {
   return { count, revision: ledgerRevision(), finished: finishedRevision() }
 }
 
+const SELECTION_RETRY_MS = 60_000
+const selectionRetries = new Map<string, number>()
+
+/** A send cut short by a restart or a lost answer leaves a torrent with every file on. */
+function finishSelection(client: DownloadClientAdapter, { id, native_id }: OwnedDownloadRecord): void {
+  if (!client.finishSelection || performance.now() < (selectionRetries.get(id) ?? 0)) return
+  selectionRetries.set(id, Infinity)
+  const pending = () => {
+    const record = findDownloadRecord(id)
+    return record?.selecting && !record.removed_at ? (record.scope ?? []) : null
+  }
+  void client
+    .finishSelection(native_id, pending, () => downloadSelected(id))
+    .then(
+      () => void selectionRetries.delete(id),
+      (error: unknown) => {
+        selectionRetries.set(id, performance.now() + SELECTION_RETRY_MS)
+        log('WARNING', `Could not finish choosing the files of a torrent, trying again later: ${errorMessage(error)}`)
+      },
+    )
+    .finally(invalidateProgressSnapshot)
+}
+
+/** Resumed before its files are chosen, the torrent would download all of them. */
+const whileSelecting = (job: LiveJob): LiveJob => ({
+  ...job,
+  phase: job.phase === 'paused' ? 'queued' : job.phase,
+  capabilities: { ...job.capabilities, pause: false, resume: false },
+})
+
 interface ProgressRead {
   progress: AllDownloadProgress
   live: Map<string, LiveJob>
@@ -251,7 +282,9 @@ async function readClient(
       downloads[record.id] = unconfirmedView(record, client)
       continue
     }
-    const job = clientState.jobs.get(record.native_id)
+    const listed = clientState.jobs.get(record.native_id)
+    if (listed && record.selecting) finishSelection(client, record)
+    const job = listed && record.selecting ? whileSelecting(listed) : listed
     if (job) {
       downloads[record.id] = liveView(record, job)
       live.set(record.id, job)
@@ -484,6 +517,8 @@ export async function controlRecord(
     return { ok: true, download: null }
   }
   if (!job?.active) throw new OwnershipError(view.error || client.notControllable)
+  if (record.selecting)
+    throw new OwnershipError('The files of this torrent are still being chosen; try again in a moment.')
   let confirmed: LiveJob | void
   try {
     confirmed = await client.control(record.native_id, action)

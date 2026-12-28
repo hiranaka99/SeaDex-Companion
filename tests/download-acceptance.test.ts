@@ -681,6 +681,43 @@ test('an unconfirmed torrent is adopted once qBittorrent holds its hash', async 
   }
 })
 
+for (const accepted of [true, false])
+  test(`a torrent whose ${accepted ? 'file choice' : 'add'} a restart cut short gets only the files asked for`, async () => {
+    const state: RouterState = {
+      calls: [],
+      qbTorrents: [{ hash: HASH, state: 'stoppedDL', progress: 0, size: 1000 }],
+      qbFiles: [
+        { name: 'Show - 01.mkv', index: 0, size: 500, priority: 1 },
+        { name: 'Show - 02.mkv', index: 1, size: 500, priority: 1 },
+      ],
+    }
+    const cleanup = installRouter(state)
+    try {
+      const config = baseConfig()
+      const clients = downloadClients(config)
+      const { id } = addDownloadRecord({
+        protocol: 'torrent',
+        client: 'qbittorrent',
+        endpoint: QB,
+        native_id: HASH,
+        state: accepted ? 'accepted' : 'acceptance_unknown',
+        source_hash: HASH,
+        category: 'sonarr-anime',
+        scope: ['Show - 01.mkv'],
+        selecting: true,
+      })
+      const progress = await collectDownloadProgress(config, clients)
+      assert.equal(progress.downloads[id].capabilities.resume, false, 'Resumed now, it would download every file')
+      while (findDownloadRecord(id)?.selecting) await new Promise(resolve => setImmediate(resolve))
+      const { id: file, priority } = Object.fromEntries(new URLSearchParams(state.qbFilePriorities!.join(' ')))
+      assert.deepEqual({ file, priority }, { file: '1', priority: '0' })
+      assert.match(state.calls.filter(call => /torrents\/(start|stop|filePrio)/.test(call)).at(-1)!, /start/)
+      assert.equal(findDownloadRecord(id)?.state, 'accepted')
+    } finally {
+      cleanup()
+    }
+  })
+
 test('a review whose every selection was blocked is refused at acceptance instead of failing as an empty request', async () => {
   const cleanup = installRouter({ calls: [] })
   try {

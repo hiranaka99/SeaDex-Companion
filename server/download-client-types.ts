@@ -156,6 +156,8 @@ export interface SelectableFile {
 
 export interface SubmissionOwnership {
   accepted(nativeId: string): void
+  /** The files of a record marked `selecting` are chosen. */
+  selected(): void
   forgotten(): void
 }
 
@@ -173,9 +175,11 @@ export interface DownloadClientAdapter<U extends SubmissionUnit = SubmissionUnit
   /** Null when the client cannot say yet, as for a magnet still fetching its metadata. */
   fileSelection?(nativeId: string): Promise<SelectableFile[] | null>
   planUnits(rows: UnitRow[], review: UnitReview): Promise<UnitPlan<U>>
-  recordFields(unit: U): { scope?: string[]; entry_id?: string }
+  recordFields(unit: U): { scope?: string[]; selecting?: true; entry_id?: string }
   submit(unit: U, ownership: SubmissionOwnership): Promise<string>
   ambiguity(error: unknown): string | null
+  /** Chooses the files `pending` returns, no path standing for all. Null when none are left to choose. */
+  finishSelection?(nativeId: string, pending: () => string[] | null, selected: () => void): Promise<void>
   control(nativeId: string, action: 'pause' | 'resume'): Promise<LiveJob | void>
   removeMany(removals: JobRemoval[]): Promise<RemovalOutcome[]>
   diskChecks(units: U[]): Promise<DiskSpaceCheck[]>

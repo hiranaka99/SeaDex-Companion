@@ -16,6 +16,7 @@ import { downloadJobs } from './download-jobs.js'
 import { invalidateProgressSnapshot } from './download-progress.js'
 import {
   addDownloadRecord,
+  downloadSelected,
   findDownloadRecord,
   linkDownloadRecord,
   markDownloadRemoved,
@@ -323,6 +324,7 @@ async function submitUnit(
         accepted = true
         durably(() => setDownloadNative(record.id, nativeId))
       },
+      selected: () => durably(() => downloadSelected(record.id)),
       forgotten: () => {
         markDownloadRemoved(record.id)
         forgotten = true
@@ -370,6 +372,7 @@ async function widenUnit(
           throw error
         }
       },
+      selected: () => undefined,
       forgotten: () => undefined,
     })
     downloadJobs.added(jobId, unit.unit_id)

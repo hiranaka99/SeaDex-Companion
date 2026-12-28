@@ -4,6 +4,7 @@ import {
   qbAddTorrent,
   qbControlUntil,
   qbEnableTorrentFiles,
+  qbFinishSelection,
   qbGetDownloadStorage,
   qbReadFileSelection,
   qbReadTorrents,
@@ -231,11 +232,12 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       }
     },
     planUnits: (rows, review) => planTorrentUnits(config, identity, rows, review.blocks),
-    recordFields: unit => (unit.whole_source ? {} : { scope: unit.send.requestedPaths }),
+    recordFields: unit => (unit.whole_source ? {} : { scope: unit.send.requestedPaths, selecting: true }),
     async submit(unit, ownership) {
       if (unit.send.widen) {
-        await qbEnableTorrentFiles(config, unit.source_hash, unit.send.widen.addPaths)
-        ownership.accepted(unit.source_hash)
+        await qbEnableTorrentFiles(config, unit.source_hash, unit.send.widen.addPaths, () =>
+          ownership.accepted(unit.source_hash),
+        )
         return unit.source_hash
       }
       await qbAddTorrent(
@@ -246,6 +248,7 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
         undefined,
         {
           record: () => ownership.accepted(unit.source_hash),
+          selected: () => ownership.selected(),
           forget: () => ownership.forgotten(),
         },
       )
@@ -255,6 +258,7 @@ export function qbittorrentAdapter(config: Config): DownloadClientAdapter<Torren
       error instanceof QbittorrentAmbiguousError
         ? `Submission status unknown. Check qBittorrent before retrying. ${errorMessage(error)}`
         : null,
+    finishSelection: (nativeId, pending, selected) => qbFinishSelection(config, nativeId, pending, selected),
     control: (nativeId, action) => pauseOrResume(config, nativeId, action),
     removeMany: removals => removeTorrents(config, removals),
     diskChecks: units => torrentDiskChecks(config, units),
