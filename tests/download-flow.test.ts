@@ -144,6 +144,53 @@ test('a file one row of an upgrade plan asks for is not an extra file of the NZB
   }
 })
 
+test('a torrent shared with a row blocked for using both protocols fetches only the files of the other row', async () => {
+  const [first, second] = ['a'.repeat(40), 'b'.repeat(40)]
+  const cleanup = installRouter({ calls: [], animetosho: () => animetoshoMatch(first) })
+  try {
+    const file = (number: number) => ({ name: `Show - 0${number}.mkv`, length: number * 1000 })
+    const torrents = [
+      { hash: first, files: [file(1), file(2)] },
+      { hash: second, files: [file(3), file(4)] },
+    ]
+    const season = (key: string, number: number, wanted: number[], hashes: string[]) =>
+      resultFixture(
+        [
+          releaseFixture({
+            info_hashes: hashes,
+            selected_files: wanted.map(episode => file(episode).name),
+            torrent_files: torrents.filter(({ hash }) => hashes.includes(hash)),
+          }),
+        ],
+        { key, season: number },
+      )
+    const results = [
+      season('both', 1, [1, 3], [first, second]),
+      season('torrent', 2, [4], [second]),
+      season('usenet', 3, [2], [first]),
+    ]
+    const asked = [
+      { key: 'both', release: 0, protocol: 'torrent' as const },
+      { key: 'torrent', release: 0, protocol: 'torrent' as const },
+      { key: 'usenet', release: 0, protocol: 'usenet' as const },
+    ]
+    const { review } = await reviewOf(baseConfig(), results, asked, 'bulk')
+    assert.deepEqual(
+      review.blocked.map(({ key, code }) => [key, code]),
+      [
+        ['both', 'conflict'],
+        ['usenet', 'conflict'],
+      ],
+    )
+    assert.deepEqual(
+      review.units.map(unit => [unit.source_hash, unit.size_bytes]),
+      [[second, 4000]],
+    )
+  } finally {
+    cleanup()
+  }
+})
+
 test('plans are single-use and stale generations or missing acknowledgements are refused at acceptance', async () => {
   const cleanup = installRouter({ calls: [], animetosho: animetoshoMatch })
   try {
