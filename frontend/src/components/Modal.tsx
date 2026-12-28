@@ -52,6 +52,11 @@ export default function Modal({
         event.preventDefault()
         if (!busy) onClose()
       }}
+      onClose={event => {
+        const dialog = event.currentTarget
+        // Chrome lets a page refuse Escape once and closes the dialog at the next, unless the person clicked meanwhile.
+        if (busy && dialog.isConnected && !dialog.open) dialog.showModal()
+      }}
       onMouseDown={event => {
         if (event.target === event.currentTarget && !busy) onClose()
       }}
