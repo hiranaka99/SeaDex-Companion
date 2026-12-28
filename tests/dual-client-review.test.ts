@@ -279,7 +279,7 @@ test('the SABnzbd connection test names the read that failed', async t => {
     [
       'a refused key, though the configured categories are missing too',
       {
-        queue: () => Response.json({ error: 'API Key Incorrect' }),
+        queue: () => new Response('API Key Incorrect', { status: 403 }),
         get_cats: () => Response.json({ categories: ['*'] }),
       },
       /full API key/,
