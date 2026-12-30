@@ -2468,6 +2468,20 @@ try {
     await evaluate(`${episodesFilter}.click()`)
     await chooseViewOption('[aria-label="Sort library"]', 'size')
     await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime'`)
+    await evaluate(`document.querySelector('.toolbar-view > button').click()`)
+    const reverseSort = `document.querySelector('button[aria-label^="Reverse sort order"]')`
+    await wait(reverseSort)
+    await evaluate(`${reverseSort}.click()`)
+    await wait(
+      `location.hash === '#anime?sort=size&reverse=1' && ${shownTitles} === 'Recent anime | Quiet anime | Example anime'`,
+    )
+    await capture('library-source-sort-desktop')
+    await reload()
+    await wait(`${shownTitles} === 'Recent anime | Quiet anime | Example anime'`)
+    await chooseViewOption('[aria-label="Sort library"]', 'title')
+    await wait(
+      `location.hash === '#anime?sort=title' && ${shownTitles} === 'Example anime | Quiet anime | Recent anime'`,
+    )
     await chooseViewOption('[aria-label="Sort library"]', 'recommended')
     await wait(`${shownTitles} === 'Example anime | Quiet anime | Recent anime' && location.hash === '#anime'`)
     console.log('PASS library status and episode filters count and narrow titles, and each sort orders them')
@@ -7226,7 +7240,9 @@ try {
     await select(phoneStatus, '')
     await click('Source & sort')
     await wait(`document.querySelector('[role=dialog][aria-label="Source & sort"] select')`)
+    await select('[aria-label="Sort library"]', 'changed')
     await evaluate(nextFrames)
+    await capture('library-source-sort-mobile')
     assert.ok(
       await evaluate(`(() => {
         const panel = document.querySelector('[role=dialog][aria-label="Source & sort"]')
@@ -7236,7 +7252,6 @@ try {
       })()`),
       'Source and sort align with the search field without horizontal scrolling on a narrow phone',
     )
-    await capture('library-source-sort-mobile')
     await select('select[aria-label="Source"]', 'Sonarr')
     await evaluate(
       `[...document.querySelectorAll('button')].find(button=>button.textContent.includes('Source & sort')).click()`,

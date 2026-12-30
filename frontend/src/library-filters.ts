@@ -8,6 +8,7 @@ export interface LibraryFilters {
   source: string
   statusFilter: LibraryStatusFilter
   sort: LibrarySort
+  reversed: boolean
   episodes: boolean
   unseen: boolean
 }
@@ -17,6 +18,7 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
   source: '',
   statusFilter: '',
   sort: 'recommended',
+  reversed: false,
   episodes: false,
   unseen: false,
 }
@@ -31,12 +33,13 @@ export function parseLibraryFilters(hash: string): LibraryFilters {
   if (tab !== TAB || !query) return DEFAULT_LIBRARY_FILTERS
   const params = new URLSearchParams(query)
   const status = params.get('status') || ''
-  const sort = params.get('sort') || ''
+  const sort = SORTS.find(value => value === params.get('sort')) ?? 'recommended'
   return {
     search: params.get('q') || '',
     source: params.get('source') || '',
     statusFilter: STATUSES.includes(status as LibraryStatusFilter) ? (status as LibraryStatusFilter) : '',
-    sort: SORTS.includes(sort as LibrarySort) ? (sort as LibrarySort) : 'recommended',
+    sort,
+    reversed: sort !== 'recommended' && params.get('reverse') === '1',
     episodes: params.get('episodes') === '1',
     unseen: params.get('unseen') === '1',
   }
@@ -47,7 +50,10 @@ export function libraryFiltersHash(filters: LibraryFilters): string {
   if (filters.search.trim()) params.set('q', filters.search.trim())
   if (filters.statusFilter) params.set('status', filters.statusFilter)
   if (filters.source) params.set('source', filters.source)
-  if (filters.sort !== 'recommended') params.set('sort', filters.sort)
+  if (filters.sort !== 'recommended') {
+    params.set('sort', filters.sort)
+    if (filters.reversed) params.set('reverse', '1')
+  }
   if (filters.episodes) params.set('episodes', '1')
   if (filters.unseen) params.set('unseen', '1')
   const query = params.toString()
