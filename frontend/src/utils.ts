@@ -39,7 +39,7 @@ export function addGrowth(total: number | null, change: number | null): number |
 
 export function seasonGrowth(season: ResultItem): number | null {
   if (seasonParts(season).length < 2 && !season.releases.some(release => release.episode_selection))
-    return (season.best_size || 0) - (season.local_size || 0)
+    return season.best_size ? season.best_size - season.local_size : null
   let growth = 0
   for (const part of wantedParts(season)) {
     const { release } = part.options[0]

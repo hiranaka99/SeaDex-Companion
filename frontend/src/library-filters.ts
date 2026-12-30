@@ -28,6 +28,20 @@ const STATUSES: LibraryStatusFilter[] = ['', ...STATUS_ORDER]
 const SORTS: LibrarySort[] = ['recommended', 'title', 'size', 'changed']
 const TAB = 'anime'
 
+export interface LibraryOrder {
+  sort: LibrarySort
+  ascending: boolean
+}
+
+export function libraryOrder({
+  sort,
+  reversed,
+  unseen,
+}: Pick<LibraryFilters, 'sort' | 'reversed' | 'unseen'>): LibraryOrder {
+  if (unseen) return { sort: 'changed', ascending: false }
+  return { sort, ascending: sort === 'title' ? !reversed : reversed }
+}
+
 export function parseLibraryFilters(hash: string): LibraryFilters {
   const [tab, query = ''] = hash.replace(/^#/, '').split('?')
   if (tab !== TAB || !query) return DEFAULT_LIBRARY_FILTERS

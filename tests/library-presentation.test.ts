@@ -6,6 +6,7 @@ import { displayTimeAgo } from '../frontend/src/datetime.js'
 import {
   DEFAULT_LIBRARY_FILTERS,
   libraryFiltersHash,
+  libraryOrder,
   parseLibraryFilters,
   type LibraryFilters,
   type LibraryStatusFilter,
@@ -145,10 +146,20 @@ const titled = (title: string, overrides: SeasonFields = {}) =>
 const titlesOf = (titles: { group: { title: string } }[]) => titles.map(entry => entry.group.title)
 
 test('size changes sort by space added or saved, with unknown sizes after all known changes', () => {
-  const [title] = libraryTitles(groupResults([titled('Example')]))
-  const titles = [51, -50, 49, null, 0, -10].map(sizeDelta => ({ ...title, sizeDelta }))
+  const titles = libraryTitles(
+    groupResults(
+      [151, 50, 149, 0, 100, 90].map(size =>
+        titled(`Target ${size}`, {
+          group_id: size + 1,
+          local_size: 100,
+          best_size: size,
+          releases: [release({ size })],
+        }),
+      ),
+    ),
+  )
   const ordered = (reversed: boolean) =>
-    sortLibraryTitles(titles, { sort: 'size', reversed, unseen: false }).map(title => title.sizeDelta)
+    sortLibraryTitles(titles, libraryOrder({ sort: 'size', reversed, unseen: false })).map(title => title.sizeDelta)
   assert.deepEqual(ordered(false), [51, 49, 0, -10, -50, null])
   assert.deepEqual(ordered(true), [-50, -10, 0, 49, 51, null])
 })
@@ -166,7 +177,7 @@ test('title and latest release change sort both ways, with undated titles last a
     ]),
   )
   const ordered = (sort: 'changed' | 'title', reversed = false, unseen = false) =>
-    titlesOf(sortLibraryTitles(titles, { sort, reversed, unseen }))
+    titlesOf(sortLibraryTitles(titles, libraryOrder({ sort, reversed, unseen })))
   const newestFirst = ['Charlie', 'Bravo', 'Delta', 'Alpha', 'Echo']
   assert.deepEqual(ordered('changed'), newestFirst)
   assert.deepEqual(ordered('changed', true), ['Bravo', 'Delta', 'Charlie', 'Alpha', 'Echo'])
@@ -199,7 +210,7 @@ describe('library filters count and narrow the titles in one pass', () => {
   )
   const view = (filters: Partial<LibraryFilters>) => {
     const chosen = { ...DEFAULT_LIBRARY_FILTERS, ...filters }
-    const result = libraryView(sortLibraryTitles(library, chosen), chosen)
+    const result = libraryView(sortLibraryTitles(library, libraryOrder(chosen)), chosen)
     return {
       titles: titlesOf(result.titles),
       groups: result.groups.map(group => group.title),
@@ -291,7 +302,7 @@ describe('titles whose upgrades are ignored', () => {
     ]),
   )
   const view = (statusFilter: LibraryStatusFilter) => {
-    const result = libraryView(sortLibraryTitles(library, DEFAULT_LIBRARY_FILTERS), {
+    const result = libraryView(sortLibraryTitles(library, libraryOrder(DEFAULT_LIBRARY_FILTERS)), {
       ...DEFAULT_LIBRARY_FILTERS,
       statusFilter,
     })
@@ -346,10 +357,10 @@ describe('the library summary line', () => {
         titled('One', { releases: [batch()] }),
         titled('Two', { releases: [batch()] }),
         titled('Two', { key: 'Sonarr:Two:2', season: 2, releases: [batch()] }),
-        titled('Three', { releases: [release({ info_hashes: [hash('c')], size: 0 })] }),
+        titled('Three', { best_size: 0, releases: [release({ info_hashes: [hash('c')], size: 0 })] }),
         titled('Owned', { status: 'best', have: ['Group A'], releases: [release({ ownership: 'named' })] }),
       ),
-      { titles: 3, download: { bytes: 350, unknown: 1 }, growth: 2400 },
+      { titles: 3, download: { bytes: 350, unknown: 1 }, growth: null },
     )
   })
 

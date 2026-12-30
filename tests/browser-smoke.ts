@@ -2475,6 +2475,7 @@ try {
     await wait(
       `location.hash === '#anime?sort=size&reverse=1' && ${shownTitles} === 'Recent anime | Quiet anime | Example anime'`,
     )
+    assert.match(await evaluate<string>(`${reverseSort}.closest('[role=dialog]').innerText`), /Most space saved first/)
     await capture('library-source-sort-desktop')
     await reload()
     await wait(`${shownTitles} === 'Recent anime | Quiet anime | Example anime'`)

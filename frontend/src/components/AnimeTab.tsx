@@ -40,7 +40,13 @@ import { outdatedPicks } from '../upgrade-plan'
 import { preferencesAreDefault } from '../../../shared/settings'
 import { describeSchedule, timeUntilCheck } from '../schedule-text'
 import { groupReleaseChanges } from '../release-changes'
-import { DEFAULT_LIBRARY_FILTERS, STATUS_ORDER, type LibrarySort, type LibraryStatusFilter } from '../library-filters'
+import {
+  DEFAULT_LIBRARY_FILTERS,
+  libraryOrder,
+  STATUS_ORDER,
+  type LibrarySort,
+  type LibraryStatusFilter,
+} from '../library-filters'
 import { useLibraryFilters } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_PRESENTATION } from '../status-presentation'
 import { hasCancelableDownload, subscribeDownloads } from '../download-store'
@@ -200,7 +206,8 @@ function AnimeTab({
   filterRequest,
 }: Props) {
   const { filters, update, reset: resetFilters } = useLibraryFilters(active)
-  const { search, source: arr, statusFilter, sort, reversed, episodes: showEpisodes, unseen: showUnseen } = filters
+  const { search, source: arr, statusFilter, episodes: showEpisodes, unseen: showUnseen } = filters
+  const { sort, ascending } = libraryOrder(filters)
   const shownSearch = useDeferredValue(search)
   const unseenFilterRef = useRef<HTMLButtonElement>(null)
   const [page, setPage] = useState(0)
@@ -237,7 +244,7 @@ function AnimeTab({
 
   useEffect(() => {
     if (!openResultKey) setPage(0)
-  }, [shownSearch, arr, statusFilter, sort, reversed, showUnseen, showEpisodes])
+  }, [shownSearch, arr, statusFilter, sort, ascending, showUnseen, showEpisodes])
 
   useEffect(() => {
     if (!filterRequest) return
@@ -269,10 +276,7 @@ function AnimeTab({
     if (arr && allGroups.length && !sources.includes(arr)) update('source', '')
   }, [arr, sources, allGroups.length])
   const titles = useMemo(() => libraryTitles(allGroups), [allGroups])
-  const orderedTitles = useMemo(
-    () => sortLibraryTitles(titles, { sort, reversed, unseen: showUnseen }),
-    [titles, sort, reversed, showUnseen],
-  )
+  const orderedTitles = useMemo(() => sortLibraryTitles(titles, { sort, ascending }), [titles, sort, ascending])
   const {
     titles: shownTitles,
     groups,
@@ -330,7 +334,7 @@ function AnimeTab({
     growth: totalDelta,
   } = useMemo(() => libraryUpgradeSummary(shownTitles), [shownTitles])
   const shownReviews = statusTotals.review ?? 0
-  const sectionLabels = sort === 'recommended' && !showUnseen && Object.keys(statusTotals).length > 1
+  const sectionLabels = sort === 'recommended' && Object.keys(statusTotals).length > 1
   const motionRevision = useMemo(() => JSON.stringify(visibleGroups.map(group => group.key)), [visibleGroups])
   useLibraryMotion(gridRef, motionRevision, active && !loading && !planning && !comparing)
   useLayoutEffect(() => {
@@ -370,7 +374,6 @@ function AnimeTab({
     ...STATUS_ORDER.map(status => ({ value: status, label: STATUS_LABEL[status], ...STATUS_PRESENTATION[status] })),
   ]
   const directions = showUnseen || sort === 'recommended' ? null : SORT_DIRECTIONS[sort]
-  const ascending = sort === 'title' ? !reversed : reversed
   const direction = directions?.[ascending ? 'asc' : 'desc']
   const activeOptions = [arr, direction && `${SORT_LABEL[sort]} · ${direction}`].filter(Boolean)
   const activeSearch = shownSearch.trim() ? `Search: ${shownSearch.trim()}` : ''
@@ -639,7 +642,7 @@ function AnimeTab({
                             id="library-sort"
                             aria-label="Sort library"
                             className={cx(control, 'min-w-0 cursor-pointer @min-[18rem]:flex-1')}
-                            value={showUnseen ? 'changed' : sort}
+                            value={sort}
                             disabled={showUnseen}
                             onChange={event => update('sort', event.target.value as LibrarySort)}
                           >
@@ -654,7 +657,7 @@ function AnimeTab({
                               className="shrink-0 @min-[18rem]:w-11"
                               aria-label={`Reverse sort order, currently ${direction}`}
                               title={directions[ascending ? 'desc' : 'asc']}
-                              onClick={() => update('reversed', !reversed)}
+                              onClick={() => update('reversed', !filters.reversed)}
                             >
                               <Icon name="arrow-up" size={18} className={ascending ? '' : 'rotate-180'} />
                               <span className="@min-[18rem]:hidden">{direction}</span>
