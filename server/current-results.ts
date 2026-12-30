@@ -23,6 +23,8 @@ export interface ResultSettings {
   assessment?: string
   /** Signatures some results were judged under since the last scan that judged them all, other than `assessment`. */
   other_assessments?: string[]
+  /** Only for mixed results. Zero names assessment, one the first of other_assessments. */
+  title_assessments?: Record<string, number>
   library?: string
 }
 
@@ -190,10 +192,17 @@ function readSaved(): SavedResults | null {
 function settingsOf(settings: unknown): { settings?: ResultSettings } {
   if (!isRecord(settings)) return {}
   const others = strings(settings.other_assessments)
+  const titles: Record<string, number> = {}
+  if (isRecord(settings.title_assessments)) {
+    for (const [key, index] of Object.entries(settings.title_assessments))
+      if (typeof index === 'number' && Number.isInteger(index) && index >= 0 && index <= others.length)
+        titles[key] = index
+  }
   return {
     settings: {
       ...(typeof settings.assessment === 'string' ? { assessment: settings.assessment } : {}),
       ...(others.length ? { other_assessments: others } : {}),
+      ...(Object.keys(titles).length ? { title_assessments: titles } : {}),
       ...(typeof settings.library === 'string' ? { library: settings.library } : {}),
     },
   }

@@ -3,20 +3,14 @@ import { loadStringSet, writeJsonAtomic } from './persistence.js'
 import { resultIdentity, type ScanComparison, type SeasonComparison } from './scan-comparison.js'
 import { fetchWithTimeout, httpStatus, sleep, scanRequests, tooManyRequests } from './http.js'
 import { log } from './logging.js'
-import {
-  offeredUpgrades,
-  stillOffered,
-  unsentRegression,
-  unsentRegressions,
-  wantedUpgrades,
-} from './notified-upgrades.js'
+import { stillOffered, unsentRegression, unsentRegressions, wantedUpgrades } from './notified-upgrades.js'
 import { errorMessage } from '../shared/errors.js'
 import { hasUnignoredUnavailablePart, releaseIgnored, wantedParts } from '../shared/download-plan.js'
 import { episodeNumbersLabel } from '../shared/releases.js'
 import { mismatchedGroups } from '../shared/release-ownership.js'
 import { seasonStatus, seasonStatusWithoutIgnores, type StatusKind } from '../shared/season-status.js'
 import { seasonTag } from '../shared/ids.js'
-import { groupKey, samePart, seasonPart } from '../shared/season-parts.js'
+import { groupKey, seasonPart } from '../shared/season-parts.js'
 import { sourceNameOf } from '../shared/arr-instances.js'
 import type { ImportProblem } from './import-follow.js'
 import type { Release } from '../shared/contracts.js'
@@ -277,7 +271,7 @@ function notifiedAfter(
   results: readonly ResultItem[],
   comparison: ScanComparison,
 ): Set<string> {
-  const notified = stillOffered(saved, results)
+  const notified = stillOffered(saved, results, comparison.endedBySeason)
   const bySeason = new Map(results.map(result => [resultIdentity(result), result]))
   for (const { entry, season } of unsentRegressions(notified)) {
     const result = bySeason.get(season)
@@ -287,9 +281,6 @@ function notifiedAfter(
     const compared = comparison.seasonOf(result)
     if (compared?.regression && newsworthy(result))
       notified.add(unsentRegression(resultIdentity(result), compared.regression.description).entry)
-    if (!compared?.endedIgnores.length) continue
-    for (const { key, part } of offeredUpgrades(result))
-      if (compared.endedIgnores.some(ignore => !ignore.part || samePart(ignore.part, part))) notified.delete(key)
   }
   return notified
 }

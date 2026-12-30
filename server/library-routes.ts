@@ -128,6 +128,7 @@ export const libraryRoutes: Route[] = [
     if (!libraryKey || !Number.isInteger(season) || season < 0 || !findSeason()) {
       throw new HttpError(404, 'Season not found — run a scan first')
     }
+    let firstPartIgnored = false
     const answer = await resultsChange(async () => {
       const targets =
         excluded && kind === 'until_targets_change' ? ignoreTargets(findSeason() ?? { releases: [] }, part) : undefined
@@ -135,10 +136,12 @@ export const libraryRoutes: Route[] = [
         throw new HttpError(400, 'SeaDex lists no target for this to change, so it can only be ignored always')
       const current = findSeason() ?? { releases: [] }
       const anilistId = (part ? savedPart(current, part) : seasonPart(current, ''))?.anilistId
-      await setExclusion(libraryKey, season, part, excluded, targets, anilistId)
+      const restored = await setExclusion(libraryKey, season, part, excluded, targets, anilistId)
+      firstPartIgnored = restored.firstPartIgnored
     })
     const name = `${libraryKey} season ${season || 'Movie'}${part ? ` ${part}` : ''}`
     log('INFO', `${name} ${excluded ? IGNORE_KIND_LABELS[kind].ignored : 'restored'}`)
+    if (firstPartIgnored) answer.first_part_ignored = true
     sendJson(response, 200, answer)
   }),
   route('POST', '/api/release-changes/review', async ({ request, response }) => {

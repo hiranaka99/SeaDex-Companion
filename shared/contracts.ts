@@ -397,6 +397,7 @@ export interface TitleFiles {
 
 export interface ResultsMutation {
   ok: boolean
+  first_part_ignored?: boolean
   previous_results_revision: string
   results_revision: string
 }

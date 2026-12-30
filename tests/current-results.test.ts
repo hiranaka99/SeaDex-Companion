@@ -378,6 +378,27 @@ test("a season that is an ignored cour alone reads ignored, and restoring it rem
   }
 })
 
+test('restoring the season tells the library when Cour 1 still covers its only part', async () => {
+  await startTargeted({
+    mappings: {},
+    exclusions: ['Sonarr:item20:1:*', 'Sonarr:item20:1:Cour 1'],
+    ignored_entries: { 'Sonarr:item20:1:Cour 1': 500 },
+  })
+  await seedResults([
+    seasonResult({
+      library_key: 'Sonarr:item20',
+      season: 1,
+      parts: [{ key: '', anilistId: 500 }],
+      releases: [target('', 'c')],
+    }),
+  ])
+  const restored = await ignore('Sonarr:item20', 1, '', undefined, false)
+  assert.equal(currentResults().results[0].ignore_kind, 'always')
+  assert.partialDeepStrictEqual(restored.body, { first_part_ignored: true })
+  await ignore('Sonarr:item20', 1, '', undefined, false)
+  assert.equal(currentResults().results[0].excluded, false)
+})
+
 test('a movie can be ignored either way', async () => {
   await startTargeted()
   await ignore('Radarr:item21', null, '', 'until_targets_change')

@@ -1,7 +1,8 @@
-import { groupKey, seasonPart, withoutIgnores } from '../shared/season-parts.js'
+import { groupKey, samePart, seasonPart, withoutIgnores } from '../shared/season-parts.js'
 import { entryKey, lastingKey } from '../shared/ids.js'
 import { addToList } from '../shared/maps.js'
 import { wantedParts } from '../shared/download-plan.js'
+import type { ScanComparison } from './scan-comparison.js'
 import type { ResultItem } from './types.js'
 
 const UNSENT_REGRESSION = 'regression:'
@@ -52,9 +53,16 @@ export const offeredUpgrades = (result: ResultItem): NotifiedUpgrade[] => wanted
  * parts of a season; such an entry stands for each upgrade still offered to one of them. An entry whose library item no
  * result has stands for every title of its AniList entry and season (`entryKey`).
  */
-export function stillOffered(notified: ReadonlySet<string>, results: readonly ResultItem[]): Set<string> {
+export function stillOffered(
+  notified: ReadonlySet<string>,
+  results: readonly ResultItem[],
+  ended: ScanComparison['endedBySeason'],
+): Set<string> {
   const seasons = new Set(results.map(result => lastingKey(result.key)))
-  const entries = new Set(results.map(result => entryKey(result.key)))
+  // Old notification keys need the last matching result to separate the parts they named together.
+  const missing = [...ended.keys()].filter(result => !seasons.has(lastingKey(result.key)))
+  for (const result of missing) seasons.add(lastingKey(result.key))
+  const entries = new Set([...seasons].map(entryKey))
   const kept = new Set<string>()
   const savedNames = new Map<string, string[]>()
   for (const saved of notified) {
@@ -63,7 +71,7 @@ export function stillOffered(notified: ReadonlySet<string>, results: readonly Re
     if (seasons.has(own) || entries.has(season)) addToList(savedNames, season, saved.slice(own.length + 1))
     else kept.add(saved)
   }
-  for (const result of results) {
+  for (const result of missing.length ? [...results, ...missing] : results) {
     const own = lastingKey(result.key)
     const names = new Set([own, entryKey(own)].flatMap(season => savedNames.get(season) ?? []))
     const groups = new Set([...names].flatMap(name => name.split(' + ').map(groupKey)))
@@ -71,5 +79,8 @@ export function stillOffered(notified: ReadonlySet<string>, results: readonly Re
     for (const { key, group } of offeredUpgrades(result))
       if (names.has(nameOf(key)) || names.has(nameOf(result.key)) || groups.has(group)) kept.add(key)
   }
+  for (const [season, ignores] of ended)
+    for (const { key, part } of offeredUpgrades(season))
+      if (ignores.some(ignore => !ignore.part || samePart(ignore.part, part))) kept.delete(key)
   return kept
 }
