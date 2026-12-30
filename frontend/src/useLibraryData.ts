@@ -178,6 +178,7 @@ export function useLibraryData() {
         const answer = await send()
         if (!mounted.current) return answer
         const inStep =
+          !answer.first_part_ignored &&
           !scanWasRunning.current &&
           !readUnderWay &&
           request === resultsRequest.current &&

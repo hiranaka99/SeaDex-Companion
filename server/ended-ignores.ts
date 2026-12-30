@@ -2,7 +2,7 @@ import { errorMessage } from '../shared/errors.js'
 import { ignoreHolds, ignoreTargets, savedByEarlierVersion, type IgnoredTarget } from '../shared/ignore-targets.js'
 import { savedPart, seasonPart, unnamedPartName } from '../shared/season-parts.js'
 import { log } from './logging.js'
-import type { ScanComparison, SeasonComparison } from './scan-comparison.js'
+import { resultIdentity, type ScanComparison, type SeasonComparison } from './scan-comparison.js'
 import {
   endTargetIgnores,
   libraryItemKey,
@@ -18,6 +18,7 @@ export interface EndedIgnore {
   ignore: TargetIgnore
   title: string
   season?: ResultItem
+  previous?: ResultItem | null
   description: string
 }
 
@@ -33,39 +34,40 @@ function endedReason(
 ): string {
   const unknown = 'its target changed'
   if (!previous || !ignoreHolds(targets, previous, part)) return unknown
-  const rematched = [...targets, ...ignoreTargets(current, part)].some(
-    ({ part: key }) => seasonPart(previous, key)?.anilistId !== seasonPart(current, key)?.anilistId,
+  const next = ignoreTargets(current, part)
+  const rematched = [...targets, ...next].some(
+    ({ part: key }) => savedPart(previous, key)?.anilistId !== savedPart(current, key)?.anilistId,
   )
   if (rematched) return 'its AniList match changed'
-  return preferencesChanged ? 'your preferences now pick another release' : unknown
+  if (!preferencesChanged) return unknown
+  return next.length ? 'your preferences now pick another release' : 'your release preferences changed'
 }
 
 export function reviewIgnores(
   comparison: ScanComparison,
   rules: UserRules,
   assessed: readonly LocalItem[],
-  preferencesChanged: boolean,
+  preferencesChanged: (libraryKey: string) => boolean,
 ): { ending: EndedIgnore[]; outdated: OutdatedIgnore[] } {
   const outdated: OutdatedIgnore[] = []
   if (!rules.ignore_targets) return { ending: [], outdated }
   const byTitle = targetIgnoresByTitle(rules)
-  const seasons = new Map<string, SeasonComparison>()
-  for (const season of comparison.seasons) {
-    const { library_key: libraryKey, season: number } = season.current
-    if (libraryKey) seasons.set(`${libraryKey}:${number || 0}`, season)
-  }
+  const removed = new Map(comparison.removed.map(season => [resultIdentity(season), season]))
+  const seasons = new Map(comparison.seasons.map(season => [resultIdentity(season.current), season]))
   const ending = assessed.flatMap(item => {
     const libraryKey = libraryItemKey(item)
     const ignores = byTitle.get(libraryKey)
     if (!ignores) return []
     return ignores.flatMap((ignore): EndedIgnore[] => {
-      const compared = seasons.get(`${libraryKey}:${ignore.season}`)
+      const identity = `${libraryKey}:${ignore.season}`
+      const compared = seasons.get(identity)
       if (!compared) {
         const name = ignore.part || unnamedPartName({ season: ignore.season || null })
         return [
           {
             ignore,
             title: item.title,
+            previous: removed.get(identity),
             description: `${name} no longer ignored: its season is no longer in the results`,
           },
         ]
@@ -78,8 +80,16 @@ export function reviewIgnores(
       }
       const covered = ignore.part ? savedPart(season, ignore.part) : seasonPart(season, '')
       const name = covered?.name ?? (ignore.part || unnamedPartName(season))
-      const reason = endedReason(ignore, compared, preferencesChanged)
-      return [{ ignore, title: item.title, season, description: `${name} no longer ignored: ${reason}` }]
+      const reason = endedReason(ignore, compared, preferencesChanged(libraryKey))
+      return [
+        {
+          ignore,
+          title: item.title,
+          season,
+          previous: compared.previous,
+          description: `${name} no longer ignored: ${reason}`,
+        },
+      ]
     })
   })
   return { ending, outdated }

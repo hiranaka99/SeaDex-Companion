@@ -1,3 +1,4 @@
+import { isRecord } from '../shared/guards.js'
 import { errorMessage } from '../shared/errors.js'
 import { assessTitle, type AssessmentSettings } from './assessment.js'
 import { settleAll } from './concurrency.js'
@@ -56,7 +57,7 @@ type SignedSettings = Pick<Config, 'release_preferences' | 'verify_release_files
 
 /**
  * Results computed under another signature are not comparable. The season scope's version comes last, so the settings
- * keep the positions `signatureCoverage` and `sameSignedPreferences` read.
+ * keep the positions `signatureCoverage` and `signedPreferences` read.
  */
 export function assessmentSignature(config: SignedSettings, coveredTrackers: readonly string[] = []): string {
   const trackers = normalizeTrackerMode(config.tracker_mode)
@@ -87,12 +88,10 @@ function signatureCoverage(signature: string | undefined): string[] {
   return covered.filter((tracker): tracker is string => typeof tracker === 'string')
 }
 
-function sameSignedPreferences(left: string | undefined, right: string): boolean {
-  const [one, other] = [left, right].map(signature => {
-    const [preferences, , trackers] = signatureParts(signature)
-    return JSON.stringify([preferences, typeof trackers === 'string' ? trackers : 'private'])
-  })
-  return one === other
+function signedPreferences(signature: string | undefined): string | undefined {
+  const [preferences, , trackers] = signatureParts(signature)
+  if (!isRecord(preferences)) return undefined
+  return JSON.stringify([preferences, typeof trackers === 'string' ? trackers : 'private'])
 }
 
 export function librarySignature(config: Config): string {
@@ -104,9 +103,27 @@ const savedAssessments = (settings: ResultSettings | undefined): (string | undef
   ...(settings?.other_assessments ?? []),
 ]
 
-function withAssessment(settings: ResultSettings | undefined, assessment: string): ResultSettings | undefined {
-  if (!settings || savedAssessments(settings).includes(assessment)) return settings
-  return { ...settings, other_assessments: [...(settings.other_assessments ?? []), assessment] }
+function titleAssessment(settings: ResultSettings | undefined, libraryKey: string): number | undefined {
+  return settings?.other_assessments?.length ? settings.title_assessments?.[libraryKey] : 0
+}
+
+function withAssessment(
+  settings: ResultSettings | undefined,
+  assessment: string,
+  assessed: readonly LocalItem[],
+  results: readonly ResultItem[],
+): ResultSettings | undefined {
+  const others = [...(settings?.other_assessments ?? [])]
+  if (assessment === settings?.assessment && !others.length) return settings
+  if (assessment !== settings?.assessment && !others.includes(assessment)) others.push(assessment)
+  const current = others.indexOf(assessment) + 1
+  const reached = new Set(assessed.map(libraryItemKey))
+  const titles: Record<string, number> = {}
+  for (const { library_key: key } of results) {
+    const index = reached.has(key) ? current : titleAssessment(settings, key)
+    if (index !== undefined) titles[key] = index
+  }
+  return { ...settings, other_assessments: others, title_assessments: titles }
 }
 
 export function resultSettingsChanged(config: Config, saved: { count: number; settings?: ResultSettings }): boolean {
@@ -398,9 +415,13 @@ async function performScan(
     const judgedUnder = savedAssessments(savedSettings)
     const settingsChanged =
       previousResults.length > 0 && judgedUnder.some(assessment => assessment !== signatures.assessment)
-    const preferencesChanged =
-      previousResults.length > 0 &&
-      judgedUnder.some(assessment => !sameSignedPreferences(assessment, signatures.assessment))
+    const preferences = signedPreferences(signatures.assessment)
+    const previousPreferences = judgedUnder.map(signedPreferences)
+    const preferencesChanged = (libraryKey: string) => {
+      const index = titleAssessment(savedSettings, libraryKey)
+      const previous = index === undefined ? undefined : previousPreferences[index]
+      return previous !== undefined && previous !== preferences
+    }
     const scopedKeys = new Set(
       arrInstances(config).flatMap(instance =>
         (scope[instance.id] || []).map(id => `${instanceSourceKey(instance)}:item${id}`),
@@ -452,10 +473,14 @@ async function performScan(
     const ignores = reviewIgnores(compared, dependencies.loadUserRules(), items, preferencesChanged)
     // Every result was judged by this scan, but only a whole scan covers the whole library scope.
     const firstSettings = { ...signatures, library: savedSettings?.library ?? signatures.library }
-    const keptSettings = withAssessment(savedSettings, signatures.assessment)
-    const scopedSettings = previousResults.length ? keptSettings : finalResults.length ? firstSettings : savedSettings
-    const keepsEarlierResults = previousResults.some(unreachable)
-    const nextSettings = scoped ? scopedSettings : keepsEarlierResults ? keptSettings : signatures
+    const nextSettings =
+      scoped && !previousResults.length
+        ? finalResults.length
+          ? firstSettings
+          : savedSettings
+        : scoped || previousResults.some(unreachable)
+          ? withAssessment(savedSettings, signatures.assessment, items, finalResults)
+          : signatures
     stage = 'saving scan results'
     await scanResults.commit(lastRun, nextSettings)
     scan.titlesRead(instances.filter(({ name }) => sourceErrors[name]).map(({ id }) => id))

@@ -93,6 +93,15 @@ test('ignoring a season shows at once, is busy until the server answers, and the
   assert.deepEqual(notices, [{ message: 'S01 ignored', tone: 'success' }])
 })
 
+test('restoring a season says when its only part is still ignored', async () => {
+  const shown = season({ excluded: true, parts: [{ key: '', ignored: true }] })
+  const { edits, last, notices } = library([shown])
+  const done = edits.send({ type: 'ignore', season: shown, part: '', ignored: false })
+  last().answer({ ...ANSWERED, first_part_ignored: true })
+  await done
+  assert.deepEqual(notices, [{ message: 'S01 restored. Cour 1 is still ignored.', tone: 'success' }])
+})
+
 test('an ignore rule the server refuses is taken back, and the notice says why', async () => {
   const shown = season({ parts: [{ key: 'Cour 1' }, { key: 'Cour 2' }] })
   const { edits, shown: results, last, notices } = library([shown])

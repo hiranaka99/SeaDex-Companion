@@ -46,6 +46,7 @@ export interface ScanComparison {
   firstScan: boolean
   seasons: SeasonComparison[]
   removed: ResultItem[]
+  endedBySeason: ReadonlyMap<ResultItem, SeasonComparison['endedIgnores']>
   seasonOf(current: ResultItem): SeasonComparison | undefined
 }
 
@@ -141,7 +142,7 @@ export function compareScans(
       : listingChanges(old, result, { publicOnly, settingsChanged })
     return {
       current: result,
-      previous: old,
+      previous: found,
       replaces: null,
       rematchedByHand: rematched,
       releaseChanges,
@@ -156,23 +157,33 @@ export function compareScans(
   return comparisonOf(firstScan, readdedSeasons(seasons, removed), removed)
 }
 
-function comparisonOf(firstScan: boolean, seasons: SeasonComparison[], removed: ResultItem[]): ScanComparison {
+function comparisonOf(
+  firstScan: boolean,
+  seasons: SeasonComparison[],
+  removed: ResultItem[],
+  endedBySeason: ScanComparison['endedBySeason'] = new Map(),
+): ScanComparison {
   const byCurrent = new Map(seasons.map(season => [resultIdentity(season.current), season]))
-  return { firstScan, seasons, removed, seasonOf: result => byCurrent.get(resultIdentity(result)) }
+  return { firstScan, seasons, removed, endedBySeason, seasonOf: result => byCurrent.get(resultIdentity(result)) }
 }
 
 export function withEndedIgnores(
   comparison: ScanComparison,
-  ended: readonly (Pick<EndedIgnore, 'season' | 'description'> & { ignore: Pick<EndedIgnore['ignore'], 'part'> })[],
+  ended: readonly (Pick<EndedIgnore, 'season' | 'previous' | 'description'> & {
+    ignore: Pick<EndedIgnore['ignore'], 'part'>
+  })[],
 ): ScanComparison {
   const endedIn = new Map<ResultItem, SeasonComparison['endedIgnores']>()
-  for (const { season, description, ignore } of ended)
-    if (season) endedIn.set(season, [...(endedIn.get(season) ?? []), { part: ignore.part, description }])
+  for (const { season, previous, description, ignore } of ended) {
+    const detail = { part: ignore.part, description }
+    if (season) addToList(endedIn, season, detail)
+    if (previous && previous !== season) addToList(endedIn, previous, detail)
+  }
   if (!endedIn.size) return comparison
   const seasons = comparison.seasons.map(season =>
     endedIn.has(season.current) ? { ...season, endedIgnores: endedIn.get(season.current)! } : season,
   )
-  return comparisonOf(comparison.firstScan, seasons, comparison.removed)
+  return comparisonOf(comparison.firstScan, seasons, comparison.removed, endedIn)
 }
 
 /** A changed SeaDex listing is never a regression: the cause is in the library. */

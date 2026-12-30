@@ -290,25 +290,26 @@ export function setExclusion(
   excluded: boolean,
   targets?: readonly IgnoredTarget[],
   anilistId: number | null = null,
-): Promise<void> {
+): Promise<{ firstPartIgnored: boolean }> {
   const own = exclusionRuleKey(libraryKey, season, part)
-  return changeUserRules(rules => {
+  return changeUserRulesFor(rules => {
     const exclusions = new Set(rules.exclusions)
     const ignoreTargets = { ...rules.ignore_targets }
     const ignoredEntries = { ...rules.ignored_entries }
     const ofFirstPart = part ? null : firstPartRule(rules, libraryKey, season, anilistId)
     const key = exclusions.has(own) ? own : (ofFirstPart ?? own)
-    for (const ruleKey of [own, ...(ofFirstPart ? [ofFirstPart] : [])]) {
-      exclusions.delete(ruleKey)
-      delete ignoreTargets[ruleKey]
-      delete ignoredEntries[ruleKey]
-    }
+    exclusions.delete(key)
+    delete ignoreTargets[key]
+    delete ignoredEntries[key]
     if (excluded) {
       exclusions.add(key)
       if (targets?.length) ignoreTargets[key] = [...targets]
-      if (anilistId !== null && (part || key === ofFirstPart)) ignoredEntries[key] = anilistId
+      if (anilistId !== null && (part || key !== own)) ignoredEntries[key] = anilistId
     }
-    return { ...rules, exclusions: [...exclusions], ignore_targets: ignoreTargets, ignored_entries: ignoredEntries }
+    return {
+      rules: { ...rules, exclusions: [...exclusions], ignore_targets: ignoreTargets, ignored_entries: ignoredEntries },
+      result: { firstPartIgnored: !excluded && ofFirstPart !== null && exclusions.has(ofFirstPart) },
+    }
   })
 }
 

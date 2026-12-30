@@ -82,14 +82,18 @@ export function createResultsEdits(ports: ResultsEditsPorts): ResultsEdits {
     if (snapshot.ignoring) return
     update({ ignoring: { season: season.key, part } })
     try {
-      await ports.results(
+      const answer = await ports.results(
         shown => withIgnoreRule(shown, { libraryKey, season: season.season, part, ignored, kind }),
         () =>
           ignored
             ? ports.api.setExclusion(libraryKey, season.season, part, true, kind)
             : ports.api.setExclusion(libraryKey, season.season, part, false),
       )
-      const done = ignored ? IGNORE_KIND_LABELS[kind].ignored : 'restored'
+      const done = ignored
+        ? IGNORE_KIND_LABELS[kind].ignored
+        : answer.first_part_ignored
+          ? 'restored. Cour 1 is still ignored.'
+          : 'restored'
       ports.notify({ message: `${part || seasonLabel(season)} ${done}`, tone: 'success' })
     } catch (error) {
       ports.notify({ message: 'Could not update the ignore: ' + errorMessage(error), tone: 'error' })

@@ -68,13 +68,14 @@ export function heldTitle(
   title: string,
   groups: HeldEpisodes = { Old: EPISODES },
   episodes: readonly number[] = EPISODES,
+  season = 1,
 ): LocalItem {
   return withEpisodes({
     arr: 'Sonarr',
     id,
     title,
     seasons: {
-      1: {
+      [season]: {
         groups: Object.keys(groups),
         size: 12 * GB,
         episode_numbers: [...episodes],
@@ -163,6 +164,7 @@ export function scannedLibrary(
   const history: ScanHistoryEntry[] = []
   const comparisons: ScanComparison[] = []
   let reading: ScanReading | undefined
+  const seasons = new Map<string, number>()
   const unmatched = new Set<string>()
   const episodes = new Map(
     titles.flatMap(({ title, cours }) => (cours ? [[title, firstEpisodes(total(cours.counts))]] : [])),
@@ -183,7 +185,7 @@ export function scannedLibrary(
     localItems: async (_config, scope: ScanScope = {}) =>
       [...shown.values()]
         .map(({ id, title, movie, held }) =>
-          movie ? heldMovie(id, title) : heldTitle(id, title, held, episodes.get(title)),
+          movie ? heldMovie(id, title) : heldTitle(id, title, held, episodes.get(title), seasons.get(title)),
         )
         .filter(item => !scope.sonarr || scope.sonarr.includes(item.id)),
     anilist: stubAniList({
@@ -247,6 +249,9 @@ export function scannedLibrary(
     countCours(title: string, counts: SplitSeason['counts']) {
       shown.get(title)!.cours!.counts = counts
     },
+    onlySeason(title: string, number: number) {
+      seasons.set(title, number)
+    },
     unmatch(title: string) {
       unmatched.add(title)
     },
@@ -259,13 +264,14 @@ export function scannedLibrary(
       await scanCoordinator().postScanSettled()
       assert.equal(scanCoordinator().statusFields().error, null, 'The scan finished')
     },
-    async scanWithRadarrDown() {
+    async scanWithRadarrDown(changes: Partial<Config> = {}) {
       announced.length = 0
       const original = globalThis.fetch
       globalThis.fetch = sonarrAlone([...shown.values()].filter(({ movie }) => !movie))
       try {
         await createScanService({ ...dependencies, localItems: undefined }).run({
           ...config,
+          ...changes,
           sonarr_key: 'key',
           radarr_url: 'http://radarr',
           radarr_key: 'key',
