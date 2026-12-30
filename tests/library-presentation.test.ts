@@ -6,6 +6,7 @@ import { displayTimeAgo } from '../frontend/src/datetime.js'
 import {
   DEFAULT_LIBRARY_FILTERS,
   libraryFiltersHash,
+  libraryOrder,
   parseLibraryFilters,
   type LibraryFilters,
   type LibraryStatusFilter,
@@ -144,7 +145,26 @@ const titled = (title: string, overrides: SeasonFields = {}) =>
   season({ key: `Sonarr:${title}:1`, group_id: title.length * 100 + title.charCodeAt(0), title, ...overrides })
 const titlesOf = (titles: { group: { title: string } }[]) => titles.map(entry => entry.group.title)
 
-test('sorting by latest release change puts the newest unseen change first, then titles A–Z', () => {
+test('size changes sort by space added or saved, with unknown sizes after all known changes', () => {
+  const titles = libraryTitles(
+    groupResults(
+      [151, 50, 149, 0, 100, 90].map(size =>
+        titled(`Target ${size}`, {
+          group_id: size + 1,
+          local_size: 100,
+          best_size: size,
+          releases: [release({ size })],
+        }),
+      ),
+    ),
+  )
+  const ordered = (reversed: boolean) =>
+    sortLibraryTitles(titles, libraryOrder({ sort: 'size', reversed, unseen: false })).map(title => title.sizeDelta)
+  assert.deepEqual(ordered(false), [51, 49, 0, -10, -50, null])
+  assert.deepEqual(ordered(true), [-50, -10, 0, 49, 51, null])
+})
+
+test('title and latest release change sort both ways, with undated titles last and ties A–Z', () => {
   const titles = libraryTitles(
     groupResults([
       titled('Bravo', { unseen_changes: [change('b1', '2026-11-01T10:00:00Z')] }),
@@ -156,19 +176,14 @@ test('sorting by latest release change puts the newest unseen change first, then
       titled('Echo', { unseen_changes: [change('e1', 'not a date')] }),
     ]),
   )
-  assert.deepEqual(titlesOf(sortLibraryTitles(titles, 'changed', false)), [
-    'Charlie',
-    'Bravo',
-    'Delta',
-    'Alpha',
-    'Echo',
-  ])
-  assert.deepEqual(
-    titlesOf(sortLibraryTitles(titles, 'title', true)),
-    ['Charlie', 'Bravo', 'Delta', 'Alpha', 'Echo'],
-    'Unseen changes always lists the latest change first',
-  )
-  assert.deepEqual(titlesOf(sortLibraryTitles(titles, 'title', false)), ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'])
+  const ordered = (sort: 'changed' | 'title', reversed = false, unseen = false) =>
+    titlesOf(sortLibraryTitles(titles, libraryOrder({ sort, reversed, unseen })))
+  const newestFirst = ['Charlie', 'Bravo', 'Delta', 'Alpha', 'Echo']
+  assert.deepEqual(ordered('changed'), newestFirst)
+  assert.deepEqual(ordered('changed', true), ['Bravo', 'Delta', 'Charlie', 'Alpha', 'Echo'])
+  assert.deepEqual(ordered('title', true, true), newestFirst, 'Unseen changes always lists the latest change first')
+  assert.deepEqual(ordered('title'), ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'])
+  assert.deepEqual(ordered('title', true), ['Echo', 'Delta', 'Charlie', 'Bravo', 'Alpha'])
 })
 
 describe('library filters count and narrow the titles in one pass', () => {
@@ -195,7 +210,7 @@ describe('library filters count and narrow the titles in one pass', () => {
   )
   const view = (filters: Partial<LibraryFilters>) => {
     const chosen = { ...DEFAULT_LIBRARY_FILTERS, ...filters }
-    const result = libraryView(sortLibraryTitles(library, chosen.sort, chosen.unseen), chosen)
+    const result = libraryView(sortLibraryTitles(library, libraryOrder(chosen)), chosen)
     return {
       titles: titlesOf(result.titles),
       groups: result.groups.map(group => group.title),
@@ -287,7 +302,7 @@ describe('titles whose upgrades are ignored', () => {
     ]),
   )
   const view = (statusFilter: LibraryStatusFilter) => {
-    const result = libraryView(sortLibraryTitles(library, 'recommended', false), {
+    const result = libraryView(sortLibraryTitles(library, libraryOrder(DEFAULT_LIBRARY_FILTERS)), {
       ...DEFAULT_LIBRARY_FILTERS,
       statusFilter,
     })
@@ -342,10 +357,10 @@ describe('the library summary line', () => {
         titled('One', { releases: [batch()] }),
         titled('Two', { releases: [batch()] }),
         titled('Two', { key: 'Sonarr:Two:2', season: 2, releases: [batch()] }),
-        titled('Three', { releases: [release({ info_hashes: [hash('c')], size: 0 })] }),
+        titled('Three', { best_size: 0, releases: [release({ info_hashes: [hash('c')], size: 0 })] }),
         titled('Owned', { status: 'best', have: ['Group A'], releases: [release({ ownership: 'named' })] }),
       ),
-      { titles: 3, download: { bytes: 350, unknown: 1 }, growth: 2400 },
+      { titles: 3, download: { bytes: 350, unknown: 1 }, growth: null },
     )
   })
 
@@ -379,12 +394,14 @@ test('library filters survive the URL round trip and ignore anything unrecognise
     statusFilter: 'partial' as const,
     source: 'Sonarr 4K',
     sort: 'size' as const,
+    reversed: true,
     episodes: true,
     unseen: true,
   }
   assert.deepEqual(parseLibraryFilters(libraryFiltersHash(filters)), filters)
   assert.equal(libraryFiltersHash(DEFAULT_LIBRARY_FILTERS), '#anime')
-  assert.deepEqual(parseLibraryFilters('#anime?status=nonsense&sort=random'), DEFAULT_LIBRARY_FILTERS)
+  assert.deepEqual(parseLibraryFilters('#anime?status=nonsense&sort=random&reverse=1'), DEFAULT_LIBRARY_FILTERS)
+  assert.deepEqual(parseLibraryFilters('#anime?sort=title&reverse=bad'), { ...DEFAULT_LIBRARY_FILTERS, sort: 'title' })
   assert.deepEqual(parseLibraryFilters('#history?status=best'), DEFAULT_LIBRARY_FILTERS)
 })
 

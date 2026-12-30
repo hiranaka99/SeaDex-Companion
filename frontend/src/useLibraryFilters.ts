@@ -20,7 +20,12 @@ export function useLibraryFilters(active: boolean) {
 
   const update = useCallback(
     <Key extends keyof LibraryFilters>(key: Key, value: LibraryFilters[Key]) =>
-      setFilters(current => (current[key] === value ? current : { ...current, [key]: value })),
+      setFilters(current => {
+        if (current[key] === value) return current
+        const next = { ...current, [key]: value }
+        if (key === 'sort') next.reversed = false
+        return next
+      }),
     [],
   )
   const reset = useCallback(() => setFilters(DEFAULT_LIBRARY_FILTERS), [])

@@ -40,7 +40,13 @@ import { outdatedPicks } from '../upgrade-plan'
 import { preferencesAreDefault } from '../../../shared/settings'
 import { describeSchedule, timeUntilCheck } from '../schedule-text'
 import { groupReleaseChanges } from '../release-changes'
-import { DEFAULT_LIBRARY_FILTERS, STATUS_ORDER, type LibrarySort, type LibraryStatusFilter } from '../library-filters'
+import {
+  DEFAULT_LIBRARY_FILTERS,
+  libraryOrder,
+  STATUS_ORDER,
+  type LibrarySort,
+  type LibraryStatusFilter,
+} from '../library-filters'
 import { useLibraryFilters } from '../useLibraryFilters'
 import { STATUS_MEANING, STATUS_PRESENTATION } from '../status-presentation'
 import { hasCancelableDownload, subscribeDownloads } from '../download-store'
@@ -71,9 +77,15 @@ interface Props {
 const PAGE_SIZE = 60
 const SORT_LABEL: Record<LibrarySort, string> = {
   recommended: 'Recommended order',
-  title: 'Title A–Z',
-  size: 'Largest size change',
+  title: 'Title',
+  size: 'Size change',
   changed: 'Latest release change',
+}
+
+const SORT_DIRECTIONS = {
+  title: { asc: 'A–Z', desc: 'Z–A' },
+  size: { asc: 'Most space saved first', desc: 'Most space added first' },
+  changed: { asc: 'Oldest first', desc: 'Newest first' },
 }
 
 function SkeletonCards() {
@@ -194,7 +206,8 @@ function AnimeTab({
   filterRequest,
 }: Props) {
   const { filters, update, reset: resetFilters } = useLibraryFilters(active)
-  const { search, source: arr, statusFilter, sort, episodes: showEpisodes, unseen: showUnseen } = filters
+  const { search, source: arr, statusFilter, episodes: showEpisodes, unseen: showUnseen } = filters
+  const { sort, ascending } = libraryOrder(filters)
   const shownSearch = useDeferredValue(search)
   const unseenFilterRef = useRef<HTMLButtonElement>(null)
   const [page, setPage] = useState(0)
@@ -231,7 +244,7 @@ function AnimeTab({
 
   useEffect(() => {
     if (!openResultKey) setPage(0)
-  }, [shownSearch, arr, statusFilter, sort, showUnseen, showEpisodes])
+  }, [shownSearch, arr, statusFilter, sort, ascending, showUnseen, showEpisodes])
 
   useEffect(() => {
     if (!filterRequest) return
@@ -263,7 +276,7 @@ function AnimeTab({
     if (arr && allGroups.length && !sources.includes(arr)) update('source', '')
   }, [arr, sources, allGroups.length])
   const titles = useMemo(() => libraryTitles(allGroups), [allGroups])
-  const orderedTitles = useMemo(() => sortLibraryTitles(titles, sort, showUnseen), [titles, sort, showUnseen])
+  const orderedTitles = useMemo(() => sortLibraryTitles(titles, { sort, ascending }), [titles, sort, ascending])
   const {
     titles: shownTitles,
     groups,
@@ -321,7 +334,7 @@ function AnimeTab({
     growth: totalDelta,
   } = useMemo(() => libraryUpgradeSummary(shownTitles), [shownTitles])
   const shownReviews = statusTotals.review ?? 0
-  const sectionLabels = sort === 'recommended' && !showUnseen && Object.keys(statusTotals).length > 1
+  const sectionLabels = sort === 'recommended' && Object.keys(statusTotals).length > 1
   const motionRevision = useMemo(() => JSON.stringify(visibleGroups.map(group => group.key)), [visibleGroups])
   useLibraryMotion(gridRef, motionRevision, active && !loading && !planning && !comparing)
   useLayoutEffect(() => {
@@ -360,7 +373,9 @@ function AnimeTab({
     { value: '', label: 'All', icon: 'library', tone: 'text-ink' },
     ...STATUS_ORDER.map(status => ({ value: status, label: STATUS_LABEL[status], ...STATUS_PRESENTATION[status] })),
   ]
-  const activeOptions = [arr, showUnseen || sort === 'recommended' ? '' : SORT_LABEL[sort]].filter(Boolean)
+  const directions = showUnseen || sort === 'recommended' ? null : SORT_DIRECTIONS[sort]
+  const direction = directions?.[ascending ? 'asc' : 'desc']
+  const activeOptions = [arr, direction && `${SORT_LABEL[sort]} · ${direction}`].filter(Boolean)
   const activeSearch = shownSearch.trim() ? `Search: ${shownSearch.trim()}` : ''
   const activeEpisodes = showEpisodes ? 'Episodes missing' : ''
   const activeFilters = [
@@ -617,30 +632,44 @@ function AnimeTab({
                           ))}
                         </select>
                       </label>
-                      <label className="grid gap-1.5 text-xs font-semibold text-muted">
-                        Sort by
-                        <select
-                          aria-label="Sort library"
-                          className={cx(
-                            control,
-                            'w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-60',
+                      <div className="@container grid min-w-0 grid-cols-1 gap-1.5 text-xs font-semibold text-muted">
+                        <div className="flex flex-wrap justify-between gap-x-2">
+                          <label htmlFor="library-sort">Sort by</label>
+                          {direction && <span className="@max-[18rem]:hidden">{direction}</span>}
+                        </div>
+                        <div className="flex gap-2 @max-[18rem]:flex-col">
+                          <select
+                            id="library-sort"
+                            aria-label="Sort library"
+                            className={cx(control, 'min-w-0 cursor-pointer @min-[18rem]:flex-1')}
+                            value={sort}
+                            disabled={showUnseen}
+                            onChange={event => update('sort', event.target.value as LibrarySort)}
+                          >
+                            {(Object.keys(SORT_LABEL) as LibrarySort[]).map(value => (
+                              <option key={value} value={value}>
+                                {SORT_LABEL[value]}
+                              </option>
+                            ))}
+                          </select>
+                          {directions && (
+                            <Button
+                              className="shrink-0 @min-[18rem]:w-11"
+                              aria-label={`Reverse sort order, currently ${direction}`}
+                              title={directions[ascending ? 'desc' : 'asc']}
+                              onClick={() => update('reversed', !filters.reversed)}
+                            >
+                              <Icon name="arrow-up" size={18} className={ascending ? '' : 'rotate-180'} />
+                              <span className="@min-[18rem]:hidden">{direction}</span>
+                            </Button>
                           )}
-                          value={showUnseen ? 'changed' : sort}
-                          disabled={showUnseen}
-                          onChange={event => update('sort', event.target.value as LibrarySort)}
-                        >
-                          {(Object.keys(SORT_LABEL) as LibrarySort[]).map(value => (
-                            <option key={value} value={value}>
-                              {SORT_LABEL[value]}
-                            </option>
-                          ))}
-                        </select>
+                        </div>
                         {showUnseen && (
                           <span className="font-normal text-muted-dim">
                             Latest change first while Unseen changes is on
                           </span>
                         )}
-                      </label>
+                      </div>
                       <label className="touch-target flex cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1.5 text-sm text-ink min-[601px]:hidden">
                         <input
                           type="checkbox"

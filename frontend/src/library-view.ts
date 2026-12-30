@@ -1,7 +1,7 @@
 import type { GroupedCard } from './types.js'
 import { torrentPathNormalizer, wantedParts } from '../../shared/download-plan.js'
 import { estimateDownloads, type EstimatableRelease } from '../../shared/download-estimate.js'
-import type { LibraryFilters, LibrarySort, LibraryStatusFilter } from './library-filters.js'
+import type { LibraryFilters, LibraryOrder, LibraryStatusFilter } from './library-filters.js'
 import type { StatusKind } from '../../shared/season-status.js'
 import { latestReleaseChange } from './release-changes.js'
 import { addGrowth, cardSizeDelta, seasonGrowth, seasonLabel } from './utils.js'
@@ -58,19 +58,31 @@ export function libraryTitles(groups: readonly GroupedCard[]): LibraryTitle[] {
   })
 }
 
-export function sortLibraryTitles(titles: readonly LibraryTitle[], sort: LibrarySort, unseen: boolean): LibraryTitle[] {
+function compareChanges(a: number | null, b: number | null, ascending: boolean): number {
+  if (a === b) return 0
+  if (a === null) return 1
+  if (b === null) return -1
+  return ascending ? a - b : b - a
+}
+
+export function sortLibraryTitles(titles: readonly LibraryTitle[], { sort, ascending }: LibraryOrder): LibraryTitle[] {
   const ordered = [...titles]
-  if (unseen || sort === 'changed')
-    return ordered.sort((a, b) => b.latestChange - a.latestChange || TITLE_ORDER.compare(a.group.title, b.group.title))
+  if (sort === 'changed')
+    return ordered.sort(
+      (a, b) =>
+        compareChanges(a.latestChange || null, b.latestChange || null, ascending) ||
+        TITLE_ORDER.compare(a.group.title, b.group.title),
+    )
   if (sort === 'size')
     return ordered.sort(
       (a, b) =>
-        Math.abs(b.sizeDelta ?? 0) - Math.abs(a.sizeDelta ?? 0) ||
-        SIZE_TITLE_ORDER.compare(a.group.title, b.group.title),
+        compareChanges(a.sizeDelta, b.sizeDelta, ascending) || SIZE_TITLE_ORDER.compare(a.group.title, b.group.title),
     )
+  if (sort === 'title')
+    return ordered.sort((a, b) => (ascending ? 1 : -1) * TITLE_ORDER.compare(a.group.title, b.group.title))
   return ordered.sort(
     (a, b) =>
-      (sort === 'title' ? 0 : STATUS_RANK[a.group.titleStatus.kind] - STATUS_RANK[b.group.titleStatus.kind]) ||
+      STATUS_RANK[a.group.titleStatus.kind] - STATUS_RANK[b.group.titleStatus.kind] ||
       TITLE_ORDER.compare(a.group.title, b.group.title),
   )
 }
